@@ -7,7 +7,7 @@ compatibility_date = "2025-09-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "crm-db"
-database_id = "2de010ca-0ca5-4108-8cb9-be24606ffb24"
+database_id = "f02c1666-e031-4c03-9601-939560f3cc84"
 
 # Lets the Worker import public/index.html as a text module
 [[rules]]
