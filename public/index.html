@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CRM</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --panel:#fff; --ink:#14181f; --muted:#6b7280; --line:#e5e7eb;
+    --accent:#f6821f; --accent-ink:#fff; --ok:#0f9d58; --warn:#d97706; --bad:#dc2626;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line)}
+  .bar{display:flex;align-items:center;gap:14px;padding:12px 20px;max-width:1240px;margin:0 auto}
+  .logo{font-weight:700;font-size:17px;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+  .grow{flex:1}
+  input,select,textarea,button{font:inherit;color:inherit}
+  input[type=search],input[type=text],input[type=email],input[type=date],input[type=number],select,textarea{
+    width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fff;outline:none
+  }
+  input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(246,130,31,.15)}
+  .search{max-width:280px}
+  .btn{padding:9px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;cursor:pointer;white-space:nowrap}
+  .btn:hover{background:#f3f4f6}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+  .btn.primary:hover{filter:brightness(.95)}
+  .btn.danger{color:var(--bad);border-color:#fecaca}
+  .btn.sm{padding:5px 9px;font-size:13px}
+  nav{display:flex;gap:4px;padding:0 20px 10px;max-width:1240px;margin:0 auto;overflow-x:auto}
+  nav button{background:none;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--muted);font-weight:500}
+  nav button:hover{background:#f3f4f6;color:var(--ink)}
+  nav button.on{background:#fff3e6;color:#b45309}
+  main{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:22px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .card .k{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+  .card .v{font-size:26px;font-weight:700;margin-top:6px;letter-spacing:-.02em}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .panel h2{margin:0;padding:14px 16px;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border-bottom:1px solid var(--line)}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:11px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;background:#fafafa}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:#fcfcfd}
+  td.actions{text-align:right;white-space:nowrap}
+  .muted{color:var(--muted)}
+  .empty{padding:34px 16px;text-align:center;color:var(--muted)}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eef2ff;color:#3730a3}
+  .pill.won{background:#dcfce7;color:#166534}
+  .pill.lost{background:#fee2e2;color:#991b1b}
+  .pill.lead{background:#fef3c7;color:#92400e}
+  .pill.customer{background:#dcfce7;color:#166534}
+  .pill.churned{background:#f3f4f6;color:#4b5563}
+  .modal{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:50;overflow:auto}
+  .modal.hidden{display:none}
+  .sheet{background:#fff;border-radius:14px;width:100%;max-width:560px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.2)}
+  .sheet h3{margin:0 0 16px;font-size:18px}
+  .field{margin-bottom:13px}
+  .field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px;color:#374151}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .sheet footer{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}
+  .err{color:var(--bad);font-size:13px;margin-top:8px;min-height:18px}
+  @media(max-width:640px){.row{grid-template-columns:1fr}.search{max-width:none}.bar{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo"><span class="dot"></span>CRM</div>
+    <div class="grow"></div>
+    <input class="search" type="search" id="q" placeholder="Search…" />
+    <button class="btn primary" id="newBtn">+ New</button>
+  </div>
+  <nav id="nav"></nav>
+</header>
+<main id="view"></main>
+
+<div class="modal hidden" id="modal">
+  <form class="sheet" id="form">
+    <h3 id="formTitle">New</h3>
+    <div id="fields"></div>
+    <div class="err" id="formErr"></div>
+    <footer>
+      <button type="button" class="btn" id="cancelBtn">Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </footer>
+  </form>
+</div>
+
+<script>
+const STAGES = ["new","contacted","qualified","proposal","won","lost"];
+const CONTACT_STATUS = ["lead","prospect","customer","churned"];
+const ACTIVITY_TYPES = ["task","call","email","meeting"];
+
+const state = { tab:"dashboard", q:"", data:{companies:[],contacts:[],deals:[],activities:[]}, stats:{} };
+
+const SCHEMA = {
+  companies: {
+    singular:"Company",
+    fields:[
+      {k:"name", l:"Company name", req:true},
+      {k:"domain", l:"Website"},
+      {k:"industry", l:"Industry"},
+      {k:"notes", l:"Notes", type:"textarea"},
+    ],
+    cols:[{k:"name",l:"Name"},{k:"domain",l:"Website"},{k:"industry",l:"Industry"}],
+  },
+  contacts: {
+    singular:"Contact",
+    fields:[
+      {k:"first_name", l:"First name", req:true},
+      {k:"last_name", l:"Last name"},
+      {k:"email", l:"Email", type:"email"},
+      {k:"phone", l:"Phone"},
+      {k:"title", l:"Job title"},
+      {k:"company_id", l:"Company", type:"select", src:"companies", labelKey:"name"},
+      {k:"status", l:"Status", type:"select", opts:CONTACT_STATUS},
+      {k:"notes", l:"Notes", type:"textarea"},
+    ],
+    cols:[
+      {k:"first_name",l:"First name"},{k:"last_name",l:"Last name"},
+      {k:"email",l:"Email"},{k:"phone",l:"Phone"},
+      {k:"company_id",l:"Company",fmt:"company"},
+      {k:"status",l:"Status",fmt:"status"},
+    ],
+  },
+  deals: {
+    singular:"Deal",
+    fields:[
+      {k:"title", l:"Deal name", req:true},
+      {k:"amount", l:"Amount", type:"number"},
+      {k:"currency", l:"Currency"},
+      {k:"stage", l:"Stage", type:"select", opts:STAGES},
+      {k:"company_id", l:"Company", type:"select", src:"companies", labelKey:"name"},
+      {k:"contact_id", l:"Contact", type:"select", src:"contacts", labelKey:"name"},
+      {k:"close_date", l:"Close date", type:"date"},
+      {k:"notes", l:"Notes", type:"textarea"},
+    ],
+    cols:[
+      {k:"title",l:"Deal"},{k:"company_id",l:"Company",fmt:"company"},
+      {k:"amount",l:"Amount",fmt:"money"},{k:"stage",l:"Stage",fmt:"stage"},
+      {k:"close_date",l:"Close date"},
+    ],
+  },
+  activities: {
+    singular:"Task",
+    fields:[
+      {k:"subject", l:"Subject", req:true},
+      {k:"type", l:"Type", type:"select", opts:ACTIVITY_TYPES},
+      {k:"due_date", l:"Due date", type:"date"},
+      {k:"contact_id", l:"Contact", type:"select", src:"contacts", labelKey:"name"},
+      {k:"deal_id", l:"Deal", type:"select", src:"deals", labelKey:"title"},
+      {k:"notes", l:"Notes", type:"textarea"},
+    ],
+    cols:[
+      {k:"done",l:"",fmt:"done"},{k:"subject",l:"Subject"},{k:"type",l:"Type"},
+      {k:"due_date",l:"Due"},{k:"contact_id",l:"Contact",fmt:"contact"},
+    ],
+  },
+};
+
+const TABS = [
+  ["dashboard","Dashboard"],["contacts","Contacts"],["companies","Companies"],["deals","Deals"],["activities","Tasks"],
+];
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = (n) => "$" + Number(n||0).toLocaleString(undefined,{maximumFractionDigits:0});
+const companyName = (id) => (state.data.companies.find(c => c.id === id) || {}).name || "";
+const contactName = (id) => { const c = state.data.contacts.find(x => x.id === id); return c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : ""; };
+const dealName = (id) => (state.data.deals.find(d => d.id === id) || {}).title || "";
+
+async function api(path, opts) {
+  const res = await fetch("/api" + path, Object.assign({headers:{"content-type":"application/json"}}, opts));
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+
+async function load() {
+  const d = await api("/bootstrap");
+  state.data = d;
+  state.stats = d.stats || {};
+  render();
+}
+
+function render() {
+  $("#nav").innerHTML = TABS.map(([k,l]) =>
+    `<button data-tab="${k}" class="${state.tab===k?"on":""}">${l}</button>`).join("");
+  const v = $("#view");
+  if (state.tab === "dashboard") v.innerHTML = viewDashboard();
+  else v.innerHTML = viewTable(state.tab);
+  bindView();
+}
+
+function viewDashboard() {
+  const s = state.stats;
+  const openDeals = state.data.deals.filter(d => !["won","lost"].includes(d.stage));
+  const tasks = state.data.activities.filter(a => !a.done).slice(0,6);
+  return `
+  <div class="cards">
+    <div class="card"><div class="k">Contacts</div><div class="v">${s.contacts||0}</div></div>
+    <div class="card"><div class="k">Companies</div><div class="v">${s.companies||0}</div></div>
+    <div class="card"><div class="k">Open deals</div><div class="v">${s.open_deals||0}</div></div>
+    <div class="card"><div class="k">Pipeline</div><div class="v">${money(s.pipeline)}</div></div>
+    <div class="card"><div class="k">Won</div><div class="v">${money(s.won)}</div></div>
+    <div class="card"><div class="k">Open tasks</div><div class="v">${s.open_tasks||0}</div></div>
+  </div>
+  <div class="panel" style="margin-bottom:18px">
+    <h2>Open pipeline</h2>
+    ${openDeals.length ? `<table><thead><tr><th>Deal</th><th>Company</th><th>Stage</th><th>Amount</th></tr></thead><tbody>
+      ${openDeals.slice(0,8).map(d => `<tr><td>${esc(d.title)}</td><td class="muted">${esc(companyName(d.company_id))}</td>
+        <td><span class="pill">${esc(d.stage)}</span></td><td>${money(d.amount)}</td></tr>`).join("")}
+    </tbody></table>` : `<div class="empty">No open deals yet.</div>`}
+  </div>
+  <div class="panel">
+    <h2>Upcoming tasks</h2>
+    ${tasks.length ? `<table><tbody>
+      ${tasks.map(a => `<tr><td style="width:34px"><input type="checkbox" data-done="${a.id}"></td>
+        <td>${esc(a.subject)}</td><td class="muted">${esc(a.due_date||"")}</td></tr>`).join("")}
+    </tbody></table>` : `<div class="empty">Nothing scheduled.</div>`}
+  </div>`;
+}
+
+function viewTable(resource) {
+  const cfg = SCHEMA[resource];
+  const q = state.q.toLowerCase();
+  const rows = state.data[resource].filter(r => {
+    if (!q) return true;
+    return Object.values(r).some(v => String(v ?? "").toLowerCase().includes(q));
+  });
+  const head = cfg.cols.map(c => `<th>${c.l}</th>`).join("") + "<th></th>";
+  const body = rows.map(r => {
+    const tds = cfg.cols.map(c => `<td>${cell(resource, c, r)}</td>`).join("");
+    return `<tr>${tds}<td class="actions">
+      <button class="btn sm" data-edit="${resource}:${r.id}">Edit</button>
+      <button class="btn sm danger" data-del="${resource}:${r.id}">Delete</button></td></tr>`;
+  }).join("");
+  return `<div class="panel">
+    <h2>${resource[0].toUpperCase()+resource.slice(1)} · ${rows.length}</h2>
+    ${rows.length ? `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
+      : `<div class="empty">No records${q?" match your search":""}. Use “+ New” to add one.</div>`}
+  </div>`;
+}
+
+function cell(resource, c, r) {
+  const v = r[c.k];
+  if (c.fmt === "company") return esc(companyName(v)) || '<span class="muted">—</span>';
+  if (c.fmt === "contact") return esc(contactName(v)) || '<span class="muted">—</span>';
+  if (c.fmt === "money") return money(v);
+  if (c.fmt === "status") return `<span class="pill ${esc(v)}">${esc(v)}</span>`;
+  if (c.fmt === "stage") {
+    if (resource === "deals") {
+      return `<select data-stage="${r.id}" style="max-width:150px">${STAGES.map(s =>
+        `<option ${s===v?"selected":""}>${s}</option>`).join("")}</select>`;
+    }
+    return `<span class="pill">${esc(v)}</span>`;
+  }
+  if (c.fmt === "done") return `<input type="checkbox" data-done="${r.id}" ${v?"checked":""}>`;
+  return esc(v) || '<span class="muted">—</span>';
+}
+
+function bindView() {
+  document.querySelectorAll("#nav button").forEach(b => b.onclick = () => { state.tab = b.dataset.tab; render(); });
+  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => {
+    const [res, id] = b.dataset.edit.split(":");
+    openForm(res, state.data[res].find(x => x.id === Number(id)));
+  });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    const [res, id] = b.dataset.del.split(":");
+    if (!confirm("Delete this record?")) return;
+    await api(`/${res}/${id}`, {method:"DELETE"});
+    load();
+  });
+  document.querySelectorAll("[data-stage]").forEach(s => s.onchange = async () => {
+    await api(`/deals/${s.dataset.stage}`, {method:"PUT", body: JSON.stringify({stage: s.value})});
+    load();
+  });
+  document.querySelectorAll("[data-done]").forEach(cb => cb.onchange = async () => {
+    await api(`/activities/${cb.dataset.done}`, {method:"PUT", body: JSON.stringify({done: cb.checked})});
+    load();
+  });
+}
+
+let editing = { resource:null, id:null };
+
+function openForm(resource, record) {
+  const cfg = SCHEMA[resource];
+  editing = { resource, id: record ? record.id : null };
+  $("#formTitle").textContent = (record ? "Edit " : "New ") + cfg.singular;
+  $("#formErr").textContent = "";
+  $("#fields").innerHTML = cfg.fields.map(f => {
+    const val = record ? record[f.k] ?? "" : (f.k === "stage" ? "new" : f.k === "type" ? "task" : f.k === "status" ? "lead" : f.k === "currency" ? "USD" : "");
+    let input;
+    if (f.type === "textarea") {
+      input = `<textarea name="${f.k}" rows="3">${esc(val)}</textarea>`;
+    } else if (f.type === "select" && f.opts) {
+      input = `<select name="${f.k}">${f.opts.map(o => `<option ${o===val?"selected":""}>${o}</option>`).join("")}</select>`;
+    } else if (f.type === "select" && f.src) {
+      const opts = state.data[f.src].map(o => {
+        const label = f.labelKey === "name" && f.src === "contacts" ? [o.first_name, o.last_name].filter(Boolean).join(" ") : o[f.labelKey];
+        return `<option value="${o.id}" ${o.id===val?"selected":""}>${esc(label)}</option>`;
+      }).join("");
+      input = `<select name="${f.k}"><option value="">—</option>${opts}</select>`;
+    } else {
+      input = `<input name="${f.k}" type="${f.type||"text"}" value="${esc(val)}" ${f.req?"required":""}>`;
+    }
+    return `<div class="field"><label>${f.l}</label>${input}</div>`;
+  }).join("");
+  $("#modal").classList.remove("hidden");
+  const first = $("#fields input, #fields select, #fields textarea");
+  if (first) first.focus();
+}
+
+function closeForm() { $("#modal").classList.add("hidden"); }
+
+$("#form").onsubmit = async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const body = {};
+  for (const [k, v] of fd.entries()) body[k] = v;
+  try {
+    if (editing.id) await api(`/${editing.resource}/${editing.id}`, {method:"PUT", body: JSON.stringify(body)});
+    else await api(`/${editing.resource}`, {method:"POST", body: JSON.stringify(body)});
+    closeForm();
+    load();
+  } catch (err) {
+    $("#formErr").textContent = err.message;
+  }
+};
+
+$("#cancelBtn").onclick = closeForm;
+$("#modal").onclick = (e) => { if (e.target.id === "modal") closeForm(); };
+$("#q").oninput = (e) => { state.q = e.target.value; if (state.tab !== "dashboard") render(); };
+$("#newBtn").onclick = () => {
+  const res = state.tab === "dashboard" ? "contacts" : state.tab;
+  openForm(res, null);
+};
+
+load().catch(err => { $("#view").innerHTML = `<div class="panel"><div class="empty">Could not load data: ${esc(err.message)}</div></div>`; });
+</script>
+</body>
+</html>
