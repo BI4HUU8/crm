@@ -211,12 +211,13 @@
    "https://crm.be4huu.workers.dev" І додайте CORS у Worker.
    ============================================================ */
 const CONFIG = {
-  baseUrl: "",
-  dealStage: "new",        // стадія нової угоди
+  baseUrl: "https://crm.be4huu.workers.dev",   // ← було: ""
+  dealStage: "new",
   currency: "UAH",
-  logActivities: true,     // створювати активність для кожного запису
+  logActivities: true,
   timeoutMs: 15000,
 };
+
 /* ============================================================ */
 
 const $ = (s) => document.querySelector(s);
