@@ -52,3 +52,15 @@ CREATE INDEX IF NOT EXISTS idx_contacts_company ON contacts(company_id);
 CREATE INDEX IF NOT EXISTS idx_deals_company    ON deals(company_id);
 CREATE INDEX IF NOT EXISTS idx_deals_stage      ON deals(stage);
 CREATE INDEX IF NOT EXISTS idx_activities_done  ON activities(done);
+
+CREATE TABLE IF NOT EXISTS deal_items (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  deal_id           INTEGER NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
+  slug              TEXT,
+  name              TEXT,
+  quantity          INTEGER NOT NULL DEFAULT 1,
+  unit_price_minor  INTEGER NOT NULL DEFAULT 0,
+  created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_deal_items_deal ON deal_items(deal_id);
