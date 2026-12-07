@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="uk">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -67,6 +67,17 @@
   .deal-card-items h4{margin:0 0 8px;font-size:14px}
   .items-table td,.items-table th{padding:9px 10px}
   .items-total{text-align:right;font-weight:700;padding:10px}
+  .settings{padding:8px 16px 16px}
+  .setting{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
+  .setting:last-child{border-bottom:0}
+  .setting-t{font-weight:600}
+  .setting .hint{font-size:13px;color:var(--muted)}
+  .switch{position:relative;display:inline-block;width:46px;height:26px;flex:none}
+  .switch input{opacity:0;width:0;height:0}
+  .slider{position:absolute;inset:0;background:#d1d5db;border-radius:999px;cursor:pointer;transition:background .15s}
+  .slider:before{content:"";position:absolute;height:20px;width:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:transform .15s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+  .switch input:checked + .slider{background:var(--accent)}
+  .switch input:checked + .slider:before{transform:translateX(20px)}
   @media(max-width:640px){.row{grid-template-columns:1fr}.search{max-width:none}.bar{flex-wrap:wrap}}
 </style>
 </head>
@@ -75,8 +86,8 @@
   <div class="bar">
     <div class="logo"><span class="dot"></span>CRM</div>
     <div class="grow"></div>
-    <input class="search" type="search" id="q" placeholder="Search…" />
-    <button class="btn primary" id="newBtn">+ New</button>
+    <input class="search" type="search" id="q" placeholder="Пошук…" />
+    <button class="btn primary" id="newBtn">+ Новий</button>
   </div>
   <nav id="nav"></nav>
 </header>
@@ -84,98 +95,129 @@
 
 <div class="modal hidden" id="modal">
   <form class="sheet" id="form">
-    <h3 id="formTitle">New</h3>
+    <h3 id="formTitle">Новий</h3>
     <div id="fields"></div>
     <div class="err" id="formErr"></div>
     <footer>
-      <button type="button" class="btn" id="cancelBtn">Cancel</button>
-      <button type="submit" class="btn primary" id="saveBtn">Save</button>
+      <button type="button" class="btn" id="cancelBtn">Скасувати</button>
+      <button type="submit" class="btn primary" id="saveBtn">Зберегти</button>
     </footer>
   </form>
 </div>
 
 <script>
 const STAGES = ["new","contacted","qualified","proposal","won","lost"];
+const STAGE_LABELS = {new:"Новий",contacted:"Зв'язалися",qualified:"Кваліфіковано",proposal:"Пропозиція",won:"Виконані",lost:"Відмовлено"};
 const CONTACT_STATUS = ["lead","prospect","customer","churned"];
+const CONTACT_STATUS_LABELS = {lead:"Лід",prospect:"Потенційний",customer:"Клієнт",churned:"Втрачений"};
 const ACTIVITY_TYPES = ["task","call","email","meeting"];
+const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",email:"Лист",meeting:"Зустріч"};
 
-const state = { tab:"dashboard", q:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[]}, stats:{} };
+const SETTINGS_KEY = "crm_settings_v1";
+const DEFAULT_SETTINGS = { companies:false, dashboard:false };
+let settings = Object.assign({}, DEFAULT_SETTINGS);
+try { settings = Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}")); } catch (e) {}
+function saveSettings(){ try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
+
+const state = { tab:"deals", q:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[]}, stats:{} };
 
 const SCHEMA = {
   companies: {
-    singular:"Company",
+    singular:"Компанія",
     fields:[
-      {k:"name", l:"Company name", req:true},
-      {k:"domain", l:"Website"},
-      {k:"industry", l:"Industry"},
-      {k:"notes", l:"Notes", type:"textarea"},
+      {k:"name", l:"Назва компанії", req:true},
+      {k:"domain", l:"Сайт"},
+      {k:"industry", l:"Галузь"},
+      {k:"notes", l:"Нотатки", type:"textarea"},
     ],
-    cols:[{k:"name",l:"Name"},{k:"domain",l:"Website"},{k:"industry",l:"Industry"}],
+    cols:[{k:"name",l:"Назва"},{k:"domain",l:"Сайт"},{k:"industry",l:"Галузь"}],
   },
   contacts: {
-    singular:"Contact",
+    singular:"Контакт",
     fields:[
-      {k:"first_name", l:"First name", req:true},
-      {k:"last_name", l:"Last name"},
+      {k:"full_name", l:"Ім'я", req:true},
       {k:"email", l:"Email", type:"email"},
-      {k:"phone", l:"Phone"},
-      {k:"title", l:"Job title"},
-      {k:"company_id", l:"Company", type:"select", src:"companies", labelKey:"name"},
-      {k:"status", l:"Status", type:"select", opts:CONTACT_STATUS},
-      {k:"notes", l:"Notes", type:"textarea"},
+      {k:"phone", l:"Телефон"},
+      {k:"title", l:"Посада"},
+      {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
+      {k:"status", l:"Статус", type:"select", opts:CONTACT_STATUS, labels:CONTACT_STATUS_LABELS},
+      {k:"notes", l:"Нотатки", type:"textarea"},
     ],
     cols:[
-      {k:"first_name",l:"First name"},{k:"last_name",l:"Last name"},
-      {k:"email",l:"Email"},{k:"phone",l:"Phone"},
-      {k:"company_id",l:"Company",fmt:"company"},
-      {k:"status",l:"Status",fmt:"status"},
+      {k:"first_name",l:"Ім'я",fmt:"fullname"},
+      {k:"email",l:"Email"},{k:"phone",l:"Телефон"},
+      {k:"company_id",l:"Компанія",fmt:"company"},
+      {k:"status",l:"Статус",fmt:"status"},
     ],
   },
   deals: {
-    singular:"Deal",
+    singular:"Замовлення",
     fields:[
-      {k:"title", l:"Deal name", req:true},
-      {k:"amount", l:"Amount", type:"number"},
-      {k:"currency", l:"Currency"},
-      {k:"stage", l:"Stage", type:"select", opts:STAGES},
-      {k:"company_id", l:"Company", type:"select", src:"companies", labelKey:"name"},
-      {k:"contact_id", l:"Contact", type:"select", src:"contacts", labelKey:"name"},
-      {k:"close_date", l:"Close date", type:"date"},
-      {k:"notes", l:"Notes", type:"textarea"},
+      {k:"title", l:"Назва замовлення", req:true},
+      {k:"amount", l:"Сума", type:"number"},
+      {k:"currency", l:"Валюта"},
+      {k:"stage", l:"Статус", type:"select", opts:STAGES, labels:STAGE_LABELS},
+      {k:"contact_id", l:"Клієнт", type:"select", src:"contacts", labelKey:"name"},
+      {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
+      {k:"notes", l:"Нотатки", type:"textarea"},
     ],
     cols:[
-      {k:"title",l:"Deal"},{k:"company_id",l:"Company",fmt:"company"},
-      {k:"amount",l:"Amount",fmt:"money"},{k:"stage",l:"Stage",fmt:"stage"},
-      {k:"close_date",l:"Close date"},
+      {k:"title",l:"Замовлення"},
+      {k:"contact_id",l:"Клієнт",fmt:"contact"},
+      {k:"company_id",l:"Компанія",fmt:"company"},
+      {k:"amount",l:"Сума",fmt:"money"},
+      {k:"stage",l:"Статус",fmt:"stage"},
+      {k:"created_at",l:"Створено",fmt:"date"},
     ],
   },
   activities: {
-    singular:"Task",
+    singular:"Завдання",
     fields:[
-      {k:"subject", l:"Subject", req:true},
-      {k:"type", l:"Type", type:"select", opts:ACTIVITY_TYPES},
-      {k:"due_date", l:"Due date", type:"date"},
-      {k:"contact_id", l:"Contact", type:"select", src:"contacts", labelKey:"name"},
-      {k:"deal_id", l:"Deal", type:"select", src:"deals", labelKey:"title"},
-      {k:"notes", l:"Notes", type:"textarea"},
+      {k:"subject", l:"Тема", req:true},
+      {k:"type", l:"Тип", type:"select", opts:ACTIVITY_TYPES, labels:ACTIVITY_TYPE_LABELS},
+      {k:"due_date", l:"Термін", type:"date"},
+      {k:"contact_id", l:"Контакт", type:"select", src:"contacts", labelKey:"name"},
+      {k:"deal_id", l:"Замовлення", type:"select", src:"deals", labelKey:"title"},
+      {k:"notes", l:"Нотатки", type:"textarea"},
     ],
     cols:[
-      {k:"done",l:"",fmt:"done"},{k:"subject",l:"Subject"},{k:"type",l:"Type"},
-      {k:"due_date",l:"Due"},{k:"contact_id",l:"Contact",fmt:"contact"},
+      {k:"done",l:"",fmt:"done"},{k:"subject",l:"Тема"},{k:"type",l:"Тип",fmt:"type"},
+      {k:"due_date",l:"Термін"},{k:"contact_id",l:"Контакт",fmt:"contact"},
     ],
   },
 };
 
 const TABS = [
-  ["dashboard","Dashboard"],["contacts","Contacts"],["companies","Companies"],["deals","Deals"],["activities","Tasks"],
+  ["deals","Замовлення"],
+  ["won","Виконані"],
+  ["contacts","Контакти"],
+  ["companies","Компанії"],
+  ["activities","Завдання"],
+  ["dashboard","Панель"],
+  ["settings","Налаштування"],
 ];
+const TOGGLEABLE = { companies:"companies", dashboard:"dashboard" };
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const money = (n) => "$" + Number(n||0).toLocaleString(undefined,{maximumFractionDigits:0});
+const money = (n) => Number(n||0).toLocaleString("uk-UA",{maximumFractionDigits:0}) + " грн";
 const companyName = (id) => (state.data.companies.find(c => c.id === id) || {}).name || "";
 const contactName = (id) => { const c = state.data.contacts.find(x => x.id === id); return c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : ""; };
 const dealName = (id) => (state.data.deals.find(d => d.id === id) || {}).title || "";
+const fmtDate = (v) => {
+  if (!v) return "";
+  const d = new Date(String(v).replace(" ", "T"));
+  if (isNaN(d.getTime())) return String(v);
+  const p = (n) => String(n).padStart(2,"0");
+  return `${p(d.getDate())}.${p(d.getMonth()+1)}.${d.getFullYear()}`;
+};
+const stageLabel = (v) => STAGE_LABELS[v] || v || "";
+const typeLabel = (v) => ACTIVITY_TYPE_LABELS[v] || v || "";
+const statusLabel = (v) => CONTACT_STATUS_LABELS[v] || v || "";
+
+function visibleTabs(){
+  return TABS.filter(([k]) => (k in TOGGLEABLE) ? !!settings[k] : true);
+}
 
 async function api(path, opts) {
   const res = await fetch("/api" + path, Object.assign({headers:{"content-type":"application/json"}}, opts));
@@ -192,10 +234,14 @@ async function load() {
 }
 
 function render() {
-  $("#nav").innerHTML = TABS.map(([k,l]) =>
+  const tabs = visibleTabs();
+  if (!tabs.some(([k]) => k === state.tab)) state.tab = "deals";
+  $("#nav").innerHTML = tabs.map(([k,l]) =>
     `<button data-tab="${k}" class="${state.tab===k?"on":""}">${l}</button>`).join("");
+  $("#newBtn").style.display = state.tab === "settings" ? "none" : "";
   const v = $("#view");
   if (state.tab === "dashboard") v.innerHTML = viewDashboard();
+  else if (state.tab === "settings") v.innerHTML = viewSettings();
   else v.innerHTML = viewTable(state.tab);
   bindView();
 }
@@ -206,63 +252,93 @@ function viewDashboard() {
   const tasks = state.data.activities.filter(a => !a.done).slice(0,6);
   return `
   <div class="cards">
-    <div class="card"><div class="k">Contacts</div><div class="v">${s.contacts||0}</div></div>
-    <div class="card"><div class="k">Companies</div><div class="v">${s.companies||0}</div></div>
-    <div class="card"><div class="k">Open deals</div><div class="v">${s.open_deals||0}</div></div>
-    <div class="card"><div class="k">Pipeline</div><div class="v">${money(s.pipeline)}</div></div>
-    <div class="card"><div class="k">Won</div><div class="v">${money(s.won)}</div></div>
-    <div class="card"><div class="k">Open tasks</div><div class="v">${s.open_tasks||0}</div></div>
+    <div class="card"><div class="k">Контакти</div><div class="v">${s.contacts||0}</div></div>
+    <div class="card"><div class="k">Компанії</div><div class="v">${s.companies||0}</div></div>
+    <div class="card"><div class="k">Відкриті замовлення</div><div class="v">${s.open_deals||0}</div></div>
+    <div class="card"><div class="k">Воронка</div><div class="v">${money(s.pipeline)}</div></div>
+    <div class="card"><div class="k">Виконано</div><div class="v">${money(s.won)}</div></div>
+    <div class="card"><div class="k">Відкриті завдання</div><div class="v">${s.open_tasks||0}</div></div>
   </div>
   <div class="panel" style="margin-bottom:18px">
-    <h2>Open pipeline</h2>
-    ${openDeals.length ? `<table><thead><tr><th>Deal</th><th>Company</th><th>Stage</th><th>Amount</th></tr></thead><tbody>
-      ${openDeals.slice(0,8).map(d => `<tr><td>${esc(d.title)}</td><td class="muted">${esc(companyName(d.company_id))}</td>
-        <td><span class="pill">${esc(d.stage)}</span></td><td>${money(d.amount)}</td></tr>`).join("")}
-    </tbody></table>` : `<div class="empty">No open deals yet.</div>`}
+    <h2>Відкрита воронка</h2>
+    ${openDeals.length ? `<table><thead><tr><th>Замовлення</th><th>Клієнт</th><th>Статус</th><th>Сума</th></tr></thead><tbody>
+      ${openDeals.slice(0,8).map(d => `<tr><td>${esc(d.title)}</td><td class="muted">${esc(contactName(d.contact_id) || companyName(d.company_id))}</td>
+        <td><span class="pill">${esc(stageLabel(d.stage))}</span></td><td>${money(d.amount)}</td></tr>`).join("")}
+    </tbody></table>` : `<div class="empty">Ще немає відкритих замовлень.</div>`}
   </div>
   <div class="panel">
-    <h2>Upcoming tasks</h2>
+    <h2>Найближчі завдання</h2>
     ${tasks.length ? `<table><tbody>
       ${tasks.map(a => `<tr><td style="width:34px"><input type="checkbox" data-done="${a.id}"></td>
-        <td>${esc(a.subject)}</td><td class="muted">${esc(a.due_date||"")}</td></tr>`).join("")}
-    </tbody></table>` : `<div class="empty">Nothing scheduled.</div>`}
+        <td>${esc(a.subject)}</td><td class="muted">${esc(fmtDate(a.due_date))}</td></tr>`).join("")}
+    </tbody></table>` : `<div class="empty">Нічого не заплановано.</div>`}
   </div>`;
 }
 
-function viewTable(resource) {
-  const cfg = SCHEMA[resource];
+function viewSettings() {
+  const items = [
+    ["companies","Компанії","Показувати розділ «Компанії» в меню"],
+    ["dashboard","Панель","Показувати розділ «Панель» (Dashboard) в меню"],
+  ];
+  return `<div class="panel">
+    <h2>Налаштування</h2>
+    <div class="settings">
+      ${items.map(([k,t,h]) => `<div class="setting">
+        <div><div class="setting-t">${t}</div><div class="hint">${h}</div></div>
+        <label class="switch"><input type="checkbox" data-setting="${k}" ${settings[k]?"checked":""}><span class="slider"></span></label>
+      </div>`).join("")}
+    </div>
+  </div>`;
+}
+
+function rowsFor(resource) {
+  let rows = state.data[resource === "won" ? "deals" : resource] || [];
+  if (resource === "deals") rows = rows.filter(d => d.stage !== "won");
+  if (resource === "won") rows = rows.filter(d => d.stage === "won");
   const q = state.q.toLowerCase();
-  const rows = state.data[resource].filter(r => {
-    if (!q) return true;
-    return Object.values(r).some(v => String(v ?? "").toLowerCase().includes(q));
-  });
+  if (q) rows = rows.filter(r => Object.values(r).some(v => String(v ?? "").toLowerCase().includes(q)));
+  return rows;
+}
+
+const TAB_TITLES = { deals:"Замовлення", won:"Виконані", contacts:"Контакти", companies:"Компанії", activities:"Завдання" };
+
+function viewTable(tab) {
+  const resource = tab === "won" ? "deals" : tab;
+  const cfg = SCHEMA[resource];
+  const rows = rowsFor(tab);
   const head = cfg.cols.map(c => `<th>${c.l}</th>`).join("") + "<th></th>";
   const body = rows.map(r => {
     const tds = cfg.cols.map(c => `<td>${cell(resource, c, r)}</td>`).join("");
-    const view = resource === "deals" ? `<button class="btn sm" data-view="${r.id}">View</button>` : "";
+    const view = resource === "deals" ? `<button class="btn sm" data-view="${r.id}">Відкрити</button>` : "";
     return `<tr>${tds}<td class="actions">${view}
-      <button class="btn sm" data-edit="${resource}:${r.id}">Edit</button>
-      <button class="btn sm danger" data-del="${resource}:${r.id}">Delete</button></td></tr>`;
+      <button class="btn sm" data-edit="${resource}:${r.id}">Редагувати</button>
+      <button class="btn sm danger" data-del="${resource}:${r.id}">Видалити</button></td></tr>`;
   }).join("");
+  const empty = tab === "won"
+    ? "Немає виконаних замовлень."
+    : `Немає записів${state.q?" за вашим пошуком":""}. Натисніть «+ Новий», щоб додати.`;
   return `<div class="panel">
-    <h2>${resource[0].toUpperCase()+resource.slice(1)} · ${rows.length}</h2>
+    <h2>${TAB_TITLES[tab] || tab} · ${rows.length}</h2>
     ${rows.length ? `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
-      : `<div class="empty">No records${q?" match your search":""}. Use “+ New” to add one.</div>`}
+      : `<div class="empty">${empty}</div>`}
   </div>`;
 }
 
 function cell(resource, c, r) {
   const v = r[c.k];
+  if (c.fmt === "fullname") return esc([r.first_name, r.last_name].filter(Boolean).join(" ")) || '<span class="muted">—</span>';
   if (c.fmt === "company") return esc(companyName(v)) || '<span class="muted">—</span>';
   if (c.fmt === "contact") return esc(contactName(v)) || '<span class="muted">—</span>';
   if (c.fmt === "money") return money(v);
-  if (c.fmt === "status") return `<span class="pill ${esc(v)}">${esc(v)}</span>`;
+  if (c.fmt === "date") return esc(fmtDate(v)) || '<span class="muted">—</span>';
+  if (c.fmt === "type") return esc(typeLabel(v)) || '<span class="muted">—</span>';
+  if (c.fmt === "status") return `<span class="pill ${esc(v)}">${esc(statusLabel(v))}</span>`;
   if (c.fmt === "stage") {
     if (resource === "deals") {
-      return `<select data-stage="${r.id}" style="max-width:150px">${STAGES.map(s =>
-        `<option ${s===v?"selected":""}>${s}</option>`).join("")}</select>`;
+      return `<select data-stage="${r.id}" style="max-width:170px">${STAGES.map(s =>
+        `<option value="${s}" ${s===v?"selected":""}>${esc(stageLabel(s))}</option>`).join("")}</select>`;
     }
-    return `<span class="pill">${esc(v)}</span>`;
+    return `<span class="pill ${esc(v)}">${esc(stageLabel(v))}</span>`;
   }
   if (c.fmt === "done") return `<input type="checkbox" data-done="${r.id}" ${v?"checked":""}>`;
   return esc(v) || '<span class="muted">—</span>';
@@ -270,6 +346,11 @@ function cell(resource, c, r) {
 
 function bindView() {
   document.querySelectorAll("#nav button").forEach(b => b.onclick = () => { state.tab = b.dataset.tab; render(); });
+  document.querySelectorAll("[data-setting]").forEach(cb => cb.onchange = () => {
+    settings[cb.dataset.setting] = cb.checked;
+    saveSettings();
+    render();
+  });
   document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => openDealCard(Number(b.dataset.view)));
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => {
     const [res, id] = b.dataset.edit.split(":");
@@ -277,7 +358,7 @@ function bindView() {
   });
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const [res, id] = b.dataset.del.split(":");
-    if (!confirm("Delete this record?")) return;
+    if (!confirm("Видалити цей запис?")) return;
     await api(`/${res}/${id}`, {method:"DELETE"});
     load();
   });
@@ -299,27 +380,31 @@ function openDealCard(id) {
   const items = (state.data.deal_items || []).filter(item => item.deal_id === id);
   const contact = state.data.contacts.find(c => c.id === deal.contact_id);
   const totalMinor = items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unit_price_minor) || 0), 0);
-  $("#formTitle").textContent = "Deal: " + deal.title;
+  $("#formTitle").textContent = "Замовлення: " + deal.title;
   $("#formErr").textContent = "";
   $("#fields").innerHTML = `
     <div class="row">
-      <div class="field"><label>Contact</label><div>${esc(contact ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") : "—")}</div></div>
-      <div class="field"><label>Stage</label><div><span class="pill">${esc(deal.stage)}</span></div></div>
+      <div class="field"><label>Клієнт</label><div>${esc(contact ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") : "—")}</div></div>
+      <div class="field"><label>Статус</label><div><span class="pill ${esc(deal.stage)}">${esc(stageLabel(deal.stage))}</span></div></div>
     </div>
     <div class="row">
       <div class="field"><label>Email</label><div>${esc(contact?.email || "—")}</div></div>
-      <div class="field"><label>Phone</label><div>${esc(contact?.phone || "—")}</div></div>
+      <div class="field"><label>Телефон</label><div>${esc(contact?.phone || "—")}</div></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Сума</label><div>${money(deal.amount)}</div></div>
+      <div class="field"><label>Створено</label><div>${esc(fmtDate(deal.created_at) || "—")}</div></div>
     </div>
     <div class="deal-card-items">
-      <h4>Items</h4>
-      ${items.length ? `<table class="items-table"><thead><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>
+      <h4>Позиції</h4>
+      ${items.length ? `<table class="items-table"><thead><tr><th>Товар</th><th>К-ть</th><th>Ціна</th><th>Сума</th></tr></thead><tbody>
         ${items.map(item => {
           const quantity = Number(item.quantity) || 0;
           const price = Number(item.unit_price_minor) || 0;
           return `<tr><td>${esc(item.name || item.slug || "—")}</td><td>${quantity}</td>
-            <td>${esc((price / 100).toLocaleString())} UAH</td><td>${esc((quantity * price / 100).toLocaleString())} UAH</td></tr>`;
-        }).join("")}</tbody></table><div class="items-total">Total: ${(totalMinor / 100).toLocaleString()} UAH</div>`
-        : `<div class="empty">No items.</div>`}
+            <td>${esc((price / 100).toLocaleString("uk-UA"))} грн</td><td>${esc((quantity * price / 100).toLocaleString("uk-UA"))} грн</td></tr>`;
+        }).join("")}</tbody></table><div class="items-total">Разом: ${(totalMinor / 100).toLocaleString("uk-UA")} грн</div>`
+        : `<div class="empty">Немає позицій.</div>`}
     </div>`;
   $("#saveBtn").style.display = "none";
   $("#modal").classList.remove("hidden");
@@ -329,18 +414,24 @@ function openForm(resource, record) {
   const cfg = SCHEMA[resource];
   editing = { resource, id: record ? record.id : null };
   $("#saveBtn").style.display = "";
-  $("#formTitle").textContent = (record ? "Edit " : "New ") + cfg.singular;
+  $("#formTitle").textContent = (record ? "Редагувати: " : "Новий: ") + cfg.singular;
   $("#formErr").textContent = "";
   $("#fields").innerHTML = cfg.fields.map(f => {
-    const val = record ? record[f.k] ?? "" : (f.k === "stage" ? "new" : f.k === "type" ? "task" : f.k === "status" ? "lead" : f.k === "currency" ? "USD" : "");
+    let val;
+    if (f.k === "full_name") {
+      val = record ? [record.first_name, record.last_name].filter(Boolean).join(" ") : "";
+    } else {
+      val = record ? (record[f.k] ?? "") : (f.k === "stage" ? "new" : f.k === "type" ? "task" : f.k === "status" ? "lead" : f.k === "currency" ? "UAH" : "");
+    }
     let input;
     if (f.type === "textarea") {
       input = `<textarea name="${f.k}" rows="3">${esc(val)}</textarea>`;
     } else if (f.type === "select" && f.opts) {
-      input = `<select name="${f.k}">${f.opts.map(o => `<option ${o===val?"selected":""}>${o}</option>`).join("")}</select>`;
+      const labels = f.labels || {};
+      input = `<select name="${f.k}">${f.opts.map(o => `<option value="${o}" ${o===val?"selected":""}>${esc(labels[o] || o)}</option>`).join("")}</select>`;
     } else if (f.type === "select" && f.src) {
       const opts = state.data[f.src].map(o => {
-        const label = f.labelKey === "name" && f.src === "contacts" ? [o.first_name, o.last_name].filter(Boolean).join(" ") : o[f.labelKey];
+        const label = f.src === "contacts" ? [o.first_name, o.last_name].filter(Boolean).join(" ") : o[f.labelKey];
         return `<option value="${o.id}" ${o.id===val?"selected":""}>${esc(label)}</option>`;
       }).join("");
       input = `<select name="${f.k}"><option value="">—</option>${opts}</select>`;
@@ -361,6 +452,12 @@ $("#form").onsubmit = async (e) => {
   const fd = new FormData(e.target);
   const body = {};
   for (const [k, v] of fd.entries()) body[k] = v;
+  if (editing.resource === "contacts" && body.full_name !== undefined) {
+    const parts = String(body.full_name).trim().split(/\s+/);
+    body.first_name = parts.shift() || "";
+    body.last_name = parts.join(" ");
+    delete body.full_name;
+  }
   try {
     if (editing.id) await api(`/${editing.resource}/${editing.id}`, {method:"PUT", body: JSON.stringify(body)});
     else await api(`/${editing.resource}`, {method:"POST", body: JSON.stringify(body)});
@@ -373,13 +470,13 @@ $("#form").onsubmit = async (e) => {
 
 $("#cancelBtn").onclick = closeForm;
 $("#modal").onclick = (e) => { if (e.target.id === "modal") closeForm(); };
-$("#q").oninput = (e) => { state.q = e.target.value; if (state.tab !== "dashboard") render(); };
+$("#q").oninput = (e) => { state.q = e.target.value; if (state.tab !== "dashboard" && state.tab !== "settings") render(); };
 $("#newBtn").onclick = () => {
-  const res = state.tab === "dashboard" ? "contacts" : state.tab;
+  const res = (state.tab === "dashboard" || state.tab === "settings" || state.tab === "won") ? (state.tab === "dashboard" ? "contacts" : "deals") : state.tab;
   openForm(res, null);
 };
 
-load().catch(err => { $("#view").innerHTML = `<div class="panel"><div class="empty">Could not load data: ${esc(err.message)}</div></div>`; });
+load().catch(err => { $("#view").innerHTML = `<div class="panel"><div class="empty">Не вдалося завантажити дані: ${esc(err.message)}</div></div>`; });
 </script>
 </body>
 </html>
