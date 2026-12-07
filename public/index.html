@@ -33,7 +33,7 @@
   nav button{background:none;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--muted);font-weight:500;white-space:nowrap}
   nav button:hover{background:#f3f4f6;color:var(--ink)}
   nav button.on{background:#fff3e6;color:#b45309}
-  main{max-width:1240px;margin:0 auto;padding:11px 0px 0px}
+  main{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
   .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:22px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
   .card .k{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
@@ -49,6 +49,7 @@
   tbody tr:hover{background:#fcfcfd}
   tr.row-deal{cursor:pointer}
   td.actions{text-align:right;white-space:nowrap}
+  td.actions .btn{margin-left:6px}
   .muted{color:var(--muted)}
   .empty{padding:34px 16px;text-align:center;color:var(--muted)}
   .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eef2ff;color:#3730a3}
@@ -77,22 +78,33 @@
   .setting:last-child{border-bottom:0}
   .setting-t{font-weight:600}
   .setting .hint{font-size:13px;color:var(--muted)}
+  .row-actions{display:flex;gap:8px;flex:none;align-items:center}
+  .stage-edit{flex:1;min-width:0}
+  .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin-top:8px;cursor:pointer}
+  .chk input{width:auto;margin:0}
+  .tel{color:#b45309;text-decoration:none;font-weight:600;white-space:nowrap}
+  .tel:hover{text-decoration:underline}
   .switch{position:relative;display:inline-block;width:46px;height:26px;flex:none}
   .switch input{opacity:0;width:0;height:0}
   .slider{position:absolute;inset:0;background:#d1d5db;border-radius:999px;cursor:pointer;transition:background .15s}
   .slider:before{content:"";position:absolute;height:20px;width:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:transform .15s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
   .switch input:checked + .slider{background:var(--accent)}
   .switch input:checked + .slider:before{transform:translateX(20px)}
-  @media(max-width:640px){.row{grid-template-columns:1fr}.search{max-width:none}.bar{flex-wrap:wrap}main{padding:16px 12px 60px}}
+  @media(max-width:640px){
+    .row{grid-template-columns:1fr}.search{max-width:none}.bar{flex-wrap:wrap}
+    main{padding:16px 12px 60px}
+    .setting{flex-wrap:wrap}
+    .row-actions{width:100%;justify-content:flex-end}
+  }
 </style>
 </head>
 <body>
 <header>
   <div class="bar">
-    <div class="logo"><span class="dot"></span>FreeCRM</div>
+    <div class="logo"><span class="dot"></span>CRM</div>
     <div class="grow"></div>
-    <button class="btn primary" id="newBtn">+ Новий</button>
     <input class="search" type="search" id="q" placeholder="Пошук…" />
+    <button class="btn primary" id="newBtn">+ Новий</button>
   </div>
   <nav id="nav"></nav>
 </header>
@@ -112,17 +124,25 @@
 </div>
 
 <script>
-const STAGES = ["new","contacted","qualified","proposal","won","lost"];
-const STAGE_LABELS = {new:"Новий",contacted:"Обговорення",qualified:"Пакування",proposal:"Відправленні",won:"Виконані",lost:"Відмовлено"};
-const STAGE_ORDER = {new:0,contacted:1,qualified:2,proposal:3,won:4,lost:5};
+/* ---------- Статуси замовлень (редагуються в Налаштуваннях) ---------- */
+const DEFAULT_STAGES = [
+  { key:"new",       label:"Новий",        menu:false, closed:false },
+  { key:"contacted", label:"Обговорення",  menu:false, closed:false },
+  { key:"qualified", label:"Пакування",    menu:false, closed:false },
+  { key:"proposal",  label:"Відправленні", menu:true,  closed:false },
+  { key:"won",       label:"Виконані",     menu:true,  closed:true  },
+  { key:"lost",      label:"Відмовлено",   menu:true,  closed:true  },
+];
+
 const CONTACT_STATUS = ["lead","prospect","customer","churned"];
 const CONTACT_STATUS_LABELS = {lead:"Лід",prospect:"Потенційний",customer:"Клієнт",churned:"Втрачений"};
 const ACTIVITY_TYPES = ["task","call","email","meeting"];
 const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",email:"Лист",meeting:"Зустріч"};
 
-let settings = { companies:false, dashboard:false };
+let settings = { companies:false, dashboard:false, delete_buttons:false };
+let stages = DEFAULT_STAGES.map(s => ({...s}));
 
-const state = { tab:"deals", q:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[]}, stats:{} };
+const state = { tab:"deals", q:"", editingStage:null, data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[]}, stats:{} };
 
 const SCHEMA = {
   companies: {
@@ -148,7 +168,7 @@ const SCHEMA = {
     ],
     cols:[
       {k:"first_name",l:"Ім'я",fmt:"fullname"},
-      {k:"email",l:"Email"},{k:"phone",l:"Телефон"},
+      {k:"email",l:"Email"},{k:"phone",l:"Телефон",fmt:"phone"},
       {k:"company_id",l:"Компанія",fmt:"company"},
       {k:"status",l:"Статус",fmt:"status"},
     ],
@@ -158,7 +178,7 @@ const SCHEMA = {
     fields:[
       {k:"title", l:"Назва замовлення", req:true},
       {k:"amount", l:"Сума", type:"number"},
-      {k:"stage", l:"Статус", type:"select", opts:STAGES, labels:STAGE_LABELS},
+      {k:"stage", l:"Статус", type:"select", opts:"__stages__"},
       {k:"contact_id", l:"Клієнт", type:"select", src:"contacts", labelKey:"name"},
       {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
       {k:"notes", l:"Нотатки", type:"textarea"},
@@ -181,25 +201,19 @@ const SCHEMA = {
   },
 };
 
-const TABS = [
-  ["deals","Замовлення"],
-  ["won","Виконані"],
-  ["contacts","Контакти"],
-  ["companies","Компанії"],
-  ["activities","Завдання"],
-  ["dashboard","Панель"],
-  ["settings","Налаштування"],
-];
-const TOGGLEABLE = { companies:"companies", dashboard:"dashboard" };
-
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num = (n) => Number(n||0).toLocaleString("uk-UA",{maximumFractionDigits:2});
 const companyName = (id) => (state.data.companies.find(c => c.id === id) || {}).name || "";
 const contactName = (id) => { const c = state.data.contacts.find(x => x.id === id); return c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : ""; };
-const stageLabel = (v) => STAGE_LABELS[v] || v || "";
 const typeLabel = (v) => ACTIVITY_TYPE_LABELS[v] || v || "";
 const statusLabel = (v) => CONTACT_STATUS_LABELS[v] || v || "";
+
+const stageLabel = (v) => (stages.find(s => s.key === v) || {}).label || v || "";
+const stageIndex = (v) => { const i = stages.findIndex(s => s.key === v); return i < 0 ? 999 : i; };
+const menuStageKeys = () => stages.filter(s => s.menu).map(s => s.key);
+const closedStageKeys = () => stages.filter(s => s.closed).map(s => s.key);
+const telHref = (v) => String(v || "").replace(/[^\d+]/g, "");
 
 function fmtDateTime(v) {
   if (!v) return "";
@@ -216,15 +230,43 @@ function fmtDate(v) {
   return s ? s.split(" ")[0] : "";
 }
 
-function applySettings(raw) {
-  settings = {
-    companies: raw.companies === "1" || raw.companies === 1 || raw.companies === true,
-    dashboard: raw.dashboard === "1" || raw.dashboard === 1 || raw.dashboard === true,
-  };
+const truthy = (v) => v === "1" || v === 1 || v === true || v === "true";
+
+function parseStages(raw) {
+  const fallback = () => DEFAULT_STAGES.map(s => ({...s}));
+  if (raw === undefined || raw === null || raw === "") return fallback();
+  try {
+    const arr = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!Array.isArray(arr) || !arr.length) return fallback();
+    const out = arr.filter(s => s && s.key).map(s => ({
+      key: String(s.key),
+      label: String(s.label || s.key),
+      menu: !!s.menu,
+      closed: !!s.closed,
+    }));
+    return out.length ? out : fallback();
+  } catch (e) { return fallback(); }
 }
 
-function visibleTabs(){
-  return TABS.filter(([k]) => (k in TOGGLEABLE) ? !!settings[k] : true);
+function applySettings(raw) {
+  settings = {
+    companies: truthy(raw.companies),
+    dashboard: truthy(raw.dashboard),
+    // За замовчуванням кнопка «Видалити» вимкнена
+    delete_buttons: raw.delete_buttons === undefined ? false : truthy(raw.delete_buttons),
+  };
+  stages = parseStages(raw.stages);
+}
+
+function visibleTabs() {
+  const t = [["deals","Замовлення"]];
+  for (const s of stages) if (s.menu) t.push(["stage:" + s.key, s.label]);
+  t.push(["contacts","Контакти"]);
+  if (settings.companies) t.push(["companies","Компанії"]);
+  t.push(["activities","Завдання"]);
+  if (settings.dashboard) t.push(["dashboard","Панель"]);
+  t.push(["settings","Налаштування"]);
+  return t;
 }
 
 async function api(path, opts) {
@@ -246,25 +288,27 @@ function render() {
   const tabs = visibleTabs();
   if (!tabs.some(([k]) => k === state.tab)) state.tab = "deals";
   $("#nav").innerHTML = tabs.map(([k,l]) =>
-    '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + l + '</button>').join("");
+    '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) + '</button>').join("");
   $("#newBtn").style.display = state.tab === "settings" ? "none" : "";
   const v = $("#view");
   if (state.tab === "dashboard") v.innerHTML = viewDashboard();
   else if (state.tab === "settings") v.innerHTML = viewSettings();
-  else if (state.tab === "deals" || state.tab === "won") v.innerHTML = viewDeals(state.tab);
+  else if (state.tab === "deals" || state.tab.indexOf("stage:") === 0) v.innerHTML = viewDeals(state.tab);
   else v.innerHTML = viewTable(state.tab);
   bindView();
 }
 
 function viewDashboard() {
   const s = state.stats;
-  const openDeals = state.data.deals.filter(d => !["won","lost"].includes(d.stage));
+  const closed = closedStageKeys();
+  const openDeals = state.data.deals.filter(d => !closed.includes(d.stage));
+  const pipeline = openDeals.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
   const tasks = state.data.activities.filter(a => !a.done).slice(0,6);
   return '<div class="cards">' +
     '<div class="card"><div class="k">Контакти</div><div class="v">' + (s.contacts||0) + '</div></div>' +
     '<div class="card"><div class="k">Компанії</div><div class="v">' + (s.companies||0) + '</div></div>' +
-    '<div class="card"><div class="k">Відкриті замовлення</div><div class="v">' + (s.open_deals||0) + '</div></div>' +
-    '<div class="card"><div class="k">Воронка</div><div class="v">' + num(s.pipeline) + '</div></div>' +
+    '<div class="card"><div class="k">Відкриті замовлення</div><div class="v">' + openDeals.length + '</div></div>' +
+    '<div class="card"><div class="k">Воронка</div><div class="v">' + num(pipeline) + '</div></div>' +
     '<div class="card"><div class="k">Виконано</div><div class="v">' + num(s.won) + '</div></div>' +
     '<div class="card"><div class="k">Відкриті завдання</div><div class="v">' + (s.open_tasks||0) + '</div></div>' +
   '</div>' +
@@ -288,26 +332,65 @@ function viewDashboard() {
   '</div>';
 }
 
+function stageRow(s) {
+  return '<div class="setting">' +
+    '<div><div class="setting-t">' + esc(s.label) + '</div>' +
+      '<div class="hint">' + (s.menu ? 'Окремий пункт меню' : 'У списку «Замовлення»') +
+      (s.closed ? ' · завершальний' : '') + '</div></div>' +
+    '<div class="row-actions">' +
+      '<button class="btn sm" data-stage-edit="' + esc(s.key) + '">Редагувати</button>' +
+      (stages.length > 1 ? '<button class="btn sm danger" data-stage-del="' + esc(s.key) + '">Видалити</button>' : '') +
+    '</div>' +
+  '</div>';
+}
+
+function stageEditRow(s) {
+  return '<div class="setting" data-stage-edit-row="' + esc(s.key) + '">' +
+    '<div class="stage-edit">' +
+      '<input type="text" data-stage-label value="' + esc(s.label) + '" placeholder="Назва статусу" />' +
+      '<label class="chk"><input type="checkbox" data-stage-menu ' + (s.menu ? "checked" : "") + '> Окремий пункт меню</label>' +
+      '<label class="chk"><input type="checkbox" data-stage-closed ' + (s.closed ? "checked" : "") + '> Завершальний статус (не входить у воронку)</label>' +
+    '</div>' +
+    '<div class="row-actions">' +
+      '<button class="btn sm primary" data-stage-save="' + esc(s.key) + '">Зберегти</button>' +
+      '<button class="btn sm" data-stage-cancel="1">Скасувати</button>' +
+    '</div>' +
+  '</div>';
+}
+
 function viewSettings() {
   const items = [
     ["companies","Компанії","Показувати розділ «Компанії» та колонку «Компанія» в замовленнях"],
     ["dashboard","Панель","Показувати розділ «Панель» (Dashboard) в меню"],
+    ["delete_buttons","Кнопка «Видалити»","Показувати кнопку видалення записів у таблицях"],
   ];
-  return '<div class="panel">' +
-    '<h2>Налаштування</h2>' +
+  const rows = stages.map(s => state.editingStage === s.key ? stageEditRow(s) : stageRow(s)).join("") +
+    (state.editingStage === "__new__" ? stageEditRow({key:"", label:"", menu:false, closed:false}) : "");
+
+  return '<div class="panel" style="margin-bottom:18px">' +
+    '<h2>Загальні</h2>' +
     '<div class="settings">' +
       items.map(([k,t,h]) => '<div class="setting">' +
         '<div><div class="setting-t">' + t + '</div><div class="hint">' + h + '</div></div>' +
         '<label class="switch"><input type="checkbox" data-setting="' + k + '" ' + (settings[k]?"checked":"") + '><span class="slider"></span></label>' +
       '</div>').join("") +
     '</div>' +
+  '</div>' +
+  '<div class="panel">' +
+    '<h2>Статуси замовлень</h2>' +
+    '<div class="settings">' +
+      rows +
+      (state.editingStage ? "" : '<div class="setting"><div class="hint">Додавайте, редагуйте та видаляйте статуси. «Окремий пункт меню» виносить статус в окрему вкладку.</div>' +
+        '<div class="row-actions"><button class="btn sm primary" data-stage-add="1">+ Додати статус</button></div></div>') +
+    '</div>' +
   '</div>';
 }
 
 function viewDeals(tab) {
   const showCompany = !!settings.companies;
-  let deals = state.data.deals.filter(d => tab === "won" ? d.stage === "won" : d.stage !== "won");
-  deals.sort((a,b) => (STAGE_ORDER[a.stage] ?? 99) - (STAGE_ORDER[b.stage] ?? 99) || b.id - a.id);
+  const menuKeys = menuStageKeys();
+  let deals = state.data.deals.filter(d => tab === "deals" ? !menuKeys.includes(d.stage) : d.stage === tab.slice(6));
+  deals.sort((a,b) => stageIndex(a.stage) - stageIndex(b.stage) || b.id - a.id);
   const q = state.q.toLowerCase();
   if (q) deals = deals.filter(d =>
     Object.values(d).some(v => String(v ?? "").toLowerCase().includes(q)) ||
@@ -325,7 +408,7 @@ function viewDeals(tab) {
       const sum = it ? (Number(it.quantity) || 0) * (Number(it.unit_price_minor) || 0) / 100 : (Number(d.amount) || 0);
       const actions = idx === 0
         ? '<button class="btn sm" data-edit="deals:' + d.id + '">Редагувати</button>' +
-          '<button class="btn sm danger" data-del="deals:' + d.id + '">Видалити</button>'
+          (settings.delete_buttons ? '<button class="btn sm danger" data-del="deals:' + d.id + '">Видалити</button>' : '')
         : '';
       rows.push('<tr class="row-deal" data-open="' + d.id + '">' +
         '<td>' + esc(product) + '</td>' +
@@ -333,7 +416,7 @@ function viewDeals(tab) {
         (showCompany ? '<td>' + (esc(companyName(d.company_id)) || '<span class="muted">—</span>') + '</td>' : '') +
         '<td>' + num(sum) + '</td>' +
         '<td><select data-stage="' + d.id + '" style="max-width:170px">' +
-          STAGES.map(s => '<option value="' + s + '" ' + (s===d.stage?"selected":"") + '>' + esc(stageLabel(s)) + '</option>').join("") +
+          stages.map(s => '<option value="' + esc(s.key) + '" ' + (s.key===d.stage?"selected":"") + '>' + esc(s.label) + '</option>').join("") +
         '</select></td>' +
         '<td>' + (esc(fmtDateTime(d.created_at)) || '<span class="muted">—</span>') + '</td>' +
         '<td class="actions">' + actions + '</td>' +
@@ -341,9 +424,9 @@ function viewDeals(tab) {
     });
   }
 
-  const empty = tab === "won"
-    ? "Немає виконаних замовлень."
-    : "Немає записів" + (state.q ? " за вашим пошуком" : "") + ". Натисніть «+ Новий», щоб додати.";
+  const empty = tab === "deals"
+    ? "Немає записів" + (state.q ? " за вашим пошуком" : "") + ". Натисніть «+ Новий», щоб додати."
+    : "Немає замовлень зі статусом «" + esc(stageLabel(tab.slice(6))) + "».";
 
   return '<div class="panel"><div class="table-wrap">' +
     (rows.length ? '<table><thead><tr>' + head + '</tr></thead><tbody>' + rows.join("") + '</tbody></table>'
@@ -361,7 +444,8 @@ function viewTable(tab) {
     const tds = cfg.cols.map(c => '<td>' + cell(tab, c, r) + '</td>').join("");
     return '<tr>' + tds + '<td class="actions">' +
       '<button class="btn sm" data-edit="' + tab + ':' + r.id + '">Редагувати</button>' +
-      '<button class="btn sm danger" data-del="' + tab + ':' + r.id + '">Видалити</button></td></tr>';
+      (settings.delete_buttons ? '<button class="btn sm danger" data-del="' + tab + ':' + r.id + '">Видалити</button>' : '') +
+      '</td></tr>';
   }).join("");
   const empty = "Немає записів" + (state.q ? " за вашим пошуком" : "") + ". Натисніть «+ Новий», щоб додати.";
   return '<div class="panel"><div class="table-wrap">' +
@@ -378,18 +462,69 @@ function cell(resource, c, r) {
   if (c.fmt === "date") return esc(fmtDate(v)) || '<span class="muted">—</span>';
   if (c.fmt === "type") return esc(typeLabel(v)) || '<span class="muted">—</span>';
   if (c.fmt === "status") return '<span class="pill ' + esc(v) + '">' + esc(statusLabel(v)) + '</span>';
+  if (c.fmt === "phone") {
+    const p = String(v ?? "").trim();
+    if (!p) return '<span class="muted">—</span>';
+    return '<a class="tel" href="tel:' + esc(telHref(p)) + '">' + esc(p) + '</a>';
+  }
   if (c.fmt === "done") return '<input type="checkbox" data-done="' + r.id + '" ' + (v?"checked":"") + '>';
   return esc(v) || '<span class="muted">—</span>';
 }
 
+async function saveStages(next) {
+  stages = next;
+  await api("/settings", {method:"PUT", body: JSON.stringify({stages: JSON.stringify(next)})});
+  state.editingStage = null;
+  await load();
+}
+
 function bindView() {
   document.querySelectorAll("#nav button").forEach(b => b.onclick = () => { state.tab = b.dataset.tab; render(); });
+
   document.querySelectorAll("[data-setting]").forEach(cb => cb.onchange = async () => {
     const k = cb.dataset.setting;
     settings[k] = cb.checked;
     render();
     try { await api("/settings", {method:"PUT", body: JSON.stringify({[k]: cb.checked ? "1" : "0"})}); } catch (e) {}
   });
+
+  /* --- Статуси: додати / редагувати / видалити --- */
+  document.querySelectorAll("[data-stage-add]").forEach(b => b.onclick = () => { state.editingStage = "__new__"; render(); });
+  document.querySelectorAll("[data-stage-edit]").forEach(b => b.onclick = () => { state.editingStage = b.dataset.stageEdit; render(); });
+  document.querySelectorAll("[data-stage-cancel]").forEach(b => b.onclick = () => { state.editingStage = null; render(); });
+  document.querySelectorAll("[data-stage-save]").forEach(b => b.onclick = async () => {
+    const row = document.querySelector("[data-stage-edit-row]");
+    if (!row) return;
+    const label = row.querySelector("[data-stage-label]").value.trim();
+    const menu = row.querySelector("[data-stage-menu]").checked;
+    const closed = row.querySelector("[data-stage-closed]").checked;
+    if (!label) { alert("Введіть назву статусу"); return; }
+    const key = b.dataset.stageSave;
+    let next;
+    if (key) {
+      next = stages.map(s => s.key === key ? {...s, label, menu, closed} : s);
+    } else {
+      next = stages.concat([{key: "s" + Date.now().toString(36), label, menu, closed}]);
+    }
+    try { await saveStages(next); } catch (e) { alert("Не вдалося зберегти: " + e.message); }
+  });
+  document.querySelectorAll("[data-stage-del]").forEach(b => b.onclick = async () => {
+    const key = b.dataset.stageDel;
+    if (stages.length <= 1) return;
+    const target = stages.find(s => s.key === key);
+    const fallback = stages.find(s => s.key !== key);
+    const affected = state.data.deals.filter(d => d.stage === key);
+    const msg = "Видалити статус «" + (target ? target.label : key) + "»?" +
+      (affected.length ? "\n" + affected.length + " замовлень буде переведено в «" + fallback.label + "»." : "");
+    if (!confirm(msg)) return;
+    try {
+      for (const d of affected) {
+        await api("/deals/" + d.id, {method:"PUT", body: JSON.stringify({stage: fallback.key})});
+      }
+      await saveStages(stages.filter(s => s.key !== key));
+    } catch (e) { alert("Не вдалося видалити: " + e.message); }
+  });
+
   document.querySelectorAll("tr[data-open]").forEach(tr => tr.onclick = () => openDealCard(Number(tr.dataset.open)));
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = (e) => {
     e.stopPropagation();
@@ -434,7 +569,9 @@ function openDealCard(id) {
     '</div>' +
     '<div class="row">' +
       '<div class="field"><label>Email</label><div>' + esc(contact?.email || "—") + '</div></div>' +
-      '<div class="field"><label>Телефон</label><div>' + esc(contact?.phone || "—") + '</div></div>' +
+      '<div class="field"><label>Телефон</label><div>' +
+        (contact?.phone ? '<a class="tel" href="tel:' + esc(telHref(contact.phone)) + '">' + esc(contact.phone) + '</a>' : "—") +
+      '</div></div>' +
     '</div>' +
     '<div class="row">' +
       '<div class="field"><label>Сума</label><div>' + num(deal.amount) + '</div></div>' +
@@ -455,7 +592,7 @@ function openDealCard(id) {
   $("#modal").classList.remove("hidden");
 }
 
-function openForm(resource, record) {
+function openForm(resource, record, defaults) {
   const cfg = SCHEMA[resource];
   editing = { resource, id: record ? record.id : null };
   $("#saveBtn").style.display = "";
@@ -465,12 +602,19 @@ function openForm(resource, record) {
     let val;
     if (f.k === "full_name") {
       val = record ? [record.first_name, record.last_name].filter(Boolean).join(" ") : "";
+    } else if (record) {
+      val = record[f.k] ?? "";
+    } else if (defaults && defaults[f.k] !== undefined) {
+      val = defaults[f.k];
     } else {
-      val = record ? (record[f.k] ?? "") : (f.k === "stage" ? "new" : f.k === "type" ? "task" : f.k === "status" ? "lead" : "");
+      val = f.k === "stage" ? (stages[0] ? stages[0].key : "new") : f.k === "type" ? "task" : f.k === "status" ? "lead" : "";
     }
     let input;
     if (f.type === "textarea") {
       input = '<textarea name="' + f.k + '" rows="3">' + esc(val) + '</textarea>';
+    } else if (f.type === "select" && f.opts === "__stages__") {
+      input = '<select name="' + f.k + '">' + stages.map(s =>
+        '<option value="' + esc(s.key) + '" ' + (s.key===val?"selected":"") + '>' + esc(s.label) + '</option>').join("") + '</select>';
     } else if (f.type === "select" && f.opts) {
       const labels = f.labels || {};
       input = '<select name="' + f.k + '">' + f.opts.map(o => '<option value="' + o + '" ' + (o===val?"selected":"") + '>' + esc(labels[o] || o) + '</option>').join("") + '</select>';
@@ -518,8 +662,11 @@ $("#closeX").onclick = closeForm;
 $("#modal").onclick = (e) => { if (e.target.id === "modal") closeForm(); };
 $("#q").oninput = (e) => { state.q = e.target.value; if (state.tab !== "dashboard" && state.tab !== "settings") render(); };
 $("#newBtn").onclick = () => {
-  const res = (state.tab === "dashboard" || state.tab === "settings" || state.tab === "won") ? (state.tab === "dashboard" ? "contacts" : "deals") : state.tab;
-  openForm(res, null);
+  if (state.tab === "settings") return;
+  if (state.tab === "deals") return openForm("deals", null);
+  if (state.tab.indexOf("stage:") === 0) return openForm("deals", null, {stage: state.tab.slice(6)});
+  if (state.tab === "dashboard") return openForm("contacts", null);
+  openForm(state.tab, null);
 };
 
 load().catch(err => { $("#view").innerHTML = '<div class="panel"><div class="empty">Не вдалося завантажити дані: ' + esc(err.message) + '</div></div>'; });
