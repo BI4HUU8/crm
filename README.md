@@ -1,63 +1,39 @@
-# Free CRM on Cloudflare Workers + D1
+# CRM — оновлення
 
-A self-hosted, zero-cost CRM: contacts, companies, deals pipeline and tasks.
-Runs entirely on Cloudflare's free plan — Workers (static + API) and D1 (SQLite).
+Файли:
 
-## What's inside
+- `index.html` — увесь інтерфейс (розмітка + скрипт)
+- `worker.js` — API + віддача `index.html` (імпорт `./index.html`)
+- `wrangler.jsonc` — конфіг воркера `crm` з біндом `DB` → `crm-db`
 
-```
-crm/
-├── schema.sql          # D1 tables + indexes
-├── wrangler.toml       # Worker config + D1 binding
-├── src/worker.js       # REST API (/api/*) + serves the UI
-└── public/index.html   # Single-page UI (vanilla JS, no build step)
-```
+## Що змінилося
 
-## Deploy (5 minutes)
+1. **Кнопка «Видалити»** — новий перемикач у *Налаштування → Загальні*. За замовчуванням **вимкнено**, тобто кнопки видалення в таблицях приховані. Увімкніть перемикач, коли треба видаляти записи.
+2. **«Відмовлено»** — окремий пункт меню. Замовлення з цим статусом більше не показуються у списку «Замовлення».
+3. **«Відправленні»** — окремий пункт меню. Так само зникають зі списку «Замовлення».
+4. **Налаштування → Статуси замовлень** — додавання, редагування, видалення статусів:
+   - назва статусу;
+   - «Окремий пункт меню» — виносить статус в окрему вкладку меню (як «Відправленні»/«Виконані»/«Відмовлено»);
+   - «Завершальний статус» — не входить у воронку на «Панелі».
+   - При видаленні статусу замовлення з ним автоматично переводяться в перший статус зі списку.
+   - Статуси зберігаються в таблиці `settings` (ключ `stages`, JSON) — міграція БД не потрібна.
+5. **Телефон** — у «Контакти» та в картці замовлення номер став посиланням `tel:` (клік = дзвінок на телефоні).
+
+## Деплой (самостійно)
 
 ```bash
 cd crm
-npm install -D wrangler
-
-# 1. Create the database
-npx wrangler d1 create crm-db
-#    → copy the database_id into wrangler.toml
-
-# 2. Create the tables
-npx wrangler d1 execute crm-db --remote --file=./schema.sql
-
-# 3. Ship it
 npx wrangler deploy
 ```
 
-`wrangler deploy` prints a URL like `https://crm.<your-subdomain>.workers.dev` — that's your CRM.
+`index.html` має лежати поруч із `worker.js` — саме на нього посилається імпорт.
 
-## Local development
+Якщо деплоїте через дашборд (Edit code), вставте вміст `index.html` у модуль з тим самим ім'ям, на яке вказує імпорт у `worker.js`.
 
-```bash
-npx wrangler d1 execute crm-db --local --file=./schema.sql
-npx wrangler dev
+## База
+
+Таблиця `settings` у `crm-db` вже існує. Якщо розгортаєте на новій базі:
+
+```sql
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 ```
-
-## API
-
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/api/bootstrap` | all records + dashboard stats |
-| GET | `/api/:resource` | list (`companies`, `contacts`, `deals`, `activities`) |
-| POST | `/api/:resource` | create |
-| PUT | `/api/:resource/:id` | update |
-| DELETE | `/api/:resource/:id` | delete |
-
-## Before you invite the team
-
-The app ships **without authentication** so it works instantly. Anyone with the URL
-can read and write data. To lock it down, put it behind **Cloudflare Access**
-(Zero Trust → Access → Applications → Self-hosted), which is free for up to 50 users,
-and add a policy allowing only your email domain. No code changes needed.
-
-## Extending
-
-- Custom fields → add a column in `schema.sql`, then add it to `RESOURCES` in `src/worker.js` and `SCHEMA` in `public/index.html`.
-- Import from another CRM → `npx wrangler d1 execute crm-db --remote --file=import.sql` with `INSERT` statements.
-- Backups → `npx wrangler d1 export crm-db --remote --output=backup.sql`

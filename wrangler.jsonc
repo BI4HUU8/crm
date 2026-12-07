@@ -1,0 +1,20 @@
+{
+  "name": "crm",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-08",
+  "workers_dev": true,
+  "preview_urls": true,
+
+  // index.html імпортується у worker.js як текстовий модуль
+  "rules": [{ "type": "Text", "globs": ["**/*.html"] }],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "crm-db",
+      "database_id": "f02c1666-e031-4c03-9601-939560f3cc84"
+    }
+  ],
+
+  "observability": { "enabled": true }
+}

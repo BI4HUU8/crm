@@ -1,4 +1,4 @@
-import HTML from "./3541597c515016acc19a37a1f99532f957d965a4-index.html";
+import HTML from "./index.html";
 
 const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
