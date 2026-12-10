@@ -120,6 +120,14 @@
   .np-help[open] summary:before{content:"− "}
   .np-help ol{margin:10px 0 0 18px;padding:0;font-size:14px;color:var(--muted);line-height:1.75}
   .np-help ol b{color:var(--ink)}
+  .np-suggest{margin-top:4px}
+  .np-suggest:empty{display:none}
+  .np-sug{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:4px;cursor:pointer;font-size:14px;background:#fff}
+  .np-sug:hover{background:#fff7ed;border-color:var(--accent)}
+  .np-tabs{display:flex;gap:6px;margin-bottom:14px}
+  .np-tabs button{flex:1;padding:9px 8px;border:1px solid var(--border);background:#fff;border-radius:9px;cursor:pointer;font-size:14px}
+  .np-tabs button.on{background:#fff3e6;border-color:var(--accent);color:#b45309;font-weight:600}
+  .np-sec{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af;font-weight:600;margin:14px 0 8px}
   @media(max-width:640px){
     .row{grid-template-columns:1fr}.search{max-width:none}.bar{flex-wrap:wrap;gap:10px}
     .logo{order:0}
@@ -174,6 +182,7 @@
       <button type="button" class="btn" id="npCancel">Закрити</button>
       <button type="button" class="btn" id="npTrackBtn">Отримати статус</button>
       <button type="button" class="btn primary" id="npSaveBtn">Зберегти</button>
+      <button type="button" class="btn primary" id="npCreateBtn" style="display:none">Створити ТТН</button>
     </footer>
   </div>
 </div>
@@ -194,7 +203,7 @@ const CONTACT_STATUS_LABELS = {lead:"Лід",prospect:"Потенційний",c
 const ACTIVITY_TYPES = ["task","call","email","meeting"];
 const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",email:"Лист",meeting:"Зустріч"};
 
-let settings = { companies:false, dashboard:false, delete_buttons:false, card_headers:false, np_token:"" };
+let settings = { companies:false, dashboard:false, delete_buttons:false, card_headers:false, np_token:"", np_sender:"{}" };
 let stages = DEFAULT_STAGES.map(s => ({...s}));
 
 const state = { tab:"deals", q:"", editingStage:null, data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[]}, stats:{} };
@@ -316,6 +325,7 @@ function applySettings(raw) {
     // За замовчуванням заголовки карточки приховані
     card_headers: raw.card_headers === undefined ? false : truthy(raw.card_headers),
     np_token: raw.np_token || "",
+    np_sender: raw.np_sender || "{}",
   };
   stages = parseStages(raw.stages);
 }
@@ -422,6 +432,147 @@ function stageEditRow(s) {
   '</div>';
 }
 
+function npSenderCfg() {
+  try { return JSON.parse(settings.np_sender || "{}") || {}; } catch (e) { return {}; }
+}
+
+function npCitySearch(inputEl, listEl, onPick) {
+  let timer = null;
+  inputEl.oninput = () => {
+    clearTimeout(timer);
+    const q = inputEl.value.trim();
+    if (q.length < 2) { listEl.innerHTML = ""; return; }
+    timer = setTimeout(async () => {
+      try {
+        const r = await api("/np/cities?q=" + encodeURIComponent(q));
+        if (r.error) { listEl.innerHTML = '<div class="np-sug muted">' + esc(r.error) + '</div>'; return; }
+        const list = r.cities || [];
+        listEl.innerHTML = list.length
+          ? list.map((c, i) => '<div class="np-sug" data-i="' + i + '">' + esc(c.name) +
+              (c.area ? ' <span class="muted">· ' + esc(c.area) + '</span>' : '') + '</div>').join("")
+          : '<div class="np-sug muted">Нічого не знайдено</div>';
+        listEl.querySelectorAll("[data-i]").forEach(el => el.onclick = () => {
+          const c = list[Number(el.dataset.i)];
+          inputEl.value = c.name;
+          listEl.innerHTML = "";
+          onPick(c);
+        });
+      } catch (e) { listEl.innerHTML = '<div class="np-sug muted">' + esc(e.message) + '</div>'; }
+    }, 350);
+  };
+}
+
+async function loadNpWarehouses(cityRef, selectEl, selectedRef) {
+  if (!selectEl) return;
+  selectEl.innerHTML = '<option value="">Завантаження…</option>';
+  try {
+    const r = await api("/np/warehouses?city=" + encodeURIComponent(cityRef));
+    const list = r.warehouses || [];
+    selectEl.innerHTML = '<option value="">— оберіть відділення —</option>' +
+      list.map(w => '<option value="' + esc(w.ref) + '" ' + (w.ref === selectedRef ? "selected" : "") + '>' + esc(w.name) + '</option>').join("");
+  } catch (e) {
+    selectEl.innerHTML = '<option value="">Помилка: ' + esc(e.message) + '</option>';
+  }
+}
+
+function viewNpSender() {
+  const s = npSenderCfg();
+  const sel = (opts, cur) => opts.map(([v, l]) =>
+    '<option value="' + v + '" ' + (v === cur ? "selected" : "") + '>' + l + '</option>').join("");
+  const payer = [["Sender", "Відправник"], ["Recipient", "Отримувач"]];
+  const pay = [["Cash", "Готівка"], ["NonCash", "Безготівкова"]];
+
+  return '<div class="panel" style="margin-bottom:18px">' +
+    '<h2>Нова Пошта — відправник</h2>' +
+    '<div class="settings">' +
+      '<div class="setting" style="display:block">' +
+        '<div class="hint">Звідки оформлюються накладні. Заповніть один раз — далі ТТН створюється однією кнопкою.</div>' +
+        '<div class="field" style="margin-top:12px"><label>Місто відправника</label>' +
+          '<input type="text" id="npSenderCity" autocomplete="off" placeholder="Почніть вводити назву…" value="' + esc(s.city_name || "") + '">' +
+          '<div class="np-suggest" id="npSenderCityList"></div>' +
+        '</div>' +
+        '<div class="field"><label>Відділення відправника</label>' +
+          '<select id="npSenderWarehouse"><option value="">— спочатку оберіть місто —</option></select>' +
+        '</div>' +
+        '<div class="row">' +
+          '<div class="field"><label>Телефон відправника</label><input type="text" id="npSenderPhone" placeholder="380501234567" value="' + esc(s.phone || "") + '"></div>' +
+          '<div class="field"><label>Платник</label><select id="npSenderPayer">' + sel(payer, s.payer_type || "Sender") + '</select></div>' +
+        '</div>' +
+        '<div class="row">' +
+          '<div class="field"><label>Форма оплати</label><select id="npSenderPay">' + sel(pay, s.payment_method || "Cash") + '</select></div>' +
+          '<div class="field"><label>Вага за замовч., кг</label><input type="number" step="0.1" min="0.1" id="npSenderWeight" value="' + esc(s.weight || "0.5") + '"></div>' +
+        '</div>' +
+        '<div class="row">' +
+          '<div class="field"><label>Кількість місць</label><input type="number" min="1" id="npSenderSeats" value="' + esc(s.seats || "1") + '"></div>' +
+          '<div class="field"><label>Опис вантажу</label><input type="text" id="npSenderDesc" value="' + esc(s.description || "Товари") + '"></div>' +
+        '</div>' +
+        '<div class="token-row">' +
+          '<button class="btn primary" id="npSenderSave">Зберегти відправника</button>' +
+          '<button class="btn" id="npSenderFind">Знайти контрагента</button>' +
+        '</div>' +
+        '<div class="np-hint" id="npSenderMsg">' +
+          (s.counterparty_ref
+            ? 'Контрагента знайдено: ' + esc(s.counterparty_name || "—") + (s.contact_ref ? "" : " · контактну особу не знайдено")
+            : 'Контрагента ще не знайдено — натисніть «Знайти контрагента».') +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+function initNpSender() {
+  const s = npSenderCfg();
+  const cityInput = $("#npSenderCity");
+  const cityList = $("#npSenderCityList");
+  const whSelect = $("#npSenderWarehouse");
+  const draft = {
+    city_ref: s.city_ref || "", city_name: s.city_name || "",
+    warehouse_ref: s.warehouse_ref || "", warehouse_name: s.warehouse_name || "",
+  };
+
+  npCitySearch(cityInput, cityList, (c) => {
+    draft.city_ref = c.ref;
+    draft.city_name = c.name;
+    draft.warehouse_ref = "";
+    draft.warehouse_name = "";
+    loadNpWarehouses(c.ref, whSelect, "");
+  });
+  if (draft.city_ref) loadNpWarehouses(draft.city_ref, whSelect, draft.warehouse_ref);
+
+  whSelect.onchange = () => {
+    draft.warehouse_ref = whSelect.value;
+    draft.warehouse_name = whSelect.options[whSelect.selectedIndex] ? whSelect.options[whSelect.selectedIndex].text : "";
+  };
+
+  $("#npSenderSave").onclick = async () => {
+    const next = Object.assign({}, s, draft, {
+      phone: $("#npSenderPhone").value.trim(),
+      payer_type: $("#npSenderPayer").value,
+      payment_method: $("#npSenderPay").value,
+      weight: $("#npSenderWeight").value,
+      seats: $("#npSenderSeats").value,
+      description: $("#npSenderDesc").value.trim(),
+    });
+    if (!next.city_ref) { $("#npSenderMsg").textContent = "Оберіть місто відправника зі списку"; return; }
+    if (!next.warehouse_ref) { $("#npSenderMsg").textContent = "Оберіть відділення відправника"; return; }
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({np_sender: JSON.stringify(next)})});
+      settings.np_sender = JSON.stringify(next);
+      $("#npSenderMsg").textContent = "Відправника збережено.";
+    } catch (e) { $("#npSenderMsg").textContent = "Помилка: " + e.message; }
+  };
+
+  $("#npSenderFind").onclick = async () => {
+    $("#npSenderMsg").textContent = "Шукаємо контрагента…";
+    try {
+      const r = await api("/np/sender", {method:"POST", body: JSON.stringify({})});
+      if (!r.ok) { $("#npSenderMsg").textContent = r.error || "Не знайдено"; return; }
+      settings.np_sender = JSON.stringify(r.sender);
+      $("#npSenderMsg").textContent = "Контрагента знайдено: " + (r.sender.counterparty_name || "—");
+    } catch (e) { $("#npSenderMsg").textContent = "Помилка: " + e.message; }
+  };
+}
+
 function viewNovaPoshta() {
   return '<div class="panel" style="margin-bottom:18px">' +
     '<h2>Нова Пошта</h2>' +
@@ -448,7 +599,8 @@ function viewNovaPoshta() {
         '</details>' +
       '</div>' +
     '</div>' +
-  '</div>';
+  '</div>' +
+  viewNpSender();
 }
 
 function viewSettings() {
@@ -666,6 +818,9 @@ function bindView() {
     } catch (e) { $("#npTokenMsg").textContent = "Помилка: " + e.message; }
   };
 
+  /* --- Нова Пошта: відправник --- */
+  if ($("#npSenderCity")) initNpSender();
+
   /* --- Посилки --- */
   document.querySelectorAll("[data-np-refresh]").forEach(b => b.onclick = async () => {
     b.disabled = true;
@@ -712,7 +867,8 @@ function viewShipments() {
 }
 
 /* ---------- Нова Пошта: popup посилки ---------- */
-let npCtx = { dealId:null, contactId:null };
+let npCtx = { dealId:null, contactId:null, mode:"create" };
+let npRec = { city_ref:"", city_name:"", warehouse_ref:"", warehouse_name:"" };
 
 function renderNpResult(s) {
   if (!s) return;
@@ -734,34 +890,108 @@ function openNpModal(dealId) {
   const isRepeat = state.data.deals.filter(d => d.contact_id === deal.contact_id).length > 1;
   const prev = shipments.filter(s => s.contact_id === deal.contact_id && s.deal_id !== dealId).sort((a,b) => b.id - a.id)[0];
 
-  const src = existing ? existing : (isRepeat ? {
-    number: prev ? prev.number : "",
-    city: contact.delivery_city || (prev && prev.city) || "",
-    warehouse: contact.delivery_warehouse || (prev && prev.warehouse) || "",
-    recipient: contact.delivery_recipient || (prev && prev.recipient) || [contact.first_name, contact.last_name].filter(Boolean).join(" "),
-    phone: contact.delivery_phone || contact.phone || (prev && prev.phone) || "",
-  } : {});
+  const cfg = npSenderCfg();
+  const senderReady = !!(cfg.city_ref && cfg.warehouse_ref && cfg.counterparty_ref && cfg.contact_ref);
 
-  npCtx = { dealId, contactId: deal.contact_id };
+  npCtx = { dealId, contactId: deal.contact_id, mode: existing ? "existing" : (senderReady ? "create" : "existing") };
+  npRec = { city_ref: "", city_name: "", warehouse_ref: "", warehouse_name: "" };
+
+  const fullName = [contact.first_name, contact.last_name].filter(Boolean).join(" ");
+  const recName = String(contact.delivery_recipient || (prev && prev.recipient) || fullName || "").trim();
+  const parts = recName ? recName.split(/\s+/) : [];
+  const rFirst = parts.length > 1 ? parts.slice(0, -1).join(" ") : (parts[0] || "");
+  const rLast = parts.length > 1 ? parts[parts.length - 1] : "";
+  const knownCity = String(contact.delivery_city || (prev && prev.city) || "").trim();
+  const knownPhone = contact.delivery_phone || contact.phone || (prev && prev.phone) || "";
+
   $("#npTitle").textContent = "Нова Пошта · " + (deal.title || "замовлення");
   $("#npErr").textContent = "";
   $("#npBody").innerHTML =
     (isRepeat ? '<div class="np-badge">Друга покупка — дані заповнено з контакту</div>' : '') +
-    '<div class="field" style="margin-top:12px"><label>Номер посилки (ТТН)</label>' +
-      '<input type="text" id="npNumber" placeholder="20450000000000" value="' + esc(src.number || "") + '"></div>' +
-    '<div class="row">' +
-      '<div class="field"><label>Місто</label><input type="text" id="npCity" value="' + esc(src.city || "") + '"></div>' +
-      '<div class="field"><label>Відділення</label><input type="text" id="npWarehouse" value="' + esc(src.warehouse || "") + '"></div>' +
+    '<div class="np-tabs" style="margin-top:12px">' +
+      '<button type="button" data-npmode="create">Створити ТТН</button>' +
+      '<button type="button" data-npmode="existing">Додати існуючу</button>' +
     '</div>' +
-    '<div class="row">' +
-      '<div class="field"><label>Отримувач</label><input type="text" id="npRecipient" value="' + esc(src.recipient || "") + '"></div>' +
-      '<div class="field"><label>Телефон</label><input type="text" id="npPhone" value="' + esc(src.phone || "") + '"></div>' +
+
+    '<div id="npPaneCreate">' +
+      (senderReady ? '' : '<div class="np-hint" style="color:#b45309">Спочатку налаштуйте відправника: Налаштування → Нова Пошта → Відправник.</div>') +
+      '<div class="np-sec">Отримувач</div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Імя</label><input type="text" id="npFirstName" value="' + esc(rFirst) + '"></div>' +
+        '<div class="field"><label>Прізвище</label><input type="text" id="npLastName" value="' + esc(rLast) + '"></div>' +
+      '</div>' +
+      '<div class="field"><label>Телефон</label><input type="text" id="npRecPhone" placeholder="380501234567" value="' + esc(knownPhone) + '"></div>' +
+      '<div class="field"><label>Місто отримувача</label>' +
+        '<input type="text" id="npRecCity" autocomplete="off" placeholder="Почніть вводити назву…" value="' + esc(knownCity) + '">' +
+        '<div class="np-suggest" id="npRecCityList"></div>' +
+      '</div>' +
+      '<div class="field"><label>Відділення</label><select id="npRecWarehouse"><option value="">— спочатку оберіть місто —</option></select></div>' +
+      '<div class="np-sec">Вантаж</div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Вага, кг</label><input type="number" step="0.1" min="0.1" id="npWeight" value="' + esc(cfg.weight || "0.5") + '"></div>' +
+        '<div class="field"><label>Місць</label><input type="number" min="1" id="npSeats" value="' + esc(cfg.seats || "1") + '"></div>' +
+      '</div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Оціночна вартість, ₴</label><input type="number" min="1" id="npCost" value="' + esc(String(Math.round(Number(deal.amount) || 0) || 500)) + '"></div>' +
+        '<div class="field"><label>Опис</label><input type="text" id="npDesc" value="' + esc(cfg.description || "Товари") + '"></div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div id="npPaneExisting" style="display:none">' +
+      '<div class="field" style="margin-top:4px"><label>Номер посилки (ТТН)</label>' +
+        '<input type="text" id="npNumber" placeholder="20450000000000" value="' + esc(existing ? existing.number : "") + '"></div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Місто</label><input type="text" id="npCity" value="' + esc(existing ? existing.city || "" : "") + '"></div>' +
+        '<div class="field"><label>Відділення</label><input type="text" id="npWarehouse" value="' + esc(existing ? existing.warehouse || "" : "") + '"></div>' +
+      '</div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Отримувач</label><input type="text" id="npRecipient" value="' + esc(existing ? existing.recipient || "" : "") + '"></div>' +
+        '<div class="field"><label>Телефон</label><input type="text" id="npPhone" value="' + esc(existing ? existing.phone || "" : "") + '"></div>' +
+      '</div>' +
     '</div>' +
     '<div id="npResult"></div>';
+
   $("#npModal").classList.remove("hidden");
   if (existing) renderNpResult(existing);
-  const el = $("#npNumber");
-  if (el) el.focus();
+
+  const setMode = (m) => {
+    npCtx.mode = m;
+    $("#npPaneCreate").style.display = m === "create" ? "" : "none";
+    $("#npPaneExisting").style.display = m === "existing" ? "" : "none";
+    $("#npCreateBtn").style.display = m === "create" ? "" : "none";
+    $("#npSaveBtn").style.display = m === "existing" ? "" : "none";
+    $("#npTrackBtn").style.display = m === "existing" ? "" : "none";
+    document.querySelectorAll("[data-npmode]").forEach(b => b.classList.toggle("on", b.dataset.npmode === m));
+  };
+  document.querySelectorAll("[data-npmode]").forEach(b => b.onclick = () => setMode(b.dataset.npmode));
+  setMode(npCtx.mode);
+
+  const recCity = $("#npRecCity");
+  if (recCity) {
+    npCitySearch(recCity, $("#npRecCityList"), (c) => {
+      npRec.city_ref = c.ref;
+      npRec.city_name = c.name;
+      npRec.warehouse_ref = "";
+      npRec.warehouse_name = "";
+      loadNpWarehouses(c.ref, $("#npRecWarehouse"), "");
+    });
+    $("#npRecWarehouse").onchange = () => {
+      const el = $("#npRecWarehouse");
+      npRec.warehouse_ref = el.value;
+      npRec.warehouse_name = el.options[el.selectedIndex] ? el.options[el.selectedIndex].text : "";
+    };
+    if (knownCity) {
+      api("/np/cities?q=" + encodeURIComponent(knownCity)).then(r => {
+        const list = r.cities || [];
+        const hit = list.find(c => c.name.toLowerCase() === knownCity.toLowerCase()) || list[0];
+        if (hit) {
+          npRec.city_ref = hit.ref;
+          npRec.city_name = hit.name;
+          loadNpWarehouses(hit.ref, $("#npRecWarehouse"), "");
+        }
+      }).catch(() => {});
+    }
+  }
 }
 
 function closeNpModal() { $("#npModal").classList.add("hidden"); }
@@ -805,6 +1035,41 @@ $("#npSaveBtn").onclick = async () => {
     openDealCard(npCtx.dealId);
   } catch (e) { $("#npErr").textContent = e.message; }
   finally { $("#npSaveBtn").disabled = false; }
+};
+
+$("#npCreateBtn").onclick = async () => {
+  const first = $("#npFirstName").value.trim();
+  const last = $("#npLastName").value.trim();
+  const phone = $("#npRecPhone").value.trim();
+  if (!last) { $("#npErr").textContent = "Вкажіть прізвище отримувача"; return; }
+  if (!phone) { $("#npErr").textContent = "Вкажіть телефон отримувача"; return; }
+  if (!npRec.city_ref) { $("#npErr").textContent = "Оберіть місто отримувача зі списку"; return; }
+  if (!npRec.warehouse_ref) { $("#npErr").textContent = "Оберіть відділення отримувача"; return; }
+  $("#npErr").textContent = "";
+  $("#npCreateBtn").disabled = true;
+  $("#npCreateBtn").textContent = "Створюємо…";
+  try {
+    const r = await api("/np/create", {method:"POST", body: JSON.stringify({
+      deal_id: npCtx.dealId,
+      contact_id: npCtx.contactId,
+      first_name: first,
+      last_name: last,
+      phone,
+      city_ref: npRec.city_ref,
+      city_name: npRec.city_name,
+      warehouse_ref: npRec.warehouse_ref,
+      warehouse_name: npRec.warehouse_name,
+      weight: $("#npWeight").value,
+      seats: $("#npSeats").value,
+      cost: $("#npCost").value,
+      description: $("#npDesc").value.trim(),
+    })});
+    if (!r.shipment) { $("#npErr").textContent = r.error || "Не вдалося створити ТТН"; return; }
+    closeNpModal();
+    await load();
+    openDealCard(npCtx.dealId);
+  } catch (e) { $("#npErr").textContent = e.message; }
+  finally { $("#npCreateBtn").disabled = false; $("#npCreateBtn").textContent = "Створити ТТН"; }
 };
 
 $("#npCancel").onclick = closeNpModal;
