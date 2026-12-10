@@ -128,6 +128,9 @@
   .np-tabs button{flex:1;padding:9px 8px;border:1px solid var(--border);background:#fff;border-radius:9px;cursor:pointer;font-size:14px}
   .np-tabs button.on{background:#fff3e6;border-color:var(--accent);color:#b45309;font-weight:600}
   .np-sec{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af;font-weight:600;margin:14px 0 8px}
+  .qty-input{width:66px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;text-align:center}
+  .ok-num{color:#0f9d58;font-weight:700}
+  .bad-num{color:#dc2626;font-weight:700}
   @media(max-width:640px){
     .row{grid-template-columns:1fr}.search{max-width:none}.bar{flex-wrap:wrap;gap:10px}
     .logo{order:0}
@@ -235,7 +238,11 @@ const SCHEMA = {
       {k:"notes", l:"Нотатки", type:"textarea"},
     ],
     cols:[
-      {k:"first_name",l:"Ім'я",fmt:"fullname"},
+      {k:"full_name",l:"Повне імя",fmt:"fullname_stats"},
+      {k:"first_name",l:"Імя"},
+      {k:"last_name",l:"Прізвище"},
+      {k:"success",l:"Успішні",fmt:"success"},
+      {k:"refused",l:"Відмовленні",fmt:"refused"},
       {k:"email",l:"Email"},{k:"phone",l:"Телефон",fmt:"phone"},
       {k:"company_id",l:"Компанія",fmt:"company"},
       {k:"status",l:"Статус",fmt:"status"},
@@ -247,7 +254,7 @@ const SCHEMA = {
       {k:"title", l:"Назва замовлення", req:true},
       {k:"amount", l:"Сума", type:"number"},
       {k:"stage", l:"Статус", type:"select", opts:"__stages__"},
-      {k:"contact_id", l:"Імя", type:"select", src:"contacts", labelKey:"name"},
+      {k:"contact_id", l:"Повне імя", type:"select", src:"contacts", labelKey:"name"},
       {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
       {k:"notes", l:"Нотатки", type:"textarea"},
     ],
@@ -274,6 +281,24 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const num = (n) => Number(n||0).toLocaleString("uk-UA",{maximumFractionDigits:2});
 const companyName = (id) => (state.data.companies.find(c => c.id === id) || {}).name || "";
 const contactName = (id) => { const c = state.data.contacts.find(x => x.id === id); return c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : ""; };
+
+function contactStats(contactId) {
+  const closed = closedStageKeys();
+  let success = 0, refused = 0;
+  for (const d of state.data.deals) {
+    if (d.contact_id !== contactId) continue;
+    if (d.stage === "lost") refused++;
+    else if (closed.includes(d.stage)) success++;
+  }
+  return { success, refused };
+}
+
+const STAGE_BG = { new:"#CCFFCC", contacted:"#E0E0E0", qualified:"#CCCCFF", proposal:"#CCFFFF", won:"#99FF99", lost:"#FF3333" };
+function stageRowStyle(key) {
+  const bg = STAGE_BG[key];
+  if (!bg) return "";
+  return ' style="background:' + bg + (key === "lost" ? ";color:#fff" : "") + '"';
+}
 const typeLabel = (v) => ACTIVITY_TYPE_LABELS[v] || v || "";
 const statusLabel = (v) => CONTACT_STATUS_LABELS[v] || v || "";
 
@@ -643,7 +668,7 @@ function viewDeals(tab) {
     Object.values(d).some(v => String(v ?? "").toLowerCase().includes(q)) ||
     (state.data.deal_items || []).some(i => i.deal_id === d.id && String(i.name || i.slug || "").toLowerCase().includes(q)));
 
-  const head = '<th>Товар</th><th>Імя</th>' + (showCompany ? '<th>Компанія</th>' : '') +
+  const head = '<th>Товар</th><th>Повне імя</th>' + (showCompany ? '<th>Компанія</th>' : '') +
     '<th>Сума</th><th>Статус</th><th>Створено</th><th></th>';
 
   const rows = [];
@@ -657,7 +682,7 @@ function viewDeals(tab) {
         ? '<button class="btn sm" data-edit="deals:' + d.id + '">Редагувати</button>' +
           (settings.delete_buttons ? '<button class="btn sm danger" data-del="deals:' + d.id + '">Видалити</button>' : '')
         : '';
-      rows.push('<tr class="row-deal" data-open="' + d.id + '">' +
+      rows.push('<tr class="row-deal" data-open="' + d.id + '"' + stageRowStyle(d.stage) + '>' +
         '<td>' + esc(product) + '</td>' +
         '<td>' + (esc(contactName(d.contact_id)) || '<span class="muted">—</span>') + '</td>' +
         (showCompany ? '<td>' + (esc(companyName(d.company_id)) || '<span class="muted">—</span>') + '</td>' : '') +
@@ -713,6 +738,14 @@ function cell(resource, c, r) {
     const p = String(v ?? "").trim();
     if (!p) return '<span class="muted">—</span>';
     return '<a class="tel" href="tel:' + esc(telHref(p)) + '">' + esc(p) + '</a>';
+  }
+  if (c.fmt === "success") return '<span class="ok-num">' + contactStats(r.id).success + '</span>';
+  if (c.fmt === "refused") return '<span class="bad-num">' + contactStats(r.id).refused + '</span>';
+  if (c.fmt === "fullname_stats") {
+    const st = contactStats(r.id);
+    const name = [r.first_name, r.last_name].filter(Boolean).join(" ");
+    return '<span class="ok-num">' + st.success + '</span> <span class="bad-num">' + st.refused + '</span> ' +
+      (esc(name) || '<span class="muted">—</span>');
   }
   if (c.fmt === "done") return '<input type="checkbox" data-done="' + r.id + '" ' + (v?"checked":"") + '>';
   return esc(v) || '<span class="muted">—</span>';
@@ -904,7 +937,7 @@ function openNpModal(dealId) {
   const knownCity = String(contact.delivery_city || (prev && prev.city) || "").trim();
   const knownPhone = contact.delivery_phone || contact.phone || (prev && prev.phone) || "";
 
-  $("#npTitle").textContent = "Нова Пошта · " + (deal.title || "замовлення");
+  $("#npTitle").textContent = "Нова Пошта · " + (contactName(deal.contact_id) || deal.title || "замовлення");
   $("#npErr").textContent = "";
   $("#npBody").innerHTML =
     (isRepeat ? '<div class="np-badge">Друга покупка — дані заповнено з контакту</div>' : '') +
@@ -1091,7 +1124,7 @@ function openDealCard(id) {
   $("#formErr").textContent = "";
   $("#fields").innerHTML =
     '<div class="row">' +
-      '<div class="field"><label>Імя</label><div>' + esc(contact ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") : "—") + '</div></div>' +
+      '<div class="field"><label>Повне імя</label><div>' + esc(contact ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") : "—") + '</div></div>' +
       '<div class="field"><label>Статус</label><div><span class="pill ' + esc(deal.stage) + '">' + esc(stageLabel(deal.stage)) + '</span></div></div>' +
     '</div>' +
     '<div class="row">' +
@@ -1110,7 +1143,8 @@ function openDealCard(id) {
         items.map(item => {
           const quantity = Number(item.quantity) || 0;
           const price = Number(item.unit_price_minor) || 0;
-          return '<tr><td>' + esc(item.name || item.slug || "—") + '</td><td>' + quantity + '</td>' +
+          return '<tr><td>' + esc(item.name || item.slug || "—") + '</td>' +
+            '<td><input type="number" class="qty-input" min="1" step="1" data-item="' + item.id + '" value="' + quantity + '"></td>' +
             '<td>' + num(price / 100) + '</td><td>' + num(quantity * price / 100) + '</td></tr>';
         }).join("") + '</tbody></table></div><div class="items-total">Разом: ' + num(totalMinor / 100) + '</div>'
         : '<div class="empty">Немає позицій.</div>') +
@@ -1120,6 +1154,27 @@ function openDealCard(id) {
     '<button type="button" class="np-wide" id="npOpenBtn"><span class="np-dot"></span>Нова Пошта' +
     (ship ? '<span class="np-num">' + esc(ship.number) + '</span>' : '') + '</button>');
   $("#npOpenBtn").onclick = () => openNpModal(id);
+
+  $("#fields").insertAdjacentHTML("beforeend",
+    '<button type="button" class="np-wide" id="createTaskBtn">+ Створити завдання</button>');
+  $("#createTaskBtn").onclick = () => openForm("activities", null, {
+    contact_id: deal.contact_id || "",
+    deal_id: deal.id,
+    subject: "Завдання: " + (deal.title || ""),
+  });
+
+  document.querySelectorAll("#fields [data-item]").forEach(inp => {
+    inp.onchange = async () => {
+      const q = Math.max(1, Number(inp.value) || 1);
+      inp.value = q;
+      try {
+        await api("/deal_items/" + inp.dataset.item, {method:"PUT", body: JSON.stringify({quantity: q})});
+        await load();
+        openDealCard(id);
+      } catch (e) { alert("Не вдалося зберегти кількість: " + e.message); }
+    };
+  });
+
   $("#form").classList.toggle("no-headers", !settings.card_headers);
   $("#saveBtn").style.display = "none";
   const idx = stages.findIndex(s => s.key === deal.stage);
