@@ -1,4 +1,4 @@
-import HTML from "./public/index.html";
+import HTML from "./puplic/index.html";
 
 const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
@@ -6,6 +6,7 @@ const RESOURCES = {
     "delivery_city", "delivery_warehouse", "delivery_recipient", "delivery_phone"],
   deals: ["title", "company_id", "contact_id", "amount", "currency", "stage", "close_date", "notes"],
   activities: ["type", "subject", "notes", "contact_id", "deal_id", "due_date", "done"],
+  deal_items: ["deal_id", "slug", "name", "quantity", "unit_price_minor"],
 };
 
 const CORS = {
@@ -34,6 +35,8 @@ function pick(resource, body) {
     }
     if (["company_id", "contact_id", "deal_id"].includes(f)) v = Number(v) || null;
     if (f === "amount") v = Number(v) || 0;
+    if (f === "quantity") v = Math.max(1, Number(v) || 1);
+    if (f === "unit_price_minor") v = Math.max(0, Number(v) || 0);
     if (f === "done") v = v ? 1 : 0;
     out[f] = v;
   }
@@ -412,10 +415,7 @@ async function createOrder(request, env) {
     ).bind(deal.id, item.slug, item.name, item.quantity, item.unitPriceMinor).run();
   }
 
-  await env.DB.prepare(
-    "INSERT INTO activities (type,subject,notes,contact_id,deal_id,done) VALUES (?,?,?,?,?,0)"
-  ).bind("task", "New web order #" + deal.id, "Order items: " + items.length, contact.id, deal.id).run();
-
+  // Завдання при створенні замовлення НЕ створюється — додається вручну кнопкою «+ Створити завдання»
   return json({ contact, deal, items }, 201);
 }
 
