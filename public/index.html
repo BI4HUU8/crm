@@ -34,6 +34,9 @@
   nav button{background:none;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--muted);font-weight:500;white-space:nowrap;font-size:15px}
   nav button:hover{background:#f3f4f6;color:var(--ink)}
   nav button.on{background:#fff3e6;color:#b45309}
+  nav .cnt{display:inline-block;min-width:20px;margin-left:6px;padding:1px 6px;border-radius:999px;background:#eef0f3;color:var(--muted);font-size:12px;font-weight:600;line-height:18px;text-align:center;vertical-align:1px}
+  nav button.on .cnt{background:#fde3c4;color:#b45309}
+  nav .cnt.zero{opacity:.45}
   main{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
   .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:22px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
@@ -382,11 +385,43 @@ async function load() {
   render();
 }
 
-function render() {
+/* ---------- Фільтри розділів: спільні для таблиць і лічильників у меню ---------- */
+const matchesQ = (r, q) => Object.values(r).some(v => String(v ?? "").toLowerCase().includes(q));
+
+function filterDeals(tab) {
+  const menuKeys = menuStageKeys();
+  let deals = state.data.deals.filter(d => tab === "deals" ? !menuKeys.includes(d.stage) : d.stage === tab.slice(6));
+  const q = state.q.toLowerCase();
+  if (q) deals = deals.filter(d => matchesQ(d, q) ||
+    (state.data.deal_items || []).some(i => i.deal_id === d.id && String(i.name || i.slug || "").toLowerCase().includes(q)));
+  return deals;
+}
+
+function filterRows(tab) {
+  const rows = state.data[tab] || [];
+  const q = state.q.toLowerCase();
+  return q ? rows.filter(r => matchesQ(r, q)) : rows;
+}
+
+/* Кількість записів у розділі з урахуванням пошуку; null — розділ без лічильника */
+function tabCount(k) {
+  if (k === "deals" || k.indexOf("stage:") === 0) return filterDeals(k).length;
+  if (k === "shipments" || SCHEMA[k]) return filterRows(k).length;
+  return null;
+}
+
+function renderNav() {
   const tabs = visibleTabs();
   if (!tabs.some(([k]) => k === state.tab)) state.tab = "deals";
-  $("#nav").innerHTML = tabs.map(([k,l]) =>
-    '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) + '</button>').join("");
+  $("#nav").innerHTML = tabs.map(([k,l]) => {
+    const n = tabCount(k);
+    const badge = n === null ? "" : '<span class="cnt' + (n === 0 ? " zero" : "") + '">' + n + '</span>';
+    return '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) + badge + '</button>';
+  }).join("");
+}
+
+function render() {
+  renderNav();
   $("#newBtn").style.display = (state.tab === "settings" || state.tab === "shipments") ? "none" : "";
   const v = $("#view");
   if (state.tab === "dashboard") v.innerHTML = viewDashboard();
@@ -660,13 +695,8 @@ function viewSettings() {
 
 function viewDeals(tab) {
   const showCompany = !!settings.companies;
-  const menuKeys = menuStageKeys();
-  let deals = state.data.deals.filter(d => tab === "deals" ? !menuKeys.includes(d.stage) : d.stage === tab.slice(6));
+  const deals = filterDeals(tab);
   deals.sort((a,b) => stageIndex(a.stage) - stageIndex(b.stage) || b.id - a.id);
-  const q = state.q.toLowerCase();
-  if (q) deals = deals.filter(d =>
-    Object.values(d).some(v => String(v ?? "").toLowerCase().includes(q)) ||
-    (state.data.deal_items || []).some(i => i.deal_id === d.id && String(i.name || i.slug || "").toLowerCase().includes(q)));
 
   const head = '<th>Товар</th><th>Повне імя</th>' + (showCompany ? '<th>Компанія</th>' : '') +
     '<th>Сума</th><th>Статус</th><th>Створено</th><th></th>';
@@ -708,9 +738,7 @@ function viewDeals(tab) {
 
 function viewTable(tab) {
   const cfg = SCHEMA[tab];
-  const q = state.q.toLowerCase();
-  let rows = state.data[tab] || [];
-  if (q) rows = rows.filter(r => Object.values(r).some(v => String(v ?? "").toLowerCase().includes(q)));
+  const rows = filterRows(tab);
   const head = cfg.cols.map(c => '<th>' + c.l + '</th>').join("") + "<th></th>";
   const body = rows.map(r => {
     const tds = cfg.cols.map(c => '<td>' + cell(tab, c, r) + '</td>').join("");
@@ -759,7 +787,6 @@ async function saveStages(next) {
 }
 
 function bindView() {
-  document.querySelectorAll("#nav button").forEach(b => b.onclick = () => { state.tab = b.dataset.tab; render(); });
 
   document.querySelectorAll("[data-setting]").forEach(cb => cb.onchange = async () => {
     const k = cb.dataset.setting;
@@ -870,9 +897,7 @@ function bindView() {
 
 /* ---------- Посилки ---------- */
 function viewShipments() {
-  const all = state.data.shipments || [];
-  const q = state.q.toLowerCase();
-  const rows = q ? all.filter(s => Object.values(s).some(v => String(v ?? "").toLowerCase().includes(q))) : all;
+  const rows = filterRows("shipments");
   if (!rows.length) {
     return '<div class="panel"><div class="empty">' +
       (settings.np_token
@@ -1267,7 +1292,15 @@ $("#nextStageBtn").onclick = async () => {
 $("#cancelBtn").onclick = closeForm;
 $("#closeX").onclick = closeForm;
 $("#modal").onclick = (e) => { if (e.target.id === "modal") closeForm(); };
-$("#q").oninput = (e) => { state.q = e.target.value; if (state.tab !== "dashboard" && state.tab !== "settings") render(); };
+$("#nav").onclick = (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) { state.tab = b.dataset.tab; render(); }
+};
+$("#q").oninput = (e) => {
+  state.q = e.target.value;
+  if (state.tab !== "dashboard" && state.tab !== "settings") render();
+  else renderNav(); // на Панелі й у Налаштуваннях лише оновлюємо лічильники
+};
 $("#newBtn").onclick = () => {
   if (state.tab === "settings") return;
   if (state.tab === "deals") return openForm("deals", null);
