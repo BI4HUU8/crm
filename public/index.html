@@ -52,6 +52,13 @@
   tbody tr:last-child td{border-bottom:0}
   tbody tr:hover{background:#fcfcfd}
   tr.row-deal{cursor:pointer}
+  /* Товари й ціни в одному рядку замовлення: кожна позиція — окрема лінія, однакова висота для вирівнювання */
+  td.col-items{min-width:220px}
+  td.col-name{min-width:140px;white-space:nowrap}
+  td.col-sum{min-width:90px;white-space:nowrap}
+  td.col-items .line,td.col-sum .line{line-height:22px;padding:3px 0;white-space:nowrap}
+  td.col-items .line{max-width:340px;overflow:hidden;text-overflow:ellipsis}
+  td.col-items .line+.line,td.col-sum .line+.line{border-top:1px dashed rgba(0,0,0,.12)}
   td.actions{text-align:right;white-space:nowrap}
   td.actions .btn{margin-left:6px}
   .muted{color:var(--muted)}
@@ -145,6 +152,10 @@
     th,td{padding:0 8px}
     th{font-size:11px}
     .items-table td,.items-table th{padding:0 6px}
+    td.col-items{min-width:150px}
+    td.col-items .line{max-width:190px}
+    td.col-name{min-width:110px}
+    td.col-sum{min-width:60px}
     main{padding:16px 12px 60px}
     .setting{flex-wrap:wrap}
     .row-actions{width:100%;justify-content:flex-end}
@@ -704,26 +715,31 @@ function viewDeals(tab) {
   const rows = [];
   for (const d of deals) {
     const items = (state.data.deal_items || []).filter(i => i.deal_id === d.id);
-    const list = items.length ? items : [null];
-    list.forEach((it, idx) => {
-      const product = it ? (it.name || it.slug || "—") : (d.title || "—");
-      const sum = it ? (Number(it.quantity) || 0) * (Number(it.unit_price_minor) || 0) / 100 : (Number(d.amount) || 0);
-      const actions = idx === 0
-        ? '<button class="btn sm" data-edit="deals:' + d.id + '">Редагувати</button>' +
-          (settings.delete_buttons ? '<button class="btn sm danger" data-del="deals:' + d.id + '">Видалити</button>' : '')
-        : '';
-      rows.push('<tr class="row-deal" data-open="' + d.id + '"' + stageRowStyle(d.stage) + '>' +
-        '<td>' + esc(product) + '</td>' +
-        '<td>' + (esc(contactName(d.contact_id)) || '<span class="muted">—</span>') + '</td>' +
-        (showCompany ? '<td>' + (esc(companyName(d.company_id)) || '<span class="muted">—</span>') + '</td>' : '') +
-        '<td>' + num(sum) + '</td>' +
-        '<td><select data-stage="' + d.id + '" style="max-width:170px">' +
-          stages.map(s => '<option value="' + esc(s.key) + '" ' + (s.key===d.stage?"selected":"") + '>' + esc(s.label) + '</option>').join("") +
-        '</select></td>' +
-        '<td>' + (esc(fmtDateTime(d.created_at)) || '<span class="muted">—</span>') + '</td>' +
-        '<td class="actions">' + actions + '</td>' +
-      '</tr>');
-    });
+    /* Один рядок таблиці на замовлення; кожен товар і його ціна — окремою лінією в комірці */
+    const lines = items.length
+      ? items.map(it => {
+          const qty = Number(it.quantity) || 0;
+          const name = it.name || it.slug || "—";
+          return { name, qty, sum: qty * (Number(it.unit_price_minor) || 0) / 100 };
+        })
+      : [{ name: d.title || "—", qty: 1, sum: Number(d.amount) || 0 }];
+    const productCell = lines.map(l =>
+      '<div class="line" title="' + esc(l.name) + '">' + esc(l.name) +
+        (l.qty > 1 ? ' <span class="muted">× ' + l.qty + '</span>' : '') + '</div>').join("");
+    const sumCell = lines.map(l => '<div class="line">' + num(l.sum) + '</div>').join("");
+    const actions = '<button class="btn sm" data-edit="deals:' + d.id + '">Редагувати</button>' +
+      (settings.delete_buttons ? '<button class="btn sm danger" data-del="deals:' + d.id + '">Видалити</button>' : '');
+    rows.push('<tr class="row-deal" data-open="' + d.id + '"' + stageRowStyle(d.stage) + '>' +
+      '<td class="col-items">' + productCell + '</td>' +
+      '<td class="col-name">' + (esc(contactName(d.contact_id)) || '<span class="muted">—</span>') + '</td>' +
+      (showCompany ? '<td>' + (esc(companyName(d.company_id)) || '<span class="muted">—</span>') + '</td>' : '') +
+      '<td class="col-sum">' + sumCell + '</td>' +
+      '<td><select data-stage="' + d.id + '" style="max-width:170px">' +
+        stages.map(s => '<option value="' + esc(s.key) + '" ' + (s.key===d.stage?"selected":"") + '>' + esc(s.label) + '</option>').join("") +
+      '</select></td>' +
+      '<td>' + (esc(fmtDateTime(d.created_at)) || '<span class="muted">—</span>') + '</td>' +
+      '<td class="actions">' + actions + '</td>' +
+    '</tr>');
   }
 
   const empty = tab === "deals"
