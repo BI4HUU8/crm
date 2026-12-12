@@ -382,6 +382,46 @@ async function bootstrap(env) {
   };
 }
 
+/* Останні 9 цифр телефону: 0671234567, +38 (067) 123-45-67 і 380671234567 → 671234567 */
+function phoneKey(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  return digits.length >= 9 ? digits.slice(-9) : "";
+}
+
+/* Телефон без пробілів, дужок, дефісів і плюса — для порівняння в SQL */
+const SQL_DIGITS = (col) =>
+  "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(" + col + ",''),' ',''),'-',''),'(',''),')',''),'+',''),'.','')";
+
+/* Повторний покупець: шукаємо контакт за телефоном, потім за email.
+   Телефон доставки навмисно не враховуємо — посилку могли слати родичу, і це інша людина.
+   Знайдений контакт доповнюємо порожніми полями, нічого не перезаписуючи. */
+async function findOrCreateContact(env, { firstName, lastName, email, phone }) {
+  let existing = null;
+  const key = phoneKey(phone);
+  if (key) {
+    existing = await env.DB.prepare(
+      "SELECT * FROM contacts WHERE " + SQL_DIGITS("phone") + " LIKE ? ORDER BY id ASC LIMIT 1"
+    ).bind("%" + key).first();
+  }
+  if (!existing && email) {
+    existing = await env.DB.prepare(
+      "SELECT * FROM contacts WHERE LOWER(TRIM(email)) = LOWER(?) ORDER BY id ASC LIMIT 1"
+    ).bind(email).first();
+  }
+
+  if (existing) {
+    return await env.DB.prepare(
+      "UPDATE contacts SET " +
+      "first_name=COALESCE(NULLIF(first_name,''),?), last_name=COALESCE(NULLIF(last_name,''),?), " +
+      "email=COALESCE(NULLIF(email,''),?), phone=COALESCE(NULLIF(phone,''),?) WHERE id=? RETURNING *"
+    ).bind(firstName, lastName, email, phone, existing.id).first();
+  }
+
+  return await env.DB.prepare(
+    "INSERT INTO contacts (first_name,last_name,email,phone,status,notes) VALUES (?,?,?,?,?,?) RETURNING *"
+  ).bind(firstName, lastName, email, phone, "lead", "Created from web order").first();
+}
+
 async function createOrder(request, env) {
   const body = await request.json().catch(() => null);
   if (!body || body.website) return bad("Invalid request");
@@ -400,9 +440,11 @@ async function createOrder(request, env) {
   }));
   const amountMinor = items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0);
 
-  const contact = await env.DB.prepare(
-    "INSERT INTO contacts (first_name,last_name,email,phone,status,notes) VALUES (?,?,?,?,?,?) RETURNING *"
-  ).bind(firstName, lastName, body.email || null, body.phone || null, "lead", "Created from web order").first();
+  const contact = await findOrCreateContact(env, {
+    firstName, lastName,
+    email: String(body.email || "").trim() || null,
+    phone: String(body.phone || "").trim() || null,
+  });
 
   const title = items.length === 1 ? items[0].name || items[0].slug : "Web order (" + items.length + " items)";
   const deal = await env.DB.prepare(
