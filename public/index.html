@@ -152,6 +152,58 @@
   .qty-input{width:66px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;text-align:center}
   .ok-num{color:#0f9d58;font-weight:700}
   .bad-num{color:#dc2626;font-weight:700}
+  /* ---- Повідомлення (Instagram / Viber) ---- */
+  nav .cnt.hot,.conv .cnt.hot{background:var(--accent);color:#fff;opacity:1}
+  .inbox{display:grid;grid-template-columns:330px 1fr;gap:14px;height:calc(100vh - 170px);min-height:440px}
+  .inbox-list{overflow-y:auto}
+  .inbox-chat{display:flex;flex-direction:column;min-width:0}
+  .conv{display:flex;gap:11px;align-items:center;width:100%;padding:11px 14px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer;font:inherit;color:inherit}
+  .conv:hover{background:#fafafa}
+  .conv.on{background:#fff3e6}
+  .conv-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+  .conv-top,.conv-bottom{display:flex;align-items:center;gap:8px;min-width:0}
+  .conv-name{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .conv-time{font-size:12px;color:var(--muted);flex:none}
+  .conv-prev{flex:1;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .conv .cnt{display:inline-block;min-width:20px;padding:1px 6px;border-radius:999px;font-size:12px;font-weight:600;line-height:18px;text-align:center;flex:none}
+  .av{position:relative;flex:none;width:40px;height:40px;border-radius:50%;background:#e5e7eb;color:#4b5563;display:flex;align-items:center;justify-content:center;font-weight:700}
+  .av img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}
+  .av .ch{position:absolute;right:-2px;bottom:-2px;width:15px;height:15px;border-radius:50%;border:2px solid #fff}
+  .av .ch.instagram{background:linear-gradient(45deg,#f58529,#dd2a7b 55%,#8134af)}
+  .av .ch.viber{background:#7360f2}
+  .chat-head{display:flex;align-items:center;gap:11px;padding:11px 14px;border-bottom:1px solid var(--line)}
+  .chat-who{flex:1;min-width:0}
+  .chat-name{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chat-sub{font-size:13px;color:var(--muted)}
+  .chat-sub a{color:#b45309}
+  .chat-back{display:none}
+  .chat-contact{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line);background:#fafafa}
+  .chat-contact select{max-width:280px;padding:6px 9px}
+  .deal-chip{max-width:240px;overflow:hidden;text-overflow:ellipsis}
+  .chat-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#f9fafb}
+  .msg{max-width:75%;padding:8px 11px;border-radius:14px;background:#fff;border:1px solid var(--line);align-self:flex-start;word-wrap:break-word}
+  .msg.out{align-self:flex-end;background:#fff3e6;border-color:#fde3c4}
+  .msg-text{white-space:pre-wrap}
+  .msg-text a{color:#b45309}
+  .msg-img{display:block;max-width:240px;max-height:240px;border-radius:9px;margin-bottom:4px}
+  .msg-file{display:block;color:#b45309}
+  .msg-meta{font-size:11px;color:var(--muted);margin-top:3px;text-align:right}
+  .msg-st.seen{color:#2563eb}
+  .msg-st.failed{color:var(--bad)}
+  .chat-warn{margin:0 14px;padding:8px 11px;border-radius:9px;background:#fef3c7;color:#92400e;font-size:13px}
+  #chatWarn:not(:empty){padding-top:10px}
+  .chat-compose{padding:10px 14px 12px;border-top:1px solid var(--line)}
+  .chat-compose textarea{resize:vertical;min-height:44px}
+  .chat-compose-actions{display:flex;gap:8px;align-items:center;margin-top:8px}
+  .chat-compose-actions .grow{flex:1;order:0}
+  .chat-compose .err:empty{display:none}
+  @media(max-width:760px){
+    .inbox{grid-template-columns:1fr;height:calc(100vh - 190px)}
+    .inbox.has-chat .inbox-list{display:none}
+    .inbox:not(.has-chat) .inbox-chat{display:none}
+    .chat-back{display:inline-block}
+    .msg{max-width:88%}
+  }
   @media(max-width:640px){
     .row{grid-template-columns:1fr}.search{max-width:none}.bar{flex-wrap:wrap;gap:10px}
     .logo{order:0}
@@ -234,7 +286,8 @@ const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",emai
 let settings = { companies:false, dashboard:false, delete_buttons:false, card_headers:false, np_token:"", np_sender:"{}" };
 let stages = DEFAULT_STAGES.map(s => ({...s}));
 
-const state = { tab:"deals", q:"", editingStage:null, data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[]}, stats:{} };
+const state = { tab:"deals", q:"", editingStage:null, data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[],conversations:[]}, stats:{},
+  convId:null, chat:null, draft:{}, msgCfg:null };
 
 const SCHEMA = {
   companies: {
@@ -333,12 +386,18 @@ const menuStageKeys = () => stages.filter(s => s.menu).map(s => s.key);
 const closedStageKeys = () => stages.filter(s => s.closed).map(s => s.key);
 const telHref = (v) => String(v || "").replace(/[^\d+]/g, "");
 
-function fmtDateTime(v) {
-  if (!v) return "";
+/* Час із БД (UTC, «YYYY-MM-DD HH:MM:SS») → Date; null, якщо не розпізнано */
+function parseTs(v) {
+  if (!v) return null;
   let s = String(v).trim().replace(" ", "T");
   if (!/[Zz]$|[+-]\d\d:?\d\d$/.test(s)) s += "Z";
   const d = new Date(s);
-  if (isNaN(d.getTime())) return String(v);
+  return isNaN(d.getTime()) ? null : d;
+}
+function fmtDateTime(v) {
+  if (!v) return "";
+  const d = parseTs(v);
+  if (!d) return String(v);
   const p = (n) => String(n).padStart(2,"0");
   return p(d.getDate()) + "." + p(d.getMonth()+1) + "." + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
 }
@@ -376,6 +435,18 @@ function applySettings(raw) {
     card_headers: raw.card_headers === undefined ? false : truthy(raw.card_headers),
     np_token: raw.np_token || "",
     np_sender: raw.np_sender || "{}",
+    // Месенджери: секрети в браузер не приходять — лише ознаки *_set
+    ig_set: truthy(raw.ig_token_set),
+    ig_secret_set: truthy(raw.ig_app_secret_set),
+    ig_api: raw.ig_api || "instagram",
+    ig_account_name: raw.ig_account_name || "",
+    ig_token_until: raw.ig_token_until || "",
+    viber_set: truthy(raw.viber_token_set),
+    viber_name: raw.viber_name || "",
+    viber_uri: raw.viber_uri || "",
+    viber_sender_name: raw.viber_sender_name || "",
+    viber_welcome: raw.viber_welcome || "",
+    msg_ttn_template: raw.msg_ttn_template || "",
   };
   stages = parseStages(raw.stages);
 }
@@ -383,6 +454,7 @@ function applySettings(raw) {
 function visibleTabs() {
   const t = [["deals","Замовлення"]];
   for (const s of stages) if (s.menu) t.push(["stage:" + s.key, s.label]);
+  if (messengersOn()) t.push(["inbox","Повідомлення"]);
   t.push(["shipments","Посилки"]);
   t.push(["contacts","Контакти"]);
   if (settings.companies) t.push(["companies","Компанії"]);
@@ -429,6 +501,7 @@ function filterRows(tab) {
 function tabCount(k) {
   if (k === "deals" || k.indexOf("stage:") === 0) return filterDeals(k).length;
   if (k === "shipments" || SCHEMA[k]) return filterRows(k).length;
+  if (k === "inbox") return filterConversations().length;
   return null;
 }
 
@@ -437,18 +510,22 @@ function renderNav() {
   if (!tabs.some(([k]) => k === state.tab)) state.tab = "deals";
   $("#nav").innerHTML = tabs.map(([k,l]) => {
     const n = tabCount(k);
-    const badge = n === null ? "" : '<span class="cnt' + (n === 0 ? " zero" : "") + '">' + n + '</span>';
+    const unread = k === "inbox" && !state.q ? unreadTotal() : 0;
+    // «Повідомлення»: помаранчевий бейдж — кількість непрочитаних; без них — кількість розмов
+    const badge = unread ? '<span class="cnt hot" title="Непрочитані">' + unread + '</span>'
+      : n === null ? "" : '<span class="cnt' + (n === 0 ? " zero" : "") + '">' + n + '</span>';
     return '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) + badge + '</button>';
   }).join("");
 }
 
 function render() {
   renderNav();
-  $("#newBtn").style.display = (state.tab === "settings" || state.tab === "shipments") ? "none" : "";
+  $("#newBtn").style.display = (state.tab === "settings" || state.tab === "shipments" || state.tab === "inbox") ? "none" : "";
   const v = $("#view");
   if (state.tab === "dashboard") v.innerHTML = viewDashboard();
   else if (state.tab === "settings") v.innerHTML = viewSettings();
   else if (state.tab === "shipments") v.innerHTML = viewShipments();
+  else if (state.tab === "inbox") v.innerHTML = viewInbox();
   else if (state.tab === "deals" || state.tab.indexOf("stage:") === 0) v.innerHTML = viewDeals(state.tab);
   else v.innerHTML = viewTable(state.tab);
   bindView();
@@ -713,6 +790,7 @@ function viewSettings() {
     '</div>' +
   '</div>' +
   viewNovaPoshta() +
+  viewMessengers() +
   '<div class="panel">' +
     '<h2>Статуси замовлень</h2>' +
     '<div class="settings">' +
@@ -914,6 +992,10 @@ function bindView() {
     } catch (e) { $("#npTokenMsg").textContent = "Помилка: " + e.message; }
   };
 
+  /* --- Месенджери --- */
+  if (state.tab === "inbox") bindInbox();
+  bindMessengerSettings();
+
   /* --- Нова Пошта: розкривна панель --- */
   const npPanel = $("#npPanel");
   if (npPanel) npPanel.ontoggle = () => { state.npOpen = npPanel.open; };
@@ -962,6 +1044,472 @@ function viewShipments() {
   return '<div class="panel"><div class="table-wrap"><table><thead><tr>' +
     '<th>ТТН</th><th>Замовлення</th><th>Отримувач</th><th>Місто</th><th>Відділення</th><th>Статус</th><th>Оновлено</th><th></th>' +
     '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+}
+
+/* ============================================================
+   Повідомлення: Instagram і Viber
+   ============================================================ */
+const TTN_TPL_DEFAULT = "Ваше замовлення відправлено Новою Поштою 📦\nТТН: {ttn}\nВідстежити: https://novaposhta.ua/tracking/?cargo_number={ttn}";
+const CHANNEL_LABEL = { instagram:"Instagram", viber:"Viber" };
+const messengersOn = () => settings.ig_set || settings.viber_set;
+const safeUrl = (u) => /^https:\/\//i.test(String(u || "")) ? String(u) : "";
+
+function convTitle(c) {
+  return (c.contact_id && contactName(c.contact_id)) || c.name || (c.username ? "@" + c.username : "") ||
+    "Клієнт " + (CHANNEL_LABEL[c.channel] || "");
+}
+
+function filterConversations() {
+  const rows = state.data.conversations || [];
+  const q = state.q.toLowerCase();
+  return q ? rows.filter(c => matchesQ(c, q) || contactName(c.contact_id).toLowerCase().includes(q)) : rows;
+}
+
+const unreadTotal = () => (state.data.conversations || []).reduce((n, c) => n + (Number(c.unread) || 0), 0);
+
+function fmtShort(v) {
+  const d = parseTs(v);
+  if (!d) return "";
+  const p = (n) => String(n).padStart(2,"0");
+  return d.toDateString() === new Date().toDateString()
+    ? p(d.getHours()) + ":" + p(d.getMinutes())
+    : p(d.getDate()) + "." + p(d.getMonth()+1);
+}
+
+function avatarHtml(c) {
+  const name = convTitle(c);
+  const img = safeUrl(c.avatar);
+  return '<span class="av">' + esc((name.replace(/^@/, "")[0] || "?").toUpperCase()) +
+    (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
+    '<b class="ch ' + esc(c.channel) + '" title="' + esc(CHANNEL_LABEL[c.channel] || "") + '"></b></span>';
+}
+
+function convListHtml(list) {
+  if (!list.length) return '<div class="empty">Нічого не знайдено.</div>';
+  return list.map(c =>
+    '<button class="conv' + (c.id === state.convId ? " on" : "") + '" data-conv="' + c.id + '">' + avatarHtml(c) +
+      '<span class="conv-main">' +
+        '<span class="conv-top"><span class="conv-name">' + esc(convTitle(c)) + '</span><span class="conv-time">' + esc(fmtShort(c.last_at)) + '</span></span>' +
+        '<span class="conv-bottom"><span class="conv-prev">' + esc(c.last_message || "") + '</span>' +
+          (c.unread ? '<span class="cnt hot">' + c.unread + '</span>' : '') + '</span>' +
+      '</span>' +
+    '</button>').join("");
+}
+
+function linkify(text) {
+  return esc(text).replace(/https:\/\/[^\s<]+/g, u => '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>');
+}
+
+const MSG_STATUS = { sent:["✓","Надіслано"], delivered:["✓✓","Доставлено"], seen:["✓✓","Прочитано"], failed:["⚠","Не доставлено"] };
+
+function msgHtml(m) {
+  let att = [];
+  try { att = m.attachments ? JSON.parse(m.attachments) : []; } catch (e) {}
+  const files = att.map(a => {
+    const u = safeUrl(a.url);
+    if (!u) return '<div class="msg-file">📎 ' + esc(a.type || "вкладення") + '</div>';
+    if (a.type === "image") return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer"><img class="msg-img" src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.textContent=\'🖼 Зображення недоступне\'"></a>';
+    return '<a class="msg-file" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">📎 ' + esc(a.name || a.type || "файл") + '</a>';
+  }).join("");
+  const st = m.direction === "out" && MSG_STATUS[m.status];
+  return '<div class="msg ' + (m.direction === "out" ? "out" : "in") + '">' +
+    files + (m.text ? '<div class="msg-text">' + linkify(m.text) + '</div>' : '') +
+    '<div class="msg-meta">' + esc(fmtDateTime(m.created_at)) +
+      (st ? ' <span class="msg-st ' + esc(m.status) + '" title="' + st[1] + '">' + st[0] + '</span>' : '') + '</div>' +
+  '</div>';
+}
+
+function chatWarnHtml(c) {
+  if (c.channel === "instagram") {
+    const last = parseTs(c.last_in_at);
+    if (!last || Date.now() - last.getTime() > 24 * 3600 * 1000)
+      return '<div class="chat-warn">Минуло понад 24 години від останнього повідомлення клієнта — Instagram не дозволить надіслати відповідь, доки клієнт не напише знову.</div>';
+  }
+  if (c.channel === "viber" && !Number(c.subscribed))
+    return '<div class="chat-warn">Клієнт не підписаний на бота (відписався або ще не писав) — Viber не дозволить надіслати повідомлення.</div>';
+  return "";
+}
+
+function contactShipment(contactId) {
+  return contactId ? (state.data.shipments || []).find(s => s.contact_id === contactId) : null;
+}
+
+function chatPaneHtml() {
+  if (!state.convId) return '<div class="empty">Оберіть розмову зліва.</div>';
+  const ch = state.chat;
+  if (!ch || ch.conversation.id !== state.convId) return '<div class="empty">Завантаження…</div>';
+  const c = ch.conversation;
+  const contacts = state.data.contacts.slice().sort((a,b) => contactName(a.id).localeCompare(contactName(b.id), "uk"));
+  const deals = c.contact_id ? state.data.deals.filter(d => d.contact_id === c.contact_id).slice(0, 3) : [];
+  const ship = contactShipment(c.contact_id);
+  const sub = [CHANNEL_LABEL[c.channel]];
+  if (c.username) sub.push('<a href="https://instagram.com/' + encodeURIComponent(c.username) + '" target="_blank" rel="noopener noreferrer">@' + esc(c.username) + '</a>');
+  if (c.phone) sub.push('<a class="tel" href="tel:+' + esc(String(c.phone).replace(/\D/g, "")) + '">' + esc(c.phone) + '</a>');
+
+  return '<div class="chat-head">' +
+      '<button class="btn sm chat-back" data-conv-back="1" aria-label="Назад">←</button>' + avatarHtml(c) +
+      '<div class="chat-who"><div class="chat-name">' + esc(convTitle(c)) + '</div><div class="chat-sub">' + sub.join(" · ") + '</div></div>' +
+      (settings.delete_buttons ? '<button class="btn sm danger" data-conv-del="1">Видалити</button>' : '') +
+    '</div>' +
+    '<div class="chat-contact">' +
+      '<select data-conv-contact="1"><option value="">— не прив’язано до контакту —</option>' +
+        contacts.map(x => '<option value="' + x.id + '"' + (x.id === c.contact_id ? " selected" : "") + '>' + esc(contactName(x.id) || ("Контакт #" + x.id)) + (x.phone ? " · " + esc(x.phone) : "") + '</option>').join("") +
+      '</select>' +
+      (c.contact_id
+        ? '<button class="btn sm" data-conv-deal="1">+ Замовлення</button>' +
+          deals.map(d => '<button class="btn sm deal-chip" data-open-deal="' + d.id + '"' + stageRowStyle(d.stage) + '>' + esc(d.title || "Замовлення") + ' · ' + esc(stageLabel(d.stage)) + '</button>').join("")
+        : '<button class="btn sm primary" data-conv-mkcontact="1">Створити контакт</button>') +
+    '</div>' +
+    '<div class="chat-msgs" id="chatMsgs">' + (ch.messages.length ? ch.messages.map(msgHtml).join("") : '<div class="empty">Повідомлень ще немає.</div>') + '</div>' +
+    '<div id="chatWarn">' + chatWarnHtml(c) + '</div>' +
+    '<div class="chat-compose">' +
+      '<textarea id="chatText" rows="2" placeholder="Повідомлення… (Ctrl+Enter — надіслати)">' + esc(state.draft[c.id] || "") + '</textarea>' +
+      '<div class="chat-compose-actions">' +
+        (ship ? '<button class="btn sm" id="chatTtn" title="Вставити повідомлення з номером ТТН (шаблон — у Налаштуваннях → Месенджери)">Вставити ТТН ' + esc(ship.number) + '</button>' : '') +
+        '<div class="grow"></div><button class="btn primary" id="chatSend">Надіслати</button>' +
+      '</div>' +
+      '<div class="err" id="chatErr"></div>' +
+    '</div>';
+}
+
+function viewInbox() {
+  if (!(state.data.conversations || []).length) {
+    return '<div class="panel"><div class="empty">Ще немає повідомлень. Коли клієнт напише в ' +
+      [settings.ig_set && "Instagram", settings.viber_set && "Viber"].filter(Boolean).join(" або ") +
+      ', розмова з’явиться тут.</div></div>';
+  }
+  return '<div class="inbox' + (state.convId ? " has-chat" : "") + '">' +
+    '<div class="panel inbox-list" id="convList">' + convListHtml(filterConversations()) + '</div>' +
+    '<div class="panel inbox-chat" id="chatPane">' + chatPaneHtml() + '</div>' +
+  '</div>';
+}
+
+function scrollChatBottom() { const el = $("#chatMsgs"); if (el) el.scrollTop = el.scrollHeight; }
+
+function refreshChatPane() {
+  const pane = $("#chatPane");
+  if (!pane) return;
+  pane.innerHTML = chatPaneHtml();
+  bindChat();
+  scrollChatBottom();
+}
+
+async function openConversation(id) {
+  state.convId = id;
+  if (!state.chat || state.chat.conversation.id !== id) state.chat = null;
+  render();
+  try {
+    const d = await api("/conversations/" + id);
+    if (state.convId !== id) return;
+    state.chat = d;
+    const c = (state.data.conversations || []).find(x => x.id === id);
+    if (c) c.unread = 0;
+    renderNav();
+    const list = $("#convList"); if (list) list.innerHTML = convListHtml(filterConversations());
+    refreshChatPane();
+  } catch (e) {
+    const pane = $("#chatPane"); if (pane) pane.innerHTML = '<div class="empty">Не вдалося завантажити: ' + esc(e.message) + '</div>';
+  }
+}
+
+async function sendChat() {
+  const c = state.chat && state.chat.conversation;
+  const ta = $("#chatText");
+  if (!c || !ta) return;
+  const text = ta.value.trim();
+  if (!text) return;
+  const btn = $("#chatSend");
+  btn.disabled = true; $("#chatErr").textContent = "";
+  try {
+    await api("/conversations/" + c.id + "/messages", {method:"POST", body: JSON.stringify({text})});
+    state.draft[c.id] = "";
+    state.chat = await api("/conversations/" + c.id);
+    refreshChatPane();
+    pollMessengers(true);
+  } catch (e) {
+    $("#chatErr").textContent = e.message;
+    btn.disabled = false;
+  }
+}
+
+function bindChat() {
+  const c = state.chat && state.chat.conversation;
+  const ta = $("#chatText");
+  if (ta && c) {
+    ta.oninput = () => { state.draft[c.id] = ta.value; };
+    ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendChat(); } };
+  }
+  const send = $("#chatSend"); if (send) send.onclick = sendChat;
+  const ttn = $("#chatTtn");
+  if (ttn && c) ttn.onclick = () => {
+    const ship = contactShipment(c.contact_id);
+    if (!ship) return;
+    const text = (settings.msg_ttn_template || TTN_TPL_DEFAULT).split("{ttn}").join(ship.number);
+    ta.value = ta.value ? ta.value.replace(/\s*$/, "") + "\n" + text : text;
+    state.draft[c.id] = ta.value;
+    ta.focus();
+  };
+}
+
+function bindInbox() {
+  const list = $("#convList");
+  if (list) list.onclick = (e) => {
+    const b = e.target.closest("[data-conv]");
+    if (b) openConversation(Number(b.dataset.conv));
+  };
+  const pane = $("#chatPane");
+  if (!pane) return;
+  pane.onclick = async (e) => {
+    const c = state.chat && state.chat.conversation;
+    if (!c) return;
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.convBack) { state.convId = null; render(); return; }
+    if (t.dataset.openDeal) { openDealCard(Number(t.dataset.openDeal)); return; }
+    if (t.dataset.convDeal) { openForm("deals", null, {contact_id: c.contact_id}); return; }
+    if (t.dataset.convMkcontact) {
+      t.disabled = true;
+      try {
+        const r = await api("/conversations/" + c.id + "/contact", {method:"POST"});
+        state.chat.conversation = r.conversation;
+        await load();
+      } catch (err) { $("#chatErr").textContent = err.message; t.disabled = false; }
+      return;
+    }
+    if (t.dataset.convDel) {
+      if (!confirm("Видалити розмову з CRM? У самому Instagram/Viber вона залишиться.")) return;
+      await api("/conversations/" + c.id, {method:"DELETE"});
+      state.convId = null; state.chat = null;
+      await load();
+    }
+  };
+  pane.onchange = async (e) => {
+    const sel = e.target.closest("[data-conv-contact]");
+    const c = state.chat && state.chat.conversation;
+    if (!sel || !c) return;
+    try {
+      state.chat.conversation = await api("/conversations/" + c.id, {method:"PUT", body: JSON.stringify({contact_id: sel.value || null})});
+      await load();
+    } catch (err) { $("#chatErr").textContent = err.message; }
+  };
+  bindChat();
+  scrollChatBottom();
+}
+
+/* Нові повідомлення: опитування кожні 15 с, поки вкладка браузера активна */
+let polling = false;
+async function pollMessengers(force) {
+  if (polling || !messengersOn() || (!force && document.visibilityState !== "visible")) return;
+  polling = true;
+  try {
+    const before = JSON.stringify((state.data.conversations || []).map(c => [c.id, c.last_at, c.unread]));
+    state.data.conversations = await api("/conversations");
+    const changed = before !== JSON.stringify(state.data.conversations.map(c => [c.id, c.last_at, c.unread]));
+    renderNav();
+    if (state.tab !== "inbox") return;
+    if (changed && !$("#convList")) { render(); return; } // перше повідомлення — замість заглушки показуємо список
+    if (changed) $("#convList").innerHTML = convListHtml(filterConversations());
+    if (state.convId && state.chat) {
+      const d = await api("/conversations/" + state.convId);
+      if (state.tab !== "inbox" || !state.chat || state.convId !== d.conversation.id) return;
+      const sig = (x) => JSON.stringify(x.messages.map(m => [m.id, m.status])) + x.conversation.last_in_at + x.conversation.subscribed;
+      if (sig(d) !== sig(state.chat)) {
+        const box = $("#chatMsgs");
+        const atBottom = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+        state.chat = d;
+        if (box) box.innerHTML = d.messages.map(msgHtml).join("");
+        $("#chatWarn").innerHTML = chatWarnHtml(d.conversation);
+        if (atBottom) scrollChatBottom();
+      }
+      const c = state.data.conversations.find(x => x.id === state.convId);
+      if (c && c.unread) { c.unread = 0; renderNav(); $("#convList").innerHTML = convListHtml(filterConversations()); }
+    }
+  } catch (e) {
+    // мережа тимчасово недоступна — спробуємо наступного разу
+  } finally {
+    polling = false;
+  }
+}
+setInterval(pollMessengers, 15000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pollMessengers(); });
+
+/* ---------- Налаштування → Месенджери ---------- */
+function msgChipsHtml() {
+  const chip = (ok, yes, no) => '<span class="np-chip ' + (ok ? "ok" : "no") + '">' + (ok ? "✓ " + yes : no) + '</span>';
+  return chip(settings.ig_set, "Instagram" + (settings.ig_account_name ? " " + settings.ig_account_name : ""), "Instagram не підключено") +
+    chip(settings.viber_set, "Viber" + (settings.viber_name ? " · " + settings.viber_name : ""), "Viber не підключено");
+}
+function updateMsgChips() { const el = $("#msgChips"); if (el) el.innerHTML = msgChipsHtml(); }
+
+function copyField(id) {
+  return '<div class="token-row"><input type="text" id="' + id + '" readonly value="Завантаження…">' +
+    '<button class="btn" data-copy="' + id + '">Копіювати</button></div>';
+}
+
+function viewMessengers() {
+  const open = state.msgOpen ?? false;
+  const secretPh = (set, ph) => set ? "Збережено — вставте новий, щоб замінити" : ph;
+  const igApi = settings.ig_api || "instagram";
+  return '<details class="panel np-panel" id="msgPanel" style="margin-bottom:18px"' + (open ? " open" : "") + '>' +
+    '<summary><h2>Месенджери</h2><span class="np-chips" id="msgChips">' + msgChipsHtml() + '</span></summary>' +
+    '<div class="settings">' +
+
+      '<div class="setting" style="display:block">' +
+        '<div class="setting-t">Instagram</div>' +
+        '<div class="hint">Повідомлення з Direct потрапляють у вкладку «Повідомлення», відповідати можна прямо з CRM. Потрібен професійний акаунт (Business або Creator).</div>' +
+        '<div class="field" style="margin-top:12px"><label>Тип підключення</label><select id="igApi">' +
+          '<option value="instagram"' + (igApi === "instagram" ? " selected" : "") + '>Instagram API з входом через Instagram (рекомендовано)</option>' +
+          '<option value="facebook"' + (igApi === "facebook" ? " selected" : "") + '>Через сторінку Facebook (токен сторінки)</option>' +
+        '</select></div>' +
+        '<div class="field"><label>Access token</label><input type="password" id="igToken" autocomplete="off" placeholder="' + secretPh(settings.ig_set, "Вставте access token") + '"></div>' +
+        '<div class="field"><label>App Secret (для перевірки підпису вебхуків)</label><input type="password" id="igSecret" autocomplete="off" placeholder="' + secretPh(settings.ig_secret_set, "Вставте App Secret") + '"></div>' +
+        '<div class="field"><label>Callback URL (вставте в налаштуваннях Webhooks)</label>' + copyField("igHook") + '</div>' +
+        '<div class="field"><label>Verify token</label>' + copyField("igVerify") + '</div>' +
+        '<div class="token-row">' +
+          '<button class="btn primary" id="igSave">Зберегти</button>' +
+          '<button class="btn" id="igCheck">Перевірити</button>' +
+          (igApi === "instagram" ? '<button class="btn" id="igRefresh">Продовжити токен на 60 днів</button>' : '') +
+        '</div>' +
+        '<div class="np-hint" id="igMsg">' +
+          (settings.ig_set ? "Підключено" + (settings.ig_account_name ? ": " + esc(settings.ig_account_name) : "") +
+            (settings.ig_token_until ? " · токен дійсний до " + esc(settings.ig_token_until) : "") +
+            (settings.ig_secret_set ? "" : " · ⚠ без App Secret вебхуки відхиляються") : "Ще не підключено.") +
+        '</div>' +
+        '<details class="np-help"><summary>Як підключити Instagram?</summary><ol>' +
+          '<li>Переведіть Instagram у <b>професійний акаунт</b> (Business або Creator) і в додатку увімкніть <b>Налаштування → Повідомлення → Підключені інструменти → Дозволити доступ до повідомлень</b>.</li>' +
+          '<li>На <b>developers.facebook.com</b> створіть застосунок типу <b>Business</b> і додайте продукт <b>Instagram</b> → <b>API setup with Instagram login</b>.</li>' +
+          '<li>Додайте свій Instagram-акаунт, згенеруйте <b>access token</b> і вставте вище. <b>Instagram app secret</b> з тієї ж сторінки — у поле App Secret.</li>' +
+          '<li>У розділі <b>Webhooks</b> вставте Callback URL і Verify token звідси, натисніть «Verify and save» і підпишіться на поле <b>messages</b>.</li>' +
+          '<li>Натисніть «Зберегти», потім «Перевірити».</li>' +
+        '</ol><div class="np-hint">Поки застосунок у режимі розробки, повідомлення приходять лише від акаунтів, доданих у застосунок як тестувальники. Для всіх клієнтів потрібна перевірка застосунку Meta (App Review) з дозволом <b>instagram_business_manage_messages</b>. ' +
+          'Відповідати можна протягом 24 годин після останнього повідомлення клієнта. Токен діє 60 днів — продовжуйте його кнопкою вище.</div></details>' +
+      '</div>' +
+
+      '<div class="setting" style="display:block">' +
+        '<div class="setting-t">Viber</div>' +
+        '<div class="hint">Чат-бот Viber: клієнти пишуть боту, ви відповідаєте з CRM. Бот пропонує клієнту поділитися номером — за ним розмова сама прив’язується до контакту.</div>' +
+        '<div class="field" style="margin-top:12px"><label>Токен бота</label><input type="password" id="vbToken" autocomplete="off" placeholder="' + secretPh(settings.viber_set, "Вставте токен бота") + '"></div>' +
+        '<div class="row">' +
+          '<div class="field"><label>Ім’я відправника (до 28 символів)</label><input type="text" id="vbSender" maxlength="28" placeholder="' + esc(settings.viber_name || "Магазин") + '" value="' + esc(settings.viber_sender_name) + '"></div>' +
+          '<div class="field"><label>Callback URL</label>' + copyField("vbHook") + '</div>' +
+        '</div>' +
+        '<div class="field"><label>Привітання, коли клієнт відкриває чат (необов’язково)</label><textarea id="vbWelcome" rows="2" placeholder="Вітаємо! Напишіть, що вас цікавить, і поділіться номером — так ми швидше знайдемо ваше замовлення.">' + esc(settings.viber_welcome) + '</textarea></div>' +
+        '<div class="token-row">' +
+          '<button class="btn primary" id="vbSave">Зберегти</button>' +
+          '<button class="btn" id="vbCheck">Перевірити</button>' +
+          '<button class="btn" id="vbHookSet">Підключити webhook</button>' +
+        '</div>' +
+        '<div class="np-hint" id="vbMsg">' + (settings.viber_set ? "Підключено" + (settings.viber_name ? ": " + esc(settings.viber_name) : "") : "Ще не підключено.") +
+          (settings.viber_uri ? ' · посилання для клієнтів: <b>viber://pa?chatURI=' + esc(settings.viber_uri) + '</b>' : '') + '</div>' +
+        '<details class="np-help"><summary>Як підключити Viber?</summary><ol>' +
+          '<li>Створіть бота на <b>partners.viber.com</b> і скопіюйте його токен.</li>' +
+          '<li>Вставте токен вище і натисніть «Зберегти», потім «Перевірити».</li>' +
+          '<li>Натисніть «Підключити webhook» — CRM сама зареєструє адресу у Viber.</li>' +
+          '<li>Дайте клієнтам посилання на бота (з’явиться після перевірки) — розмови з’являться у вкладці «Повідомлення».</li>' +
+        '</ol><div class="np-hint">Писати можна лише тим, хто написав боту і не відписався. Viber стягує плату за комерційних ботів — актуальні умови дивіться на partners.viber.com. ' +
+          'Розсилки за шаблонами (Viber Business Messages) працюють через офіційних партнерів Viber і підключаються окремо через API партнера.</div></details>' +
+      '</div>' +
+
+      '<div class="setting" style="display:block;border-bottom:0">' +
+        '<div class="setting-t">Шаблон повідомлення з ТТН</div>' +
+        '<div class="hint">Кнопка «Вставити ТТН» у чаті. <b>{ttn}</b> замінюється номером накладної.</div>' +
+        '<textarea id="msgTtnTpl" rows="3" style="margin-top:9px" placeholder="' + esc(TTN_TPL_DEFAULT) + '">' + esc(settings.msg_ttn_template) + '</textarea>' +
+        '<div class="token-row"><button class="btn primary" id="msgTplSave">Зберегти шаблон</button></div>' +
+        '<div class="np-hint" id="msgTplMsg"></div>' +
+      '</div>' +
+
+    '</div>' +
+  '</details>';
+}
+
+async function saveMessengerSettings(values, msgEl, okText) {
+  try {
+    const raw = await api("/settings", {method:"PUT", body: JSON.stringify(values)});
+    applySettings(raw);
+    renderNav();
+    updateMsgChips();
+    msgEl.textContent = okText;
+    return true;
+  } catch (e) { msgEl.textContent = "Помилка: " + e.message; return false; }
+}
+
+function bindMessengerSettings() {
+  const panel = $("#msgPanel");
+  if (!panel) return;
+  panel.ontoggle = () => { state.msgOpen = panel.open; };
+
+  const fillCfg = (cfg) => {
+    $("#igHook").value = cfg.instagram_webhook;
+    $("#igVerify").value = cfg.ig_verify_token;
+    $("#vbHook").value = cfg.viber_webhook;
+  };
+  if (state.msgCfg) fillCfg(state.msgCfg);
+  else api("/messengers").then(cfg => { state.msgCfg = cfg; if ($("#igHook")) fillCfg(cfg); }).catch(() => {});
+
+  panel.querySelectorAll("[data-copy]").forEach(b => b.onclick = async (e) => {
+    e.preventDefault();
+    const inp = $("#" + b.dataset.copy);
+    try { await navigator.clipboard.writeText(inp.value); b.textContent = "Скопійовано"; }
+    catch (err) { inp.select(); document.execCommand("copy"); b.textContent = "Скопійовано"; }
+    setTimeout(() => { b.textContent = "Копіювати"; }, 1500);
+  });
+
+  const igMsg = $("#igMsg"), vbMsg = $("#vbMsg");
+  $("#igApi").onchange = () => {
+    const r = $("#igRefresh");
+    if (r) r.style.display = $("#igApi").value === "instagram" ? "" : "none";
+  };
+  $("#igSave").onclick = async () => {
+    const ok = await saveMessengerSettings({ ig_api: $("#igApi").value, ig_token: $("#igToken").value.trim(), ig_app_secret: $("#igSecret").value.trim() },
+      igMsg, "Збережено. Натисніть «Перевірити».");
+    if (ok) { $("#igToken").value = ""; $("#igSecret").value = ""; }
+  };
+  $("#igCheck").onclick = async () => {
+    igMsg.textContent = "Перевіряємо…";
+    try {
+      const r = await api("/messengers/instagram/check", {method:"POST"});
+      if (!r.ok) { igMsg.textContent = r.error || "Не вдалося"; return; }
+      settings.ig_account_name = r.name;
+      updateMsgChips();
+      igMsg.textContent = "Токен дійсний: " + r.name + (r.secret ? "" : " · ⚠ додайте App Secret, інакше вебхуки відхилятимуться");
+    } catch (e) { igMsg.textContent = "Помилка: " + e.message; }
+  };
+  const igRefresh = $("#igRefresh");
+  if (igRefresh) igRefresh.onclick = async () => {
+    igMsg.textContent = "Продовжуємо…";
+    try {
+      const r = await api("/messengers/instagram/refresh", {method:"POST"});
+      if (r.ok) settings.ig_token_until = r.until;
+      igMsg.textContent = r.ok ? "Токен продовжено до " + r.until : (r.error || "Не вдалося");
+    } catch (e) { igMsg.textContent = "Помилка: " + e.message; }
+  };
+
+  $("#vbSave").onclick = async () => {
+    const ok = await saveMessengerSettings({ viber_token: $("#vbToken").value.trim(), viber_sender_name: $("#vbSender").value.trim(), viber_welcome: $("#vbWelcome").value.trim() },
+      vbMsg, "Збережено. Натисніть «Перевірити», потім «Підключити webhook».");
+    if (ok) $("#vbToken").value = "";
+  };
+  $("#vbCheck").onclick = async () => {
+    vbMsg.textContent = "Перевіряємо…";
+    try {
+      const r = await api("/messengers/viber/check", {method:"POST"});
+      if (!r.ok) { vbMsg.textContent = r.error || "Не вдалося"; return; }
+      settings.viber_name = r.name; settings.viber_uri = r.uri;
+      updateMsgChips();
+      vbMsg.innerHTML = "Токен дійсний: " + esc(r.name) +
+        (r.uri ? ' · посилання для клієнтів: <b>viber://pa?chatURI=' + esc(r.uri) + '</b>' : '') +
+        (r.webhook ? "" : " · webhook ще не підключено");
+    } catch (e) { vbMsg.textContent = "Помилка: " + e.message; }
+  };
+  $("#vbHookSet").onclick = async () => {
+    vbMsg.textContent = "Підключаємо…";
+    try {
+      const r = await api("/messengers/viber/webhook", {method:"POST"});
+      vbMsg.textContent = r.ok ? "Webhook підключено: " + r.url : (r.error || "Не вдалося");
+    } catch (e) { vbMsg.textContent = "Помилка: " + e.message; }
+  };
+
+  $("#msgTplSave").onclick = () => saveMessengerSettings({ msg_ttn_template: $("#msgTtnTpl").value.trim() }, $("#msgTplMsg"), "Шаблон збережено.");
 }
 
 /* ---------- Нова Пошта: popup посилки ---------- */
@@ -1342,7 +1890,7 @@ $("#q").oninput = (e) => {
   else renderNav(); // на Панелі й у Налаштуваннях лише оновлюємо лічильники
 };
 $("#newBtn").onclick = () => {
-  if (state.tab === "settings") return;
+  if (state.tab === "settings" || state.tab === "inbox") return;
   if (state.tab === "deals") return openForm("deals", null);
   if (state.tab.indexOf("stage:") === 0) return openForm("deals", null, {stage: state.tab.slice(6)});
   if (state.tab === "dashboard") return openForm("contacts", null);

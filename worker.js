@@ -1,4 +1,6 @@
 import HTML from "./public/index.html";
+import { CORS, json, bad, getSettings, publicSettings, saveSettings, SECRET_KEYS, findContactByPhone } from "./shared.js";
+import { ensureMessengerSchema, listConversations, handleMessengersApi, handleWebhook } from "./messengers.js";
 
 const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
@@ -9,19 +11,6 @@ const RESOURCES = {
   deal_items: ["deal_id", "slug", "name", "quantity", "unit_price_minor"],
 };
 
-const CORS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  "access-control-allow-headers": "Content-Type,Accept",
-};
-
-const json = (data, status = 200) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS },
-  });
-
-const bad = (message, status = 400) => json({ error: message }, status);
 
 function pick(resource, body) {
   const fields = RESOURCES[resource];
@@ -43,16 +32,6 @@ function pick(resource, body) {
   return out;
 }
 
-async function getSettings(env) {
-  try {
-    const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
-    const out = {};
-    for (const row of results) out[row.key] = row.value;
-    return out;
-  } catch (e) {
-    return {};
-  }
-}
 
 /* ---------- Нова Пошта ---------- */
 
@@ -112,6 +91,7 @@ function ensureSchema(env) {
       for (const col of ["delivery_city", "delivery_warehouse", "delivery_recipient", "delivery_phone"]) {
         try { await env.DB.prepare("ALTER TABLE contacts ADD COLUMN " + col + " TEXT").run(); } catch (e) {}
       }
+      await ensureMessengerSchema(env);
     })().catch((e) => { schemaReady = null; throw e; });
   }
   return schemaReady;
@@ -360,7 +340,7 @@ const STATS_SQL =
   "(SELECT COUNT(*) FROM activities WHERE done = 0) AS open_tasks";
 
 async function bootstrap(env) {
-  const [companies, contacts, deals, activities, deal_items, shipments, settings, stats] = await Promise.all([
+  const [companies, contacts, deals, activities, deal_items, shipments, settings, stats, conversations] = await Promise.all([
     env.DB.prepare("SELECT * FROM companies ORDER BY name COLLATE NOCASE").all(),
     env.DB.prepare("SELECT * FROM contacts ORDER BY id DESC").all(),
     env.DB.prepare("SELECT * FROM deals ORDER BY id DESC").all(),
@@ -369,6 +349,7 @@ async function bootstrap(env) {
     env.DB.prepare("SELECT * FROM shipments ORDER BY id DESC").all(),
     getSettings(env),
     env.DB.prepare(STATS_SQL).first(),
+    listConversations(env),
   ]);
   return {
     companies: companies.results,
@@ -377,32 +358,17 @@ async function bootstrap(env) {
     activities: activities.results,
     deal_items: deal_items.results,
     shipments: shipments.results,
-    settings,
+    conversations,
+    settings: publicSettings(settings),
     stats,
   };
 }
-
-/* Останні 9 цифр телефону: 0671234567, +38 (067) 123-45-67 і 380671234567 → 671234567 */
-function phoneKey(phone) {
-  const digits = String(phone || "").replace(/\D/g, "");
-  return digits.length >= 9 ? digits.slice(-9) : "";
-}
-
-/* Телефон без пробілів, дужок, дефісів і плюса — для порівняння в SQL */
-const SQL_DIGITS = (col) =>
-  "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(" + col + ",''),' ',''),'-',''),'(',''),')',''),'+',''),'.','')";
 
 /* Повторний покупець: шукаємо контакт за телефоном, потім за email.
    Телефон доставки навмисно не враховуємо — посилку могли слати родичу, і це інша людина.
    Знайдений контакт доповнюємо порожніми полями, нічого не перезаписуючи. */
 async function findOrCreateContact(env, { firstName, lastName, email, phone }) {
-  let existing = null;
-  const key = phoneKey(phone);
-  if (key) {
-    existing = await env.DB.prepare(
-      "SELECT * FROM contacts WHERE " + SQL_DIGITS("phone") + " LIKE ? ORDER BY id ASC LIMIT 1"
-    ).bind("%" + key).first();
-  }
+  let existing = await findContactByPhone(env, phone);
   if (!existing && email) {
     existing = await env.DB.prepare(
       "SELECT * FROM contacts WHERE LOWER(TRIM(email)) = LOWER(?) ORDER BY id ASC LIMIT 1"
@@ -467,6 +433,9 @@ async function handleApi(request, env, url) {
 
   if (resource === "orders" && request.method === "POST") return createOrder(request, env);
   if (resource === "bootstrap") return json(await bootstrap(env));
+
+  /* ---- Instagram / Viber ---- */
+  if (resource === "conversations" || resource === "messengers") return handleMessengersApi(request, env, url, parts);
 
   /* ---- Нова Пошта ---- */
   if (resource === "np") {
@@ -571,15 +540,14 @@ async function handleApi(request, env, url) {
   }
 
   if (resource === "settings") {
-    if (request.method === "GET") return json(await getSettings(env));
+    if (request.method === "GET") return json(publicSettings(await getSettings(env)));
     if (request.method === "PUT" || request.method === "POST" || request.method === "PATCH") {
       const body = await request.json().catch(() => null);
       if (!body || typeof body !== "object") return bad("Invalid JSON");
-      const stmt = env.DB.prepare(
-        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-      );
-      for (const [k, v] of Object.entries(body)) await stmt.bind(String(k), String(v)).run();
-      return json(await getSettings(env));
+      // Порожній секрет означає «не змінювати» — у браузері його значення немає
+      for (const k of SECRET_KEYS) if (body[k] === "") delete body[k];
+      await saveSettings(env, body);
+      return json(publicSettings(await getSettings(env)));
     }
     return bad("Method not allowed", 405);
   }
@@ -633,6 +601,16 @@ export default {
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS });
+    }
+
+    /* Вебхуки Instagram і Viber — окремий шлях, щоб його легко виключити з авторизації (Cloudflare Access) */
+    if (url.pathname.startsWith("/webhook/")) {
+      try {
+        await ensureSchema(env);
+        return await handleWebhook(request, env, url);
+      } catch (err) {
+        return json({ error: String(err.message || err) }, 500);
+      }
     }
 
     if (url.pathname.startsWith("/api/")) {
