@@ -18,7 +18,7 @@
   .dot{width:10px;height:10px;border-radius:50%;background:var(--accent)}
   .grow{flex:1;order:1}
   input,select,textarea,button{font:inherit;color:inherit}
-  input[type=search],input[type=text],input[type=email],input[type=date],input[type=number],select,textarea{
+  input[type=search],input[type=password],input[type=text],input[type=email],input[type=date],input[type=number],select,textarea{
     width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fff;outline:none
   }
   input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(246,130,31,.15)}
@@ -123,6 +123,17 @@
   .token-row input{flex:1;min-width:190px}
   .np-hint{font-size:13px;color:var(--muted);margin-top:8px;min-height:18px}
   .np-badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:#fef3c7;color:#92400e}
+  .np-panel > summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;cursor:pointer;list-style:none;padding-right:16px;user-select:none}
+  .np-panel > summary::-webkit-details-marker{display:none}
+  .np-panel > summary:hover{background:#fafafa}
+  .np-panel > summary h2{border-bottom:0;flex:1;display:flex;align-items:center;gap:8px}
+  .np-panel > summary h2:before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s;margin-right:4px}
+  .np-panel[open] > summary h2:before{transform:rotate(45deg)}
+  .np-panel[open] > summary{border-bottom:1px solid var(--line)}
+  .np-chips{display:flex;gap:6px;flex-wrap:wrap}
+  .np-chip{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+  .np-chip.ok{background:#dcfce7;color:#166534}
+  .np-chip.no{background:#fef3c7;color:#92400e}
   .np-help{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
   .np-help summary{cursor:pointer;font-weight:600;color:#b45309;font-size:14px;list-style:none}
   .np-help summary::-webkit-details-marker{display:none}
@@ -553,10 +564,8 @@ function viewNpSender() {
   const payer = [["Sender", "Відправник"], ["Recipient", "Отримувач"]];
   const pay = [["Cash", "Готівка"], ["NonCash", "Безготівкова"]];
 
-  return '<div class="panel" style="margin-bottom:18px">' +
-    '<h2>Нова Пошта — відправник</h2>' +
-    '<div class="settings">' +
-      '<div class="setting" style="display:block">' +
+  return '<div class="setting" style="display:block;border-bottom:0">' +
+        '<div class="setting-t">Відправник</div>' +
         '<div class="hint">Звідки оформлюються накладні. Заповніть один раз — далі ТТН створюється однією кнопкою.</div>' +
         '<div class="field" style="margin-top:12px"><label>Місто відправника</label>' +
           '<input type="text" id="npSenderCity" autocomplete="off" placeholder="Почніть вводити назву…" value="' + esc(s.city_name || "") + '">' +
@@ -586,9 +595,7 @@ function viewNpSender() {
             ? 'Контрагента знайдено: ' + esc(s.counterparty_name || "—") + (s.contact_ref ? "" : " · контактну особу не знайдено")
             : 'Контрагента ще не знайдено — натисніть «Знайти контрагента».') +
         '</div>' +
-      '</div>' +
-    '</div>' +
-  '</div>';
+      '</div>';
 }
 
 function initNpSender() {
@@ -629,6 +636,7 @@ function initNpSender() {
     try {
       await api("/settings", {method:"PUT", body: JSON.stringify({np_sender: JSON.stringify(next)})});
       settings.np_sender = JSON.stringify(next);
+      updateNpChips();
       $("#npSenderMsg").textContent = "Відправника збережено.";
     } catch (e) { $("#npSenderMsg").textContent = "Помилка: " + e.message; }
   };
@@ -639,14 +647,25 @@ function initNpSender() {
       const r = await api("/np/sender", {method:"POST", body: JSON.stringify({})});
       if (!r.ok) { $("#npSenderMsg").textContent = r.error || "Не знайдено"; return; }
       settings.np_sender = JSON.stringify(r.sender);
+      updateNpChips();
       $("#npSenderMsg").textContent = "Контрагента знайдено: " + (r.sender.counterparty_name || "—");
     } catch (e) { $("#npSenderMsg").textContent = "Помилка: " + e.message; }
   };
 }
 
+/* Стан у шапці панелі Нової Пошти: видно, чи все налаштовано, не розгортаючи її */
+function npChipsHtml() {
+  const chip = (ok, yes, no) => '<span class="np-chip ' + (ok ? "ok" : "no") + '">' + (ok ? "✓ " + yes : no) + '</span>';
+  return chip(!!settings.np_token, "Токен", "Немає токена") +
+    chip(!!npSenderCfg().warehouse_ref, "Відправник", "Відправника не задано");
+}
+function updateNpChips() { const el = $("#npChips"); if (el) el.innerHTML = npChipsHtml(); }
+
 function viewNovaPoshta() {
-  return '<div class="panel" style="margin-bottom:18px">' +
-    '<h2>Нова Пошта</h2>' +
+  // Розгорнуто, поки токен не додано (перше налаштування); далі — як залишив користувач
+  const open = state.npOpen ?? !settings.np_token;
+  return '<details class="panel np-panel" id="npPanel" style="margin-bottom:18px"' + (open ? " open" : "") + '>' +
+    '<summary><h2>Нова Пошта</h2><span class="np-chips" id="npChips">' + npChipsHtml() + '</span></summary>' +
     '<div class="settings">' +
       '<div class="setting" style="display:block">' +
         '<div class="setting-t">API-токен</div>' +
@@ -669,9 +688,9 @@ function viewNovaPoshta() {
           '<div class="np-hint">Пряме посилання: my.novaposhta.ua/settings/index#apikeys</div>' +
         '</details>' +
       '</div>' +
+      viewNpSender() +
     '</div>' +
-  '</div>' +
-  viewNpSender();
+  '</details>';
 }
 
 function viewSettings() {
@@ -881,6 +900,7 @@ function bindView() {
     try {
       await api("/settings", {method:"PUT", body: JSON.stringify({np_token: v})});
       settings.np_token = v;
+      updateNpChips();
       $("#npTokenMsg").textContent = v ? "Токен збережено." : "Токен видалено.";
     } catch (e) { $("#npTokenMsg").textContent = "Помилка: " + e.message; }
   };
@@ -893,6 +913,10 @@ function bindView() {
       $("#npTokenMsg").textContent = r.ok ? "Токен дійсний." : (r.error || "Токен недійсний.");
     } catch (e) { $("#npTokenMsg").textContent = "Помилка: " + e.message; }
   };
+
+  /* --- Нова Пошта: розкривна панель --- */
+  const npPanel = $("#npPanel");
+  if (npPanel) npPanel.ontoggle = () => { state.npOpen = npPanel.open; };
 
   /* --- Нова Пошта: відправник --- */
   if ($("#npSenderCity")) initNpSender();
