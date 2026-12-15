@@ -391,19 +391,33 @@ async function findOrCreateContact(env, { firstName, lastName, email, phone }) {
 async function createOrder(request, env) {
   const body = await request.json().catch(() => null);
   if (!body || body.website) return bad("Invalid request");
-  if (!body.name || !body.email) return bad("name and email are required");
+  if (!body.name || !(body.email || body.phone)) return bad("name and email or phone are required");
   if (!Array.isArray(body.items) || !body.items.length) return bad("items are required");
 
   const parts = String(body.name).trim().split(/\s+/);
   const firstName = parts.shift() || "Customer";
   const lastName = parts.join(" ") || null;
 
-  const items = body.items.map((item) => ({
-    slug: String(item.slug || "").trim() || null,
-    name: String(item.name || item.slug || "").trim() || null,
-    quantity: Math.max(1, Number(item.quantity) || 1),
-    unitPriceMinor: Math.max(0, Number(item.unitPriceMinor) || 0),
-  }));
+  // Вхід: items[] = { crmId, quantity, fullSlug } — назва товару береться з останнього сегмента fullSlug
+  const slugFromUrl = (full) => {
+    const raw = String(full || "").trim();
+    if (!raw) return null;
+    let path = raw;
+    try { path = new URL(raw).pathname; } catch (e) {}
+    const last = path.split("/").filter(Boolean).pop() || "";
+    try { return decodeURIComponent(last) || null; } catch (e) { return last || null; }
+  };
+  const items = body.items.map((item) => {
+    const slug = slugFromUrl(item.fullSlug || item.slug);
+    return {
+      crmId: String(item.crmId || "").trim() || null,
+      fullSlug: String(item.fullSlug || "").trim() || null,
+      slug,
+      name: String(item.name || slug || "").trim() || null,
+      quantity: Math.max(1, Math.floor(Number(item.quantity)) || 1),
+      unitPriceMinor: Math.max(0, Number(item.unitPriceMinor) || 0),
+    };
+  });
   const amountMinor = items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0);
 
   const contact = await findOrCreateContact(env, {
@@ -415,7 +429,7 @@ async function createOrder(request, env) {
   const title = items.length === 1 ? items[0].name || items[0].slug : "Web order (" + items.length + " items)";
   const deal = await env.DB.prepare(
     "INSERT INTO deals (title,contact_id,amount,currency,stage,notes) VALUES (?,?,?,?,?,?) RETURNING *"
-  ).bind(title, contact.id, amountMinor / 100, "UAH", "new", "Website order\n" + (body.website || "")).first();
+  ).bind(title, contact.id, amountMinor / 100, "UAH", "new", "Website order\n" + items.map((i) => (i.crmId ? "#" + i.crmId + " " : "") + (i.fullSlug || i.slug || "")).join("\n")).first();
 
   for (const item of items) {
     await env.DB.prepare(
