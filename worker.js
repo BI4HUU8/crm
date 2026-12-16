@@ -1,4 +1,4 @@
-import HTML from "./public/index.html";
+import HTML from "./index.html";
 
 const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
@@ -360,7 +360,8 @@ const STATS_SQL =
   "(SELECT COUNT(*) FROM deals) AS deals, " +
   "(SELECT COUNT(*) FROM activities) AS activities, " +
   "(SELECT COUNT(*) FROM deal_items) AS deal_items, " +
-  "(SELECT COUNT(*) FROM shipments) AS shipments";
+  "(SELECT COUNT(*) FROM shipments) AS shipments, " +
+  "(SELECT COALESCE(MAX(id),0) FROM deals) AS last_deal_id";
 
 /* ---------- Пагінація списків ---------- */
 
@@ -420,7 +421,86 @@ async function bootstrap(env) {
   };
 }
 
-async function createOrder(request, env) {
+/* ---------- Сповіщення в Telegram ---------- */
+
+const tgEsc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const money = (n) => {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+};
+
+async function tgConfig(env) {
+  const s = await getSettings(env);
+  return { token: String(s.tg_token || "").trim(), chatId: String(s.tg_chat_id || "").trim() };
+}
+
+async function sendTelegram(env, text) {
+  const { token, chatId } = await tgConfig(env);
+  if (!token) return { ok: false, error: "Не задано токен бота" };
+  if (!chatId) return { ok: false, error: "Не задано chat_id" };
+  try {
+    const res = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!data || !data.ok) return { ok: false, error: (data && data.description) || ("HTTP " + res.status) };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+}
+
+function orderMessage({ contact, deal, items }) {
+  const name = [contact && contact.first_name, contact && contact.last_name].filter(Boolean).join(" ") || "—";
+  const lines = (items || []).map((i) =>
+    "• " + tgEsc(i.name || i.slug || "—") + " × " + (Number(i.quantity) || 0) +
+    " — " + money(((Number(i.quantity) || 0) * (Number(i.unit_price_minor) || 0)) / 100) + " ₴"
+  );
+  return "🛒 <b>Нове замовлення #" + deal.id + "</b>\n" +
+    tgEsc(deal.title || "") + "\n\n" +
+    "👤 " + tgEsc(name) + "\n" +
+    (contact && contact.phone ? "📞 " + tgEsc(contact.phone) + "\n" : "") +
+    (contact && contact.email ? "✉️ " + tgEsc(contact.email) + "\n" : "") +
+    (lines.length ? "\n" + lines.join("\n") + "\n" : "") +
+    "\n💰 <b>" + money(deal.amount) + " ₴</b>";
+}
+
+async function notifyTelegram(env, order) {
+  try {
+    const { token, chatId } = await tgConfig(env);
+    if (!token || !chatId) return { ok: false, error: "not_configured" };
+    return await sendTelegram(env, orderMessage(order));
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+}
+
+/* Чати, які писали боту — щоб не шукати chat_id вручну */
+async function tgChats(env) {
+  const { token } = await tgConfig(env);
+  if (!token) return { ok: false, error: "Не задано токен бота", chats: [] };
+  try {
+    const res = await fetch("https://api.telegram.org/bot" + token + "/getUpdates?limit=100");
+    const data = await res.json().catch(() => null);
+    if (!data || !data.ok) return { ok: false, error: (data && data.description) || ("HTTP " + res.status), chats: [] };
+    const seen = new Map();
+    for (const u of data.result || []) {
+      const msg = u.message || u.channel_post || u.edited_message;
+      const chat = msg && msg.chat;
+      if (!chat) continue;
+      const title = chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(" ") || chat.username || String(chat.id);
+      seen.set(String(chat.id), { id: String(chat.id), title, type: chat.type });
+    }
+    return { ok: true, chats: Array.from(seen.values()) };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e), chats: [] };
+  }
+}
+
+async function createOrder(request, env, ctx) {
   const body = await request.json().catch(() => null);
   if (!body || body.website) return bad("Invalid request");
   if (!body.name || !body.email) return bad("name and email are required");
@@ -454,16 +534,33 @@ async function createOrder(request, env) {
   }
 
   // Завдання при створенні замовлення НЕ створюється — додається вручну кнопкою «+ Створити завдання»
-  return json({ contact, deal, items }, 201);
+  const payload = { contact, deal, items };
+
+  // Сповіщення — поза критичним шляхом відповіді: замовлення повертається одразу,
+  // а помилка Telegram ніколи не ламає створення замовлення.
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(notifyTelegram(env, payload));
+  else notifyTelegram(env, payload).catch(() => {});
+
+  return json(payload, 201);
 }
 
-async function handleApi(request, env, url) {
+async function handleApi(request, env, url, ctx) {
   const parts = url.pathname.split("/").filter(Boolean);
   const resource = parts[1];
 
-  if (resource === "orders" && request.method === "POST") return createOrder(request, env);
+  if (resource === "orders" && request.method === "POST") return createOrder(request, env, ctx);
   if (resource === "shell") return json(await shell(env));
   if (resource === "bootstrap") return json(await bootstrap(env)); // legacy
+
+  /* ---- Telegram ---- */
+  if (resource === "telegram") {
+    const action = parts[2];
+    if (action === "test" && request.method === "POST") {
+      return json(await sendTelegram(env, "✅ <b>CRM</b>: тестове сповіщення. Telegram підключено."));
+    }
+    if (action === "chats" && request.method === "GET") return json(await tgChats(env));
+    return bad("Unknown Telegram action", 404);
+  }
 
   /* ---- Нова Пошта ---- */
   if (resource === "np") {
@@ -631,7 +728,7 @@ async function handleApi(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
@@ -641,7 +738,7 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         await ensureSchema(env);
-        return await handleApi(request, env, url);
+        return await handleApi(request, env, url, ctx);
       } catch (err) {
         return json({ error: String(err.message || err) }, 500);
       }

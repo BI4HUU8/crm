@@ -1,0 +1,1455 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CRM</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --panel:#fff; --ink:#0b0d10; --muted:#4b5563; --line:#e5e7eb; --border:#d1d5db;
+    --accent:#f6821f; --accent-ink:#fff; --ok:#0f9d58; --warn:#d97706; --bad:#dc2626;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);transition:background-color .45s ease}
+  /* Є нові замовлення — фон м'яко оранжевіє, поки їх не подивились */
+  body.new-orders{background:#fdf1e4}
+  .nav-badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:6px;border-radius:999px;background:var(--accent);color:#fff;font-size:12px;font-weight:700;line-height:18px;text-align:center;vertical-align:1px}
+  header{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line)}
+  .bar{display:flex;align-items:center;gap:14px;padding:12px 20px;max-width:1240px;margin:0 auto}
+  .logo{font-weight:700;font-size:17px;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+  .grow{flex:1;order:1}
+  input,select,textarea,button{font:inherit;color:inherit}
+  input[type=search],input[type=text],input[type=email],input[type=date],input[type=number],select,textarea{
+    width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fff;outline:none
+  }
+  input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(246,130,31,.15)}
+  .search{max-width:280px;order:2}
+  #newBtn{order:3}
+  .btn{padding:9px 14px;border-radius:9px;border:1px solid var(--border);background:#fff;cursor:pointer;white-space:nowrap}
+  .btn:hover{background:#f3f4f6}
+  .btn.primary{background:var(--accent);border-color:var(--border);color:var(--accent-ink);font-weight:600}
+  .btn.primary:hover{filter:brightness(.95)}
+  .btn.danger{color:var(--bad);border-color:var(--border)}
+  .btn.sm{padding:5px 9px;font-size:13px}
+  nav{display:flex;gap:4px;padding:0 20px 10px;max-width:1240px;margin:0 auto;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  nav button{background:none;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--muted);font-weight:500;white-space:nowrap;font-size:15px}
+  nav button:hover{background:#f3f4f6;color:var(--ink)}
+  nav button.on{background:#fff3e6;color:#b45309}
+  main{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:22px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .card .k{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+  .card .v{font-size:26px;font-weight:700;margin-top:6px;letter-spacing:-.02em}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .panel h2{margin:0;padding:14px 16px;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border-bottom:1px solid var(--line)}
+  .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .table-wrap table{min-width:640px}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:11px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;background:#fafafa;white-space:nowrap}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:#fcfcfd}
+  tr.row-deal{cursor:pointer}
+  td.actions{text-align:right;white-space:nowrap}
+  td.actions .btn{margin-left:6px}
+  .muted{color:var(--muted)}
+  .empty{padding:34px 16px;text-align:center;color:var(--muted)}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eef2ff;color:#3730a3}
+  .pill.won{background:#dcfce7;color:#166534}
+  .pill.lost{background:#fee2e2;color:#991b1b}
+  .pill.lead{background:#fef3c7;color:#92400e}
+  .pill.customer{background:#dcfce7;color:#166534}
+  .pill.churned{background:#f3f4f6;color:#4b5563}
+  .modal{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:50;overflow:auto}
+  .modal.hidden{display:none}
+  .sheet{position:relative;background:#fff;border-radius:14px;width:100%;max-width:560px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.2)}
+  .sheet h3{margin:0 0 16px;font-size:18px;padding-right:36px}
+  .sheet.detail{padding:16px;font-size:16px}
+  .sheet.detail h3{display:none}
+  .sheet.detail .field{margin-bottom:8px}
+  .sheet.detail .field label{color:#9ca3af;font-size:12px;text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+  .sheet.detail .row{gap:10px}
+  .sheet.detail .deal-card-items{margin-top:10px}
+  .sheet.detail footer{margin-top:12px}
+  .close-x{position:absolute;top:10px;right:10px;width:34px;height:34px;border:0;background:none;border-radius:9px;font-size:22px;line-height:1;cursor:pointer;color:var(--muted)}
+  .close-x:hover{background:#f3f4f6;color:var(--ink)}
+  .field{margin-bottom:13px}
+  .field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px;color:#374151}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .sheet footer{display:flex;justify-content:center;gap:9px;margin-top:20px}
+  .err{color:var(--bad);font-size:13px;margin-top:8px;min-height:18px}
+  .deal-card-items{margin-top:18px}
+  .deal-card-items h4{margin:0 0 8px;font-size:14px}
+  .items-table td,.items-table th{padding:9px 10px}
+  .items-total{text-align:right;font-weight:700;padding:10px}
+  .settings{padding:8px 16px 16px}
+  .setting{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
+  .setting:last-child{border-bottom:0}
+  .setting-t{font-weight:600}
+  .setting .hint{font-size:13px;color:var(--muted)}
+  .row-actions{display:flex;gap:8px;flex:none;align-items:center}
+  .stage-edit{flex:1;min-width:0}
+  .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin-top:8px;cursor:pointer}
+  .chk input{width:auto;margin:0}
+  .tel{color:#b45309;text-decoration:none;font-weight:600;white-space:nowrap;border:1px solid var(--border);border-radius:8px;padding:1px 8px;display:inline-block}
+  .tel:hover{text-decoration:underline}
+  .switch{position:relative;display:inline-block;width:46px;height:26px;flex:none}
+  .switch input{opacity:0;width:0;height:0}
+  .slider{position:absolute;inset:0;background:#d1d5db;border-radius:999px;cursor:pointer;transition:background .15s}
+  .slider:before{content:"";position:absolute;height:20px;width:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:transform .15s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+  .switch input:checked + .slider{background:var(--accent)}
+  .switch input:checked + .slider:before{transform:translateX(20px)}
+  /* ---- Нова Пошта ---- */
+  .np-wide{width:100%;display:flex;align-items:center;justify-content:center;gap:9px;margin-top:16px;padding:13px 14px;
+    font-weight:600;background:#fff;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+  .np-wide:hover{background:#fff7ed;border-color:var(--accent)}
+  .np-wide .np-dot{width:9px;height:9px;border-radius:50%;background:#d0021b;flex:none}
+  .np-wide .np-num{font-weight:500;color:var(--muted);font-size:13px}
+  .sheet.detail.no-headers .field label{display:none}
+  .np-status{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:14px;background:#fafafa}
+  .np-status .np-row{display:flex;justify-content:space-between;gap:14px;padding:3px 0;font-size:14px}
+  .np-status .np-row > span:first-child{color:var(--muted);flex:none}
+  .np-status .np-row > span:last-child{text-align:right}
+  .token-row{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}
+  .token-row input{flex:1;min-width:190px}
+  .np-hint{font-size:13px;color:var(--muted);margin-top:8px;min-height:18px}
+  .np-badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:#fef3c7;color:#92400e}
+  .np-help{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+  .np-help summary{cursor:pointer;font-weight:600;color:#b45309;font-size:14px;list-style:none}
+  .np-help summary::-webkit-details-marker{display:none}
+  .np-help summary:before{content:"＋ ";font-weight:700}
+  .np-help[open] summary:before{content:"− "}
+  .np-help ol{margin:10px 0 0 18px;padding:0;font-size:14px;color:var(--muted);line-height:1.75}
+  .np-help ol b{color:var(--ink)}
+  .np-suggest{margin-top:4px}
+  .np-suggest:empty{display:none}
+  .np-sug{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:4px;cursor:pointer;font-size:14px;background:#fff}
+  .np-sug:hover{background:#fff7ed;border-color:var(--accent)}
+  .np-tabs{display:flex;gap:6px;margin-bottom:14px}
+  .np-tabs button{flex:1;padding:9px 8px;border:1px solid var(--border);background:#fff;border-radius:9px;cursor:pointer;font-size:14px}
+  .np-tabs button.on{background:#fff3e6;border-color:var(--accent);color:#b45309;font-weight:600}
+  .np-sec{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af;font-weight:600;margin:14px 0 8px}
+  .qty-input{width:66px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;text-align:center}
+  .ok-num{color:#0f9d58;font-weight:700}
+  .bad-num{color:#dc2626;font-weight:700}
+  @media(max-width:640px){
+    .row{grid-template-columns:1fr}.search{max-width:none}.bar{flex-wrap:wrap;gap:10px}
+    .logo{order:0}
+    #newBtn{order:1}
+    .grow{order:2}
+    .search{order:3;flex-basis:100%}
+    nav{padding:0 12px 6px;gap:2px}
+    nav button{font-size:16px;padding:6px 10px}
+    th,td{padding:0 8px}
+    th{font-size:11px}
+    .items-table td,.items-table th{padding:0 6px}
+    main{padding:16px 12px 60px}
+    .setting{flex-wrap:wrap}
+    .row-actions{width:100%;justify-content:flex-end}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo"><span class="dot"></span>CRM</div>
+    <button class="btn primary" id="newBtn">+ Новий</button>
+    <div class="grow"></div>
+    <input class="search" type="search" id="q" placeholder="Пошук…" />
+  </div>
+  <nav id="nav"></nav>
+</header>
+<main id="view"></main>
+
+<div class="modal hidden" id="modal">
+  <form class="sheet" id="form">
+    <button type="button" class="close-x" id="closeX" aria-label="Закрити">&times;</button>
+    <h3 id="formTitle">Новий</h3>
+    <div id="fields"></div>
+    <div class="err" id="formErr"></div>
+    <footer>
+      <button type="button" class="btn" id="cancelBtn">Закрити</button>
+      <button type="button" class="btn primary" id="nextStageBtn" style="display:none">Далі</button>
+      <button type="submit" class="btn primary" id="saveBtn">Зберегти</button>
+    </footer>
+  </form>
+</div>
+
+<!-- Нова Пошта: створення / відстеження посилки -->
+<div class="modal hidden" id="npModal">
+  <div class="sheet" id="npSheet">
+    <button type="button" class="close-x" id="npClose" aria-label="Закрити">&times;</button>
+    <h3 id="npTitle">Нова Пошта</h3>
+    <div id="npBody"></div>
+    <div class="err" id="npErr"></div>
+    <footer>
+      <button type="button" class="btn" id="npCancel">Закрити</button>
+      <button type="button" class="btn" id="npTrackBtn">Отримати статус</button>
+      <button type="button" class="btn primary" id="npSaveBtn">Зберегти</button>
+      <button type="button" class="btn primary" id="npCreateBtn" style="display:none">Створити ТТН</button>
+    </footer>
+  </div>
+</div>
+
+<script>
+/* ---------- Статуси замовлень (редагуються в Налаштуваннях) ---------- */
+const DEFAULT_STAGES = [
+  { key:"new",       label:"Новий",        menu:false, closed:false },
+  { key:"contacted", label:"Обговорення",  menu:false, closed:false },
+  { key:"qualified", label:"Пакування",    menu:false, closed:false },
+  { key:"proposal",  label:"Відправленні", menu:true,  closed:false },
+  { key:"won",       label:"Виконані",     menu:true,  closed:true  },
+  { key:"lost",      label:"Відмовлено",   menu:true,  closed:true  },
+];
+
+const CONTACT_STATUS = ["lead","prospect","customer","churned"];
+const CONTACT_STATUS_LABELS = {lead:"Лід",prospect:"Потенційний",customer:"Клієнт",churned:"Втрачений"};
+const ACTIVITY_TYPES = ["task","call","email","meeting"];
+const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",email:"Лист",meeting:"Зустріч"};
+
+let settings = { companies:false, dashboard:false, delete_buttons:false, card_headers:false, np_token:"", np_sender:"{}", tg_token:"", tg_chat_id:"" };
+let stages = DEFAULT_STAGES.map(s => ({...s}));
+
+const state = { tab:"deals", q:"", editingStage:null, loading:false, newOrders:0, lastDealId:0, data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[]}, stats:{} };
+
+/* Списки, які фронтенд довантажує окремими запитами (фаза 2) */
+const LIST_RESOURCES = ["companies", "contacts", "deals", "activities", "deal_items", "shipments"];
+
+const SCHEMA = {
+  companies: {
+    singular:"Компанія",
+    fields:[
+      {k:"name", l:"Назва компанії", req:true},
+      {k:"domain", l:"Сайт"},
+      {k:"industry", l:"Галузь"},
+      {k:"notes", l:"Нотатки", type:"textarea"},
+    ],
+    cols:[{k:"name",l:"Назва"},{k:"domain",l:"Сайт"},{k:"industry",l:"Галузь"}],
+  },
+  contacts: {
+    singular:"Контакт",
+    fields:[
+      {k:"full_name", l:"Ім'я", req:true},
+      {k:"email", l:"Email", type:"email"},
+      {k:"phone", l:"Телефон"},
+      {k:"title", l:"Посада"},
+      {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
+      {k:"status", l:"Статус", type:"select", opts:CONTACT_STATUS, labels:CONTACT_STATUS_LABELS},
+      {k:"delivery_city", l:"Місто доставки"},
+      {k:"delivery_warehouse", l:"Відділення"},
+      {k:"delivery_recipient", l:"Отримувач"},
+      {k:"delivery_phone", l:"Телефон доставки"},
+      {k:"notes", l:"Нотатки", type:"textarea"},
+    ],
+    cols:[
+      {k:"full_name",l:"Повне імя",fmt:"fullname_stats"},
+      {k:"first_name",l:"Імя"},
+      {k:"last_name",l:"Прізвище"},
+      {k:"success",l:"Успішні",fmt:"success"},
+      {k:"refused",l:"Відмовленні",fmt:"refused"},
+      {k:"email",l:"Email"},{k:"phone",l:"Телефон",fmt:"phone"},
+      {k:"company_id",l:"Компанія",fmt:"company"},
+      {k:"status",l:"Статус",fmt:"status"},
+    ],
+  },
+  deals: {
+    singular:"Замовлення",
+    fields:[
+      {k:"title", l:"Назва замовлення", req:true},
+      {k:"amount", l:"Сума", type:"number"},
+      {k:"stage", l:"Статус", type:"select", opts:"__stages__"},
+      {k:"contact_id", l:"Повне імя", type:"select", src:"contacts", labelKey:"name"},
+      {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
+      {k:"notes", l:"Нотатки", type:"textarea"},
+    ],
+  },
+  activities: {
+    singular:"Завдання",
+    fields:[
+      {k:"subject", l:"Тема", req:true},
+      {k:"type", l:"Тип", type:"select", opts:ACTIVITY_TYPES, labels:ACTIVITY_TYPE_LABELS},
+      {k:"due_date", l:"Термін", type:"date"},
+      {k:"contact_id", l:"Контакт", type:"select", src:"contacts", labelKey:"name"},
+      {k:"deal_id", l:"Замовлення", type:"select", src:"deals", labelKey:"title"},
+      {k:"notes", l:"Нотатки", type:"textarea"},
+    ],
+    cols:[
+      {k:"done",l:"",fmt:"done"},{k:"subject",l:"Тема"},{k:"type",l:"Тип",fmt:"type"},
+      {k:"due_date",l:"Термін"},{k:"contact_id",l:"Контакт",fmt:"contact"},
+    ],
+  },
+};
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = (n) => Number(n||0).toLocaleString("uk-UA",{maximumFractionDigits:2});
+const companyName = (id) => (state.data.companies.find(c => c.id === id) || {}).name || "";
+const contactName = (id) => { const c = state.data.contacts.find(x => x.id === id); return c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : ""; };
+
+function contactStats(contactId) {
+  const closed = closedStageKeys();
+  let success = 0, refused = 0;
+  for (const d of state.data.deals) {
+    if (d.contact_id !== contactId) continue;
+    if (d.stage === "lost") refused++;
+    else if (closed.includes(d.stage)) success++;
+  }
+  return { success, refused };
+}
+
+const STAGE_BG = { new:"#CCFFCC", contacted:"#E0E0E0", qualified:"#CCCCFF", proposal:"#CCFFFF", won:"#99FF99", lost:"#FF3333" };
+function stageRowStyle(key) {
+  const bg = STAGE_BG[key];
+  if (!bg) return "";
+  return ' style="background:' + bg + (key === "lost" ? ";color:#fff" : "") + '"';
+}
+const typeLabel = (v) => ACTIVITY_TYPE_LABELS[v] || v || "";
+const statusLabel = (v) => CONTACT_STATUS_LABELS[v] || v || "";
+
+const stageLabel = (v) => (stages.find(s => s.key === v) || {}).label || v || "";
+const stageIndex = (v) => { const i = stages.findIndex(s => s.key === v); return i < 0 ? 999 : i; };
+const menuStageKeys = () => stages.filter(s => s.menu).map(s => s.key);
+const closedStageKeys = () => stages.filter(s => s.closed).map(s => s.key);
+const telHref = (v) => String(v || "").replace(/[^\d+]/g, "");
+
+function fmtDateTime(v) {
+  if (!v) return "";
+  let s = String(v).trim().replace(" ", "T");
+  if (!/[Zz]$|[+-]\d\d:?\d\d$/.test(s)) s += "Z";
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return String(v);
+  const p = (n) => String(n).padStart(2,"0");
+  return p(d.getDate()) + "." + p(d.getMonth()+1) + "." + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+function fmtDate(v) {
+  if (!v) return "";
+  const s = fmtDateTime(v);
+  return s ? s.split(" ")[0] : "";
+}
+
+const truthy = (v) => v === "1" || v === 1 || v === true || v === "true";
+
+function parseStages(raw) {
+  const fallback = () => DEFAULT_STAGES.map(s => ({...s}));
+  if (raw === undefined || raw === null || raw === "") return fallback();
+  try {
+    const arr = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!Array.isArray(arr) || !arr.length) return fallback();
+    const out = arr.filter(s => s && s.key).map(s => ({
+      key: String(s.key),
+      label: String(s.label || s.key),
+      menu: !!s.menu,
+      closed: !!s.closed,
+    }));
+    return out.length ? out : fallback();
+  } catch (e) { return fallback(); }
+}
+
+function applySettings(raw) {
+  settings = {
+    companies: truthy(raw.companies),
+    dashboard: truthy(raw.dashboard),
+    // За замовчуванням кнопка «Видалити» вимкнена
+    delete_buttons: raw.delete_buttons === undefined ? false : truthy(raw.delete_buttons),
+    // За замовчуванням заголовки карточки приховані
+    card_headers: raw.card_headers === undefined ? false : truthy(raw.card_headers),
+    np_token: raw.np_token || "",
+    np_sender: raw.np_sender || "{}",
+    tg_token: raw.tg_token || "",
+    tg_chat_id: raw.tg_chat_id || "",
+  };
+  stages = parseStages(raw.stages);
+}
+
+function visibleTabs() {
+  const t = [["deals","Замовлення"]];
+  for (const s of stages) if (s.menu) t.push(["stage:" + s.key, s.label]);
+  t.push(["shipments","Посилки"]);
+  t.push(["contacts","Контакти"]);
+  if (settings.companies) t.push(["companies","Компанії"]);
+  t.push(["activities","Завдання"]);
+  if (settings.dashboard) t.push(["dashboard","Панель"]);
+  t.push(["settings","Налаштування"]);
+  return t;
+}
+
+async function api(path, opts) {
+  const res = await fetch("/api" + path, Object.assign({headers:{"content-type":"application/json"}}, opts));
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+
+/* Фаза 1: каркас — settings + агрегати. Фіксована вартість, не залежить від обсягу бази. */
+async function loadShell() {
+  const d = await api("/shell");
+  applyStats(d.stats);
+  applySettings(d.settings || {});
+}
+
+/* Фаза 2: по одному списку на запит, паралельно. Жоден запит не несе всю базу. */
+async function loadLists() {
+  const results = await Promise.all(LIST_RESOURCES.map(r => api("/" + r).catch(() => [])));
+  LIST_RESOURCES.forEach((r, i) => {
+    state.data[r] = Array.isArray(results[i]) ? results[i] : [];
+  });
+}
+
+async function load() {
+  await loadShell();
+  state.loading = true;
+  render();
+  try { await loadLists(); } finally { state.loading = false; }
+  render();
+}
+
+/* ---------- Сповіщення про нові замовлення ---------- */
+
+const POLL_MS = 30000;
+let pollTimer = null;
+let audioCtx = null;
+
+/* alert=true — тільки з поллера. Після власних мутацій (load()) базовий id
+   оновлюється мовчки, інакше власне замовлення виглядало б як нове. */
+function applyStats(stats, opts) {
+  const shouldAlert = !!(opts && opts.alert);
+  state.stats = stats || {};
+  const last = Number(state.stats.last_deal_id) || 0;
+  if (shouldAlert && state.lastDealId && last > state.lastDealId) {
+    state.newOrders += last - state.lastDealId;
+    document.body.classList.add("new-orders");
+    playDrop();
+  }
+  state.lastDealId = last;
+}
+
+function clearNewOrders() {
+  state.newOrders = 0;
+  document.body.classList.remove("new-orders");
+}
+
+/* Звук «капельки» — синтез через Web Audio, без зовнішніх файлів */
+function unlockAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch (e) {}
+}
+
+function playDrop() {
+  try {
+    unlockAudio();
+    if (!audioCtx) return;
+    const t0 = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(1500, t0);
+    osc.frequency.exponentialRampToValueAtTime(430, t0 + 0.13);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(0.28, t0 + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.26);
+  } catch (e) {}
+}
+
+async function pollNewOrders() {
+  if (document.hidden) return;
+  try {
+    const d = await api("/shell");
+    const before = state.newOrders;
+    applyStats(d.stats, { alert: true });
+    if (state.newOrders > before) {
+      await loadLists();
+      render();
+    }
+  } catch (e) {}
+}
+
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(pollNewOrders, POLL_MS);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pollNewOrders(); });
+  document.addEventListener("pointerdown", unlockAudio, { once: true });
+  document.addEventListener("keydown", unlockAudio, { once: true });
+}
+
+function render() {
+  const tabs = visibleTabs();
+  if (!tabs.some(([k]) => k === state.tab)) state.tab = "deals";
+  $("#nav").innerHTML = tabs.map(([k,l]) =>
+    '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) +
+    (k === "deals" && state.newOrders ? '<span class="nav-badge">' + state.newOrders + '</span>' : '') +
+    '</button>').join("");
+  $("#newBtn").style.display = (state.tab === "settings" || state.tab === "shipments") ? "none" : "";
+  const v = $("#view");
+  if (state.loading) v.innerHTML = '<div class="panel"><div class="empty">Завантаження…</div></div>';
+  else if (state.tab === "dashboard") v.innerHTML = viewDashboard();
+  else if (state.tab === "settings") v.innerHTML = viewSettings();
+  else if (state.tab === "shipments") v.innerHTML = viewShipments();
+  else if (state.tab === "deals" || state.tab.indexOf("stage:") === 0) v.innerHTML = viewDeals(state.tab);
+  else v.innerHTML = viewTable(state.tab);
+  bindView();
+}
+
+function viewDashboard() {
+  const s = state.stats;
+  const closed = closedStageKeys();
+  const openDeals = state.data.deals.filter(d => !closed.includes(d.stage));
+  const pipeline = openDeals.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+  const tasks = state.data.activities.filter(a => !a.done).slice(0,6);
+  return '<div class="cards">' +
+    '<div class="card"><div class="k">Контакти</div><div class="v">' + (s.contacts||0) + '</div></div>' +
+    '<div class="card"><div class="k">Компанії</div><div class="v">' + (s.companies||0) + '</div></div>' +
+    '<div class="card"><div class="k">Відкриті замовлення</div><div class="v">' + openDeals.length + '</div></div>' +
+    '<div class="card"><div class="k">Воронка</div><div class="v">' + num(pipeline) + '</div></div>' +
+    '<div class="card"><div class="k">Виконано</div><div class="v">' + num(s.won) + '</div></div>' +
+    '<div class="card"><div class="k">Відкриті завдання</div><div class="v">' + (s.open_tasks||0) + '</div></div>' +
+  '</div>' +
+  '<div class="panel" style="margin-bottom:18px">' +
+    '<h2>Відкрита воронка</h2>' +
+    '<div class="table-wrap">' +
+    (openDeals.length ? '<table><thead><tr><th>Замовлення</th><th>Імя</th><th>Статус</th><th>Сума</th></tr></thead><tbody>' +
+      openDeals.slice(0,8).map(d => '<tr><td>' + esc(d.title) + '</td><td class="muted">' + esc(contactName(d.contact_id) || companyName(d.company_id)) + '</td>' +
+        '<td><span class="pill">' + esc(stageLabel(d.stage)) + '</span></td><td>' + num(d.amount) + '</td></tr>').join("") +
+    '</tbody></table>' : '<div class="empty">Ще немає відкритих замовлень.</div>') +
+    '</div>' +
+  '</div>' +
+  '<div class="panel">' +
+    '<h2>Найближчі завдання</h2>' +
+    '<div class="table-wrap">' +
+    (tasks.length ? '<table><tbody>' +
+      tasks.map(a => '<tr><td style="width:34px"><input type="checkbox" data-done="' + a.id + '"></td>' +
+        '<td>' + esc(a.subject) + '</td><td class="muted">' + esc(fmtDate(a.due_date)) + '</td></tr>').join("") +
+    '</tbody></table>' : '<div class="empty">Нічого не заплановано.</div>') +
+    '</div>' +
+  '</div>';
+}
+
+function stageRow(s) {
+  return '<div class="setting">' +
+    '<div><div class="setting-t">' + esc(s.label) + '</div>' +
+      '<div class="hint">' + (s.menu ? 'Окремий пункт меню' : 'У списку «Замовлення»') +
+      (s.closed ? ' · завершальний' : '') + '</div></div>' +
+    '<div class="row-actions">' +
+      '<button class="btn sm" data-stage-edit="' + esc(s.key) + '">Редагувати</button>' +
+      (stages.length > 1 ? '<button class="btn sm danger" data-stage-del="' + esc(s.key) + '">Видалити</button>' : '') +
+    '</div>' +
+  '</div>';
+}
+
+function stageEditRow(s) {
+  return '<div class="setting" data-stage-edit-row="' + esc(s.key) + '">' +
+    '<div class="stage-edit">' +
+      '<input type="text" data-stage-label value="' + esc(s.label) + '" placeholder="Назва статусу" />' +
+      '<label class="chk"><input type="checkbox" data-stage-menu ' + (s.menu ? "checked" : "") + '> Окремий пункт меню</label>' +
+      '<label class="chk"><input type="checkbox" data-stage-closed ' + (s.closed ? "checked" : "") + '> Завершальний статус (не входить у воронку)</label>' +
+    '</div>' +
+    '<div class="row-actions">' +
+      '<button class="btn sm primary" data-stage-save="' + esc(s.key) + '">Зберегти</button>' +
+      '<button class="btn sm" data-stage-cancel="1">Скасувати</button>' +
+    '</div>' +
+  '</div>';
+}
+
+function npSenderCfg() {
+  try { return JSON.parse(settings.np_sender || "{}") || {}; } catch (e) { return {}; }
+}
+
+function npCitySearch(inputEl, listEl, onPick) {
+  let timer = null;
+  inputEl.oninput = () => {
+    clearTimeout(timer);
+    const q = inputEl.value.trim();
+    if (q.length < 2) { listEl.innerHTML = ""; return; }
+    timer = setTimeout(async () => {
+      try {
+        const r = await api("/np/cities?q=" + encodeURIComponent(q));
+        if (r.error) { listEl.innerHTML = '<div class="np-sug muted">' + esc(r.error) + '</div>'; return; }
+        const list = r.cities || [];
+        listEl.innerHTML = list.length
+          ? list.map((c, i) => '<div class="np-sug" data-i="' + i + '">' + esc(c.name) +
+              (c.area ? ' <span class="muted">· ' + esc(c.area) + '</span>' : '') + '</div>').join("")
+          : '<div class="np-sug muted">Нічого не знайдено</div>';
+        listEl.querySelectorAll("[data-i]").forEach(el => el.onclick = () => {
+          const c = list[Number(el.dataset.i)];
+          inputEl.value = c.name;
+          listEl.innerHTML = "";
+          onPick(c);
+        });
+      } catch (e) { listEl.innerHTML = '<div class="np-sug muted">' + esc(e.message) + '</div>'; }
+    }, 350);
+  };
+}
+
+async function loadNpWarehouses(cityRef, selectEl, selectedRef) {
+  if (!selectEl) return;
+  selectEl.innerHTML = '<option value="">Завантаження…</option>';
+  try {
+    const r = await api("/np/warehouses?city=" + encodeURIComponent(cityRef));
+    const list = r.warehouses || [];
+    selectEl.innerHTML = '<option value="">— оберіть відділення —</option>' +
+      list.map(w => '<option value="' + esc(w.ref) + '" ' + (w.ref === selectedRef ? "selected" : "") + '>' + esc(w.name) + '</option>').join("");
+  } catch (e) {
+    selectEl.innerHTML = '<option value="">Помилка: ' + esc(e.message) + '</option>';
+  }
+}
+
+function viewNpSender() {
+  const s = npSenderCfg();
+  const sel = (opts, cur) => opts.map(([v, l]) =>
+    '<option value="' + v + '" ' + (v === cur ? "selected" : "") + '>' + l + '</option>').join("");
+  const payer = [["Sender", "Відправник"], ["Recipient", "Отримувач"]];
+  const pay = [["Cash", "Готівка"], ["NonCash", "Безготівкова"]];
+
+  return '<div class="panel" style="margin-bottom:18px">' +
+    '<h2>Нова Пошта — відправник</h2>' +
+    '<div class="settings">' +
+      '<div class="setting" style="display:block">' +
+        '<div class="hint">Звідки оформлюються накладні. Заповніть один раз — далі ТТН створюється однією кнопкою.</div>' +
+        '<div class="field" style="margin-top:12px"><label>Місто відправника</label>' +
+          '<input type="text" id="npSenderCity" autocomplete="off" placeholder="Почніть вводити назву…" value="' + esc(s.city_name || "") + '">' +
+          '<div class="np-suggest" id="npSenderCityList"></div>' +
+        '</div>' +
+        '<div class="field"><label>Відділення відправника</label>' +
+          '<select id="npSenderWarehouse"><option value="">— спочатку оберіть місто —</option></select>' +
+        '</div>' +
+        '<div class="row">' +
+          '<div class="field"><label>Телефон відправника</label><input type="text" id="npSenderPhone" placeholder="380501234567" value="' + esc(s.phone || "") + '"></div>' +
+          '<div class="field"><label>Платник</label><select id="npSenderPayer">' + sel(payer, s.payer_type || "Sender") + '</select></div>' +
+        '</div>' +
+        '<div class="row">' +
+          '<div class="field"><label>Форма оплати</label><select id="npSenderPay">' + sel(pay, s.payment_method || "Cash") + '</select></div>' +
+          '<div class="field"><label>Вага за замовч., кг</label><input type="number" step="0.1" min="0.1" id="npSenderWeight" value="' + esc(s.weight || "0.5") + '"></div>' +
+        '</div>' +
+        '<div class="row">' +
+          '<div class="field"><label>Кількість місць</label><input type="number" min="1" id="npSenderSeats" value="' + esc(s.seats || "1") + '"></div>' +
+          '<div class="field"><label>Опис вантажу</label><input type="text" id="npSenderDesc" value="' + esc(s.description || "Товари") + '"></div>' +
+        '</div>' +
+        '<div class="token-row">' +
+          '<button class="btn primary" id="npSenderSave">Зберегти відправника</button>' +
+          '<button class="btn" id="npSenderFind">Знайти контрагента</button>' +
+        '</div>' +
+        '<div class="np-hint" id="npSenderMsg">' +
+          (s.counterparty_ref
+            ? 'Контрагента знайдено: ' + esc(s.counterparty_name || "—") + (s.contact_ref ? "" : " · контактну особу не знайдено")
+            : 'Контрагента ще не знайдено — натисніть «Знайти контрагента».') +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+function initNpSender() {
+  const s = npSenderCfg();
+  const cityInput = $("#npSenderCity");
+  const cityList = $("#npSenderCityList");
+  const whSelect = $("#npSenderWarehouse");
+  const draft = {
+    city_ref: s.city_ref || "", city_name: s.city_name || "",
+    warehouse_ref: s.warehouse_ref || "", warehouse_name: s.warehouse_name || "",
+  };
+
+  npCitySearch(cityInput, cityList, (c) => {
+    draft.city_ref = c.ref;
+    draft.city_name = c.name;
+    draft.warehouse_ref = "";
+    draft.warehouse_name = "";
+    loadNpWarehouses(c.ref, whSelect, "");
+  });
+  if (draft.city_ref) loadNpWarehouses(draft.city_ref, whSelect, draft.warehouse_ref);
+
+  whSelect.onchange = () => {
+    draft.warehouse_ref = whSelect.value;
+    draft.warehouse_name = whSelect.options[whSelect.selectedIndex] ? whSelect.options[whSelect.selectedIndex].text : "";
+  };
+
+  $("#npSenderSave").onclick = async () => {
+    const next = Object.assign({}, s, draft, {
+      phone: $("#npSenderPhone").value.trim(),
+      payer_type: $("#npSenderPayer").value,
+      payment_method: $("#npSenderPay").value,
+      weight: $("#npSenderWeight").value,
+      seats: $("#npSenderSeats").value,
+      description: $("#npSenderDesc").value.trim(),
+    });
+    if (!next.city_ref) { $("#npSenderMsg").textContent = "Оберіть місто відправника зі списку"; return; }
+    if (!next.warehouse_ref) { $("#npSenderMsg").textContent = "Оберіть відділення відправника"; return; }
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({np_sender: JSON.stringify(next)})});
+      settings.np_sender = JSON.stringify(next);
+      $("#npSenderMsg").textContent = "Відправника збережено.";
+    } catch (e) { $("#npSenderMsg").textContent = "Помилка: " + e.message; }
+  };
+
+  $("#npSenderFind").onclick = async () => {
+    $("#npSenderMsg").textContent = "Шукаємо контрагента…";
+    try {
+      const r = await api("/np/sender", {method:"POST", body: JSON.stringify({})});
+      if (!r.ok) { $("#npSenderMsg").textContent = r.error || "Не знайдено"; return; }
+      settings.np_sender = JSON.stringify(r.sender);
+      $("#npSenderMsg").textContent = "Контрагента знайдено: " + (r.sender.counterparty_name || "—");
+    } catch (e) { $("#npSenderMsg").textContent = "Помилка: " + e.message; }
+  };
+}
+
+function viewNovaPoshta() {
+  return '<div class="panel" style="margin-bottom:18px">' +
+    '<h2>Нова Пошта</h2>' +
+    '<div class="settings">' +
+      '<div class="setting" style="display:block">' +
+        '<div class="setting-t">API-токен</div>' +
+        '<div class="hint">Ключ з особистого кабінету Нової Пошти. Потрібен для створення та відстеження посилок.</div>' +
+        '<div class="token-row">' +
+          '<input type="password" id="npTokenInput" placeholder="Вставте API-токен" autocomplete="off" value="' + esc(settings.np_token) + '">' +
+          '<button class="btn primary" id="npTokenSave">Зберегти</button>' +
+          '<button class="btn" id="npTokenCheck">Перевірити</button>' +
+        '</div>' +
+        '<div class="np-hint" id="npTokenMsg">' + (settings.np_token ? 'Токен збережено.' : 'Токен ще не додано.') + '</div>' +
+        '<details class="np-help">' +
+          '<summary>Де взяти токен?</summary>' +
+          '<ol>' +
+            '<li>Увійдіть у кабінет <b>my.novaposhta.ua</b>.</li>' +
+            '<li>Відкрийте <b>Налаштування → Безпека</b> (розділ «API»).</li>' +
+            '<li>У блоці <b>«API-ключі»</b> натисніть <b>«Створити новий ключ»</b>.</li>' +
+            '<li>Скопіюйте ключ (довгий рядок із цифр і літер) і вставте його в поле вище.</li>' +
+            '<li>Натисніть <b>«Зберегти»</b>, потім <b>«Перевірити»</b>.</li>' +
+          '</ol>' +
+          '<div class="np-hint">Пряме посилання: my.novaposhta.ua/settings/index#apikeys</div>' +
+        '</details>' +
+      '</div>' +
+    '</div>' +
+  '</div>' +
+  viewNpSender();
+}
+
+function viewTelegram() {
+  const on = !!(settings.tg_token && settings.tg_chat_id);
+  return '<div class="panel" style="margin-bottom:18px">' +
+    '<h2>Сповіщення в Telegram</h2>' +
+    '<div class="settings">' +
+      '<div class="setting"><div>' +
+        '<div class="setting-t">Токен бота</div>' +
+        '<div class="hint">Від @BotFather → /newbot. Формат: 123456789:AA...</div>' +
+        '<div class="token-row">' +
+          '<input type="password" id="tgTokenInput" placeholder="Вставте токен бота" autocomplete="off" value="' + esc(settings.tg_token) + '">' +
+          '<button class="btn primary" id="tgTokenSave">Зберегти</button>' +
+        '</div>' +
+      '</div></div>' +
+      '<div class="setting"><div>' +
+        '<div class="setting-t">Chat ID</div>' +
+        '<div class="hint">Напишіть боту будь-яке повідомлення, потім натисніть «Знайти chat_id».</div>' +
+        '<div class="token-row">' +
+          '<input type="text" id="tgChatInput" placeholder="Напр. 123456789" autocomplete="off" value="' + esc(settings.tg_chat_id) + '">' +
+          '<button class="btn primary" id="tgChatSave">Зберегти</button>' +
+          '<button class="btn" id="tgFindChat">Знайти chat_id</button>' +
+          '<button class="btn" id="tgTest">Тест</button>' +
+        '</div>' +
+        '<div class="np-hint" id="tgMsg">' + (on ? 'Сповіщення увімкнено.' : 'Сповіщення вимкнено.') + '</div>' +
+      '</div></div>' +
+    '</div>' +
+  '</div>';
+}
+
+function viewSettings() {
+  const items = [
+    ["companies","Компанії","Показувати розділ «Компанії» та колонку «Компанія» в замовленнях"],
+    ["dashboard","Панель","Показувати розділ «Панель» (Dashboard) в меню"],
+    ["delete_buttons","Кнопка «Видалити»","Показувати кнопку видалення записів у таблицях"],
+    ["card_headers","Показувати заголовки карточки","Підписи полів у картці замовлення (popup). Вимкнено — тільки значення"],
+  ];
+  const rows = stages.map(s => state.editingStage === s.key ? stageEditRow(s) : stageRow(s)).join("") +
+    (state.editingStage === "__new__" ? stageEditRow({key:"", label:"", menu:false, closed:false}) : "");
+
+  return '<div class="panel" style="margin-bottom:18px">' +
+    '<h2>Загальні</h2>' +
+    '<div class="settings">' +
+      items.map(([k,t,h]) => '<div class="setting">' +
+        '<div><div class="setting-t">' + t + '</div><div class="hint">' + h + '</div></div>' +
+        '<label class="switch"><input type="checkbox" data-setting="' + k + '" ' + (settings[k]?"checked":"") + '><span class="slider"></span></label>' +
+      '</div>').join("") +
+    '</div>' +
+  '</div>' +
+  viewNovaPoshta() +
+  viewTelegram() +
+  '<div class="panel">' +
+    '<h2>Статуси замовлень</h2>' +
+    '<div class="settings">' +
+      rows +
+      (state.editingStage ? "" : '<div class="setting"><div class="hint">Додавайте, редагуйте та видаляйте статуси. «Окремий пункт меню» виносить статус в окрему вкладку.</div>' +
+        '<div class="row-actions"><button class="btn sm primary" data-stage-add="1">+ Додати статус</button></div></div>') +
+    '</div>' +
+  '</div>';
+}
+
+function viewDeals(tab) {
+  const showCompany = !!settings.companies;
+  const menuKeys = menuStageKeys();
+  let deals = state.data.deals.filter(d => tab === "deals" ? !menuKeys.includes(d.stage) : d.stage === tab.slice(6));
+  deals.sort((a,b) => stageIndex(a.stage) - stageIndex(b.stage) || b.id - a.id);
+  const q = state.q.toLowerCase();
+  if (q) deals = deals.filter(d =>
+    Object.values(d).some(v => String(v ?? "").toLowerCase().includes(q)) ||
+    (state.data.deal_items || []).some(i => i.deal_id === d.id && String(i.name || i.slug || "").toLowerCase().includes(q)));
+
+  const head = '<th>Товар</th><th>Повне імя</th>' + (showCompany ? '<th>Компанія</th>' : '') +
+    '<th>Сума</th><th>Статус</th><th>Створено</th><th></th>';
+
+  const rows = [];
+  for (const d of deals) {
+    const items = (state.data.deal_items || []).filter(i => i.deal_id === d.id);
+    const list = items.length ? items : [null];
+    list.forEach((it, idx) => {
+      const product = it ? (it.name || it.slug || "—") : (d.title || "—");
+      const sum = it ? (Number(it.quantity) || 0) * (Number(it.unit_price_minor) || 0) / 100 : (Number(d.amount) || 0);
+      const actions = idx === 0
+        ? '<button class="btn sm" data-edit="deals:' + d.id + '">Редагувати</button>' +
+          (settings.delete_buttons ? '<button class="btn sm danger" data-del="deals:' + d.id + '">Видалити</button>' : '')
+        : '';
+      rows.push('<tr class="row-deal" data-open="' + d.id + '"' + stageRowStyle(d.stage) + '>' +
+        '<td>' + esc(product) + '</td>' +
+        '<td>' + (esc(contactName(d.contact_id)) || '<span class="muted">—</span>') + '</td>' +
+        (showCompany ? '<td>' + (esc(companyName(d.company_id)) || '<span class="muted">—</span>') + '</td>' : '') +
+        '<td>' + num(sum) + '</td>' +
+        '<td><select data-stage="' + d.id + '" style="max-width:170px">' +
+          stages.map(s => '<option value="' + esc(s.key) + '" ' + (s.key===d.stage?"selected":"") + '>' + esc(s.label) + '</option>').join("") +
+        '</select></td>' +
+        '<td>' + (esc(fmtDateTime(d.created_at)) || '<span class="muted">—</span>') + '</td>' +
+        '<td class="actions">' + actions + '</td>' +
+      '</tr>');
+    });
+  }
+
+  const empty = tab === "deals"
+    ? "Немає записів" + (state.q ? " за вашим пошуком" : "") + ". Натисніть «+ Новий», щоб додати."
+    : "Немає замовлень зі статусом «" + esc(stageLabel(tab.slice(6))) + "».";
+
+  return '<div class="panel"><div class="table-wrap">' +
+    (rows.length ? '<table><thead><tr>' + head + '</tr></thead><tbody>' + rows.join("") + '</tbody></table>'
+      : '<div class="empty">' + empty + '</div>') +
+  '</div></div>';
+}
+
+function viewTable(tab) {
+  const cfg = SCHEMA[tab];
+  const q = state.q.toLowerCase();
+  let rows = state.data[tab] || [];
+  if (q) rows = rows.filter(r => Object.values(r).some(v => String(v ?? "").toLowerCase().includes(q)));
+  const head = cfg.cols.map(c => '<th>' + c.l + '</th>').join("") + "<th></th>";
+  const body = rows.map(r => {
+    const tds = cfg.cols.map(c => '<td>' + cell(tab, c, r) + '</td>').join("");
+    return '<tr>' + tds + '<td class="actions">' +
+      '<button class="btn sm" data-edit="' + tab + ':' + r.id + '">Редагувати</button>' +
+      (settings.delete_buttons ? '<button class="btn sm danger" data-del="' + tab + ':' + r.id + '">Видалити</button>' : '') +
+      '</td></tr>';
+  }).join("");
+  const empty = "Немає записів" + (state.q ? " за вашим пошуком" : "") + ". Натисніть «+ Новий», щоб додати.";
+  return '<div class="panel"><div class="table-wrap">' +
+    (rows.length ? '<table><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table>'
+      : '<div class="empty">' + empty + '</div>') +
+  '</div></div>';
+}
+
+function cell(resource, c, r) {
+  const v = r[c.k];
+  if (c.fmt === "fullname") return esc([r.first_name, r.last_name].filter(Boolean).join(" ")) || '<span class="muted">—</span>';
+  if (c.fmt === "company") return esc(companyName(v)) || '<span class="muted">—</span>';
+  if (c.fmt === "contact") return esc(contactName(v)) || '<span class="muted">—</span>';
+  if (c.fmt === "date") return esc(fmtDate(v)) || '<span class="muted">—</span>';
+  if (c.fmt === "type") return esc(typeLabel(v)) || '<span class="muted">—</span>';
+  if (c.fmt === "status") return '<span class="pill ' + esc(v) + '">' + esc(statusLabel(v)) + '</span>';
+  if (c.fmt === "phone") {
+    const p = String(v ?? "").trim();
+    if (!p) return '<span class="muted">—</span>';
+    return '<a class="tel" href="tel:' + esc(telHref(p)) + '">' + esc(p) + '</a>';
+  }
+  if (c.fmt === "success") return '<span class="ok-num">' + contactStats(r.id).success + '</span>';
+  if (c.fmt === "refused") return '<span class="bad-num">' + contactStats(r.id).refused + '</span>';
+  if (c.fmt === "fullname_stats") {
+    const st = contactStats(r.id);
+    const name = [r.first_name, r.last_name].filter(Boolean).join(" ");
+    return '<span class="ok-num">' + st.success + '</span> <span class="bad-num">' + st.refused + '</span> ' +
+      (esc(name) || '<span class="muted">—</span>');
+  }
+  if (c.fmt === "done") return '<input type="checkbox" data-done="' + r.id + '" ' + (v?"checked":"") + '>';
+  return esc(v) || '<span class="muted">—</span>';
+}
+
+async function saveStages(next) {
+  stages = next;
+  await api("/settings", {method:"PUT", body: JSON.stringify({stages: JSON.stringify(next)})});
+  state.editingStage = null;
+  await load();
+}
+
+function bindView() {
+  document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
+    state.tab = b.dataset.tab;
+    if (b.dataset.tab === "deals") clearNewOrders();
+    render();
+  });
+
+  document.querySelectorAll("[data-setting]").forEach(cb => cb.onchange = async () => {
+    const k = cb.dataset.setting;
+    settings[k] = cb.checked;
+    render();
+    try { await api("/settings", {method:"PUT", body: JSON.stringify({[k]: cb.checked ? "1" : "0"})}); } catch (e) {}
+  });
+
+  /* --- Статуси: додати / редагувати / видалити --- */
+  document.querySelectorAll("[data-stage-add]").forEach(b => b.onclick = () => { state.editingStage = "__new__"; render(); });
+  document.querySelectorAll("[data-stage-edit]").forEach(b => b.onclick = () => { state.editingStage = b.dataset.stageEdit; render(); });
+  document.querySelectorAll("[data-stage-cancel]").forEach(b => b.onclick = () => { state.editingStage = null; render(); });
+  document.querySelectorAll("[data-stage-save]").forEach(b => b.onclick = async () => {
+    const row = document.querySelector("[data-stage-edit-row]");
+    if (!row) return;
+    const label = row.querySelector("[data-stage-label]").value.trim();
+    const menu = row.querySelector("[data-stage-menu]").checked;
+    const closed = row.querySelector("[data-stage-closed]").checked;
+    if (!label) { alert("Введіть назву статусу"); return; }
+    const key = b.dataset.stageSave;
+    let next;
+    if (key) {
+      next = stages.map(s => s.key === key ? {...s, label, menu, closed} : s);
+    } else {
+      next = stages.concat([{key: "s" + Date.now().toString(36), label, menu, closed}]);
+    }
+    try { await saveStages(next); } catch (e) { alert("Не вдалося зберегти: " + e.message); }
+  });
+  document.querySelectorAll("[data-stage-del]").forEach(b => b.onclick = async () => {
+    const key = b.dataset.stageDel;
+    if (stages.length <= 1) return;
+    const target = stages.find(s => s.key === key);
+    const fallback = stages.find(s => s.key !== key);
+    const affected = state.data.deals.filter(d => d.stage === key);
+    const msg = "Видалити статус «" + (target ? target.label : key) + "»?" +
+      (affected.length ? "\n" + affected.length + " замовлень буде переведено в «" + fallback.label + "»." : "");
+    if (!confirm(msg)) return;
+    try {
+      for (const d of affected) {
+        await api("/deals/" + d.id, {method:"PUT", body: JSON.stringify({stage: fallback.key})});
+      }
+      await saveStages(stages.filter(s => s.key !== key));
+    } catch (e) { alert("Не вдалося видалити: " + e.message); }
+  });
+
+  document.querySelectorAll("tr[data-open]").forEach(tr => tr.onclick = () => openDealCard(Number(tr.dataset.open)));
+  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = (e) => {
+    e.stopPropagation();
+    const [res, id] = b.dataset.edit.split(":");
+    openForm(res, state.data[res].find(x => x.id === Number(id)));
+  });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async (e) => {
+    e.stopPropagation();
+    const [res, id] = b.dataset.del.split(":");
+    if (!confirm("Видалити цей запис?")) return;
+    await api("/" + res + "/" + id, {method:"DELETE"});
+    load();
+  });
+  document.querySelectorAll("[data-stage]").forEach(s => {
+    s.onclick = (e) => e.stopPropagation();
+    s.onchange = async (e) => {
+      e.stopPropagation();
+      await api("/deals/" + s.dataset.stage, {method:"PUT", body: JSON.stringify({stage: s.value})});
+      load();
+    };
+  });
+  document.querySelectorAll("[data-done]").forEach(cb => cb.onchange = async () => {
+    await api("/activities/" + cb.dataset.done, {method:"PUT", body: JSON.stringify({done: cb.checked})});
+    load();
+  });
+
+  /* --- Нова Пошта: токен --- */
+  const tokenSave = $("#npTokenSave");
+  if (tokenSave) tokenSave.onclick = async () => {
+    const v = $("#npTokenInput").value.trim();
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({np_token: v})});
+      settings.np_token = v;
+      $("#npTokenMsg").textContent = v ? "Токен збережено." : "Токен видалено.";
+    } catch (e) { $("#npTokenMsg").textContent = "Помилка: " + e.message; }
+  };
+  const tokenCheck = $("#npTokenCheck");
+  if (tokenCheck) tokenCheck.onclick = async () => {
+    const v = $("#npTokenInput").value.trim();
+    $("#npTokenMsg").textContent = "Перевіряємо…";
+    try {
+      const r = await api("/np/check", {method:"POST", body: JSON.stringify({token: v})});
+      $("#npTokenMsg").textContent = r.ok ? "Токен дійсний." : (r.error || "Токен недійсний.");
+    } catch (e) { $("#npTokenMsg").textContent = "Помилка: " + e.message; }
+  };
+
+  /* --- Telegram: токен і chat_id --- */
+  const tgTokenSave = $("#tgTokenSave");
+  if (tgTokenSave) tgTokenSave.onclick = async () => {
+    const v = $("#tgTokenInput").value.trim();
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({tg_token: v})});
+      settings.tg_token = v;
+      $("#tgMsg").textContent = v && settings.tg_chat_id ? "Сповіщення увімкнено." : "Токен збережено. Додайте chat_id.";
+    } catch (e) { $("#tgMsg").textContent = "Помилка: " + e.message; }
+  };
+  const tgChatSave = $("#tgChatSave");
+  if (tgChatSave) tgChatSave.onclick = async () => {
+    const v = $("#tgChatInput").value.trim();
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({tg_chat_id: v})});
+      settings.tg_chat_id = v;
+      $("#tgMsg").textContent = v && settings.tg_token ? "Сповіщення увімкнено." : "chat_id збережено. Додайте токен.";
+    } catch (e) { $("#tgMsg").textContent = "Помилка: " + e.message; }
+  };
+  const tgFindChat = $("#tgFindChat");
+  if (tgFindChat) tgFindChat.onclick = async () => {
+    $("#tgMsg").textContent = "Шукаємо чати…";
+    try {
+      const r = await api("/telegram/chats");
+      if (!r.ok) { $("#tgMsg").textContent = r.error || "Не вдалося отримати чати."; return; }
+      if (!r.chats.length) { $("#tgMsg").textContent = "Бот не бачить чатів. Напишіть йому будь-яке повідомлення і спробуйте ще раз."; return; }
+      $("#tgChatInput").value = r.chats[0].id;
+      $("#tgMsg").textContent = "Знайдено: " + r.chats.map(c => c.title + " (" + c.id + ")").join(", ") + ". Натисніть «Зберегти».";
+    } catch (e) { $("#tgMsg").textContent = "Помилка: " + e.message; }
+  };
+  const tgTest = $("#tgTest");
+  if (tgTest) tgTest.onclick = async () => {
+    $("#tgMsg").textContent = "Надсилаємо тест…";
+    try {
+      const r = await api("/telegram/test", {method:"POST"});
+      $("#tgMsg").textContent = r.ok ? "Тестове повідомлення надіслано." : (r.error || "Не вдалося надіслати.");
+    } catch (e) { $("#tgMsg").textContent = "Помилка: " + e.message; }
+  };
+
+  /* --- Нова Пошта: відправник --- */
+  if ($("#npSenderCity")) initNpSender();
+
+  /* --- Посилки --- */
+  document.querySelectorAll("[data-np-refresh]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    b.textContent = "…";
+    try { await api("/shipments/" + b.dataset.npRefresh, {method:"PUT"}); await load(); }
+    catch (e) { alert(e.message); b.disabled = false; b.textContent = "Оновити"; }
+  });
+  document.querySelectorAll("[data-np-del]").forEach(b => b.onclick = async () => {
+    if (!confirm("Видалити посилку?")) return;
+    await api("/shipments/" + b.dataset.npDel, {method:"DELETE"});
+    load();
+  });
+}
+
+/* ---------- Посилки ---------- */
+function viewShipments() {
+  const all = state.data.shipments || [];
+  const q = state.q.toLowerCase();
+  const rows = q ? all.filter(s => Object.values(s).some(v => String(v ?? "").toLowerCase().includes(q))) : all;
+  if (!rows.length) {
+    return '<div class="panel"><div class="empty">' +
+      (settings.np_token
+        ? 'Немає посилок. Відкрийте замовлення та натисніть «Нова Пошта».'
+        : 'Спочатку додайте API-токен Нової Пошти в «Налаштуваннях».') +
+      '</div></div>';
+  }
+  const body = rows.map(s => {
+    const deal = state.data.deals.find(d => d.id === s.deal_id);
+    return '<tr>' +
+      '<td><b>' + esc(s.number) + '</b></td>' +
+      '<td>' + (deal ? esc(deal.title) : '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (esc(s.recipient) || '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (esc(s.city) || '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (esc(s.warehouse) || '<span class="muted">—</span>') + '</td>' +
+      '<td><span class="pill">' + esc(s.status || "—") + '</span></td>' +
+      '<td class="muted">' + (esc(fmtDateTime(s.updated_at)) || "—") + '</td>' +
+      '<td class="actions"><button class="btn sm" data-np-refresh="' + s.id + '">Оновити</button>' +
+        (settings.delete_buttons ? '<button class="btn sm danger" data-np-del="' + s.id + '">Видалити</button>' : '') +
+      '</td></tr>';
+  }).join("");
+  return '<div class="panel"><div class="table-wrap"><table><thead><tr>' +
+    '<th>ТТН</th><th>Замовлення</th><th>Отримувач</th><th>Місто</th><th>Відділення</th><th>Статус</th><th>Оновлено</th><th></th>' +
+    '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+}
+
+/* ---------- Нова Пошта: popup посилки ---------- */
+let npCtx = { dealId:null, contactId:null, mode:"create" };
+let npRec = { city_ref:"", city_name:"", warehouse_ref:"", warehouse_name:"" };
+
+function renderNpResult(s) {
+  if (!s) return;
+  $("#npResult").innerHTML = '<div class="np-status">' +
+    '<div class="np-row"><span>Статус</span><span><b>' + esc(s.status || "—") + '</b></span></div>' +
+    '<div class="np-row"><span>Місто</span><span>' + esc(s.city || "—") + '</span></div>' +
+    '<div class="np-row"><span>Відділення</span><span>' + esc(s.warehouse || "—") + '</span></div>' +
+    '<div class="np-row"><span>Отримувач</span><span>' + esc(s.recipient || "—") + '</span></div>' +
+    '<div class="np-row"><span>Оновлено</span><span>' + (esc(fmtDateTime(s.updated_at)) || "—") + '</span></div>' +
+  '</div>';
+}
+
+function openNpModal(dealId) {
+  const deal = state.data.deals.find(d => d.id === dealId);
+  if (!deal) return;
+  const contact = state.data.contacts.find(c => c.id === deal.contact_id) || {};
+  const shipments = state.data.shipments || [];
+  const existing = shipments.find(s => s.deal_id === dealId);
+  const isRepeat = state.data.deals.filter(d => d.contact_id === deal.contact_id).length > 1;
+  const prev = shipments.filter(s => s.contact_id === deal.contact_id && s.deal_id !== dealId).sort((a,b) => b.id - a.id)[0];
+
+  const cfg = npSenderCfg();
+  const senderReady = !!(cfg.city_ref && cfg.warehouse_ref && cfg.counterparty_ref && cfg.contact_ref);
+
+  npCtx = { dealId, contactId: deal.contact_id, mode: existing ? "existing" : (senderReady ? "create" : "existing") };
+  npRec = { city_ref: "", city_name: "", warehouse_ref: "", warehouse_name: "" };
+
+  const fullName = [contact.first_name, contact.last_name].filter(Boolean).join(" ");
+  const recName = String(contact.delivery_recipient || (prev && prev.recipient) || fullName || "").trim();
+  const parts = recName ? recName.split(/\s+/) : [];
+  const rFirst = parts.length > 1 ? parts.slice(0, -1).join(" ") : (parts[0] || "");
+  const rLast = parts.length > 1 ? parts[parts.length - 1] : "";
+  const knownCity = String(contact.delivery_city || (prev && prev.city) || "").trim();
+  const knownPhone = contact.delivery_phone || contact.phone || (prev && prev.phone) || "";
+
+  $("#npTitle").textContent = "Нова Пошта · " + (contactName(deal.contact_id) || deal.title || "замовлення");
+  $("#npErr").textContent = "";
+  $("#npBody").innerHTML =
+    (isRepeat ? '<div class="np-badge">Друга покупка — дані заповнено з контакту</div>' : '') +
+    '<div class="np-tabs" style="margin-top:12px">' +
+      '<button type="button" data-npmode="create">Створити ТТН</button>' +
+      '<button type="button" data-npmode="existing">Додати існуючу</button>' +
+    '</div>' +
+
+    '<div id="npPaneCreate">' +
+      (senderReady ? '' : '<div class="np-hint" style="color:#b45309">Спочатку налаштуйте відправника: Налаштування → Нова Пошта → Відправник.</div>') +
+      '<div class="np-sec">Отримувач</div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Імя</label><input type="text" id="npFirstName" value="' + esc(rFirst) + '"></div>' +
+        '<div class="field"><label>Прізвище</label><input type="text" id="npLastName" value="' + esc(rLast) + '"></div>' +
+      '</div>' +
+      '<div class="field"><label>Телефон</label><input type="text" id="npRecPhone" placeholder="380501234567" value="' + esc(knownPhone) + '"></div>' +
+      '<div class="field"><label>Місто отримувача</label>' +
+        '<input type="text" id="npRecCity" autocomplete="off" placeholder="Почніть вводити назву…" value="' + esc(knownCity) + '">' +
+        '<div class="np-suggest" id="npRecCityList"></div>' +
+      '</div>' +
+      '<div class="field"><label>Відділення</label><select id="npRecWarehouse"><option value="">— спочатку оберіть місто —</option></select></div>' +
+      '<div class="np-sec">Вантаж</div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Вага, кг</label><input type="number" step="0.1" min="0.1" id="npWeight" value="' + esc(cfg.weight || "0.5") + '"></div>' +
+        '<div class="field"><label>Місць</label><input type="number" min="1" id="npSeats" value="' + esc(cfg.seats || "1") + '"></div>' +
+      '</div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Оціночна вартість, ₴</label><input type="number" min="1" id="npCost" value="' + esc(String(Math.round(Number(deal.amount) || 0) || 500)) + '"></div>' +
+        '<div class="field"><label>Опис</label><input type="text" id="npDesc" value="' + esc(cfg.description || "Товари") + '"></div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div id="npPaneExisting" style="display:none">' +
+      '<div class="field" style="margin-top:4px"><label>Номер посилки (ТТН)</label>' +
+        '<input type="text" id="npNumber" placeholder="20450000000000" value="' + esc(existing ? existing.number : "") + '"></div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Місто</label><input type="text" id="npCity" value="' + esc(existing ? existing.city || "" : "") + '"></div>' +
+        '<div class="field"><label>Відділення</label><input type="text" id="npWarehouse" value="' + esc(existing ? existing.warehouse || "" : "") + '"></div>' +
+      '</div>' +
+      '<div class="row">' +
+        '<div class="field"><label>Отримувач</label><input type="text" id="npRecipient" value="' + esc(existing ? existing.recipient || "" : "") + '"></div>' +
+        '<div class="field"><label>Телефон</label><input type="text" id="npPhone" value="' + esc(existing ? existing.phone || "" : "") + '"></div>' +
+      '</div>' +
+    '</div>' +
+    '<div id="npResult"></div>';
+
+  $("#npModal").classList.remove("hidden");
+  if (existing) renderNpResult(existing);
+
+  const setMode = (m) => {
+    npCtx.mode = m;
+    $("#npPaneCreate").style.display = m === "create" ? "" : "none";
+    $("#npPaneExisting").style.display = m === "existing" ? "" : "none";
+    $("#npCreateBtn").style.display = m === "create" ? "" : "none";
+    $("#npSaveBtn").style.display = m === "existing" ? "" : "none";
+    $("#npTrackBtn").style.display = m === "existing" ? "" : "none";
+    document.querySelectorAll("[data-npmode]").forEach(b => b.classList.toggle("on", b.dataset.npmode === m));
+  };
+  document.querySelectorAll("[data-npmode]").forEach(b => b.onclick = () => setMode(b.dataset.npmode));
+  setMode(npCtx.mode);
+
+  const recCity = $("#npRecCity");
+  if (recCity) {
+    npCitySearch(recCity, $("#npRecCityList"), (c) => {
+      npRec.city_ref = c.ref;
+      npRec.city_name = c.name;
+      npRec.warehouse_ref = "";
+      npRec.warehouse_name = "";
+      loadNpWarehouses(c.ref, $("#npRecWarehouse"), "");
+    });
+    $("#npRecWarehouse").onchange = () => {
+      const el = $("#npRecWarehouse");
+      npRec.warehouse_ref = el.value;
+      npRec.warehouse_name = el.options[el.selectedIndex] ? el.options[el.selectedIndex].text : "";
+    };
+    if (knownCity) {
+      api("/np/cities?q=" + encodeURIComponent(knownCity)).then(r => {
+        const list = r.cities || [];
+        const hit = list.find(c => c.name.toLowerCase() === knownCity.toLowerCase()) || list[0];
+        if (hit) {
+          npRec.city_ref = hit.ref;
+          npRec.city_name = hit.name;
+          loadNpWarehouses(hit.ref, $("#npRecWarehouse"), "");
+        }
+      }).catch(() => {});
+    }
+  }
+}
+
+function closeNpModal() { $("#npModal").classList.add("hidden"); }
+
+$("#npTrackBtn").onclick = async () => {
+  const number = ($("#npNumber").value || "").trim();
+  if (!number) { $("#npErr").textContent = "Введіть номер посилки"; return; }
+  $("#npErr").textContent = "";
+  $("#npTrackBtn").disabled = true;
+  try {
+    const r = await api("/np/track", {method:"POST", body: JSON.stringify({numbers:[number]})});
+    if (r.error) { $("#npErr").textContent = r.error; return; }
+    const doc = (r.documents || [])[0];
+    if (!doc) { $("#npErr").textContent = "Нічого не знайдено за цим номером"; return; }
+    renderNpResult({status:doc.status, city:doc.city, warehouse:doc.warehouse, recipient:doc.recipient, updated_at:new Date().toISOString()});
+    if (doc.city) $("#npCity").value = doc.city;
+    if (doc.warehouse) $("#npWarehouse").value = doc.warehouse;
+    if (doc.recipient) $("#npRecipient").value = doc.recipient;
+  } catch (e) { $("#npErr").textContent = e.message; }
+  finally { $("#npTrackBtn").disabled = false; }
+};
+
+$("#npSaveBtn").onclick = async () => {
+  const number = ($("#npNumber").value || "").trim();
+  if (!number) { $("#npErr").textContent = "Введіть номер посилки"; return; }
+  const body = {
+    deal_id: npCtx.dealId,
+    contact_id: npCtx.contactId,
+    number,
+    city: $("#npCity").value.trim(),
+    warehouse: $("#npWarehouse").value.trim(),
+    recipient: $("#npRecipient").value.trim(),
+    phone: $("#npPhone").value.trim(),
+  };
+  $("#npSaveBtn").disabled = true;
+  try {
+    const r = await api("/shipments", {method:"POST", body: JSON.stringify(body)});
+    if (!r.shipment) { $("#npErr").textContent = r.error || "Не вдалося зберегти"; return; }
+    closeNpModal();
+    await load();
+    openDealCard(npCtx.dealId);
+  } catch (e) { $("#npErr").textContent = e.message; }
+  finally { $("#npSaveBtn").disabled = false; }
+};
+
+$("#npCreateBtn").onclick = async () => {
+  const first = $("#npFirstName").value.trim();
+  const last = $("#npLastName").value.trim();
+  const phone = $("#npRecPhone").value.trim();
+  if (!last) { $("#npErr").textContent = "Вкажіть прізвище отримувача"; return; }
+  if (!phone) { $("#npErr").textContent = "Вкажіть телефон отримувача"; return; }
+  if (!npRec.city_ref) { $("#npErr").textContent = "Оберіть місто отримувача зі списку"; return; }
+  if (!npRec.warehouse_ref) { $("#npErr").textContent = "Оберіть відділення отримувача"; return; }
+  $("#npErr").textContent = "";
+  $("#npCreateBtn").disabled = true;
+  $("#npCreateBtn").textContent = "Створюємо…";
+  try {
+    const r = await api("/np/create", {method:"POST", body: JSON.stringify({
+      deal_id: npCtx.dealId,
+      contact_id: npCtx.contactId,
+      first_name: first,
+      last_name: last,
+      phone,
+      city_ref: npRec.city_ref,
+      city_name: npRec.city_name,
+      warehouse_ref: npRec.warehouse_ref,
+      warehouse_name: npRec.warehouse_name,
+      weight: $("#npWeight").value,
+      seats: $("#npSeats").value,
+      cost: $("#npCost").value,
+      description: $("#npDesc").value.trim(),
+    })});
+    if (!r.shipment) { $("#npErr").textContent = r.error || "Не вдалося створити ТТН"; return; }
+    closeNpModal();
+    await load();
+    openDealCard(npCtx.dealId);
+  } catch (e) { $("#npErr").textContent = e.message; }
+  finally { $("#npCreateBtn").disabled = false; $("#npCreateBtn").textContent = "Створити ТТН"; }
+};
+
+$("#npCancel").onclick = closeNpModal;
+$("#npClose").onclick = closeNpModal;
+$("#npModal").onclick = (e) => { if (e.target.id === "npModal") closeNpModal(); };
+
+let editing = { resource:null, id:null };
+let currentDealId = null;
+
+function openDealCard(id) {
+  const deal = state.data.deals.find(d => d.id === id);
+  if (!deal) return;
+  const items = (state.data.deal_items || []).filter(item => item.deal_id === id);
+  const contact = state.data.contacts.find(c => c.id === deal.contact_id);
+  const totalMinor = items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unit_price_minor) || 0), 0);
+  currentDealId = id;
+  $("#form").classList.add("detail");
+  $("#formTitle").textContent = "Замовлення: " + deal.title;
+  $("#formErr").textContent = "";
+  $("#fields").innerHTML =
+    '<div class="row">' +
+      '<div class="field"><label>Повне імя</label><div>' + esc(contact ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") : "—") + '</div></div>' +
+      '<div class="field"><label>Статус</label><div><span class="pill ' + esc(deal.stage) + '">' + esc(stageLabel(deal.stage)) + '</span></div></div>' +
+    '</div>' +
+    '<div class="row">' +
+      '<div class="field"><label>Email</label><div>' + esc(contact?.email || "—") + '</div></div>' +
+      '<div class="field"><label>Телефон</label><div>' +
+        (contact?.phone ? '<a class="tel" href="tel:' + esc(telHref(contact.phone)) + '">' + esc(contact.phone) + '</a>' : "—") +
+      '</div></div>' +
+    '</div>' +
+    '<div class="row">' +
+      '<div class="field"><label>Сума</label><div>' + num(deal.amount) + '</div></div>' +
+      '<div class="field"><label>Створено</label><div>' + esc(fmtDateTime(deal.created_at) || "—") + '</div></div>' +
+    '</div>' +
+    '<div class="deal-card-items">' +
+      '<h4>Позиції</h4>' +
+      (items.length ? '<div class="table-wrap"><table class="items-table"><thead><tr><th>Товар</th><th>К-ть</th><th>Ціна</th><th>Сума</th></tr></thead><tbody>' +
+        items.map(item => {
+          const quantity = Number(item.quantity) || 0;
+          const price = Number(item.unit_price_minor) || 0;
+          return '<tr><td>' + esc(item.name || item.slug || "—") + '</td>' +
+            '<td><input type="number" class="qty-input" min="1" step="1" data-item="' + item.id + '" value="' + quantity + '"></td>' +
+            '<td>' + num(price / 100) + '</td><td>' + num(quantity * price / 100) + '</td></tr>';
+        }).join("") + '</tbody></table></div><div class="items-total">Разом: ' + num(totalMinor / 100) + '</div>'
+        : '<div class="empty">Немає позицій.</div>') +
+    '</div>';
+  const ship = (state.data.shipments || []).find(s => s.deal_id === id);
+  $("#fields").insertAdjacentHTML("beforeend",
+    '<button type="button" class="np-wide" id="npOpenBtn"><span class="np-dot"></span>Нова Пошта' +
+    (ship ? '<span class="np-num">' + esc(ship.number) + '</span>' : '') + '</button>');
+  $("#npOpenBtn").onclick = () => openNpModal(id);
+
+  $("#fields").insertAdjacentHTML("beforeend",
+    '<button type="button" class="np-wide" id="createTaskBtn">+ Створити завдання</button>');
+  $("#createTaskBtn").onclick = () => openForm("activities", null, {
+    contact_id: deal.contact_id || "",
+    deal_id: deal.id,
+    subject: "Завдання: " + (deal.title || ""),
+  });
+
+  document.querySelectorAll("#fields [data-item]").forEach(inp => {
+    inp.onchange = async () => {
+      const q = Math.max(1, Number(inp.value) || 1);
+      inp.value = q;
+      try {
+        await api("/deal_items/" + inp.dataset.item, {method:"PUT", body: JSON.stringify({quantity: q})});
+        await load();
+        openDealCard(id);
+      } catch (e) { alert("Не вдалося зберегти кількість: " + e.message); }
+    };
+  });
+
+  $("#form").classList.toggle("no-headers", !settings.card_headers);
+  $("#saveBtn").style.display = "none";
+  const idx = stages.findIndex(s => s.key === deal.stage);
+  const next = idx >= 0 ? stages[idx + 1] : null;
+  const nb = $("#nextStageBtn");
+  if (next) { nb.style.display = ""; nb.textContent = "→ " + next.label; nb.dataset.nextStage = next.key; }
+  else { nb.style.display = "none"; nb.dataset.nextStage = ""; }
+  $("#modal").classList.remove("hidden");
+}
+
+function openForm(resource, record, defaults) {
+  const cfg = SCHEMA[resource];
+  editing = { resource, id: record ? record.id : null };
+  currentDealId = null;
+  $("#form").classList.remove("detail");
+  $("#form").classList.remove("no-headers");
+  $("#nextStageBtn").style.display = "none";
+  $("#saveBtn").style.display = "";
+  $("#formTitle").textContent = (record ? "Редагувати: " : "Новий: ") + cfg.singular;
+  $("#formErr").textContent = "";
+  $("#fields").innerHTML = cfg.fields.map(f => {
+    let val;
+    if (f.k === "full_name") {
+      val = record ? [record.first_name, record.last_name].filter(Boolean).join(" ") : "";
+    } else if (record) {
+      val = record[f.k] ?? "";
+    } else if (defaults && defaults[f.k] !== undefined) {
+      val = defaults[f.k];
+    } else {
+      val = f.k === "stage" ? (stages[0] ? stages[0].key : "new") : f.k === "type" ? "task" : f.k === "status" ? "lead" : "";
+    }
+    let input;
+    if (f.type === "textarea") {
+      input = '<textarea name="' + f.k + '" rows="3">' + esc(val) + '</textarea>';
+    } else if (f.type === "select" && f.opts === "__stages__") {
+      input = '<select name="' + f.k + '">' + stages.map(s =>
+        '<option value="' + esc(s.key) + '" ' + (s.key===val?"selected":"") + '>' + esc(s.label) + '</option>').join("") + '</select>';
+    } else if (f.type === "select" && f.opts) {
+      const labels = f.labels || {};
+      input = '<select name="' + f.k + '">' + f.opts.map(o => '<option value="' + o + '" ' + (o===val?"selected":"") + '>' + esc(labels[o] || o) + '</option>').join("") + '</select>';
+    } else if (f.type === "select" && f.src) {
+      const opts = state.data[f.src].map(o => {
+        const label = f.src === "contacts" ? [o.first_name, o.last_name].filter(Boolean).join(" ") : o[f.labelKey];
+        return '<option value="' + o.id + '" ' + (o.id===val?"selected":"") + '>' + esc(label) + '</option>';
+      }).join("");
+      input = '<select name="' + f.k + '"><option value="">—</option>' + opts + '</select>';
+    } else {
+      input = '<input name="' + f.k + '" type="' + (f.type||"text") + '" value="' + esc(val) + '" ' + (f.req?"required":"") + '>';
+    }
+    return '<div class="field"><label>' + f.l + '</label>' + input + '</div>';
+  }).join("");
+  $("#modal").classList.remove("hidden");
+  const first = $("#fields input, #fields select, #fields textarea");
+  if (first) first.focus();
+}
+
+function closeForm() { $("#modal").classList.add("hidden"); }
+
+$("#form").onsubmit = async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const body = {};
+  for (const [k, v] of fd.entries()) body[k] = v;
+  if (editing.resource === "contacts" && body.full_name !== undefined) {
+    const parts = String(body.full_name).trim().split(/\s+/);
+    body.first_name = parts.shift() || "";
+    body.last_name = parts.join(" ");
+    delete body.full_name;
+  }
+  try {
+    if (editing.id) await api("/" + editing.resource + "/" + editing.id, {method:"PUT", body: JSON.stringify(body)});
+    else await api("/" + editing.resource, {method:"POST", body: JSON.stringify(body)});
+    closeForm();
+    load();
+  } catch (err) {
+    $("#formErr").textContent = err.message;
+  }
+};
+
+$("#nextStageBtn").onclick = async () => {
+  const key = $("#nextStageBtn").dataset.nextStage;
+  if (!key || !currentDealId) return;
+  try {
+    await api("/deals/" + currentDealId, {method:"PUT", body: JSON.stringify({stage: key})});
+    await load();
+    openDealCard(currentDealId);
+  } catch (e) { $("#formErr").textContent = e.message; }
+};
+
+$("#cancelBtn").onclick = closeForm;
+$("#closeX").onclick = closeForm;
+$("#modal").onclick = (e) => { if (e.target.id === "modal") closeForm(); };
+$("#q").oninput = (e) => { state.q = e.target.value; if (state.tab !== "dashboard" && state.tab !== "settings") render(); };
+$("#newBtn").onclick = () => {
+  if (state.tab === "settings") return;
+  if (state.tab === "deals") return openForm("deals", null);
+  if (state.tab.indexOf("stage:") === 0) return openForm("deals", null, {stage: state.tab.slice(6)});
+  if (state.tab === "dashboard") return openForm("contacts", null);
+  openForm(state.tab, null);
+};
+
+load().catch(err => { $("#view").innerHTML = '<div class="panel"><div class="empty">Не вдалося завантажити дані: ' + esc(err.message) + '</div></div>'; });
+startPolling();
+</script>
+</body>
+</html>
