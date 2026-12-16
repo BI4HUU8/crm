@@ -702,15 +702,18 @@ async function handleApi(request, env, url, ctx) {
     if (!keys.length) return bad("No fields provided");
     const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
     const row = await env.DB.prepare(sql).bind(...keys.map((k) => data[k])).first();
+
+    // Нове замовлення з CRM — сповіщення в Telegram.
+    // Працює на сервері (ctx.waitUntil), тому не залежить від відкритого браузера.
     if (resource === "deals" && row) {
-  const contact = row.contact_id
-    ? await env.DB.prepare("SELECT * FROM contacts WHERE id = ?").bind(row.contact_id).first()
-    : null;
-  const itemsRes = await env.DB.prepare("SELECT * FROM deal_items WHERE deal_id = ?").bind(row.id).all();
-  const payload = { contact, deal: row, items: itemsRes && itemsRes.results || [] };
-  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(notifyTelegram(env, payload));
-  else notifyTelegram(env, payload).catch(() => {});
-}
+      const contact = row.contact_id
+        ? await env.DB.prepare("SELECT * FROM contacts WHERE id = ?").bind(row.contact_id).first()
+        : null;
+      const itemsRes = await env.DB.prepare("SELECT * FROM deal_items WHERE deal_id = ?").bind(row.id).all();
+      const payload = { contact, deal: row, items: (itemsRes && itemsRes.results) || [] };
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(notifyTelegram(env, payload));
+      else notifyTelegram(env, payload).catch(() => {});
+    }
 
     return json(row, 201);
   }

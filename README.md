@@ -2,11 +2,9 @@
 
 Файли:
 
-- `public/index.html` — увесь інтерфейс (розмітка + скрипт)
-- `worker.js` — API + віддача сторінки (імпорт `./public/index.html`)
+- `index.html` — увесь інтерфейс (розмітка + скрипт)
+- `worker.js` — API + віддача `index.html` (імпорт `./index.html`)
 - `wrangler.jsonc` — конфіг воркера `crm` з біндом `DB` → `crm-db`
-- `messengers.js` — Instagram і Viber: вебхуки, розмови, надсилання
-- `shared.js` — спільні помічники (відповіді API, налаштування, нормалізація телефону)
 
 ## Що додано в цьому оновленні
 
@@ -118,52 +116,6 @@
 - За замовчуванням **вимкнено** — у картці замовлення (popup) показуються лише значення, без підписів полів.
 - Увімкніть, якщо потрібні підписи «Імя», «Статус», «Email» тощо.
 
-### 7. Замовлення з сайту — без дублікатів контактів
-
-`POST /api/orders` більше не створює новий контакт для кожного замовлення. Спершу шукає існуючий:
-
-1. **за телефоном** — порівнюються останні 9 цифр, тож `+38 (067) 123-45-67`, `0671234567`
-   і `380671234567` вважаються одним номером;
-2. **за email** — без урахування регістру та пробілів.
-
-Знайдений контакт доповнюється лише порожніми полями (ім'я, прізвище, email, телефон) — нічого не перезаписується.
-Телефон доставки (`delivery_phone`) для пошуку **не** використовується: посилку могли відправити родичу, а це інша людина.
-Завдяки цьому працюють лічильники «Успішні/Відмовленні» і бейдж «Друга покупка» для замовлень із сайту.
-
-Контакти, задубльовані до цього оновлення, автоматично не об'єднуються.
-
-### 8. Повідомлення: Instagram і Viber
-
-Нова вкладка **«Повідомлення»** (з’являється, коли підключено хоча б один месенджер):
-
-- список розмов з обох каналів, нові зверху; помаранчевий бейдж у меню — кількість непрочитаних;
-- чат: історія, фото й файли, статуси доставки Viber (✓ надіслано, ✓✓ доставлено/прочитано);
-- відповідь прямо з CRM (Ctrl+Enter); відповіді, надіслані з додатку Instagram, теж потрапляють в історію;
-- прив’язка розмови до контакту (список) або **«Створити контакт»**; далі **«+ Замовлення»** і швидкий перехід до замовлень клієнта;
-- **«Вставити ТТН»** — повідомлення з номером останньої посилки клієнта (шаблон у налаштуваннях, `{ttn}` → номер);
-- нові повідомлення підтягуються кожні 15 секунд, поки вкладка браузера активна.
-
-**Налаштування → Месенджери** — токени, адреси вебхуків для копіювання, кнопки «Перевірити», покрокові інструкції.
-
-**Instagram** (Instagram Messaging API, Meta Graph API `v23.0`):
-
-- два варіанти підключення: *Instagram API з входом через Instagram* (`graph.instagram.com`) або *через сторінку Facebook* (`graph.facebook.com`);
-- вебхук `GET/POST /webhook/instagram`: підтвердження через verify token, кожен POST перевіряється підписом `X-Hub-Signature-256` (App Secret) — без App Secret вебхуки відхиляються;
-- відповідати можна лише протягом **24 годин** після останнього повідомлення клієнта — CRM попереджає про це в чаті;
-- поки застосунок Meta в режимі розробки, повідомлення приходять лише від акаунтів-тестувальників; для всіх клієнтів потрібен App Review з дозволом `instagram_business_manage_messages`;
-- токен Instagram Login діє 60 днів — кнопка «Продовжити токен на 60 днів».
-
-**Viber** (Viber Bot API):
-
-- вебхук `POST /webhook/viber`, підпис `X-Viber-Content-Signature` перевіряється токеном бота; кнопка «Підключити webhook» реєструє адресу сама;
-- поки номер клієнта невідомий, до повідомлень бота додається кнопка **«Поділитися номером»**; отриманий номер автоматично прив’язує розмову до контакту з таким телефоном;
-- необов’язкове привітання, коли клієнт уперше відкриває чат;
-- писати можна лише підписаним на бота (хто написав і не відписався);
-- Viber Business Messages (розсилки за шаблонами) працюють через офіційних партнерів Viber і тут не реалізовані.
-
-**Безпека:** токени месенджерів і App Secret **не віддаються в браузер** (`/api/settings` і `/api/bootstrap` повертають лише `ig_token_set` тощо).
-Якщо закриваєте CRM через Cloudflare Access — виключіть шлях `/webhook/*`, інакше Meta і Viber не достукаються.
-
 ## API (нові маршрути)
 
 | Метод | Шлях | Призначення |
@@ -178,18 +130,6 @@
 | POST | `/api/shipments` | створити/оновити посилку (тягне статус і пише адресу в контакт) |
 | PUT | `/api/shipments/:id` | оновити статус посилки |
 | DELETE | `/api/shipments/:id` | видалити посилку |
-
-| GET | `/api/conversations` | список розмов |
-| GET | `/api/conversations/:id` | розмова + повідомлення (позначає прочитаною) |
-| PUT | `/api/conversations/:id` | `{ contact_id }` — прив’язати до контакту |
-| DELETE | `/api/conversations/:id` | видалити розмову з CRM |
-| POST | `/api/conversations/:id/messages` | `{ text }` — надіслати відповідь |
-| POST | `/api/conversations/:id/contact` | створити контакт із розмови |
-| GET | `/api/messengers` | адреси вебхуків і verify token |
-| POST | `/api/messengers/instagram/check` · `/refresh` | перевірити / продовжити токен |
-| POST | `/api/messengers/viber/check` · `/webhook` | перевірити токен / зареєструвати вебхук |
-| GET, POST | `/webhook/instagram` | вебхук Meta |
-| POST | `/webhook/viber` | вебхук Viber |
 
 Токен Нової Пошти **не потрапляє в браузер** — усі запити до `api.novaposhta.ua` робить воркер.
 
@@ -211,23 +151,6 @@ ALTER TABLE contacts ADD COLUMN delivery_city TEXT;
 ALTER TABLE contacts ADD COLUMN delivery_warehouse TEXT;
 ALTER TABLE contacts ADD COLUMN delivery_recipient TEXT;
 ALTER TABLE contacts ADD COLUMN delivery_phone TEXT;
-
--- месенджери
-CREATE TABLE IF NOT EXISTS conversations (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  channel TEXT NOT NULL, external_id TEXT NOT NULL,      -- instagram | viber; IGSID / Viber user id
-  name TEXT, username TEXT, avatar TEXT, phone TEXT, contact_id INTEGER,
-  last_message TEXT, last_at TEXT, last_in_at TEXT,
-  unread INTEGER DEFAULT 0, subscribed INTEGER DEFAULT 1,
-  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(channel, external_id)
-);
-CREATE TABLE IF NOT EXISTS messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  conversation_id INTEGER NOT NULL, direction TEXT NOT NULL,   -- in | out
-  text TEXT, attachments TEXT, external_id TEXT, status TEXT,
-  created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
 ```
 
 Ручний запуск не потрібен — `ensureSchema()` виконує це автоматично (ALTER-и в try/catch,
@@ -240,7 +163,7 @@ cd crm
 npx wrangler deploy
 ```
 
-`index.html` має лежати в папці `public/` поруч із `worker.js` — саме на нього посилається імпорт.
+`index.html` має лежати поруч із `worker.js` — саме на нього посилається імпорт.
 
 ## Обмеження
 
