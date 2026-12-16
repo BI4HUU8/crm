@@ -1,6 +1,4 @@
-import HTML from "./public/index.html";
-import { CORS, json, bad, getSettings, publicSettings, saveSettings, SECRET_KEYS, findContactByPhone } from "./shared.js";
-import { ensureMessengerSchema, listConversations, handleMessengersApi, handleWebhook } from "./messengers.js";
+import HTML from "./index.html";
 
 const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
@@ -11,6 +9,19 @@ const RESOURCES = {
   deal_items: ["deal_id", "slug", "name", "quantity", "unit_price_minor"],
 };
 
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+  "access-control-allow-headers": "Content-Type,Accept",
+};
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS },
+  });
+
+const bad = (message, status = 400) => json({ error: message }, status);
 
 function pick(resource, body) {
   const fields = RESOURCES[resource];
@@ -32,6 +43,16 @@ function pick(resource, body) {
   return out;
 }
 
+async function getSettings(env) {
+  try {
+    const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
+    const out = {};
+    for (const row of results) out[row.key] = row.value;
+    return out;
+  } catch (e) {
+    return {};
+  }
+}
 
 /* ---------- Нова Пошта ---------- */
 
@@ -73,32 +94,30 @@ async function npTrackOne(token, number) {
   };
 }
 
-/* Схема створюється/доповнюється автоматично — міграція не потрібна */
+/* Гарячий шлях: рівно один ідемпотентний round-trip на ізолят.
+   Міграції колонок (ALTER TABLE contacts ADD COLUMN ...) звідси прибрані —
+   вони виконуються окремо, див. migrations/001_contact_delivery_columns.sql. */
 let schemaReady = null;
 function ensureSchema(env) {
   if (!schemaReady) {
-    schemaReady = (async () => {
-      await env.DB.prepare(
-        "CREATE TABLE IF NOT EXISTS shipments (" +
-        "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
-        "deal_id INTEGER, contact_id INTEGER, " +
-        "number TEXT NOT NULL, status TEXT, status_code TEXT, " +
-        "city TEXT, warehouse TEXT, recipient TEXT, phone TEXT, " +
-        "cost REAL, raw TEXT, " +
-        "created_at TEXT DEFAULT CURRENT_TIMESTAMP, " +
-        "updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"
-      ).run();
-      for (const col of ["delivery_city", "delivery_warehouse", "delivery_recipient", "delivery_phone"]) {
-        try { await env.DB.prepare("ALTER TABLE contacts ADD COLUMN " + col + " TEXT").run(); } catch (e) {}
-      }
-      await ensureMessengerSchema(env);
-    })().catch((e) => { schemaReady = null; throw e; });
+    schemaReady = env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS shipments (" +
+      "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+      "deal_id INTEGER, contact_id INTEGER, " +
+      "number TEXT NOT NULL, status TEXT, status_code TEXT, " +
+      "city TEXT, warehouse TEXT, recipient TEXT, phone TEXT, " +
+      "cost REAL, raw TEXT, " +
+      "created_at TEXT DEFAULT CURRENT_TIMESTAMP, " +
+      "updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+    ).run().catch((e) => { schemaReady = null; throw e; });
   }
   return schemaReady;
 }
 
-async function listShipments(env) {
-  const { results } = await env.DB.prepare("SELECT * FROM shipments ORDER BY id DESC").all();
+async function listShipments(env, limit = DEFAULT_LIMIT, offset = 0) {
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM shipments ORDER BY id DESC LIMIT ? OFFSET ?"
+  ).bind(limit, offset).all();
   return results;
 }
 
@@ -337,10 +356,49 @@ const STATS_SQL =
   "(SELECT COUNT(*) FROM deals WHERE stage NOT IN ('won','lost')) AS open_deals, " +
   "(SELECT COALESCE(SUM(amount),0) FROM deals WHERE stage NOT IN ('won','lost')) AS pipeline, " +
   "(SELECT COALESCE(SUM(amount),0) FROM deals WHERE stage = 'won') AS won, " +
-  "(SELECT COUNT(*) FROM activities WHERE done = 0) AS open_tasks";
+  "(SELECT COUNT(*) FROM activities WHERE done = 0) AS open_tasks, " +
+  "(SELECT COUNT(*) FROM deals) AS deals, " +
+  "(SELECT COUNT(*) FROM activities) AS activities, " +
+  "(SELECT COUNT(*) FROM deal_items) AS deal_items, " +
+  "(SELECT COUNT(*) FROM shipments) AS shipments";
 
+/* ---------- Пагінація списків ---------- */
+
+const DEFAULT_LIMIT = 500;
+const MAX_LIMIT = 1000;
+
+/* Порядок сортування зберігає ту саму семантику, що була в bootstrap() */
+const ORDER_BY = {
+  companies: "name COLLATE NOCASE",
+  activities: "done ASC, due_date ASC, id DESC",
+};
+const orderBy = (resource) => ORDER_BY[resource] || "id DESC";
+
+function pageParams(url) {
+  const rawLimit = Number(url.searchParams.get("limit"));
+  const rawOffset = Number(url.searchParams.get("offset"));
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0
+    ? Math.min(Math.floor(rawLimit), MAX_LIMIT)
+    : DEFAULT_LIMIT;
+  const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+  return { limit, offset };
+}
+
+/* ---------- Фаза 1: легкий каркас ---------- */
+
+/* Фіксована вартість CPU: settings + агрегати. Не залежить від кількості рядків. */
+async function shell(env) {
+  const [settings, stats] = await Promise.all([
+    getSettings(env),
+    env.DB.prepare(STATS_SQL).first(),
+  ]);
+  return { settings, stats: stats || {} };
+}
+
+/* ЗАСТАРІЛЕ: тягне всю базу одним JSON. Залишено лише як сумісність зі старим
+   index.html у кеші. Після виїзду нового фронтенду ендпоінт можна видалити. */
 async function bootstrap(env) {
-  const [companies, contacts, deals, activities, deal_items, shipments, settings, stats, conversations] = await Promise.all([
+  const [companies, contacts, deals, activities, deal_items, shipments, settings, stats] = await Promise.all([
     env.DB.prepare("SELECT * FROM companies ORDER BY name COLLATE NOCASE").all(),
     env.DB.prepare("SELECT * FROM contacts ORDER BY id DESC").all(),
     env.DB.prepare("SELECT * FROM deals ORDER BY id DESC").all(),
@@ -349,7 +407,6 @@ async function bootstrap(env) {
     env.DB.prepare("SELECT * FROM shipments ORDER BY id DESC").all(),
     getSettings(env),
     env.DB.prepare(STATS_SQL).first(),
-    listConversations(env),
   ]);
   return {
     companies: companies.results,
@@ -358,78 +415,37 @@ async function bootstrap(env) {
     activities: activities.results,
     deal_items: deal_items.results,
     shipments: shipments.results,
-    conversations,
-    settings: publicSettings(settings),
+    settings,
     stats,
   };
-}
-
-/* Повторний покупець: шукаємо контакт за телефоном, потім за email.
-   Телефон доставки навмисно не враховуємо — посилку могли слати родичу, і це інша людина.
-   Знайдений контакт доповнюємо порожніми полями, нічого не перезаписуючи. */
-async function findOrCreateContact(env, { firstName, lastName, email, phone }) {
-  let existing = await findContactByPhone(env, phone);
-  if (!existing && email) {
-    existing = await env.DB.prepare(
-      "SELECT * FROM contacts WHERE LOWER(TRIM(email)) = LOWER(?) ORDER BY id ASC LIMIT 1"
-    ).bind(email).first();
-  }
-
-  if (existing) {
-    return await env.DB.prepare(
-      "UPDATE contacts SET " +
-      "first_name=COALESCE(NULLIF(first_name,''),?), last_name=COALESCE(NULLIF(last_name,''),?), " +
-      "email=COALESCE(NULLIF(email,''),?), phone=COALESCE(NULLIF(phone,''),?) WHERE id=? RETURNING *"
-    ).bind(firstName, lastName, email, phone, existing.id).first();
-  }
-
-  return await env.DB.prepare(
-    "INSERT INTO contacts (first_name,last_name,email,phone,status,notes) VALUES (?,?,?,?,?,?) RETURNING *"
-  ).bind(firstName, lastName, email, phone, "lead", "Created from web order").first();
 }
 
 async function createOrder(request, env) {
   const body = await request.json().catch(() => null);
   if (!body || body.website) return bad("Invalid request");
-  if (!body.name || !(body.email || body.phone)) return bad("name and email or phone are required");
+  if (!body.name || !body.email) return bad("name and email are required");
   if (!Array.isArray(body.items) || !body.items.length) return bad("items are required");
 
   const parts = String(body.name).trim().split(/\s+/);
   const firstName = parts.shift() || "Customer";
   const lastName = parts.join(" ") || null;
 
-  // Вхід: items[] = { crmId, quantity, fullSlug } — назва товару береться з останнього сегмента fullSlug
-  const slugFromUrl = (full) => {
-    const raw = String(full || "").trim();
-    if (!raw) return null;
-    let path = raw;
-    try { path = new URL(raw).pathname; } catch (e) {}
-    const last = path.split("/").filter(Boolean).pop() || "";
-    try { return decodeURIComponent(last) || null; } catch (e) { return last || null; }
-  };
-  const items = body.items.map((item) => {
-    const slug = slugFromUrl(item.fullSlug || item.slug);
-    return {
-      crmId: String(item.crmId || "").trim() || null,
-      fullSlug: String(item.fullSlug || "").trim() || null,
-      slug,
-      name: String(item.name || slug || "").trim() || null,
-      quantity: Math.max(1, Math.floor(Number(item.quantity)) || 1),
-      unitPriceMinor: Math.max(0, Number(item.unitPriceMinor) || 0),
-    };
-  });
+  const items = body.items.map((item) => ({
+    slug: String(item.slug || "").trim() || null,
+    name: String(item.name || item.slug || "").trim() || null,
+    quantity: Math.max(1, Number(item.quantity) || 1),
+    unitPriceMinor: Math.max(0, Number(item.unitPriceMinor) || 0),
+  }));
   const amountMinor = items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0);
 
-  const contact = await findOrCreateContact(env, {
-    firstName, lastName,
-    email: String(body.email || "").trim() || null,
-    phone: String(body.phone || "").trim() || null,
-  });
+  const contact = await env.DB.prepare(
+    "INSERT INTO contacts (first_name,last_name,email,phone,status,notes) VALUES (?,?,?,?,?,?) RETURNING *"
+  ).bind(firstName, lastName, body.email || null, body.phone || null, "lead", "Created from web order").first();
 
   const title = items.length === 1 ? items[0].name || items[0].slug : "Web order (" + items.length + " items)";
   const deal = await env.DB.prepare(
     "INSERT INTO deals (title,contact_id,amount,currency,stage,notes) VALUES (?,?,?,?,?,?) RETURNING *"
-  ).bind(title, contact.id, amountMinor / 100, "UAH", "new", "Website order\n" + items.map((i) => (i.crmId ? "#" + i.crmId + " " : "") + (i.fullSlug || i.slug || "")).join("\n")).first();
+  ).bind(title, contact.id, amountMinor / 100, "UAH", "new", "Website order\n" + (body.website || "")).first();
 
   for (const item of items) {
     await env.DB.prepare(
@@ -446,10 +462,8 @@ async function handleApi(request, env, url) {
   const resource = parts[1];
 
   if (resource === "orders" && request.method === "POST") return createOrder(request, env);
-  if (resource === "bootstrap") return json(await bootstrap(env));
-
-  /* ---- Instagram / Viber ---- */
-  if (resource === "conversations" || resource === "messengers") return handleMessengersApi(request, env, url, parts);
+  if (resource === "shell") return json(await shell(env));
+  if (resource === "bootstrap") return json(await bootstrap(env)); // legacy
 
   /* ---- Нова Пошта ---- */
   if (resource === "np") {
@@ -541,7 +555,10 @@ async function handleApi(request, env, url) {
 
   /* ---- Посилки ---- */
   if (resource === "shipments") {
-    if (request.method === "GET") return json(await listShipments(env));
+    if (request.method === "GET") {
+      const { limit, offset } = pageParams(url);
+      return json(await listShipments(env, limit, offset));
+    }
     if (request.method === "POST") return saveShipment(request, env);
     const shipId = parts[2] ? Number(parts[2]) : null;
     if (!shipId) return bad("Missing id");
@@ -554,14 +571,15 @@ async function handleApi(request, env, url) {
   }
 
   if (resource === "settings") {
-    if (request.method === "GET") return json(publicSettings(await getSettings(env)));
+    if (request.method === "GET") return json(await getSettings(env));
     if (request.method === "PUT" || request.method === "POST" || request.method === "PATCH") {
       const body = await request.json().catch(() => null);
       if (!body || typeof body !== "object") return bad("Invalid JSON");
-      // Порожній секрет означає «не змінювати» — у браузері його значення немає
-      for (const k of SECRET_KEYS) if (body[k] === "") delete body[k];
-      await saveSettings(env, body);
-      return json(publicSettings(await getSettings(env)));
+      const stmt = env.DB.prepare(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+      );
+      for (const [k, v] of Object.entries(body)) await stmt.bind(String(k), String(v)).run();
+      return json(await getSettings(env));
     }
     return bad("Method not allowed", 405);
   }
@@ -572,7 +590,10 @@ async function handleApi(request, env, url) {
   const method = request.method;
 
   if (method === "GET") {
-    const { results } = await env.DB.prepare("SELECT * FROM " + resource + " ORDER BY id DESC").all();
+    const { limit, offset } = pageParams(url);
+    const { results } = await env.DB.prepare(
+      "SELECT * FROM " + resource + " ORDER BY " + orderBy(resource) + " LIMIT ? OFFSET ?"
+    ).bind(limit, offset).all();
     return json(results);
   }
 
@@ -615,16 +636,6 @@ export default {
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS });
-    }
-
-    /* Вебхуки Instagram і Viber — окремий шлях, щоб його легко виключити з авторизації (Cloudflare Access) */
-    if (url.pathname.startsWith("/webhook/")) {
-      try {
-        await ensureSchema(env);
-        return await handleWebhook(request, env, url);
-      } catch (err) {
-        return json({ error: String(err.message || err) }, 500);
-      }
     }
 
     if (url.pathname.startsWith("/api/")) {
