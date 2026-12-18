@@ -1,0 +1,156 @@
+/* Сповіщення в Telegram.
+   Кожна спроба надсилання записується в settings.tg_last (час, тип, результат, помилка),
+   тож у Налаштуваннях видно, чому сповіщення не прийшло. Помилка Telegram ніколи
+   не ламає основну дію (замовлення, повідомлення, оновлення статусів). */
+import { getSettings, saveSettings, sleep, money } from "./shared.js";
+
+const TG = "https://api.telegram.org/bot";
+
+export const tgEsc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/* Кілька отримувачів — chat_id через кому або пробіл */
+export async function tgConfig(env, s) {
+  const st = s || (await getSettings(env));
+  return {
+    token: String(st.tg_token || "").trim(),
+    chatIds: String(st.tg_chat_id || "").split(/[\s,;]+/).filter(Boolean),
+  };
+}
+
+async function tgCall(token, method, payload) {
+  try {
+    const res = await fetch(TG + token + "/" + method, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+    const data = await res.json().catch(() => null);
+    if (data && data.ok) return { ok: true, result: data.result };
+    return {
+      ok: false,
+      status: res.status,
+      error: (data && data.description) || "HTTP " + res.status,
+      retryAfter: (data && data.parameters && data.parameters.retry_after) || 0,
+    };
+  } catch (e) {
+    // у тексті помилки не повинно бути токена
+    return { ok: false, status: 0, error: String(e.message || e).split(token).join("***") };
+  }
+}
+
+const stripTags = (t) =>
+  String(t).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+/* Одне повідомлення одному чату: HTML → (якщо Telegram не розібрав розмітку) звичайний текст → одна повторна спроба */
+async function sendOne(token, chatId, text) {
+  const html = { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true };
+  const attempt = async () => {
+    let r = await tgCall(token, "sendMessage", html);
+    if (!r.ok && /parse entities|can't parse/i.test(r.error)) {
+      r = await tgCall(token, "sendMessage", { chat_id: chatId, text: stripTags(text), disable_web_page_preview: true });
+    }
+    return r;
+  };
+  let r = await attempt();
+  if (!r.ok && (r.retryAfter || r.status === 0 || r.status >= 500)) {
+    await sleep(Math.min(r.retryAfter || 1, 3) * 1000);
+    r = await attempt();
+  }
+  return r;
+}
+
+async function logResult(env, kind, res) {
+  try {
+    await saveSettings(env, {
+      tg_last: JSON.stringify({ at: new Date().toISOString(), kind, ok: !!res.ok, error: res.ok ? "" : res.error || "" }),
+    });
+  } catch (e) { /* журнал не критичний */ }
+}
+
+export async function sendTelegram(env, text, kind = "message", settings) {
+  const cfg = await tgConfig(env, settings);
+  let res;
+  if (!cfg.token) res = { ok: false, error: "Не задано токен бота" };
+  else if (!cfg.chatIds.length) res = { ok: false, error: "Не задано chat_id" };
+  else {
+    const errors = [];
+    let sent = 0;
+    for (const chat of cfg.chatIds) {
+      const r = await sendOne(cfg.token, chat, text);
+      if (r.ok) sent++;
+      else errors.push(chat + ": " + r.error);
+    }
+    res = sent ? { ok: true, sent, failed: errors.length, error: errors.join("; ") } : { ok: false, error: errors.join("; ") };
+  }
+  await logResult(env, kind, res);
+  return res;
+}
+
+/* Надіслати у фоні: відповідь користувачу не чекає на Telegram */
+export function tgNotify(env, ctx, text, kind, settings) {
+  const p = sendTelegram(env, text, kind, settings).catch(() => ({ ok: false }));
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(p);
+  return p;
+}
+
+export async function tgCheck(env) {
+  const { token } = await tgConfig(env);
+  if (!token) return { ok: false, error: "Не задано токен бота" };
+  const r = await tgCall(token, "getMe", {});
+  if (!r.ok) return { ok: false, error: r.error };
+  return { ok: true, bot: "@" + (r.result.username || r.result.first_name || "bot") };
+}
+
+/* Чати, які писали боту — щоб не шукати chat_id вручну */
+export async function tgChats(env) {
+  const { token } = await tgConfig(env);
+  if (!token) return { ok: false, error: "Не задано токен бота", chats: [] };
+  const r = await tgCall(token, "getUpdates", { limit: 100, allowed_updates: ["message", "channel_post", "my_chat_member", "callback_query"] });
+  if (!r.ok) {
+    const hint = r.status === 409
+      ? " У бота підключено webhook — getUpdates не працює. Вкажіть chat_id вручну (напишіть @userinfobot) або вимкніть webhook бота."
+      : "";
+    return { ok: false, error: r.error + hint, chats: [] };
+  }
+  const seen = new Map();
+  for (const u of r.result || []) {
+    const msg = u.message || u.channel_post || u.edited_message || (u.callback_query && u.callback_query.message);
+    const chat = (msg && msg.chat) || (u.my_chat_member && u.my_chat_member.chat);
+    if (!chat) continue;
+    const title = chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(" ") || chat.username || String(chat.id);
+    seen.set(String(chat.id), { id: String(chat.id), title, type: chat.type });
+  }
+  return { ok: true, chats: Array.from(seen.values()) };
+}
+
+/* ---------- Тексти сповіщень ---------- */
+
+export function orderMessage({ contact, deal, items, details }) {
+  const name = [contact && contact.first_name, contact && contact.last_name].filter(Boolean).join(" ") || "—";
+  const lines = (items || []).map((i) =>
+    "• " + tgEsc(i.name || i.slug || "—") + " × " + (Number(i.quantity) || 0) +
+    " — " + money(((Number(i.quantity) || 0) * (Number(i.unit_price_minor) || 0)) / 100) + " ₴"
+  );
+  const det = String(details || "").replace(/^orderId: .*\n?/m, "").trim();
+  return "🛒 <b>Нове замовлення #" + deal.id + "</b>\n" +
+    tgEsc(deal.title || "") + "\n\n" +
+    "👤 " + tgEsc(name) + "\n" +
+    (contact && contact.phone ? "📞 " + tgEsc(contact.phone) + "\n" : "") +
+    (contact && contact.email ? "✉️ " + tgEsc(contact.email) + "\n" : "") +
+    (lines.length ? "\n" + lines.join("\n") + "\n" : "") +
+    (det ? "\n" + tgEsc(det) + "\n" : "") +
+    "\n💰 <b>" + money(deal.amount) + " ₴</b>";
+}
+
+/* Зразок замовлення для кнопки «Тест замовлення»: той самий шлях, що й справжнє замовлення */
+export function sampleOrder() {
+  return {
+    contact: { first_name: "Тест", last_name: "Клієнт", phone: "380501234567", email: "test@example.com" },
+    deal: { id: 0, title: "Тестове замовлення", amount: 1250 },
+    items: [
+      { name: "Футболка", quantity: 2, unit_price_minor: 45000 },
+      { name: "Кепка", quantity: 1, unit_price_minor: 35000 },
+    ],
+    details: "Доставка: Нова Пошта, Київ, Відділення №1\nОплата: Накладений платіж",
+  };
+}

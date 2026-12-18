@@ -1,5 +1,23 @@
--- Free CRM schema (Cloudflare D1 / SQLite)
-PRAGMA foreign_keys = ON;
+-- CRM schema (Cloudflare D1 / SQLite) — ЄДИНЕ ДЖЕРЕЛО ПРАВДИ.
+--
+-- Воркер сам застосовує цей файл при першому запиті після деплою (schema.js):
+--   1) CREATE TABLE IF NOT EXISTS … — нові таблиці;
+--   2) додає колонки, яких бракує в уже існуючих таблицях (список ADDED_COLUMNS у schema.js);
+--   3) CREATE INDEX / TRIGGER IF NOT EXISTS …;
+--   4) одноразово заповнює contacts.phone_key.
+-- Стан зберігається в settings.schema_version, тож повторні запити нічого не виконують.
+--
+-- Ручне застосування (за потреби, наприклад для нової бази):
+--   wrangler d1 execute crm-db --remote --file=./schema.sql
+-- Якщо wrangler не розбере тригери з BEGIN…END, просто задеплойте воркер — він створить усе сам.
+--
+-- Порівняти з реальною базою:
+--   wrangler d1 execute crm-db --remote --command "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+
+CREATE TABLE IF NOT EXISTS settings (
+  key         TEXT PRIMARY KEY,
+  value       TEXT
+);
 
 CREATE TABLE IF NOT EXISTS companies (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -11,29 +29,37 @@ CREATE TABLE IF NOT EXISTS companies (
 );
 
 CREATE TABLE IF NOT EXISTS contacts (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  first_name  TEXT NOT NULL,
-  last_name   TEXT,
-  email       TEXT,
-  phone       TEXT,
-  title       TEXT,
-  company_id  INTEGER REFERENCES companies(id) ON DELETE SET NULL,
-  status      TEXT NOT NULL DEFAULT 'lead',
-  notes       TEXT,
-  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  first_name          TEXT NOT NULL,
+  last_name           TEXT,
+  email               TEXT,
+  phone               TEXT,
+  title               TEXT,
+  company_id          INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+  status              TEXT NOT NULL DEFAULT 'lead',
+  notes               TEXT,
+  delivery_city       TEXT,
+  delivery_warehouse  TEXT,
+  delivery_recipient  TEXT,
+  delivery_phone      TEXT,
+  phone_key           TEXT,                    -- останні 9 цифр phone; веде тригер
+  created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS deals (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  title       TEXT NOT NULL,
-  company_id  INTEGER REFERENCES companies(id) ON DELETE SET NULL,
-  contact_id  INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
-  amount      REAL NOT NULL DEFAULT 0,
-  currency    TEXT NOT NULL DEFAULT 'USD',
-  stage       TEXT NOT NULL DEFAULT 'new',
-  close_date  TEXT,
-  notes       TEXT,
-  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  title           TEXT NOT NULL,
+  company_id      INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+  contact_id      INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+  amount          REAL NOT NULL DEFAULT 0,
+  currency        TEXT NOT NULL DEFAULT 'UAH',
+  stage           TEXT NOT NULL DEFAULT 'new',
+  close_date      TEXT,
+  notes           TEXT,
+  payment_method  TEXT,                        -- «Накладений платіж», «Картка» …
+  stock_applied   INTEGER NOT NULL DEFAULT 0,  -- 1 — залишки за цим замовленням уже списані
+  order_id        TEXT,                        -- orderId із сайту: повторна відправка не створює дубль
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS activities (
@@ -48,11 +74,6 @@ CREATE TABLE IF NOT EXISTS activities (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_contacts_company ON contacts(company_id);
-CREATE INDEX IF NOT EXISTS idx_deals_company    ON deals(company_id);
-CREATE INDEX IF NOT EXISTS idx_deals_stage      ON deals(stage);
-CREATE INDEX IF NOT EXISTS idx_activities_done  ON activities(done);
-
 CREATE TABLE IF NOT EXISTS deal_items (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,
   deal_id           INTEGER NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
@@ -63,4 +84,108 @@ CREATE TABLE IF NOT EXISTS deal_items (
   created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_deal_items_deal ON deal_items(deal_id);
+CREATE TABLE IF NOT EXISTS shipments (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  deal_id       INTEGER,
+  contact_id    INTEGER,
+  number        TEXT NOT NULL,
+  status        TEXT,
+  status_code   TEXT,
+  city          TEXT,
+  warehouse     TEXT,
+  recipient     TEXT,
+  phone         TEXT,
+  cost          REAL,
+  raw           TEXT,
+  service_type  TEXT,                          -- WarehouseWarehouse / WarehouseDoors
+  cod_amount    REAL,                          -- сума накладеного платежу
+  created_at    TEXT DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Склад: slug збігається з deal_items.slug. track = 0 — товар не обліковується.
+CREATE TABLE IF NOT EXISTS products (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug         TEXT NOT NULL UNIQUE,
+  name         TEXT,
+  price_minor  INTEGER NOT NULL DEFAULT 0,
+  stock        INTEGER NOT NULL DEFAULT 0,
+  min_stock    INTEGER NOT NULL DEFAULT 0,
+  track        INTEGER NOT NULL DEFAULT 1,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Месенджери (Instagram / Viber)
+CREATE TABLE IF NOT EXISTS conversations (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  channel      TEXT NOT NULL,
+  external_id  TEXT NOT NULL,
+  name         TEXT,
+  username     TEXT,
+  avatar       TEXT,
+  phone        TEXT,
+  contact_id   INTEGER,
+  last_message TEXT,
+  last_at      TEXT,
+  last_in_at   TEXT,
+  unread       INTEGER DEFAULT 0,
+  subscribed   INTEGER DEFAULT 1,
+  created_at   TEXT DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(channel, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id  INTEGER NOT NULL,
+  direction        TEXT NOT NULL,
+  text             TEXT,
+  attachments      TEXT,
+  external_id      TEXT,
+  status           TEXT,
+  created_at       TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ---------- Індекси ----------
+CREATE INDEX IF NOT EXISTS idx_contacts_company     ON contacts(company_id);
+CREATE INDEX IF NOT EXISTS idx_contacts_phone_key   ON contacts(phone_key);
+CREATE INDEX IF NOT EXISTS idx_deals_company        ON deals(company_id);
+CREATE INDEX IF NOT EXISTS idx_deals_contact_id     ON deals(contact_id);
+CREATE INDEX IF NOT EXISTS idx_deals_stage          ON deals(stage);
+CREATE INDEX IF NOT EXISTS idx_deals_created        ON deals(created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_deals_order_id ON deals(order_id) WHERE order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_activities_open      ON activities(done) WHERE done = 0;
+CREATE INDEX IF NOT EXISTS idx_activities_due       ON activities(due_date);
+CREATE INDEX IF NOT EXISTS idx_activities_contact_id ON activities(contact_id);
+CREATE INDEX IF NOT EXISTS idx_activities_deal_id   ON activities(deal_id);
+CREATE INDEX IF NOT EXISTS idx_deal_items_deal_id   ON deal_items(deal_id);
+CREATE INDEX IF NOT EXISTS idx_deal_items_slug      ON deal_items(slug);
+CREATE INDEX IF NOT EXISTS idx_shipments_deal_id    ON shipments(deal_id);
+CREATE INDEX IF NOT EXISTS idx_shipments_contact_id ON shipments(contact_id);
+CREATE INDEX IF NOT EXISTS idx_shipments_number     ON shipments(number);
+CREATE INDEX IF NOT EXISTS idx_conv_unread          ON conversations(unread) WHERE unread > 0;
+CREATE INDEX IF NOT EXISTS messages_conv            ON messages(conversation_id, id);
+-- Повторна доставка вебхука не створює дубль (NULL-и індекс не обмежує)
+CREATE UNIQUE INDEX IF NOT EXISTS messages_ext      ON messages(conversation_id, external_id);
+
+-- Дублі старих індексів (є в уже створених базах)
+DROP INDEX IF EXISTS idx_deal_items_deal;
+DROP INDEX IF EXISTS idx_activities_done;
+
+-- ---------- Тригери: contacts.phone_key = останні 9 цифр телефону ----------
+CREATE TRIGGER IF NOT EXISTS trg_contacts_phone_key_ins AFTER INSERT ON contacts
+BEGIN
+  UPDATE contacts SET phone_key = CASE
+    WHEN length(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NEW.phone,''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),'')) >= 9
+    THEN substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NEW.phone,''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),''), -9)
+    ELSE NULL END
+  WHERE id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contacts_phone_key_upd AFTER UPDATE OF phone ON contacts
+BEGIN
+  UPDATE contacts SET phone_key = CASE
+    WHEN length(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NEW.phone,''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),'')) >= 9
+    THEN substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NEW.phone,''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),''), -9)
+    ELSE NULL END
+  WHERE id = NEW.id;
+END;

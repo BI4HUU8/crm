@@ -1,0 +1,536 @@
+/* Нова Пошта: довідники, створення ТТН (відділення / кур'єр, накладений платіж),
+   відстеження, друк, автооновлення статусів (cron). Токен НП ніколи не йде в браузер:
+   усі запити до api.novaposhta.ua і my.novaposhta.ua робить воркер. */
+import { json, bad, getSettings, saveSettings } from "./shared.js";
+import { tgNotify, tgEsc } from "./telegram.js";
+import { setDealStage } from "./stock.js";
+
+const NP_URL = "https://api.novaposhta.ua/v2.0/json/";
+
+export async function npCall(token, modelName, calledMethod, methodProperties) {
+  const res = await fetch(NP_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ apiKey: token, modelName, calledMethod, methodProperties }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!data) throw new Error("Нова Пошта: некоректна відповідь");
+  return data;
+}
+
+const npError = (data) => {
+  const errs = ((data && data.errors) || []).concat((data && data.warnings) || []);
+  return errs.length ? errs.join("; ") : "Помилка Нової Пошти";
+};
+
+const needToken = (s) => {
+  if (!s.np_token) throw new Error("Не задано API-токен Нової Пошти");
+  return s.np_token;
+};
+
+/* ---------- Статуси ---------- */
+
+/* Коди статусів НП → що робимо із замовленням */
+const TRANSIT = new Set(["4", "41", "5", "6", "7", "8", "101", "104", "112"]); // посилка в дорозі / у відділенні
+const DELIVERED = new Set(["9", "10", "11"]);                                  // отримано
+const REFUSED = new Set(["102", "103"]);                                       // відмова
+const FINAL = ["2", "9", "10", "11", "102", "103", "105"];                     // далі не опитуємо
+const NOTIFY = new Set(["7", "8", "9", "10", "11", "102", "103", "105", "111"]); // про ці статуси пишемо в Telegram
+
+const DEFAULT_KEYS = ["new", "contacted", "qualified", "proposal", "won", "lost"];
+
+function stageKeys(s) {
+  try {
+    const arr = JSON.parse(s.stages || "[]");
+    const keys = Array.isArray(arr) ? arr.map((x) => x && x.key).filter(Boolean) : [];
+    return keys.length ? keys : DEFAULT_KEYS;
+  } catch (e) { return DEFAULT_KEYS; }
+}
+
+/* Який статус замовлення відповідає коду ТТН (null — нічого не міняти) */
+export function targetStage(code, deal, keys) {
+  if (!deal || deal.stage === "won" || deal.stage === "lost") return null;
+  let target = null;
+  if (TRANSIT.has(code)) target = "proposal";
+  else if (DELIVERED.has(code)) target = "won";
+  else if (REFUSED.has(code)) target = "lost";
+  if (!target || !keys.includes(target)) return null;
+  if (target === "proposal") {
+    // «Відправлені» — лише вперед: з «Пакування» і раніше, але не назад
+    const cur = keys.indexOf(deal.stage);
+    if (cur !== -1 && cur >= keys.indexOf("proposal")) return null;
+  }
+  return target;
+}
+
+function normalizeDoc(d, fallbackNumber) {
+  return {
+    number: String(d.Number || fallbackNumber || "").trim(),
+    status: d.Status || "",
+    status_code: String(d.StatusCode || ""),
+    city: d.CityRecipient || "",
+    warehouse: d.WarehouseRecipient || "",
+    recipient: d.RecipientFullName || "",
+    phone: d.RecipientPhone || "",
+    cost: Number(d.DocumentCost) || 0,
+    date: d.RecipientDateTime || d.ScheduledDeliveryDate || "",
+  };
+}
+
+/* Один запит на до 100 ТТН */
+export async function npTrackMany(token, numbers) {
+  const out = [];
+  for (let i = 0; i < numbers.length; i += 100) {
+    const chunk = numbers.slice(i, i + 100);
+    const data = await npCall(token, "TrackingDocument", "getStatusDocuments", {
+      Documents: chunk.map((n) => ({ DocumentNumber: String(n).trim() })),
+    });
+    if (!data.success) throw new Error(npError(data));
+    (data.data || []).forEach((d, idx) => out.push(normalizeDoc(d, chunk[idx])));
+  }
+  return out;
+}
+
+export async function npTrackOne(token, number) {
+  const docs = await npTrackMany(token, [number]);
+  return docs[0] || null;
+}
+
+const ACTIVE_SQL =
+  "SELECT * FROM shipments WHERE (status_code IS NULL OR status_code NOT IN (" + FINAL.map((c) => "'" + c + "'").join(",") + ")) " +
+  "AND created_at >= datetime('now','-60 days') ORDER BY COALESCE(updated_at, created_at) ASC LIMIT 100";
+
+/* Оновлює статуси посилок: пише в БД лише те, що змінилось; рухає замовлення по статусах;
+   одним повідомленням у Telegram повідомляє про важливі зміни. */
+export async function refreshShipments(env, ctx, rows) {
+  const s = await getSettings(env);
+  const token = needToken(s);
+  const list = rows || (await env.DB.prepare(ACTIVE_SQL).all()).results;
+  if (!list.length) return { total: 0, changed: 0 };
+
+  const docs = await npTrackMany(token, list.map((r) => r.number));
+  const byNumber = new Map(docs.map((d) => [d.number, d]));
+  const stmts = [];
+  const changes = [];
+  for (const r of list) {
+    const t = byNumber.get(String(r.number).trim());
+    if (!t || !t.status_code) continue;
+    if (t.status_code === String(r.status_code || "") && t.status === (r.status || "")) continue;
+    stmts.push(env.DB.prepare(
+      "UPDATE shipments SET status=?, status_code=?, city=COALESCE(NULLIF(?,''),city), warehouse=COALESCE(NULLIF(?,''),warehouse), " +
+      "recipient=COALESCE(NULLIF(?,''),recipient), raw=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+    ).bind(t.status, t.status_code, t.city, t.warehouse, t.recipient, JSON.stringify(t), r.id));
+    changes.push({ row: r, t, codeChanged: t.status_code !== String(r.status_code || "") });
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+
+  const auto = s.np_auto_stage !== "0";
+  const keys = stageKeys(s);
+  const lines = [];
+  for (const { row, t, codeChanged } of changes) {
+    let deal = null;
+    if (row.deal_id) deal = await env.DB.prepare("SELECT id, title, stage FROM deals WHERE id = ?").bind(row.deal_id).first();
+    if (auto && deal && codeChanged) {
+      const target = targetStage(t.status_code, deal, keys);
+      if (target) await setDealStage(env, ctx, deal.id, target);
+    }
+    if (codeChanged && NOTIFY.has(t.status_code)) {
+      lines.push("📦 <b>" + tgEsc(row.number) + "</b> — " + tgEsc(t.status) +
+        (t.recipient || row.recipient ? "\n👤 " + tgEsc(t.recipient || row.recipient) : "") +
+        (deal ? "\nЗамовлення #" + deal.id : ""));
+    }
+  }
+  if (lines.length && s.tg_notify_np !== "0") tgNotify(env, ctx, lines.join("\n\n"), "np", s);
+  return { total: list.length, changed: changes.length };
+}
+
+export async function refreshShipment(env, ctx, id) {
+  const row = await env.DB.prepare("SELECT * FROM shipments WHERE id = ?").bind(id).first();
+  if (!row) return bad("Not found", 404);
+  const r = await refreshShipments(env, ctx, [row]);
+  const updated = await env.DB.prepare("SELECT * FROM shipments WHERE id = ?").bind(id).first();
+  return json({ ...updated, _changed: r.changed });
+}
+
+/* ---------- Довідники ---------- */
+
+async function npCities(s, q) {
+  const data = await npCall(needToken(s), "Address", "getCities", { FindByString: q, Limit: 20 });
+  if (!data.success) throw new Error(npError(data));
+  return (data.data || []).map((c) => ({ ref: c.Ref, name: c.Description || "", area: c.AreaDescription || "" }));
+}
+
+async function npWarehouses(s, cityRef, q) {
+  const data = await npCall(needToken(s), "Address", "getWarehouses", {
+    CityRef: cityRef, FindByString: q || "", Limit: 50, Page: 1,
+  });
+  if (!data.success) throw new Error(npError(data));
+  return (data.data || []).map((w) => ({ ref: w.Ref, name: w.Description || "", number: w.Number || "" }));
+}
+
+async function npStreets(s, cityRef, q) {
+  const data = await npCall(needToken(s), "Address", "getStreet", { CityRef: cityRef, FindByString: q, Limit: 20, Page: 1 });
+  if (!data.success) throw new Error(npError(data));
+  return (data.data || []).map((x) => ({
+    ref: x.Ref,
+    name: [x.StreetsType, x.Description].filter(Boolean).join(" "),
+  }));
+}
+
+/* Автовизначення контрагента-відправника з кабінету */
+async function npResolveSender(s) {
+  const token = needToken(s);
+  const cp = await npCall(token, "Counterparty", "getCounterparties", { CounterpartyProperty: "Sender", Page: 1 });
+  if (!cp.success) throw new Error(npError(cp));
+  const sender = (cp.data || [])[0];
+  if (!sender) throw new Error("У кабінеті Нової Пошти не знайдено жодного відправника");
+  const contacts = await npCall(token, "Counterparty", "getCounterpartyContactPersons", { Ref: sender.Ref, Page: 1 });
+  const contact = (contacts.data || [])[0];
+  return {
+    counterparty_ref: sender.Ref,
+    counterparty_name: sender.Description || "",
+    contact_ref: contact ? contact.Ref : "",
+    contact_name: contact ? contact.Description || "" : "",
+  };
+}
+
+export const npPhone = (v) => {
+  let d = String(v || "").replace(/[^\d]/g, "");
+  if (d.length === 10) d = "38" + d;
+  if (d.length === 11 && d[0] === "0") d = "3" + d;
+  return d;
+};
+
+/* ---------- Створення накладної ---------- */
+
+export async function npCreateTtn(s, body) {
+  const token = s.np_token || "";
+  if (!token) return { error: "Не задано API-токен Нової Пошти" };
+
+  let snd = {};
+  try { snd = JSON.parse(s.np_sender || "{}"); } catch (e) { snd = {}; }
+  if (!snd.city_ref || !snd.warehouse_ref || !snd.counterparty_ref || !snd.contact_ref) {
+    return { error: "Спочатку налаштуйте відправника: Налаштування → Нова Пошта → Відправник" };
+  }
+
+  const doors = body.service === "WarehouseDoors";
+  const firstName = String(body.first_name || "").trim();
+  const lastName = String(body.last_name || "").trim();
+  const phone = npPhone(body.phone);
+  if (!lastName) return { error: "Вкажіть прізвище отримувача" };
+  if (phone.length < 12) return { error: "Вкажіть коректний телефон отримувача (380…)" };
+  if (!body.city_ref) return { error: "Оберіть місто отримувача" };
+  if (doors) {
+    if (!body.street_ref) return { error: "Оберіть вулицю зі списку" };
+    if (!String(body.building || "").trim()) return { error: "Вкажіть номер будинку" };
+  } else if (!body.warehouse_ref) {
+    return { error: "Оберіть відділення отримувача" };
+  }
+
+  let codAmount = 0;
+  if (body.cod) {
+    codAmount = Math.round(Number(body.cod_amount) || 0);
+    if (codAmount < 1) return { error: "Вкажіть суму накладеного платежу" };
+  }
+
+  // 1. Контрагент-отримувач (створюється автоматично)
+  const cp = await npCall(token, "Counterparty", "save", {
+    FirstName: firstName || lastName,
+    MiddleName: "",
+    LastName: lastName,
+    Phone: phone,
+    Email: String(body.email || ""),
+    CounterpartyType: "PrivatePerson",
+    CounterpartyProperty: "Recipient",
+  });
+  if (!cp.success) return { error: npError(cp) };
+  const rec = (cp.data || [])[0];
+  if (!rec || !rec.Ref) return { error: "Не вдалося створити отримувача" };
+  const recContact = rec.ContactPerson && (rec.ContactPerson.data || [])[0];
+
+  // 2. Для кур'єра — адреса отримувача
+  let recipientAddress = body.warehouse_ref;
+  if (doors) {
+    const addr = await npCall(token, "Address", "save", {
+      CounterpartyRef: rec.Ref,
+      StreetRef: body.street_ref,
+      BuildingNumber: String(body.building).trim(),
+      Flat: String(body.flat || "").trim(),
+      Note: String(body.address_note || ""),
+    });
+    if (!addr.success) return { error: npError(addr) };
+    recipientAddress = ((addr.data || [])[0] || {}).Ref;
+    if (!recipientAddress) return { error: "Не вдалося створити адресу доставки" };
+  }
+
+  // 3. Накладна
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const dt = pad(now.getDate()) + "." + pad(now.getMonth() + 1) + "." + now.getFullYear();
+
+  const cost = Math.max(1, Number(body.cost) || 500, codAmount);
+  const props = {
+    PayerType: snd.payer_type || "Sender",
+    PaymentMethod: snd.payment_method || "Cash",
+    DateTime: dt,
+    CargoType: "Cargo",
+    Weight: String(Number(body.weight) || Number(snd.weight) || 0.5),
+    ServiceType: doors ? "WarehouseDoors" : "WarehouseWarehouse",
+    SeatsAmount: String(Number(body.seats) || Number(snd.seats) || 1),
+    Description: String(body.description || snd.description || "Товари"),
+    Cost: String(cost),
+    CitySender: snd.city_ref,
+    Sender: snd.counterparty_ref,
+    SenderAddress: snd.warehouse_ref,
+    ContactSender: snd.contact_ref,
+    SendersPhone: npPhone(snd.phone),
+    CityRecipient: body.city_ref,
+    Recipient: rec.Ref,
+    RecipientAddress: recipientAddress,
+    ContactRecipient: recContact ? recContact.Ref : "",
+    RecipientsPhone: phone,
+  };
+  if (!doors) props.NewAddress = "1";
+  if (codAmount) {
+    // Накладений платіж: гроші за товар отримувач віддає при отриманні, НП переказує їх відправнику
+    props.BackwardDeliveryData = [{ PayerType: "Recipient", CargoType: "Money", RedeliveryString: String(codAmount) }];
+  }
+
+  const doc = await npCall(token, "InternetDocument", "save", props);
+  if (!doc.success) return { error: npError(doc) };
+  const created = (doc.data || [])[0];
+  if (!created || !created.IntDocNumber) return { error: "Нова Пошта не повернула номер накладної" };
+
+  const place = doors
+    ? [body.city_name, body.street_name, body.building && "буд. " + body.building, body.flat && "кв. " + body.flat].filter(Boolean).join(", ")
+    : body.warehouse_name || "";
+  return {
+    number: created.IntDocNumber,
+    ref: created.Ref,
+    cost: Number(created.Cost) || cost,
+    city: body.city_name || "",
+    warehouse: place,
+    recipient: [firstName, lastName].filter(Boolean).join(" "),
+    phone,
+    service_type: props.ServiceType,
+    cod_amount: codAmount || null,
+  };
+}
+
+/* ---------- Запис посилки ---------- */
+
+/* Запис посилки в БД + збереження адреси доставки в контакті */
+export async function persistShipment(env, data) {
+  const number = String(data.number).trim();
+  const city = data.city || null;
+  const warehouse = data.warehouse || null;
+  const recipient = data.recipient || null;
+  const phone = data.phone || null;
+  const tracked = data.tracked || null;
+  const status = tracked ? tracked.status : null;
+  const statusCode = tracked ? tracked.status_code : null;
+  const raw = JSON.stringify(tracked || {});
+  const service = data.service_type || null;
+  const cod = data.cod_amount == null || data.cod_amount === "" ? null : Number(data.cod_amount) || null;
+
+  const existing = await env.DB.prepare("SELECT * FROM shipments WHERE number = ?").bind(number).first();
+  let row;
+  if (existing) {
+    row = await env.DB.prepare(
+      "UPDATE shipments SET deal_id=?, contact_id=?, status=COALESCE(?,status), status_code=COALESCE(?,status_code), city=?, warehouse=?, recipient=?, phone=?, " +
+      "service_type=COALESCE(?,service_type), cod_amount=COALESCE(?,cod_amount), raw=?, updated_at=CURRENT_TIMESTAMP WHERE id=? RETURNING *"
+    ).bind(
+      Number(data.deal_id) || existing.deal_id,
+      Number(data.contact_id) || existing.contact_id,
+      status, statusCode, city, warehouse, recipient, phone, service, cod, raw, existing.id
+    ).first();
+  } else {
+    row = await env.DB.prepare(
+      "INSERT INTO shipments (deal_id,contact_id,number,status,status_code,city,warehouse,recipient,phone,service_type,cod_amount,raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *"
+    ).bind(
+      Number(data.deal_id) || null, Number(data.contact_id) || null,
+      number, status, statusCode, city, warehouse, recipient, phone, service, cod, raw
+    ).first();
+  }
+
+  const contactId = Number(data.contact_id) || (row && row.contact_id);
+  if (contactId && (city || warehouse || recipient || phone)) {
+    await env.DB.prepare(
+      "UPDATE contacts SET " +
+      "delivery_city=COALESCE(NULLIF(?,''),delivery_city), " +
+      "delivery_warehouse=COALESCE(NULLIF(?,''),delivery_warehouse), " +
+      "delivery_recipient=COALESCE(NULLIF(?,''),delivery_recipient), " +
+      "delivery_phone=COALESCE(NULLIF(?,''),delivery_phone) WHERE id=?"
+    ).bind(city || "", warehouse || "", recipient || "", phone || "", contactId).run();
+  }
+  return row;
+}
+
+async function saveShipment(request, env) {
+  const body = await request.json().catch(() => null);
+  if (!body || !body.number) return bad("Вкажіть номер посилки");
+  const number = String(body.number).trim();
+  const token = (await getSettings(env)).np_token || "";
+
+  let tracked = null;
+  let trackError = null;
+  if (token) {
+    try { tracked = await npTrackOne(token, number); }
+    catch (e) { trackError = e.message; }
+  }
+  const row = await persistShipment(env, {
+    deal_id: body.deal_id,
+    contact_id: body.contact_id,
+    number,
+    city: body.city || (tracked && tracked.city),
+    warehouse: body.warehouse || (tracked && tracked.warehouse),
+    recipient: body.recipient || (tracked && tracked.recipient),
+    phone: body.phone || (tracked && tracked.phone),
+    cod_amount: body.cod_amount,
+    tracked,
+  });
+  return json({ shipment: row, tracked, error: trackError }, 201);
+}
+
+/* ---------- Друк (PDF проксується воркером, токен у браузер не потрапляє) ---------- */
+
+async function npPrint(env, url) {
+  const s = await getSettings(env);
+  if (!s.np_token) return bad("Не задано API-токен Нової Пошти");
+  const number = String(url.searchParams.get("number") || "").replace(/\D/g, "");
+  if (number.length < 10) return bad("Некоректний номер ТТН");
+  const kind = url.searchParams.get("kind") === "marking" ? "printMarking100x100" : "printDocument";
+  const target = "https://my.novaposhta.ua/orders/" + kind + "/orders[]/" + number + "/type/pdf/apiKey/" + s.np_token;
+  const res = await fetch(target);
+  const type = res.headers.get("content-type") || "";
+  if (!res.ok || !/pdf|octet-stream/i.test(type)) return bad("Нова Пошта не повернула PDF (перевірте номер ТТН і токен)", 502);
+  return new Response(res.body, {
+    headers: {
+      "content-type": "application/pdf",
+      "content-disposition": 'inline; filename="' + (kind === "printDocument" ? "ttn-" : "marking-") + number + '.pdf"',
+      "cache-control": "no-store",
+    },
+  });
+}
+
+/* ---------- Маршрути /api/np/* і /api/shipments ---------- */
+
+export async function handleNp(request, env, url, parts, ctx) {
+  const action = parts[2];
+  const method = request.method;
+  const readBody = async () => (await request.json().catch(() => null)) || {};
+
+  try {
+    if (action === "print" && method === "GET") return await npPrint(env, url);
+
+    if (action === "track" && method === "POST") {
+      const body = await readBody();
+      const s = await getSettings(env);
+      if (!s.np_token) return json({ error: "Не задано API-токен Нової Пошти. Додайте його в Налаштуваннях." });
+      const numbers = Array.isArray(body.numbers) ? body.numbers : body.number ? [body.number] : [];
+      if (!numbers.length) return json({ error: "Вкажіть номер посилки" });
+      return json({ documents: await npTrackMany(s.np_token, numbers) });
+    }
+
+    if (action === "refresh" && method === "POST") {
+      const r = await refreshShipments(env, ctx);
+      return json({ ok: true, ...r });
+    }
+
+    if (action === "cities" && method === "GET") {
+      return json({ cities: await npCities(await getSettings(env), url.searchParams.get("q") || "") });
+    }
+
+    if (action === "warehouses" && method === "GET") {
+      const cityRef = url.searchParams.get("city") || "";
+      if (!cityRef) return json({ warehouses: [] });
+      return json({ warehouses: await npWarehouses(await getSettings(env), cityRef, url.searchParams.get("q") || "") });
+    }
+
+    if (action === "streets" && method === "GET") {
+      const cityRef = url.searchParams.get("city") || "";
+      const q = url.searchParams.get("q") || "";
+      if (!cityRef || q.length < 2) return json({ streets: [] });
+      return json({ streets: await npStreets(await getSettings(env), cityRef, q) });
+    }
+
+    if (action === "sender" && method === "POST") {
+      const s = await getSettings(env);
+      const found = await npResolveSender(s);
+      let merged = {};
+      try { merged = JSON.parse(s.np_sender || "{}"); } catch (e) { merged = {}; }
+      Object.assign(merged, found);
+      await saveSettings(env, { np_sender: JSON.stringify(merged) });
+      return json({ ok: true, sender: merged });
+    }
+
+    if (action === "create" && method === "POST") {
+      const body = await readBody();
+      const s = await getSettings(env);
+      const created = await npCreateTtn(s, body);
+      if (created.error) return json({ error: created.error });
+      let tracked = null;
+      try { tracked = await npTrackOne(s.np_token, created.number); } catch (e) { tracked = null; }
+      const row = await persistShipment(env, {
+        deal_id: body.deal_id,
+        contact_id: body.contact_id,
+        number: created.number,
+        city: created.city,
+        warehouse: created.warehouse,
+        recipient: created.recipient,
+        phone: created.phone,
+        service_type: created.service_type,
+        cod_amount: created.cod_amount,
+        tracked,
+      });
+      return json({ shipment: row, created }, 201);
+    }
+
+    if (action === "check" && method === "POST") {
+      const body = await readBody();
+      const token = String(body.token || (await getSettings(env)).np_token || "").trim();
+      if (!token) return json({ ok: false, error: "Токен порожній" });
+      const data = await npCall(token, "TrackingDocument", "getStatusDocuments", {
+        Documents: [{ DocumentNumber: "20450000000000" }],
+      });
+      const errs = (data.errors || []).join(" ");
+      if (!data.success && /api|key|ключ|token/i.test(errs)) return json({ ok: false, error: errs || "Токен недійсний" });
+      return json({ ok: true });
+    }
+  } catch (e) {
+    const msg = String(e.message || e);
+    return action === "sender" || action === "check" ? json({ ok: false, error: msg }) :
+      action === "cities" ? json({ error: msg, cities: [] }) :
+      action === "warehouses" ? json({ error: msg, warehouses: [] }) :
+      action === "streets" ? json({ error: msg, streets: [] }) :
+      json({ error: msg });
+  }
+  return bad("Unknown NP action", 404);
+}
+
+export async function handleShipments(request, env, url, parts, ctx, pageParams) {
+  if (request.method === "GET") {
+    const { limit, offset } = pageParams(url);
+    const { results } = await env.DB.prepare("SELECT * FROM shipments ORDER BY id DESC LIMIT ? OFFSET ?").bind(limit, offset).all();
+    return json(results);
+  }
+  if (request.method === "POST") return saveShipment(request, env);
+  const shipId = parts[2] ? Number(parts[2]) : null;
+  if (!shipId) return bad("Missing id");
+  if (request.method === "PUT" || request.method === "PATCH") {
+    try { return await refreshShipment(env, ctx, shipId); }
+    catch (e) { return bad(String(e.message || e), 502); }
+  }
+  if (request.method === "DELETE") {
+    await env.DB.prepare("DELETE FROM shipments WHERE id = ?").bind(shipId).run();
+    return json({ ok: true });
+  }
+  return bad("Method not allowed", 405);
+}
+
+/* Cron: оновити активні посилки */
+export async function cronRefresh(env, ctx) {
+  const s = await getSettings(env);
+  if (!s.np_token) return;
+  await refreshShipments(env, ctx);
+}

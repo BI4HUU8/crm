@@ -4,37 +4,14 @@
    - API для інтерфейсу: /api/conversations…, /api/messengers…
    ============================================================ */
 import { json, bad, getSettings, saveSettings, findContactByPhone } from "./shared.js";
+import { tgNotify, tgEsc } from "./telegram.js";
 
 const GRAPH_VERSION = "v23.0"; // версія Graph API; Meta підтримує кожну щонайменше 2 роки
 const VIBER_API = "https://chatapi.viber.com/pa/";
 
-/* ---------- Схема ---------- */
-export async function ensureMessengerSchema(env) {
-  await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS conversations (" +
-    "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
-    "channel TEXT NOT NULL, external_id TEXT NOT NULL, " +
-    "name TEXT, username TEXT, avatar TEXT, phone TEXT, contact_id INTEGER, " +
-    "last_message TEXT, last_at TEXT, last_in_at TEXT, " +
-    "unread INTEGER DEFAULT 0, subscribed INTEGER DEFAULT 1, " +
-    "created_at TEXT DEFAULT CURRENT_TIMESTAMP, " +
-    "UNIQUE(channel, external_id))"
-  ).run();
-  await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS messages (" +
-    "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
-    "conversation_id INTEGER NOT NULL, direction TEXT NOT NULL, " +
-    "text TEXT, attachments TEXT, external_id TEXT, status TEXT, " +
-    "created_at TEXT DEFAULT CURRENT_TIMESTAMP)"
-  ).run();
-  await env.DB.prepare("CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id)").run();
-  // Повторна доставка вебхука не створює дубль (NULL-и індекс не обмежує)
-  await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS messages_ext ON messages(conversation_id, external_id)").run();
-}
-
 export async function listConversations(env) {
   const { results } = await env.DB.prepare(
-    "SELECT * FROM conversations ORDER BY COALESCE(last_at, created_at) DESC, id DESC"
+    "SELECT * FROM conversations ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT 300"
   ).all();
   return results;
 }
@@ -77,6 +54,15 @@ function preview(text, attachments) {
   if (text) return String(text).slice(0, 200);
   if (attachments && attachments.length) return "📎 " + (attachments[0].type || "вкладення");
   return "";
+}
+
+/* Сповіщення в Telegram про нове вхідне повідомлення (вимикається: tg_notify_messages = 0) */
+function notifyInbound(env, ctx, s, conv, text, attachments) {
+  if (s.tg_notify_messages === "0") return;
+  const label = conv.channel === "instagram" ? "Instagram" : "Viber";
+  const who = conv.name || (conv.username ? "@" + conv.username : "Клієнт");
+  const body = text || preview(text, attachments) || "—";
+  tgNotify(env, ctx, "💬 <b>" + label + "</b> · " + tgEsc(who) + "\n" + tgEsc(String(body).slice(0, 500)), "message", s);
 }
 
 /* Повертає true, якщо повідомлення нове (не повтор вебхука) */
@@ -139,7 +125,7 @@ async function igProfile(s, id) {
   }
 }
 
-async function igWebhook(request, env, s) {
+async function igWebhook(request, env, s, ctx) {
   const url = new URL(request.url);
   if (request.method === "GET") {
     // Підтвердження підписки: Meta надсилає hub.challenge, його треба повернути як є
@@ -156,12 +142,12 @@ async function igWebhook(request, env, s) {
   const body = JSON.parse(raw);
   if (body.object !== "instagram") return new Response("OK");
   for (const entry of body.entry || []) {
-    for (const ev of entry.messaging || []) await igHandleEvent(env, s, ev, String(entry.id));
+    for (const ev of entry.messaging || []) await igHandleEvent(env, s, ev, String(entry.id), ctx);
   }
   return new Response("EVENT_RECEIVED");
 }
 
-async function igHandleEvent(env, s, ev, accountId) {
+async function igHandleEvent(env, s, ev, accountId, ctx) {
   const m = ev.message;
   if (!m || m.is_deleted || m.is_unsupported) return;
   // is_echo — повідомлення, яке надіслав сам бізнес (з CRM або з додатку Instagram)
@@ -176,13 +162,14 @@ async function igHandleEvent(env, s, ev, accountId) {
     if (profile.name || profile.username) conv = await upsertConversation(env, "instagram", customerId, profile);
   }
   const attachments = (m.attachments || []).map((a) => ({ type: a.type || "file", url: (a.payload && a.payload.url) || "" }));
-  await addMessage(env, conv, {
+  const added = await addMessage(env, conv, {
     direction: echo ? "out" : "in",
     text: m.text || "",
     attachments,
     externalId: m.mid,
     status: echo ? "sent" : null,
   });
+  if (added && !echo) notifyInbound(env, ctx, s, conv, m.text || "", attachments);
 }
 
 async function igSend(s, conv, text) {
@@ -228,7 +215,7 @@ function viberTextMessage(s, text, withPhoneButton) {
   return msg;
 }
 
-async function viberWebhook(request, env, s) {
+async function viberWebhook(request, env, s, ctx) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   const raw = await request.text();
   if (!(await validSignature(s.viber_token, raw, request.headers.get("x-viber-content-signature")))) {
@@ -282,7 +269,8 @@ async function viberWebhook(request, env, s) {
       } else if (m.type === "url") {
         text = m.media || text;
       }
-      await addMessage(env, conv, { direction: "in", text, attachments, externalId: ev.message_token });
+      const added = await addMessage(env, conv, { direction: "in", text, attachments, externalId: ev.message_token });
+      if (added) notifyInbound(env, ctx, s, conv, text, attachments);
       return new Response("OK");
     }
 
@@ -308,11 +296,11 @@ async function viberSend(s, conv, text) {
 /* ============================================================
    Вхідна точка вебхуків
    ============================================================ */
-export async function handleWebhook(request, env, url) {
+export async function handleWebhook(request, env, url, ctx) {
   const s = await getSettings(env);
   const channel = url.pathname.split("/").filter(Boolean)[1];
-  if (channel === "instagram") return igWebhook(request, env, s);
-  if (channel === "viber") return viberWebhook(request, env, s);
+  if (channel === "instagram") return igWebhook(request, env, s, ctx);
+  if (channel === "viber") return viberWebhook(request, env, s, ctx);
   return new Response("Not found", { status: 404 });
 }
 

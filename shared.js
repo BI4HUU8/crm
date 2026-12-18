@@ -1,4 +1,4 @@
-/* Спільні помічники для worker.js і messengers.js */
+/* Спільні помічники для worker.js та інших модулів */
 
 export const CORS = {
   "access-control-allow-origin": "*",
@@ -29,6 +29,12 @@ export async function getSettings(env) {
 /* Секрети месенджерів ніколи не віддаються в браузер — лише ознака, що вони задані (<key>_set) */
 export const SECRET_KEYS = ["ig_token", "ig_app_secret", "viber_token"];
 
+/* Ключі, які веде тільки сервер: через PUT /api/settings їх не можна підмінити */
+export const SERVER_KEYS = [
+  "schema_version", "tg_last", "ig_verify_token", "ig_account_name", "ig_account_id",
+  "ig_token_until", "viber_name", "viber_uri",
+];
+
 export function publicSettings(all) {
   const out = { ...all };
   for (const k of SECRET_KEYS) {
@@ -38,27 +44,36 @@ export function publicSettings(all) {
   return out;
 }
 
+const UPSERT_SETTING =
+  "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+
 export async function saveSettings(env, values) {
-  const stmt = env.DB.prepare(
-    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-  );
-  for (const [k, v] of Object.entries(values)) await stmt.bind(String(k), String(v)).run();
+  const entries = Object.entries(values);
+  if (!entries.length) return;
+  await env.DB.batch(entries.map(([k, v]) => env.DB.prepare(UPSERT_SETTING).bind(String(k), String(v))));
 }
 
-/* Останні 9 цифр телефону: 0671234567, +38 (067) 123-45-67 і 380671234567 → 671234567 */
+/* Останні 9 цифр телефону: 0671234567, +38 (067) 123-45-67 і 380671234567 → 671234567.
+   Те саме обчислює SQL-тригер у schema.sql (колонка contacts.phone_key). */
 export function phoneKey(phone) {
   const digits = String(phone || "").replace(/\D/g, "");
   return digits.length >= 9 ? digits.slice(-9) : "";
 }
 
-/* Телефон без пробілів, дужок, дефісів і плюса — для порівняння в SQL */
+/* Лишено для сумісності: телефон без пробілів, дужок, дефісів і плюса */
 export const SQL_DIGITS = (col) =>
   "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(" + col + ",''),' ',''),'-',''),'(',''),')',''),'+',''),'.','')";
 
+/* Пошук контакта за нормалізованим телефоном (індекс idx_contacts_phone_key) */
 export async function findContactByPhone(env, phone) {
   const key = phoneKey(phone);
   if (!key) return null;
-  return await env.DB.prepare(
-    "SELECT * FROM contacts WHERE " + SQL_DIGITS("phone") + " LIKE ? ORDER BY id ASC LIMIT 1"
-  ).bind("%" + key).first();
+  return await env.DB.prepare("SELECT * FROM contacts WHERE phone_key = ? ORDER BY id ASC LIMIT 1").bind(key).first();
 }
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export const money = (n) => {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+};

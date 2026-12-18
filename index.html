@@ -131,9 +131,54 @@
   .np-tabs button{flex:1;padding:9px 8px;border:1px solid var(--border);background:#fff;border-radius:9px;cursor:pointer;font-size:14px}
   .np-tabs button.on{background:#fff3e6;border-color:var(--accent);color:#b45309;font-weight:600}
   .np-sec{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af;font-weight:600;margin:14px 0 8px}
-  .qty-input{width:66px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;text-align:center}
+  input[type=number].qty-input{width:66px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;text-align:center}
   .ok-num{color:#0f9d58;font-weight:700}
   .bad-num{color:#dc2626;font-weight:700}
+  /* ---- Фільтри, склад, звіти, повідомлення ---- */
+  .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:12px 16px;border-bottom:1px solid var(--line);background:#fafafa}
+  .flt{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .flt select{width:auto;min-width:130px;padding:6px 9px;font-size:14px;text-transform:none;letter-spacing:0;color:var(--ink)}
+  .grow-sp{flex:1}
+  .banner{background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+  input[type=number].stock-in{width:84px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;text-align:center}
+  tr.low td{background:#fff1f2}
+  tr.low input[type=number].stock-in{border-color:var(--bad);color:var(--bad);font-weight:700}
+  .rep-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .rep-bar .btn.on{background:#fff3e6;border-color:var(--accent);color:#b45309;font-weight:600}
+  .rep-bar input[type=date]{width:auto}
+  .rep-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:18px}
+  .card .s{font-size:12px;color:var(--muted);margin-top:2px}
+  .chart{padding:12px 16px 8px}
+  .chart svg{width:100%;height:auto;max-height:210px;display:block}
+  .rep-grid .table-wrap table{min-width:0}
+  .chart .bar-r{fill:var(--accent)}
+  .chart .bar-r:hover{fill:#b45309}
+  .chart text{font-size:10px;fill:#6b7280}
+  .msg-wrap{display:grid;grid-template-columns:320px 1fr;min-height:520px}
+  .msg-list{border-right:1px solid var(--line);max-height:640px;overflow:auto}
+  .conv{display:flex;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
+  .conv:hover{background:#fafafa}
+  .conv.on{background:#fff3e6}
+  .conv .av{width:36px;height:36px;border-radius:50%;background:#e5e7eb;display:flex;align-items:center;justify-content:center;font-weight:700;color:#4b5563;flex:none}
+  .conv .cb{min-width:0;flex:1}
+  .conv .cn{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .conv .cl{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ch-tag{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;margin-right:6px;vertical-align:1px;color:#fff}
+  .ch-instagram{background:#c13584}.ch-viber{background:#7360f2}
+  .msg-thread{display:flex;flex-direction:column;min-width:0}
+  .th-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .th-head select{width:auto;max-width:220px}
+  .th-msgs{flex:1;overflow:auto;padding:14px 16px;max-height:470px;display:flex;flex-direction:column;gap:8px;background:#f9fafb}
+  .bub{max-width:78%;padding:8px 12px;border-radius:14px;white-space:pre-wrap;word-break:break-word;font-size:14px}
+  .bub.in{align-self:flex-start;background:#fff;border:1px solid var(--line)}
+  .bub.out{align-self:flex-end;background:#fff3e6;border:1px solid #fde0c2}
+  .bub small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+  .bub img{max-width:240px;border-radius:8px;display:block;margin-top:4px}
+  .th-compose{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line);align-items:flex-end}
+  .th-compose textarea{flex:1}
+  .kv{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:14px;margin-top:8px}
+  .code-in{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+  @media(max-width:860px){.msg-wrap{grid-template-columns:1fr}.msg-list{max-height:240px;border-right:0;border-bottom:1px solid var(--line)}}
   @media(max-width:640px){
     .row{grid-template-columns:1fr}.search{max-width:none}.bar{flex-wrap:wrap;gap:10px}
     .logo{order:0}
@@ -162,6 +207,7 @@
   <nav id="nav"></nav>
 </header>
 <main id="view"></main>
+<datalist id="payOpts"><option value="Накладений платіж"><option value="Оплата карткою"><option value="Готівка"></datalist>
 
 <div class="modal hidden" id="modal">
   <form class="sheet" id="form">
@@ -209,13 +255,13 @@ const CONTACT_STATUS_LABELS = {lead:"Лід",prospect:"Потенційний",c
 const ACTIVITY_TYPES = ["task","call","email","meeting"];
 const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",email:"Лист",meeting:"Зустріч"};
 
-let settings = { companies:false, dashboard:false, delete_buttons:false, card_headers:false, np_token:"", np_sender:"{}", tg_token:"", tg_chat_id:"" };
+let settings = { companies:false, dashboard:false, delete_buttons:false, card_headers:false, np_token:"", np_sender:"{}", tg_token:"", tg_chat_id:"", x:{} };
 let stages = DEFAULT_STAGES.map(s => ({...s}));
 
-const state = { tab:"deals", q:"", editingStage:null, loading:false, newOrders:0, lastDealId:0, data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[]}, stats:{} };
+const state = { tab:"deals", q:"", editingStage:null, loading:false, newOrders:0, lastDealId:0, lastMsgId:null, schemaError:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[],products:[]}, stats:{} };
 
 /* Списки, які фронтенд довантажує окремими запитами (фаза 2) */
-const LIST_RESOURCES = ["companies", "contacts", "deals", "activities", "deal_items", "shipments"];
+const LIST_RESOURCES = ["companies", "contacts", "deals", "activities", "deal_items", "shipments", "products"];
 
 const SCHEMA = {
   companies: {
@@ -260,9 +306,21 @@ const SCHEMA = {
       {k:"title", l:"Назва замовлення", req:true},
       {k:"amount", l:"Сума", type:"number"},
       {k:"stage", l:"Статус", type:"select", opts:"__stages__"},
+      {k:"payment_method", l:"Оплата", list:"payOpts"},
       {k:"contact_id", l:"Повне імя", type:"select", src:"contacts", labelKey:"name"},
       {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
       {k:"notes", l:"Нотатки", type:"textarea"},
+    ],
+  },
+  products: {
+    singular:"Товар",
+    fields:[
+      {k:"name", l:"Назва"},
+      {k:"slug", l:"SKU / slug (як у замовленні з сайту)", req:true},
+      {k:"price", l:"Ціна, ₴", type:"number"},
+      {k:"stock", l:"Залишок", type:"number"},
+      {k:"min_stock", l:"Мінімальний залишок (сповіщення)", type:"number"},
+      {k:"track", l:"Облік залишків", type:"select", opts:["1","0"], labels:{"1":"Так — списувати з замовлень","0":"Ні"}},
     ],
   },
   activities: {
@@ -359,6 +417,12 @@ function applySettings(raw) {
     np_sender: raw.np_sender || "{}",
     tg_token: raw.tg_token || "",
     tg_chat_id: raw.tg_chat_id || "",
+    // Автоматизація й сповіщення (за замовчуванням увімкнено)
+    np_auto_stage: raw.np_auto_stage === undefined ? true : truthy(raw.np_auto_stage),
+    tg_notify_np: raw.tg_notify_np === undefined ? true : truthy(raw.tg_notify_np),
+    tg_notify_messages: raw.tg_notify_messages === undefined ? true : truthy(raw.tg_notify_messages),
+    catalog_prices: truthy(raw.catalog_prices),
+    x: raw,
   };
   stages = parseStages(raw.stages);
 }
@@ -367,9 +431,12 @@ function visibleTabs() {
   const t = [["deals","Замовлення"]];
   for (const s of stages) if (s.menu) t.push(["stage:" + s.key, s.label]);
   t.push(["shipments","Посилки"]);
+  if (messagesVisible()) t.push(["messages","Повідомлення"]);
   t.push(["contacts","Контакти"]);
   if (settings.companies) t.push(["companies","Компанії"]);
   t.push(["activities","Завдання"]);
+  t.push(["products","Склад"]);
+  t.push(["reports","Звіти"]);
   if (settings.dashboard) t.push(["dashboard","Панель"]);
   t.push(["settings","Налаштування"]);
   return t;
@@ -387,6 +454,7 @@ async function loadShell() {
   const d = await api("/shell");
   applyStats(d.stats);
   applySettings(d.settings || {});
+  state.schemaError = d.schema_error || "";
 }
 
 /* Фаза 2: по одному списку на запит, паралельно. Жоден запит не несе всю базу. */
@@ -415,14 +483,19 @@ let audioCtx = null;
    оновлюється мовчки, інакше власне замовлення виглядало б як нове. */
 function applyStats(stats, opts) {
   const shouldAlert = !!(opts && opts.alert);
-  state.stats = stats || {};
+  state.stats = Object.assign({}, state.stats, stats || {});
   const last = Number(state.stats.last_deal_id) || 0;
+  let ding = false;
   if (shouldAlert && state.lastDealId && last > state.lastDealId) {
     state.newOrders += last - state.lastDealId;
     document.body.classList.add("new-orders");
-    playDrop();
+    ding = true;
   }
   state.lastDealId = last;
+  const lastMsg = Number(state.stats.last_msg_id) || 0;
+  if (shouldAlert && state.lastMsgId !== null && lastMsg > state.lastMsgId && Number(state.stats.unread_msgs) > 0) ding = true;
+  state.lastMsgId = lastMsg;
+  if (ding) playDrop();
 }
 
 function clearNewOrders() {
@@ -461,12 +534,20 @@ function playDrop() {
 async function pollNewOrders() {
   if (document.hidden) return;
   try {
-    const d = await api("/shell");
+    const prevMsg = Number(state.stats.last_msg_id) || 0;
+    const prevUnread = Number(state.stats.unread_msgs) || 0;
+    const prevShip = Number(state.stats.last_shipment_id) || 0;
+    const d = await api("/poll");
     const before = state.newOrders;
-    applyStats(d.stats, { alert: true });
-    if (state.newOrders > before) {
+    applyStats(d, { alert: true });
+    if (state.newOrders > before || (prevShip && Number(d.last_shipment_id) > prevShip)) {
       await loadLists();
       render();
+    }
+    const msgChanged = (Number(d.last_msg_id) || 0) !== prevMsg || (Number(d.unread_msgs) || 0) !== prevUnread;
+    if (msgChanged) {
+      if (state.tab === "messages") await refreshMessages();
+      else renderNav();
     }
   } catch (e) {}
 }
@@ -479,21 +560,39 @@ function startPolling() {
   document.addEventListener("keydown", unlockAudio, { once: true });
 }
 
-function render() {
+function renderNav() {
   const tabs = visibleTabs();
   if (!tabs.some(([k]) => k === state.tab)) state.tab = "deals";
+  const badge = (k) => {
+    const n = k === "deals" ? state.newOrders
+      : k === "messages" ? (Number(state.stats.unread_msgs) || 0)
+      : k === "products" ? (Number(state.stats.low_stock) || 0) : 0;
+    return n ? '<span class="nav-badge">' + n + '</span>' : '';
+  };
   $("#nav").innerHTML = tabs.map(([k,l]) =>
-    '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) +
-    (k === "deals" && state.newOrders ? '<span class="nav-badge">' + state.newOrders + '</span>' : '') +
-    '</button>').join("");
-  $("#newBtn").style.display = (state.tab === "settings" || state.tab === "shipments") ? "none" : "";
+    '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) + badge(k) + '</button>').join("");
+  document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
+    state.tab = b.dataset.tab;
+    if (b.dataset.tab === "deals") clearNewOrders();
+    render();
+  });
+}
+
+function render() {
+  renderNav();
+  $("#newBtn").style.display = ["settings","shipments","reports","messages"].includes(state.tab) ? "none" : "";
   const v = $("#view");
+  const banner = state.schemaError
+    ? '<div class="banner">⚠️ Міграція бази не завершилась: ' + esc(state.schemaError) + '. Деякі розділи можуть не працювати.</div>' : '';
   if (state.loading) v.innerHTML = '<div class="panel"><div class="empty">Завантаження…</div></div>';
-  else if (state.tab === "dashboard") v.innerHTML = viewDashboard();
-  else if (state.tab === "settings") v.innerHTML = viewSettings();
-  else if (state.tab === "shipments") v.innerHTML = viewShipments();
-  else if (state.tab === "deals" || state.tab.indexOf("stage:") === 0) v.innerHTML = viewDeals(state.tab);
-  else v.innerHTML = viewTable(state.tab);
+  else if (state.tab === "dashboard") v.innerHTML = banner + viewDashboard();
+  else if (state.tab === "settings") v.innerHTML = banner + viewSettings();
+  else if (state.tab === "shipments") v.innerHTML = banner + viewShipments();
+  else if (state.tab === "products") v.innerHTML = banner + viewProducts();
+  else if (state.tab === "reports") v.innerHTML = banner + viewReports();
+  else if (state.tab === "messages") v.innerHTML = banner + viewMessages();
+  else if (state.tab === "deals" || state.tab.indexOf("stage:") === 0) v.innerHTML = banner + viewDeals(state.tab);
+  else v.innerHTML = banner + viewTable(state.tab);
   bindView();
 }
 
@@ -581,6 +680,33 @@ function npCitySearch(inputEl, listEl, onPick) {
           inputEl.value = c.name;
           listEl.innerHTML = "";
           onPick(c);
+        });
+      } catch (e) { listEl.innerHTML = '<div class="np-sug muted">' + esc(e.message) + '</div>'; }
+    }, 350);
+  };
+}
+
+function npStreetSearch(inputEl, listEl) {
+  let timer = null;
+  inputEl.oninput = () => {
+    npRec.street_ref = ""; npRec.street_name = "";
+    clearTimeout(timer);
+    const q = inputEl.value.trim();
+    if (q.length < 2) { listEl.innerHTML = ""; return; }
+    if (!npRec.city_ref) { listEl.innerHTML = '<div class="np-sug muted">Спочатку оберіть місто зі списку</div>'; return; }
+    timer = setTimeout(async () => {
+      try {
+        const r = await api("/np/streets?city=" + encodeURIComponent(npRec.city_ref) + "&q=" + encodeURIComponent(q));
+        if (r.error) { listEl.innerHTML = '<div class="np-sug muted">' + esc(r.error) + '</div>'; return; }
+        const list = r.streets || [];
+        listEl.innerHTML = list.length
+          ? list.map((c, i) => '<div class="np-sug" data-i="' + i + '">' + esc(c.name) + '</div>').join("")
+          : '<div class="np-sug muted">Нічого не знайдено</div>';
+        listEl.querySelectorAll("[data-i]").forEach(el => el.onclick = () => {
+          const c = list[Number(el.dataset.i)];
+          inputEl.value = c.name;
+          npRec.street_ref = c.ref; npRec.street_name = c.name;
+          listEl.innerHTML = "";
         });
       } catch (e) { listEl.innerHTML = '<div class="np-sug muted">' + esc(e.message) + '</div>'; }
     }, 350);
@@ -737,20 +863,25 @@ function viewTelegram() {
         '<div class="setting-t">Токен бота</div>' +
         '<div class="hint">Від @BotFather → /newbot. Формат: 123456789:AA...</div>' +
         '<div class="token-row">' +
-          '<input type="password" id="tgTokenInput" placeholder="Вставте токен бота" autocomplete="off" value="' + esc(settings.tg_token) + '">' +
+          '<input type="password" id="tgTokenInput" placeholder="Вставте токен бота" autocomplete="new-password" value="' + esc(settings.tg_token) + '">' +
           '<button class="btn primary" id="tgTokenSave">Зберегти</button>' +
+          '<button class="btn" id="tgCheck">Перевірити бота</button>' +
         '</div>' +
       '</div></div>' +
       '<div class="setting"><div>' +
         '<div class="setting-t">Chat ID</div>' +
-        '<div class="hint">Напишіть боту будь-яке повідомлення, потім натисніть «Знайти chat_id».</div>' +
+        '<div class="hint">Напишіть боту будь-яке повідомлення (для групи — додайте бота в групу й напишіть там), потім натисніть «Знайти chat_id». Кілька отримувачів — через кому.</div>' +
         '<div class="token-row">' +
           '<input type="text" id="tgChatInput" placeholder="Напр. 123456789" autocomplete="off" value="' + esc(settings.tg_chat_id) + '">' +
           '<button class="btn primary" id="tgChatSave">Зберегти</button>' +
           '<button class="btn" id="tgFindChat">Знайти chat_id</button>' +
+        '</div>' +
+        '<div class="token-row">' +
           '<button class="btn" id="tgTest">Тест</button>' +
+          '<button class="btn" id="tgTestOrder">Тест замовлення</button>' +
         '</div>' +
         '<div class="np-hint" id="tgMsg">' + (on ? 'Сповіщення увімкнено.' : 'Сповіщення вимкнено.') + '</div>' +
+        '<div class="np-hint" id="tgLast">' + tgLastHtml() + '</div>' +
       '</div></div>' +
     '</div>' +
   '</div>';
@@ -775,8 +906,10 @@ function viewSettings() {
       '</div>').join("") +
     '</div>' +
   '</div>' +
+  viewAutomation() +
   viewNovaPoshta() +
   viewTelegram() +
+  viewMessengers() +
   '<div class="panel">' +
     '<h2>Статуси замовлень</h2>' +
     '<div class="settings">' +
@@ -787,59 +920,17 @@ function viewSettings() {
   '</div>';
 }
 
-function viewDeals(tab) {
-  const showCompany = !!settings.companies;
-  const menuKeys = menuStageKeys();
-  let deals = state.data.deals.filter(d => tab === "deals" ? !menuKeys.includes(d.stage) : d.stage === tab.slice(6));
-  deals.sort((a,b) => stageIndex(a.stage) - stageIndex(b.stage) || b.id - a.id);
-  const q = state.q.toLowerCase();
-  if (q) deals = deals.filter(d =>
-    Object.values(d).some(v => String(v ?? "").toLowerCase().includes(q)) ||
-    (state.data.deal_items || []).some(i => i.deal_id === d.id && String(i.name || i.slug || "").toLowerCase().includes(q)));
-
-  const head = '<th>Товар</th><th>Повне імя</th>' + (showCompany ? '<th>Компанія</th>' : '') +
-    '<th>Сума</th><th>Статус</th><th>Створено</th><th></th>';
-
-  const rows = [];
-  for (const d of deals) {
-    const items = (state.data.deal_items || []).filter(i => i.deal_id === d.id);
-    const list = items.length ? items : [null];
-    list.forEach((it, idx) => {
-      const product = it ? (it.name || it.slug || "—") : (d.title || "—");
-      const sum = it ? (Number(it.quantity) || 0) * (Number(it.unit_price_minor) || 0) / 100 : (Number(d.amount) || 0);
-      const actions = idx === 0
-        ? '<button class="btn sm" data-edit="deals:' + d.id + '">Редагувати</button>' +
-          (settings.delete_buttons ? '<button class="btn sm danger" data-del="deals:' + d.id + '">Видалити</button>' : '')
-        : '';
-      rows.push('<tr class="row-deal" data-open="' + d.id + '"' + stageRowStyle(d.stage) + '>' +
-        '<td>' + esc(product) + '</td>' +
-        '<td>' + (esc(contactName(d.contact_id)) || '<span class="muted">—</span>') + '</td>' +
-        (showCompany ? '<td>' + (esc(companyName(d.company_id)) || '<span class="muted">—</span>') + '</td>' : '') +
-        '<td>' + num(sum) + '</td>' +
-        '<td><select data-stage="' + d.id + '" style="max-width:170px">' +
-          stages.map(s => '<option value="' + esc(s.key) + '" ' + (s.key===d.stage?"selected":"") + '>' + esc(s.label) + '</option>').join("") +
-        '</select></td>' +
-        '<td>' + (esc(fmtDateTime(d.created_at)) || '<span class="muted">—</span>') + '</td>' +
-        '<td class="actions">' + actions + '</td>' +
-      '</tr>');
-    });
-  }
-
-  const empty = tab === "deals"
-    ? "Немає записів" + (state.q ? " за вашим пошуком" : "") + ". Натисніть «+ Новий», щоб додати."
-    : "Немає замовлень зі статусом «" + esc(stageLabel(tab.slice(6))) + "».";
-
-  return '<div class="panel"><div class="table-wrap">' +
-    (rows.length ? '<table><thead><tr>' + head + '</tr></thead><tbody>' + rows.join("") + '</tbody></table>'
-      : '<div class="empty">' + empty + '</div>') +
-  '</div></div>';
-}
-
 function viewTable(tab) {
   const cfg = SCHEMA[tab];
   const q = state.q.toLowerCase();
   let rows = state.data[tab] || [];
-  if (q) rows = rows.filter(r => Object.values(r).some(v => String(v ?? "").toLowerCase().includes(q)));
+  if (tab === "contacts") {
+    const k = state.f.contacts.kind;
+    if (k === "repeat") rows = rows.filter(r => contactStats(r.id).success >= 2);
+    else if (k === "refused") rows = rows.filter(r => contactStats(r.id).refused > 0);
+    else if (k === "none") rows = rows.filter(r => !state.data.deals.some(d => d.contact_id === r.id));
+  }
+  if (q) rows = rows.filter(r => matchQ(Object.values(r).join(" "), onlyDigits(r.phone) + " " + onlyDigits(r.delivery_phone), q));
   const head = cfg.cols.map(c => '<th>' + c.l + '</th>').join("") + "<th></th>";
   const body = rows.map(r => {
     const tds = cfg.cols.map(c => '<td>' + cell(tab, c, r) + '</td>').join("");
@@ -849,7 +940,12 @@ function viewTable(tab) {
       '</td></tr>';
   }).join("");
   const empty = "Немає записів" + (state.q ? " за вашим пошуком" : "") + ". Натисніть «+ Новий», щоб додати.";
-  return '<div class="panel"><div class="table-wrap">' +
+  const bar = tab === "contacts"
+    ? '<div class="filters">' +
+        filterSelect("contacts.kind", "Клієнти", [["all","Усі"],["repeat","Повторні (2+ покупки)"],["refused","З відмовами"],["none","Без замовлень"]], state.f.contacts.kind) +
+        '<span class="grow-sp"></span>' + csvLink("contacts") + '</div>'
+    : "";
+  return '<div class="panel">' + bar + '<div class="table-wrap">' +
     (rows.length ? '<table><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table>'
       : '<div class="empty">' + empty + '</div>') +
   '</div></div>';
@@ -888,11 +984,8 @@ async function saveStages(next) {
 }
 
 function bindView() {
-  document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
-    state.tab = b.dataset.tab;
-    if (b.dataset.tab === "deals") clearNewOrders();
-    render();
-  });
+  bindFilters();
+  bindExtra();
 
   document.querySelectorAll("[data-setting]").forEach(cb => cb.onchange = async () => {
     const k = cb.dataset.setting;
@@ -984,45 +1077,6 @@ function bindView() {
     } catch (e) { $("#npTokenMsg").textContent = "Помилка: " + e.message; }
   };
 
-  /* --- Telegram: токен і chat_id --- */
-  const tgTokenSave = $("#tgTokenSave");
-  if (tgTokenSave) tgTokenSave.onclick = async () => {
-    const v = $("#tgTokenInput").value.trim();
-    try {
-      await api("/settings", {method:"PUT", body: JSON.stringify({tg_token: v})});
-      settings.tg_token = v;
-      $("#tgMsg").textContent = v && settings.tg_chat_id ? "Сповіщення увімкнено." : "Токен збережено. Додайте chat_id.";
-    } catch (e) { $("#tgMsg").textContent = "Помилка: " + e.message; }
-  };
-  const tgChatSave = $("#tgChatSave");
-  if (tgChatSave) tgChatSave.onclick = async () => {
-    const v = $("#tgChatInput").value.trim();
-    try {
-      await api("/settings", {method:"PUT", body: JSON.stringify({tg_chat_id: v})});
-      settings.tg_chat_id = v;
-      $("#tgMsg").textContent = v && settings.tg_token ? "Сповіщення увімкнено." : "chat_id збережено. Додайте токен.";
-    } catch (e) { $("#tgMsg").textContent = "Помилка: " + e.message; }
-  };
-  const tgFindChat = $("#tgFindChat");
-  if (tgFindChat) tgFindChat.onclick = async () => {
-    $("#tgMsg").textContent = "Шукаємо чати…";
-    try {
-      const r = await api("/telegram/chats");
-      if (!r.ok) { $("#tgMsg").textContent = r.error || "Не вдалося отримати чати."; return; }
-      if (!r.chats.length) { $("#tgMsg").textContent = "Бот не бачить чатів. Напишіть йому будь-яке повідомлення і спробуйте ще раз."; return; }
-      $("#tgChatInput").value = r.chats[0].id;
-      $("#tgMsg").textContent = "Знайдено: " + r.chats.map(c => c.title + " (" + c.id + ")").join(", ") + ". Натисніть «Зберегти».";
-    } catch (e) { $("#tgMsg").textContent = "Помилка: " + e.message; }
-  };
-  const tgTest = $("#tgTest");
-  if (tgTest) tgTest.onclick = async () => {
-    $("#tgMsg").textContent = "Надсилаємо тест…";
-    try {
-      const r = await api("/telegram/test", {method:"POST"});
-      $("#tgMsg").textContent = r.ok ? "Тестове повідомлення надіслано." : (r.error || "Не вдалося надіслати.");
-    } catch (e) { $("#tgMsg").textContent = "Помилка: " + e.message; }
-  };
-
   /* --- Нова Пошта: відправник --- */
   if ($("#npSenderCity")) initNpSender();
 
@@ -1040,40 +1094,9 @@ function bindView() {
   });
 }
 
-/* ---------- Посилки ---------- */
-function viewShipments() {
-  const all = state.data.shipments || [];
-  const q = state.q.toLowerCase();
-  const rows = q ? all.filter(s => Object.values(s).some(v => String(v ?? "").toLowerCase().includes(q))) : all;
-  if (!rows.length) {
-    return '<div class="panel"><div class="empty">' +
-      (settings.np_token
-        ? 'Немає посилок. Відкрийте замовлення та натисніть «Нова Пошта».'
-        : 'Спочатку додайте API-токен Нової Пошти в «Налаштуваннях».') +
-      '</div></div>';
-  }
-  const body = rows.map(s => {
-    const deal = state.data.deals.find(d => d.id === s.deal_id);
-    return '<tr>' +
-      '<td><b>' + esc(s.number) + '</b></td>' +
-      '<td>' + (deal ? esc(deal.title) : '<span class="muted">—</span>') + '</td>' +
-      '<td>' + (esc(s.recipient) || '<span class="muted">—</span>') + '</td>' +
-      '<td>' + (esc(s.city) || '<span class="muted">—</span>') + '</td>' +
-      '<td>' + (esc(s.warehouse) || '<span class="muted">—</span>') + '</td>' +
-      '<td><span class="pill">' + esc(s.status || "—") + '</span></td>' +
-      '<td class="muted">' + (esc(fmtDateTime(s.updated_at)) || "—") + '</td>' +
-      '<td class="actions"><button class="btn sm" data-np-refresh="' + s.id + '">Оновити</button>' +
-        (settings.delete_buttons ? '<button class="btn sm danger" data-np-del="' + s.id + '">Видалити</button>' : '') +
-      '</td></tr>';
-  }).join("");
-  return '<div class="panel"><div class="table-wrap"><table><thead><tr>' +
-    '<th>ТТН</th><th>Замовлення</th><th>Отримувач</th><th>Місто</th><th>Відділення</th><th>Статус</th><th>Оновлено</th><th></th>' +
-    '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
-}
-
 /* ---------- Нова Пошта: popup посилки ---------- */
 let npCtx = { dealId:null, contactId:null, mode:"create" };
-let npRec = { city_ref:"", city_name:"", warehouse_ref:"", warehouse_name:"" };
+let npRec = { city_ref:"", city_name:"", warehouse_ref:"", warehouse_name:"", street_ref:"", street_name:"" };
 
 function renderNpResult(s) {
   if (!s) return;
@@ -1082,7 +1105,9 @@ function renderNpResult(s) {
     '<div class="np-row"><span>Місто</span><span>' + esc(s.city || "—") + '</span></div>' +
     '<div class="np-row"><span>Відділення</span><span>' + esc(s.warehouse || "—") + '</span></div>' +
     '<div class="np-row"><span>Отримувач</span><span>' + esc(s.recipient || "—") + '</span></div>' +
+    (Number(s.cod_amount) > 0 ? '<div class="np-row"><span>Накладений платіж</span><span><b>' + num(s.cod_amount) + ' ₴</b></span></div>' : '') +
     '<div class="np-row"><span>Оновлено</span><span>' + (esc(fmtDateTime(s.updated_at)) || "—") + '</span></div>' +
+    (s.number ? '<div class="np-row"><span>Друк</span><span>' + printLinks(s.number) + '</span></div>' : '') +
   '</div>';
 }
 
@@ -1099,7 +1124,7 @@ function openNpModal(dealId) {
   const senderReady = !!(cfg.city_ref && cfg.warehouse_ref && cfg.counterparty_ref && cfg.contact_ref);
 
   npCtx = { dealId, contactId: deal.contact_id, mode: existing ? "existing" : (senderReady ? "create" : "existing") };
-  npRec = { city_ref: "", city_name: "", warehouse_ref: "", warehouse_name: "" };
+  npRec = { city_ref: "", city_name: "", warehouse_ref: "", warehouse_name: "", street_ref: "", street_name: "" };
 
   const fullName = [contact.first_name, contact.last_name].filter(Boolean).join(" ");
   const recName = String(contact.delivery_recipient || (prev && prev.recipient) || fullName || "").trim();
@@ -1108,6 +1133,8 @@ function openNpModal(dealId) {
   const rLast = parts.length > 1 ? parts[parts.length - 1] : "";
   const knownCity = String(contact.delivery_city || (prev && prev.city) || "").trim();
   const knownPhone = contact.delivery_phone || contact.phone || (prev && prev.phone) || "";
+  const codDefault = isCod(deal.payment_method) || isCod(deal.notes);
+  const codAmountDefault = Math.round(Number(deal.amount) || 0);
 
   $("#npTitle").textContent = "Нова Пошта · " + (contactName(deal.contact_id) || deal.title || "замовлення");
   $("#npErr").textContent = "";
@@ -1130,7 +1157,18 @@ function openNpModal(dealId) {
         '<input type="text" id="npRecCity" autocomplete="off" placeholder="Почніть вводити назву…" value="' + esc(knownCity) + '">' +
         '<div class="np-suggest" id="npRecCityList"></div>' +
       '</div>' +
-      '<div class="field"><label>Відділення</label><select id="npRecWarehouse"><option value="">— спочатку оберіть місто —</option></select></div>' +
+      '<div class="field"><label>Спосіб доставки</label><select id="npService">' +
+        '<option value="WarehouseWarehouse">На відділення / поштомат</option>' +
+        '<option value="WarehouseDoors">Кур&#39;єром на адресу</option></select></div>' +
+      '<div id="npWhBox"><div class="field"><label>Відділення</label><select id="npRecWarehouse"><option value="">— спочатку оберіть місто —</option></select></div></div>' +
+      '<div id="npDoorBox" style="display:none">' +
+        '<div class="field"><label>Вулиця</label><input type="text" id="npStreet" autocomplete="off" placeholder="Почніть вводити назву вулиці…">' +
+          '<div class="np-suggest" id="npStreetList"></div></div>' +
+        '<div class="row">' +
+          '<div class="field"><label>Будинок</label><input type="text" id="npBuilding"></div>' +
+          '<div class="field"><label>Квартира</label><input type="text" id="npFlat"></div>' +
+        '</div>' +
+      '</div>' +
       '<div class="np-sec">Вантаж</div>' +
       '<div class="row">' +
         '<div class="field"><label>Вага, кг</label><input type="number" step="0.1" min="0.1" id="npWeight" value="' + esc(cfg.weight || "0.5") + '"></div>' +
@@ -1140,6 +1178,10 @@ function openNpModal(dealId) {
         '<div class="field"><label>Оціночна вартість, ₴</label><input type="number" min="1" id="npCost" value="' + esc(String(Math.round(Number(deal.amount) || 0) || 500)) + '"></div>' +
         '<div class="field"><label>Опис</label><input type="text" id="npDesc" value="' + esc(cfg.description || "Товари") + '"></div>' +
       '</div>' +
+      '<div class="np-sec">Оплата</div>' +
+      '<label class="chk" style="margin-top:0"><input type="checkbox" id="npCod"' + (codDefault ? " checked" : "") + '> Накладений платіж (отримувач платить за товар при отриманні)</label>' +
+      '<div class="field" id="npCodBox" style="margin-top:8px;' + (codDefault ? "" : "display:none") + '"><label>Сума накладеного платежу, ₴</label>' +
+        '<input type="number" min="1" step="1" id="npCodAmount" value="' + esc(String(codAmountDefault || "")) + '"></div>' +
     '</div>' +
 
     '<div id="npPaneExisting" style="display:none">' +
@@ -1171,6 +1213,14 @@ function openNpModal(dealId) {
   document.querySelectorAll("[data-npmode]").forEach(b => b.onclick = () => setMode(b.dataset.npmode));
   setMode(npCtx.mode);
 
+  $("#npService").onchange = () => {
+    const doors = $("#npService").value === "WarehouseDoors";
+    $("#npWhBox").style.display = doors ? "none" : "";
+    $("#npDoorBox").style.display = doors ? "" : "none";
+  };
+  npStreetSearch($("#npStreet"), $("#npStreetList"));
+  $("#npCod").onchange = () => { $("#npCodBox").style.display = $("#npCod").checked ? "" : "none"; };
+
   const recCity = $("#npRecCity");
   if (recCity) {
     npCitySearch(recCity, $("#npRecCityList"), (c) => {
@@ -1178,6 +1228,8 @@ function openNpModal(dealId) {
       npRec.city_name = c.name;
       npRec.warehouse_ref = "";
       npRec.warehouse_name = "";
+      npRec.street_ref = ""; npRec.street_name = "";
+      $("#npStreet").value = "";
       loadNpWarehouses(c.ref, $("#npRecWarehouse"), "");
     });
     $("#npRecWarehouse").onchange = () => {
@@ -1248,8 +1300,14 @@ $("#npCreateBtn").onclick = async () => {
   const phone = $("#npRecPhone").value.trim();
   if (!last) { $("#npErr").textContent = "Вкажіть прізвище отримувача"; return; }
   if (!phone) { $("#npErr").textContent = "Вкажіть телефон отримувача"; return; }
+  const doors = $("#npService").value === "WarehouseDoors";
   if (!npRec.city_ref) { $("#npErr").textContent = "Оберіть місто отримувача зі списку"; return; }
-  if (!npRec.warehouse_ref) { $("#npErr").textContent = "Оберіть відділення отримувача"; return; }
+  if (doors) {
+    if (!npRec.street_ref) { $("#npErr").textContent = "Оберіть вулицю зі списку"; return; }
+    if (!$("#npBuilding").value.trim()) { $("#npErr").textContent = "Вкажіть номер будинку"; return; }
+  } else if (!npRec.warehouse_ref) { $("#npErr").textContent = "Оберіть відділення отримувача"; return; }
+  const cod = $("#npCod").checked;
+  if (cod && !(Number($("#npCodAmount").value) >= 1)) { $("#npErr").textContent = "Вкажіть суму накладеного платежу"; return; }
   $("#npErr").textContent = "";
   $("#npCreateBtn").disabled = true;
   $("#npCreateBtn").textContent = "Створюємо…";
@@ -1264,6 +1322,13 @@ $("#npCreateBtn").onclick = async () => {
       city_name: npRec.city_name,
       warehouse_ref: npRec.warehouse_ref,
       warehouse_name: npRec.warehouse_name,
+      service: doors ? "WarehouseDoors" : "WarehouseWarehouse",
+      street_ref: npRec.street_ref,
+      street_name: npRec.street_name,
+      building: $("#npBuilding").value.trim(),
+      flat: $("#npFlat").value.trim(),
+      cod,
+      cod_amount: cod ? $("#npCodAmount").value : 0,
       weight: $("#npWeight").value,
       seats: $("#npSeats").value,
       cost: $("#npCost").value,
@@ -1281,6 +1346,750 @@ $("#npCancel").onclick = closeNpModal;
 $("#npClose").onclick = closeNpModal;
 $("#npModal").onclick = (e) => { if (e.target.id === "npModal") closeNpModal(); };
 
+/* ====================== Спільні помічники UI ====================== */
+state.f = { deals:{period:"all", ttn:"all", pay:"all", stage:"all"}, ship:{group:"all"}, contacts:{kind:"all"}, prod:{kind:"all"} };
+state.conv = { list:[], active:null, msgs:[], loaded:false, draft:"" };
+state.report = { from:"", to:"", data:null, err:"", busy:false, preset:"30d" };
+
+const COD_RE = /налож|при отриман|післяплат|\bcod\b|cash.?on/i;
+const isCod = (m) => COD_RE.test(String(m || ""));
+const onlyDigits = (s) => String(s ?? "").replace(/\D/g, "");
+const pad2 = (n) => String(n).padStart(2, "0");
+const ymd = (d) => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+const safeUrl = (u) => /^https?:\/\//i.test(String(u || "")) ? String(u) : "";
+
+function groupBy(arr, fn) {
+  const m = new Map();
+  for (const x of arr) { const k = fn(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
+  return m;
+}
+
+/* Пошук: за текстом і за цифрами телефону / ТТН (0501234567 знайде і 380501234567) */
+function matchQ(text, digitsText, q) {
+  if (!q) return true;
+  if (String(text).toLowerCase().includes(q)) return true;
+  const qd = onlyDigits(q);
+  const needle = qd.length >= 9 ? qd.slice(-9) : qd;
+  return qd.length >= 4 && String(digitsText || "").includes(needle);
+}
+
+function tsOf(v) {
+  if (!v) return NaN;
+  let s = String(v).trim().replace(" ", "T");
+  if (!/[Zz]$|[+-]\d\d:?\d\d$/.test(s)) s += "Z";
+  return new Date(s).getTime();
+}
+function inPeriod(v, p) {
+  if (p === "all") return true;
+  const t = tsOf(v);
+  if (isNaN(t)) return false;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (p === "today") return t >= today;
+  if (p === "7d") return t >= today - 6 * 864e5;
+  if (p === "30d") return t >= today - 29 * 864e5;
+  if (p === "month") return t >= new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  return true;
+}
+
+function filterSelect(path, label, opts, cur) {
+  return '<label class="flt"><span>' + esc(label) + '</span><select data-filter="' + path + '">' +
+    opts.map(([v, l]) => '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? " selected" : "") + '>' + esc(l) + '</option>').join("") +
+    '</select></label>';
+}
+function bindFilters() {
+  document.querySelectorAll("[data-filter]").forEach(sel => sel.onchange = () => {
+    const [grp, key] = sel.dataset.filter.split(".");
+    state.f[grp][key] = sel.value;
+    render();
+  });
+}
+const csvLink = (resource, extra, label) =>
+  '<a class="btn sm" href="/api/export?resource=' + resource + (extra || "") + '" download>⬇ ' + (label || "CSV") + '</a>';
+
+function messagesVisible() {
+  const x = settings.x || {};
+  return !!(x.ig_token_set || x.viber_token_set || Number(state.stats.conversations) > 0);
+}
+
+/* ====================== Замовлення (з фільтрами) ====================== */
+function viewDeals(tab) {
+  const showCompany = !!settings.companies;
+  const menuKeys = menuStageKeys();
+  const f = state.f.deals;
+  const contactsBy = new Map(state.data.contacts.map(c => [c.id, c]));
+  const itemsBy = groupBy(state.data.deal_items || [], i => i.deal_id);
+  const shipBy = groupBy(state.data.shipments || [], s => s.deal_id);
+
+  let deals = state.data.deals.filter(d => tab === "deals" ? !menuKeys.includes(d.stage) : d.stage === tab.slice(6));
+  deals = deals.filter(d => {
+    if (!inPeriod(d.created_at, f.period)) return false;
+    const hasTtn = shipBy.has(d.id);
+    if (f.ttn === "with" && !hasTtn) return false;
+    if (f.ttn === "without" && hasTtn) return false;
+    if (f.pay === "cod" && !isCod(d.payment_method)) return false;
+    if (f.pay === "other" && (!d.payment_method || isCod(d.payment_method))) return false;
+    if (f.pay === "unset" && d.payment_method) return false;
+    if (tab === "deals" && f.stage !== "all" && d.stage !== f.stage) return false;
+    return true;
+  });
+  deals.sort((a,b) => stageIndex(a.stage) - stageIndex(b.stage) || b.id - a.id);
+
+  const q = state.q.trim().toLowerCase();
+  if (q) deals = deals.filter(d => {
+    const c = contactsBy.get(d.contact_id) || {};
+    const its = itemsBy.get(d.id) || [];
+    const ships = shipBy.get(d.id) || [];
+    const text = Object.values(d).concat([c.first_name, c.last_name, c.email, c.phone],
+      its.map(i => (i.name || "") + " " + (i.slug || "")), ships.map(s => s.number + " " + (s.recipient || ""))).join(" ");
+    const digits = onlyDigits(c.phone) + " " + onlyDigits(c.delivery_phone) + " " + ships.map(s => s.number).join(" ");
+    return matchQ(text, digits, q);
+  });
+
+  const head = '<th>Товар</th><th>Повне імя</th>' + (showCompany ? '<th>Компанія</th>' : '') +
+    '<th>Сума</th><th>Оплата</th><th>ТТН</th><th>Статус</th><th>Створено</th><th></th>';
+
+  const rows = [];
+  for (const d of deals) {
+    const items = itemsBy.get(d.id) || [];
+    const list = items.length ? items : [null];
+    const ship = (shipBy.get(d.id) || [])[0];
+    list.forEach((it, idx) => {
+      const product = it ? (it.name || it.slug || "—") : (d.title || "—");
+      const sum = it ? (Number(it.quantity) || 0) * (Number(it.unit_price_minor) || 0) / 100 : (Number(d.amount) || 0);
+      const actions = idx === 0
+        ? '<button class="btn sm" data-edit="deals:' + d.id + '">Редагувати</button>' +
+          (settings.delete_buttons ? '<button class="btn sm danger" data-del="deals:' + d.id + '">Видалити</button>' : '')
+        : '';
+      rows.push('<tr class="row-deal" data-open="' + d.id + '"' + stageRowStyle(d.stage) + '>' +
+        '<td>' + esc(product) + '</td>' +
+        '<td>' + (esc(contactName(d.contact_id)) || '<span class="muted">—</span>') + '</td>' +
+        (showCompany ? '<td>' + (esc(companyName(d.company_id)) || '<span class="muted">—</span>') + '</td>' : '') +
+        '<td>' + num(sum) + '</td>' +
+        '<td>' + (idx === 0 && d.payment_method ? esc(d.payment_method) : '<span class="muted">—</span>') + '</td>' +
+        '<td>' + (idx === 0 && ship ? esc(ship.number) : '<span class="muted">—</span>') + '</td>' +
+        '<td><select data-stage="' + d.id + '" style="max-width:170px">' +
+          stages.map(s => '<option value="' + esc(s.key) + '" ' + (s.key===d.stage?"selected":"") + '>' + esc(s.label) + '</option>').join("") +
+        '</select></td>' +
+        '<td>' + (esc(fmtDateTime(d.created_at)) || '<span class="muted">—</span>') + '</td>' +
+        '<td class="actions">' + actions + '</td>' +
+      '</tr>');
+    });
+  }
+
+  const empty = tab === "deals"
+    ? "Немає записів" + (state.q || f.period !== "all" || f.ttn !== "all" || f.pay !== "all" || f.stage !== "all" ? " за вашим пошуком і фільтрами" : "") + ". Натисніть «+ Новий», щоб додати."
+    : "Немає замовлень зі статусом «" + esc(stageLabel(tab.slice(6))) + "».";
+
+  const bar = '<div class="filters">' +
+    filterSelect("deals.period", "Період", [["all","Весь час"],["today","Сьогодні"],["7d","7 днів"],["30d","30 днів"],["month","Цей місяць"]], f.period) +
+    filterSelect("deals.ttn", "ТТН", [["all","Усі"],["with","З ТТН"],["without","Без ТТН"]], f.ttn) +
+    filterSelect("deals.pay", "Оплата", [["all","Усі"],["cod","Накладений платіж"],["other","Інша оплата"],["unset","Не вказано"]], f.pay) +
+    (tab === "deals" ? filterSelect("deals.stage", "Статус", [["all","Усі"]].concat(stages.filter(s => !s.menu).map(s => [s.key, s.label])), f.stage) : "") +
+    '<span class="grow-sp"></span>' + csvLink("deals", "&all=1") + '</div>';
+
+  return '<div class="panel">' + bar + '<div class="table-wrap">' +
+    (rows.length ? '<table><thead><tr>' + head + '</tr></thead><tbody>' + rows.join("") + '</tbody></table>'
+      : '<div class="empty">' + empty + '</div>') +
+  '</div></div>';
+}
+
+/* ====================== Посилки ====================== */
+const SHIP_SETS = {
+  transit: ["4","41","5","6","101","104","112"],
+  arrived: ["7","8"],
+  done: ["9","10","11"],
+  problem: ["2","3","102","103","105","111"],
+};
+const SHIP_FINAL = ["2","9","10","11","102","103","105"];
+const printUrl = (number, kind) => "/api/np/print?number=" + encodeURIComponent(number) + (kind ? "&kind=" + kind : "");
+const printLinks = (number) =>
+  '<a class="btn sm" target="_blank" rel="noopener" href="' + printUrl(number) + '">Друк ТТН</a>' +
+  '<a class="btn sm" target="_blank" rel="noopener" href="' + printUrl(number, "marking") + '">Маркування</a>';
+
+function viewShipments() {
+  const all = state.data.shipments || [];
+  if (!all.length) {
+    return '<div class="panel"><div class="empty">' +
+      (settings.np_token
+        ? 'Немає посилок. Відкрийте замовлення та натисніть «Нова Пошта».'
+        : 'Спочатку додайте API-токен Нової Пошти в «Налаштуваннях».') +
+      '</div></div>';
+  }
+  const g = state.f.ship.group;
+  const q = state.q.trim().toLowerCase();
+  let rows = all.filter(s => {
+    const code = String(s.status_code || "");
+    if (g === "active") return !SHIP_FINAL.includes(code);
+    if (SHIP_SETS[g]) return SHIP_SETS[g].includes(code);
+    if (g === "cod") return Number(s.cod_amount) > 0 && !["11","102","103","2"].includes(code);
+    return true;
+  });
+  if (q) rows = rows.filter(s => matchQ(Object.values(s).join(" "), onlyDigits(s.number) + " " + onlyDigits(s.phone), q));
+
+  const body = rows.map(s => {
+    const deal = state.data.deals.find(d => d.id === s.deal_id);
+    return '<tr>' +
+      '<td><b>' + esc(s.number) + '</b>' + (s.service_type === "WarehouseDoors" ? ' <span class="muted">· кур&#39;єр</span>' : '') + '</td>' +
+      '<td>' + (deal ? esc(deal.title) : '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (esc(s.recipient) || '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (esc(s.city) || '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (esc(s.warehouse) || '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (Number(s.cod_amount) > 0 ? '<b>' + num(s.cod_amount) + ' ₴</b>' : '<span class="muted">—</span>') + '</td>' +
+      '<td><span class="pill">' + esc(s.status || "—") + '</span></td>' +
+      '<td class="muted">' + (esc(fmtDateTime(s.updated_at)) || "—") + '</td>' +
+      '<td class="actions"><button class="btn sm" data-np-refresh="' + s.id + '">Оновити</button>' + printLinks(s.number) +
+        (settings.delete_buttons ? '<button class="btn sm danger" data-np-del="' + s.id + '">Видалити</button>' : '') +
+      '</td></tr>';
+  }).join("");
+
+  const bar = '<div class="filters">' +
+    filterSelect("ship.group", "Показати", [["all","Усі"],["active","Активні"],["transit","У дорозі"],["arrived","У відділенні"],["done","Отримані"],["problem","Проблемні / відмови"],["cod","Очікують накладений платіж"]], g) +
+    '<span class="grow-sp"></span>' +
+    '<button class="btn sm" data-np-refresh-all="1">Оновити всі</button>' + csvLink("shipments") + '</div>';
+
+  return '<div class="panel">' + bar + '<div class="table-wrap">' +
+    (rows.length
+      ? '<table><thead><tr><th>ТТН</th><th>Замовлення</th><th>Отримувач</th><th>Місто</th><th>Відділення / адреса</th><th>Накладений</th><th>Статус</th><th>Оновлено</th><th></th></tr></thead><tbody>' + body + '</tbody></table>'
+      : '<div class="empty">Немає посилок за цим фільтром.</div>') +
+  '</div></div>';
+}
+
+/* ====================== Склад ====================== */
+const isLow = (p) => Number(p.track) === 1 && Number(p.stock) <= Number(p.min_stock);
+
+function viewProducts() {
+  const all = state.data.products || [];
+  const kind = state.f.prod.kind;
+  const q = state.q.trim().toLowerCase();
+  let rows = all.filter(p => kind === "low" ? isLow(p) : kind === "off" ? Number(p.track) !== 1 : true);
+  if (q) rows = rows.filter(p => matchQ([p.name, p.slug].join(" "), "", q));
+
+  const body = rows.map(p => '<tr class="' + (isLow(p) ? "low" : "") + '" data-prod-row="' + p.id + '">' +
+    '<td><b>' + (esc(p.name) || '<span class="muted">—</span>') + '</b></td>' +
+    '<td class="muted">' + esc(p.slug) + '</td>' +
+    '<td>' + num((Number(p.price_minor) || 0) / 100) + '</td>' +
+    '<td><input type="checkbox" data-prod-field="track" data-id="' + p.id + '" ' + (Number(p.track) === 1 ? "checked" : "") + ' title="Облік залишків"></td>' +
+    '<td><input type="number" step="1" class="stock-in" data-prod-field="stock" data-id="' + p.id + '" value="' + (Number(p.stock) || 0) + '"></td>' +
+    '<td><input type="number" step="1" min="0" class="stock-in" data-prod-field="min_stock" data-id="' + p.id + '" value="' + (Number(p.min_stock) || 0) + '"></td>' +
+    '<td class="actions"><button class="btn sm" data-edit="products:' + p.id + '">Редагувати</button>' +
+      (settings.delete_buttons ? '<button class="btn sm danger" data-del="products:' + p.id + '">Видалити</button>' : '') + '</td>' +
+  '</tr>').join("");
+
+  const bar = '<div class="filters">' +
+    filterSelect("prod.kind", "Показати", [["all","Усі"],["low","Закінчуються"],["off","Без обліку"]], kind) +
+    '<span class="grow-sp"></span>' +
+    '<button class="btn sm" data-prod-import="1" title="Створити картки з товарів, які вже є в замовленнях (без обліку залишків)">Додати товари з замовлень</button>' +
+    csvLink("products") + '</div>';
+
+  return '<div class="panel">' + bar +
+    '<div class="np-hint" style="padding:10px 16px 0">Залишок списується, коли приходить замовлення з сайту, і повертається при статусі «Відмовлено» чи видаленні. Збіг — за полем SKU / slug.</div>' +
+    '<div class="table-wrap">' +
+    (rows.length
+      ? '<table><thead><tr><th>Назва</th><th>SKU / slug</th><th>Ціна, ₴</th><th>Облік</th><th>Залишок</th><th>Мінімум</th><th></th></tr></thead><tbody>' + body + '</tbody></table>'
+      : '<div class="empty">' + (all.length ? 'Немає товарів за цим фільтром.' : 'Товарів ще немає. Натисніть «+ Новий» або «Додати товари з замовлень».') + '</div>') +
+  '</div></div>';
+}
+
+/* ====================== Звіти ====================== */
+function setReportPreset(p) {
+  const now = new Date();
+  let from = ymd(now);
+  if (p === "today") from = ymd(now);
+  else if (p === "7d") from = ymd(new Date(now.getTime() - 6 * 864e5));
+  else if (p === "30d") from = ymd(new Date(now.getTime() - 29 * 864e5));
+  else if (p === "90d") from = ymd(new Date(now.getTime() - 89 * 864e5));
+  else if (p === "month") from = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
+  else if (p === "year") from = ymd(new Date(now.getFullYear(), 0, 1));
+  Object.assign(state.report, { preset: p, from, to: ymd(now), data: null, err: "" });
+}
+
+async function loadReport() {
+  const r = state.report;
+  r.busy = true; r.err = "";
+  render();
+  try { r.data = await api("/reports?from=" + r.from + "&to=" + r.to); }
+  catch (e) { r.err = e.message; }
+  r.busy = false;
+  render();
+}
+
+function salesChart(rows, from, to) {
+  const map = new Map(rows.map(r => [r.day, r]));
+  const days = [];
+  for (let t = Date.parse(from + "T00:00:00Z"), end = Date.parse(to + "T00:00:00Z"); t <= end && days.length < 400; t += 864e5) {
+    days.push(new Date(t).toISOString().slice(0, 10));
+  }
+  if (!days.length) return "";
+  const vals = days.map(d => Number((map.get(d) || {}).sales) || 0);
+  const max = Math.max(1, ...vals);
+  const W = 640, H = 150, L = 8, T = 18, B = 22;
+  const bw = (W - L * 2) / days.length;
+  const bars = days.map((d, i) => {
+    const h = Math.round((vals[i] / max) * (H - T - B));
+    const r = map.get(d) || {};
+    return '<rect class="bar-r" x="' + (L + i * bw + bw * 0.12).toFixed(1) + '" y="' + (H - B - h) + '" width="' + Math.max(1, bw * 0.76).toFixed(1) +
+      '" height="' + Math.max(vals[i] > 0 ? 1 : 0, h) + '" rx="2"><title>' + esc(d) + ": " + num(vals[i]) + " ₴, замовлень: " + (r.orders || 0) + '</title></rect>';
+  }).join("");
+  return '<svg viewBox="0 0 ' + W + ' ' + (H + 4) + '" role="img" aria-label="Продажі по днях">' +
+    '<text x="' + L + '" y="11">макс. ' + esc(num(max)) + ' ₴/день</text>' + bars +
+    '<line x1="' + L + '" x2="' + (W - L) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" stroke="#e5e7eb"/>' +
+    '<text x="' + L + '" y="' + (H - 6) + '">' + esc(days[0]) + '</text>' +
+    '<text x="' + (W - L) + '" y="' + (H - 6) + '" text-anchor="end">' + esc(days[days.length - 1]) + '</text></svg>';
+}
+
+function miniTable(heads, rows, empty) {
+  if (!rows.length) return '<div class="empty">' + esc(empty) + '</div>';
+  return '<div class="table-wrap"><table><thead><tr>' + heads.map(h => '<th>' + h + '</th>').join("") + '</tr></thead><tbody>' +
+    rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join("") + '</tr>').join("") + '</tbody></table></div>';
+}
+
+function viewReports() {
+  const r = state.report;
+  if (!r.from) setReportPreset(r.preset || "30d");
+  const presets = [["today","Сьогодні"],["7d","7 днів"],["30d","30 днів"],["90d","90 днів"],["month","Цей місяць"],["year","Цей рік"]];
+  const bar = '<div class="rep-bar">' +
+    presets.map(([k, l]) => '<button class="btn sm' + (r.preset === k ? " on" : "") + '" data-rep-preset="' + k + '">' + l + '</button>').join("") +
+    '<label class="flt"><span>Від</span><input type="date" id="repFrom" value="' + esc(r.from) + '"></label>' +
+    '<label class="flt"><span>До</span><input type="date" id="repTo" value="' + esc(r.to) + '"></label>' +
+    '<button class="btn sm primary" id="repApply">Показати</button>' +
+    '<span class="grow-sp"></span>' +
+    csvLink("deals", "&from=" + r.from + "&to=" + r.to, "CSV замовлень") + csvLink("deal_items", "&from=" + r.from + "&to=" + r.to, "CSV позицій") +
+  '</div>';
+
+  if (r.busy || (!r.data && !r.err)) return '<div class="panel">' + bar + '<div class="empty">Рахуємо…</div></div>';
+  if (r.err) return '<div class="panel">' + bar + '<div class="empty">Не вдалося побудувати звіт: ' + esc(r.err) + '</div></div>';
+
+  const d = r.data, t = d.totals || {};
+  const card = (k, v, s) => '<div class="card"><div class="k">' + k + '</div><div class="v">' + v + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + '</div>';
+  const cards = '<div class="cards" style="margin:18px 0 0">' +
+    card("Замовлень", t.orders || 0, "клієнтів: " + (t.customers || 0) + ", повторних: " + (t.repeat_customers || 0)) +
+    card("Продажі", num(t.sales) + " ₴", "без відмов · " + (t.sales_count || 0) + " замовл.") +
+    card("Середній чек", num(t.avg_check) + " ₴") +
+    card("Виконано", num(t.won_sum) + " ₴", (t.won_count || 0) + " замовл.") +
+    card("У роботі", num(t.open_sum) + " ₴", (t.open_count || 0) + " замовл.") +
+    card("Відмови", (t.lost_count || 0), num(t.lost_sum) + " ₴") +
+    card("Очікується накладений платіж", num((d.cod_pending || {}).sum) + " ₴", ((d.cod_pending || {}).cnt || 0) + " посилок") +
+  '</div>';
+
+  const top = miniTable(["Товар", "К-ть", "Сума, ₴"],
+    (d.top_products || []).map(p => [esc(p.name || p.k), num(p.qty), num((Number(p.sum_minor) || 0) / 100)]), "Немає продажів за період.");
+  const pay = miniTable(["Оплата", "Замовлень", "Продажі, ₴"],
+    (d.by_payment || []).map(p => [esc(p.method), p.orders, num(p.sales)]), "Немає даних.");
+  const st = miniTable(["Статус", "Замовлень", "Сума, ₴"],
+    (d.by_stage || []).map(p => [esc(stageLabel(p.stage)), p.orders, num(p.sum)]), "Немає даних.");
+  const low = miniTable(["Товар", "Залишок", "Мінімум"],
+    (d.low_stock || []).map(p => [esc(p.name || p.slug), '<b class="bad-num">' + p.stock + '</b>', p.min_stock]), "Усе в наявності.");
+
+  return '<div class="panel">' + bar + '<div class="chart">' + salesChart(d.by_day || [], d.from, d.to) + '</div></div>' + cards +
+    '<div class="rep-grid">' +
+      '<div class="panel"><h2>Топ товарів</h2>' + top + '</div>' +
+      '<div class="panel"><h2>Способи оплати</h2>' + pay + '</div>' +
+      '<div class="panel"><h2>За статусами</h2>' + st + '</div>' +
+      '<div class="panel"><h2>Закінчується на складі</h2>' + low + '</div>' +
+    '</div>';
+}
+
+/* ====================== Повідомлення (Instagram / Viber) ====================== */
+const CH = { instagram:["IG","Instagram"], viber:["VB","Viber"] };
+const MSG_STATUS = { sent:"надіслано", delivered:"доставлено", seen:"прочитано", failed:"помилка доставки" };
+const convName = (c) => c.name || (c.username ? "@" + c.username : "Клієнт #" + c.id);
+const activeConv = () => state.conv.list.find(c => c.id === state.conv.active) || null;
+
+async function loadConversations() {
+  state.conv.list = await api("/conversations");
+  state.conv.loaded = true;
+  state.stats.unread_msgs = state.conv.list.filter(c => Number(c.unread) > 0).length;
+}
+
+function convListHtml() {
+  const list = state.conv.list;
+  if (!list.length) return '<div class="empty">' + (state.conv.loaded ? 'Розмов ще немає. Клієнти зʼявляться тут, коли напишуть в Instagram / Viber.' : 'Завантаження…') + '</div>';
+  return list.map(c => '<div class="conv' + (c.id === state.conv.active ? " on" : "") + '" data-conv="' + c.id + '">' +
+    '<div class="av">' + esc(convName(c).replace(/^@/, "").slice(0, 1).toUpperCase()) + '</div>' +
+    '<div class="cb"><div class="cn"><span class="ch-tag ch-' + esc(c.channel) + '">' + esc((CH[c.channel] || [c.channel])[0]) + '</span>' + esc(convName(c)) + '</div>' +
+    '<div class="cl">' + esc(c.last_message || "") + '</div></div>' +
+    (Number(c.unread) > 0 ? '<span class="nav-badge">' + c.unread + '</span>' : '') + '</div>').join("");
+}
+
+function bubbleHtml(m) {
+  let att = "";
+  try {
+    const arr = m.attachments ? JSON.parse(m.attachments) : [];
+    att = arr.map(a => {
+      const u = safeUrl(a.url);
+      if (!u) return "";
+      return a.type === "image"
+        ? '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></a>'
+        : '<a href="' + esc(u) + '" target="_blank" rel="noopener">📎 ' + esc(a.name || a.type || "вкладення") + '</a>';
+    }).join("");
+  } catch (e) {}
+  return '<div class="bub ' + (m.direction === "out" ? "out" : "in") + '">' + esc(m.text || "") + att +
+    '<small>' + esc(fmtDateTime(m.created_at)) + (m.direction === "out" && m.status ? " · " + esc(MSG_STATUS[m.status] || m.status) : "") + '</small></div>';
+}
+
+function convHeadHtml(c) {
+  const contact = c.contact_id ? state.data.contacts.find(x => x.id === c.contact_id) : null;
+  return '<div class="th-head">' +
+    '<b>' + esc(convName(c)) + '</b><span class="ch-tag ch-' + esc(c.channel) + '">' + esc((CH[c.channel] || [0, c.channel])[1]) + '</span>' +
+    (c.username ? '<span class="muted">@' + esc(c.username) + '</span>' : '') +
+    (c.phone ? '<a class="tel" href="tel:' + esc(telHref(c.phone)) + '">' + esc(c.phone) + '</a>' : '') +
+    '<span class="grow-sp"></span>' +
+    '<select id="convContact"><option value="">— контакт не привʼязано —</option>' +
+      state.data.contacts.map(x => '<option value="' + x.id + '"' + (x.id === c.contact_id ? " selected" : "") + '>' +
+        esc([x.first_name, x.last_name].filter(Boolean).join(" ") + (x.phone ? " · " + x.phone : "")) + '</option>').join("") +
+    '</select>' +
+    (contact ? '<button class="btn sm" id="convNewDeal">+ Замовлення</button>' : '<button class="btn sm" id="convMkContact">Створити контакт</button>') +
+    (settings.delete_buttons ? '<button class="btn sm danger" id="convDel">Видалити</button>' : '') +
+  '</div>' +
+  (c.channel === "viber" && Number(c.subscribed) === 0 ? '<div class="banner" style="margin:10px 16px 0">Клієнт відписався від бота — Viber не дозволяє писати йому.</div>' : '');
+}
+
+function scrollMsgs() { const el = $("#convMsgs"); if (el) el.scrollTop = el.scrollHeight; }
+
+function paintConvList() {
+  const el = $("#convList");
+  if (!el) return;
+  el.innerHTML = convListHtml();
+  el.querySelectorAll("[data-conv]").forEach(div => div.onclick = () => openConversation(Number(div.dataset.conv)));
+}
+
+function paintMsgs() {
+  const el = $("#convMsgs");
+  if (!el) return;
+  el.innerHTML = state.conv.msgs.length ? state.conv.msgs.map(bubbleHtml).join("") : '<div class="empty">Повідомлень ще немає.</div>';
+  scrollMsgs();
+}
+
+/* Шапка розмови: завжди бере свіжий об'єкт зі списку (список перезавантажується при кожному оновленні) */
+function paintHead() {
+  const el = $("#convHead");
+  const c = activeConv();
+  if (!el || !c) return;
+  el.innerHTML = convHeadHtml(c);
+  const err = (m) => { const e = $("#convErr"); if (e) e.textContent = m; };
+  const cs = $("#convContact");
+  if (cs) cs.onchange = async () => {
+    try {
+      await api("/conversations/" + c.id, {method:"PUT", body: JSON.stringify({contact_id: cs.value || null})});
+      await loadConversations();
+      paintConvList(); paintHead();
+    } catch (e) { err(e.message); }
+  };
+  const mk = $("#convMkContact");
+  if (mk) mk.onclick = async () => {
+    mk.disabled = true;
+    try {
+      await api("/conversations/" + c.id + "/contact", {method:"POST", body: JSON.stringify({})});
+      await loadLists();
+      await loadConversations();
+      paintConvList(); paintHead();
+    } catch (e) { err(e.message); mk.disabled = false; }
+  };
+  const nd = $("#convNewDeal");
+  if (nd) nd.onclick = () => openForm("deals", null, { contact_id: c.contact_id });
+  const del = $("#convDel");
+  if (del) del.onclick = async () => {
+    if (!confirm("Видалити розмову разом з історією повідомлень?")) return;
+    await api("/conversations/" + c.id, {method:"DELETE"});
+    state.conv.active = null;
+    await loadConversations();
+    paintConvList(); paintThread(); renderNav();
+  };
+}
+
+function paintThread() {
+  const el = $("#convThread");
+  if (!el) return;
+  const c = activeConv();
+  if (!c) { el.innerHTML = '<div class="empty">Оберіть розмову зліва.</div>'; return; }
+  el.innerHTML = '<div id="convHead"></div>' +
+    '<div class="th-msgs" id="convMsgs"></div>' +
+    '<div class="th-compose"><textarea id="convText" rows="2" placeholder="Повідомлення… (Ctrl+Enter — надіслати)"></textarea>' +
+    '<button class="btn primary" id="convSend">Надіслати</button></div><div class="err" id="convErr" style="padding:0 16px 10px"></div>';
+  paintHead();
+  paintMsgs();
+  const ta = $("#convText");
+  ta.value = state.conv.draft || "";
+  ta.oninput = () => { state.conv.draft = ta.value; };
+  ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendConv(); } };
+  $("#convSend").onclick = sendConv;
+}
+
+async function openConversation(id) {
+  state.conv.active = id;
+  state.conv.draft = "";
+  try {
+    const r = await api("/conversations/" + id);
+    state.conv.msgs = r.messages || [];
+    const c = activeConv();
+    if (c) c.unread = 0;
+    state.stats.unread_msgs = state.conv.list.filter(x => Number(x.unread) > 0).length;
+  } catch (e) { state.conv.msgs = []; }
+  paintConvList();
+  paintThread();
+  renderNav();
+}
+
+async function refreshMessages() {
+  try {
+    if (state.conv.active) {
+      const r = await api("/conversations/" + state.conv.active);   // відкрита розмова позначається прочитаною
+      state.conv.msgs = r.messages || [];
+    }
+    await loadConversations();
+    paintConvList();
+    paintMsgs();
+    paintHead();
+    renderNav();
+  } catch (e) {}
+}
+
+async function sendConv() {
+  const ta = $("#convText");
+  const text = ta ? ta.value.trim() : "";
+  const id = state.conv.active;
+  if (!text || !id) return;
+  const btn = $("#convSend");
+  btn.disabled = true;
+  $("#convErr").textContent = "";
+  try {
+    await api("/conversations/" + id + "/messages", {method:"POST", body: JSON.stringify({text})});
+    ta.value = "";
+    state.conv.draft = "";
+    await refreshMessages();
+  } catch (e) { $("#convErr").textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+
+function viewMessages() {
+  return '<div class="panel"><div class="msg-wrap"><div class="msg-list" id="convList">' + convListHtml() + '</div>' +
+    '<div class="msg-thread" id="convThread"></div></div></div>';
+}
+
+/* ====================== Налаштування: автоматизація, Telegram, месенджери ====================== */
+function viewAutomation() {
+  const items = [
+    ["np_auto_stage", "Автостатус за ТТН", "Статус замовлення змінюється сам: посилка в дорозі → «Відправленні», отримано → «Виконані», відмова → «Відмовлено». Статуси посилок оновлюються кожні 30 хвилин."],
+    ["tg_notify_np", "Сповіщення в Telegram про посилки", "Прибуло у відділення, отримано, відмова, невдала спроба доставки"],
+    ["tg_notify_messages", "Сповіщення в Telegram про повідомлення", "Нові повідомлення з Instagram / Viber"],
+    ["catalog_prices", "Ціни з каталогу складу", "Для товарів зі «Складу» ціна береться з каталогу, а не з браузера клієнта (захист від підміни ціни)"],
+  ];
+  return '<div class="panel" style="margin-bottom:18px"><h2>Автоматизація та сповіщення</h2><div class="settings">' +
+    items.map(([k, t, h]) => '<div class="setting"><div><div class="setting-t">' + t + '</div><div class="hint">' + h + '</div></div>' +
+      '<label class="switch"><input type="checkbox" data-setting="' + k + '" ' + (settings[k] ? "checked" : "") + '><span class="slider"></span></label></div>').join("") +
+  '</div></div>';
+}
+
+const TG_KINDS = { order:"замовлення", "order-test":"тест замовлення", test:"тест", message:"повідомлення", np:"посилки", stock:"склад" };
+function tgLastHtml() {
+  let l = null;
+  try { l = JSON.parse((settings.x || {}).tg_last || "null"); } catch (e) {}
+  if (!l) return "Спроб надсилання ще не було.";
+  return (l.ok ? "✅ " : "❌ ") + "Остання спроба: " + esc(fmtDateTime(l.at)) + " · " + esc(TG_KINDS[l.kind] || l.kind) +
+    (l.ok ? " — доставлено" : " — " + esc(l.error || "помилка"));
+}
+async function refreshTgLast() {
+  try { settings.x = await api("/settings"); const el = $("#tgLast"); if (el) el.innerHTML = tgLastHtml(); } catch (e) {}
+}
+
+function bindTelegram() {
+  const msg = (t) => { const el = $("#tgMsg"); if (el) el.textContent = t; };
+  const tgTokenSave = $("#tgTokenSave");
+  if (!tgTokenSave) return;
+  tgTokenSave.onclick = async () => {
+    const v = $("#tgTokenInput").value.trim();
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({tg_token: v})});
+      settings.tg_token = v;
+      msg(v && settings.tg_chat_id ? "Збережено. Натисніть «Перевірити бота» і «Тест замовлення»." : "Токен збережено. Додайте chat_id.");
+    } catch (e) { msg("Помилка: " + e.message); }
+  };
+  $("#tgChatSave").onclick = async () => {
+    const v = $("#tgChatInput").value.trim();
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({tg_chat_id: v})});
+      settings.tg_chat_id = v;
+      msg(v && settings.tg_token ? "Збережено. Натисніть «Тест замовлення»." : "chat_id збережено. Додайте токен.");
+    } catch (e) { msg("Помилка: " + e.message); }
+  };
+  $("#tgFindChat").onclick = async () => {
+    msg("Шукаємо чати…");
+    try {
+      const r = await api("/telegram/chats");
+      if (!r.ok) { msg(r.error || "Не вдалося отримати чати."); return; }
+      if (!r.chats.length) { msg("Бот не бачить чатів. Напишіть йому будь-яке повідомлення (у групі — додайте бота й напишіть) і спробуйте ще раз."); return; }
+      $("#tgChatInput").value = r.chats.map(c => c.id).slice(0, 1).join(",");
+      msg("Знайдено: " + r.chats.map(c => c.title + " (" + c.id + ")").join(", ") + ". Натисніть «Зберегти».");
+    } catch (e) { msg("Помилка: " + e.message); }
+  };
+  $("#tgCheck").onclick = async () => {
+    msg("Перевіряємо токен…");
+    try {
+      const r = await api("/telegram/check", {method:"POST", body: JSON.stringify({})});
+      msg(r.ok ? "Токен дійсний, бот: " + r.bot : "Токен не підійшов: " + (r.error || "помилка"));
+    } catch (e) { msg("Помилка: " + e.message); }
+  };
+  $("#tgTest").onclick = async () => {
+    msg("Надсилаємо тест…");
+    try {
+      const r = await api("/telegram/test", {method:"POST"});
+      msg(r.ok ? "Тестове повідомлення надіслано." : (r.error || "Не вдалося надіслати."));
+    } catch (e) { msg("Помилка: " + e.message); }
+    refreshTgLast();
+  };
+  $("#tgTestOrder").onclick = async () => {
+    msg("Надсилаємо тестове замовлення…");
+    try {
+      const r = await api("/telegram/test-order", {method:"POST"});
+      msg(r.ok ? "Тестове замовлення надіслано — так виглядатиме справжнє." : (r.error || "Не вдалося надіслати."));
+    } catch (e) { msg("Помилка: " + e.message); }
+    refreshTgLast();
+  };
+}
+
+function viewMessengers() {
+  const x = settings.x || {};
+  const sel = (opts, cur) => opts.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + l + '</option>').join("");
+  const origin = location.origin;
+  const igInfo = x.ig_account_name ? "Підключено: " + esc(x.ig_account_name) + (x.ig_token_until ? " · токен діє до " + esc(x.ig_token_until) : "") : (x.ig_token_set ? "Токен збережено — натисніть «Перевірити»." : "Не підключено.");
+  const vbInfo = x.viber_name ? "Підключено: " + esc(x.viber_name) : (x.viber_token_set ? "Токен збережено — натисніть «Перевірити» і «Встановити webhook»." : "Не підключено.");
+  return '<div class="panel" style="margin-bottom:18px"><h2>Месенджери: Instagram і Viber</h2><div class="settings">' +
+    '<div class="setting" style="display:block"><div class="hint">Повідомлення клієнтів зʼявляються у вкладці «Повідомлення», відповідати можна прямо з CRM. ' +
+      'Meta та Viber надсилають події на адреси нижче, тому в <b>Cloudflare Access</b> для шляху <b>/webhook/*</b> потрібне правило <b>Bypass</b> ' +
+      '(справжність запиту перевіряється підписом). Решта CRM лишається закритою.</div></div>' +
+
+    '<div class="setting" style="display:block"><div class="setting-t">Instagram</div>' +
+      '<div class="hint">Потрібен бізнес-акаунт і додаток у Meta for Developers з доступом Instagram Messaging. Відповісти клієнту можна протягом 24 годин після його останнього повідомлення.</div>' +
+      '<div class="field" style="margin-top:10px"><label>Тип токена</label><select id="igApi">' +
+        sel([["instagram","Instagram Login (токен IGAA…)"],["facebook","Facebook Login (токен сторінки)"]], x.ig_api || "instagram") + '</select></div>' +
+      '<div class="field"><label>Токен доступу</label><input type="password" id="igToken" autocomplete="new-password" placeholder="' + (x.ig_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен") + '"></div>' +
+      '<div class="field"><label>App Secret (для перевірки підпису вебхуків)</label><input type="password" id="igSecret" autocomplete="new-password" placeholder="' + (x.ig_app_secret_set ? "Збережено — введіть новий, щоб замінити" : "Вставте App Secret") + '"></div>' +
+      '<div class="row"><div class="field"><label>Callback URL</label><input type="text" readonly class="code-in" value="' + esc(origin + "/webhook/instagram") + '" onfocus="this.select()"></div>' +
+      '<div class="field"><label>Verify token</label><input type="text" readonly class="code-in" id="igVerify" value="…" onfocus="this.select()"></div></div>' +
+      '<div class="token-row"><button class="btn primary" id="igSave">Зберегти</button><button class="btn" id="igCheck">Перевірити</button><button class="btn" id="igRefresh">Продовжити токен</button></div>' +
+      '<div class="np-hint" id="igMsg">' + igInfo + '</div></div>' +
+
+    '<div class="setting" style="display:block"><div class="setting-t">Viber</div>' +
+      '<div class="hint">Створіть бота на partners.viber.com і вставте токен. Писати клієнту можна, коли він сам написав боту або підписався.</div>' +
+      '<div class="field" style="margin-top:10px"><label>Токен бота</label><input type="password" id="vbToken" autocomplete="new-password" placeholder="' + (x.viber_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен") + '"></div>' +
+      '<div class="row"><div class="field"><label>Імʼя відправника (до 28 символів)</label><input type="text" id="vbName" maxlength="28" value="' + esc(x.viber_sender_name || "") + '" placeholder="Магазин"></div>' +
+      '<div class="field"><label>Callback URL</label><input type="text" readonly class="code-in" value="' + esc(origin + "/webhook/viber") + '" onfocus="this.select()"></div></div>' +
+      '<div class="field"><label>Привітання при першому відкритті чату (необовʼязково)</label><textarea id="vbWelcome" rows="2">' + esc(x.viber_welcome || "") + '</textarea></div>' +
+      '<div class="token-row"><button class="btn primary" id="vbSave">Зберегти</button><button class="btn" id="vbCheck">Перевірити</button><button class="btn" id="vbHook">Встановити webhook</button></div>' +
+      '<div class="np-hint" id="vbMsg">' + vbInfo + '</div></div>' +
+  '</div></div>';
+}
+
+function bindMessengers() {
+  if (!$("#igSave")) return;
+  api("/messengers").then(r => { const el = $("#igVerify"); if (el) el.value = r.ig_verify_token || ""; }).catch(() => {});
+  const put = async (obj) => { applySettings(await api("/settings", {method:"PUT", body: JSON.stringify(obj)})); renderNav(); };
+  const run = async (btn, msgEl, fn) => {
+    btn.disabled = true;
+    try { await fn(); } catch (e) { $(msgEl).textContent = "Помилка: " + e.message; }
+    finally { btn.disabled = false; }
+  };
+
+  $("#igSave").onclick = (e) => run(e.target, "#igMsg", async () => {
+    const obj = { ig_api: $("#igApi").value };
+    if ($("#igToken").value.trim()) obj.ig_token = $("#igToken").value.trim();
+    if ($("#igSecret").value.trim()) obj.ig_app_secret = $("#igSecret").value.trim();
+    await put(obj);
+    $("#igToken").value = ""; $("#igSecret").value = "";
+    $("#igMsg").textContent = "Збережено. Натисніть «Перевірити».";
+  });
+  $("#igCheck").onclick = (e) => run(e.target, "#igMsg", async () => {
+    $("#igMsg").textContent = "Перевіряємо…";
+    const r = await api("/messengers/instagram/check", {method:"POST", body: JSON.stringify({})});
+    if (!r.ok) { $("#igMsg").textContent = r.error || "Не вдалося перевірити"; return; }
+    settings.x = await api("/settings"); renderNav();
+    $("#igMsg").textContent = "✅ Підключено: " + r.name + (r.secret ? "" : " · додайте App Secret, інакше вебхуки відхилятимуться");
+  });
+  $("#igRefresh").onclick = (e) => run(e.target, "#igMsg", async () => {
+    const r = await api("/messengers/instagram/refresh", {method:"POST", body: JSON.stringify({})});
+    $("#igMsg").textContent = r.ok ? "✅ Токен продовжено до " + r.until : (r.error || "Не вдалося продовжити");
+  });
+
+  $("#vbSave").onclick = (e) => run(e.target, "#vbMsg", async () => {
+    const obj = { viber_sender_name: $("#vbName").value.trim(), viber_welcome: $("#vbWelcome").value.trim() };
+    if ($("#vbToken").value.trim()) obj.viber_token = $("#vbToken").value.trim();
+    await put(obj);
+    $("#vbToken").value = "";
+    $("#vbMsg").textContent = "Збережено. Натисніть «Перевірити» та «Встановити webhook».";
+  });
+  $("#vbCheck").onclick = (e) => run(e.target, "#vbMsg", async () => {
+    $("#vbMsg").textContent = "Перевіряємо…";
+    const r = await api("/messengers/viber/check", {method:"POST", body: JSON.stringify({})});
+    if (!r.ok) { $("#vbMsg").textContent = r.error || "Не вдалося перевірити"; return; }
+    settings.x = await api("/settings"); renderNav();
+    $("#vbMsg").textContent = "✅ Бот: " + r.name + (r.webhook ? " · webhook: " + r.webhook : " · webhook ще не встановлено");
+  });
+  $("#vbHook").onclick = (e) => run(e.target, "#vbMsg", async () => {
+    const r = await api("/messengers/viber/webhook", {method:"POST", body: JSON.stringify({})});
+    $("#vbMsg").textContent = r.ok ? "✅ Webhook встановлено: " + r.url : (r.error || "Не вдалося встановити webhook");
+  });
+}
+
+/* ====================== Прив'язки подій нових розділів ====================== */
+function bindExtra() {
+  /* Посилки: оновити всі */
+  document.querySelectorAll("[data-np-refresh-all]").forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = "Оновлюємо…";
+    try {
+      const r = await api("/np/refresh", {method:"POST", body: JSON.stringify({})});
+      if (r.error) throw new Error(r.error);
+      await load();
+    } catch (e) { alert(e.message); b.disabled = false; b.textContent = "Оновити всі"; }
+  });
+
+  /* Склад */
+  document.querySelectorAll("[data-prod-field]").forEach(inp => inp.onchange = async () => {
+    const id = Number(inp.dataset.id);
+    const field = inp.dataset.prodField;
+    const val = inp.type === "checkbox" ? (inp.checked ? 1 : 0) : (Math.trunc(Number(inp.value)) || 0);
+    try {
+      const row = await api("/products/" + id, {method:"PUT", body: JSON.stringify({[field]: val})});
+      const i = state.data.products.findIndex(p => p.id === id);
+      if (i >= 0) state.data.products[i] = row;
+      const tr = inp.closest("tr");
+      if (tr) tr.classList.toggle("low", isLow(row));
+      state.stats.low_stock = state.data.products.filter(isLow).length;
+      renderNav();
+    } catch (e) { alert("Не вдалося зберегти: " + e.message); }
+  });
+  document.querySelectorAll("[data-prod-import]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const r = await api("/products/import", {method:"POST", body: JSON.stringify({})});
+      await load();
+      alert(r.added ? "Додано товарів: " + r.added + ". Увімкніть «Облік» і вкажіть залишок там, де потрібно." : "Нових товарів у замовленнях немає.");
+    } catch (e) { alert(e.message); b.disabled = false; }
+  });
+
+  /* Звіти */
+  document.querySelectorAll("[data-rep-preset]").forEach(b => b.onclick = () => { setReportPreset(b.dataset.repPreset); loadReport(); });
+  const repApply = $("#repApply");
+  if (repApply) repApply.onclick = () => {
+    const from = $("#repFrom").value, to = $("#repTo").value;
+    if (!from || !to || from > to) { alert("Вкажіть коректний період"); return; }
+    Object.assign(state.report, { from, to, preset: "custom", data: null, err: "" });
+    loadReport();
+  };
+  if (state.tab === "reports" && !state.loading && !state.report.data && !state.report.busy && !state.report.err) loadReport();
+
+  /* Повідомлення */
+  if (state.tab === "messages" && !state.loading) {
+    paintConvList();
+    paintThread();
+    if (!state.conv.loaded) refreshMessages();
+  }
+
+  /* Налаштування */
+  bindTelegram();
+  bindMessengers();
+}
+
 let editing = { resource:null, id:null };
 let currentDealId = null;
 
@@ -1289,6 +2098,7 @@ function openDealCard(id) {
   if (!deal) return;
   const items = (state.data.deal_items || []).filter(item => item.deal_id === id);
   const contact = state.data.contacts.find(c => c.id === deal.contact_id);
+  const ship0 = (state.data.shipments || []).find(s => s.deal_id === id);
   const totalMinor = items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unit_price_minor) || 0), 0);
   currentDealId = id;
   $("#form").classList.add("detail");
@@ -1309,6 +2119,14 @@ function openDealCard(id) {
       '<div class="field"><label>Сума</label><div>' + num(deal.amount) + '</div></div>' +
       '<div class="field"><label>Створено</label><div>' + esc(fmtDateTime(deal.created_at) || "—") + '</div></div>' +
     '</div>' +
+    '<div class="row">' +
+      '<div class="field"><label>Оплата</label><div>' + esc(deal.payment_method || "—") + '</div></div>' +
+      '<div class="field"><label>ТТН</label><div>' + (ship0
+        ? esc(ship0.number) + (ship0.status ? ' <span class="muted">· ' + esc(ship0.status) + '</span>' : '')
+        : "—") + '</div></div>' +
+    '</div>' +
+    (ship0 ? '<div class="row-actions" style="justify-content:flex-start;margin:4px 0 8px">' + printLinks(ship0.number) + '</div>' : '') +
+    (deal.notes ? '<div class="field"><label>Нотатки</label><div style="white-space:pre-wrap;font-size:14px">' + esc(deal.notes) + '</div></div>' : '') +
     '<div class="deal-card-items">' +
       '<h4>Позиції</h4>' +
       (items.length ? '<div class="table-wrap"><table class="items-table"><thead><tr><th>Товар</th><th>К-ть</th><th>Ціна</th><th>Сума</th></tr></thead><tbody>' +
@@ -1371,12 +2189,14 @@ function openForm(resource, record, defaults) {
     let val;
     if (f.k === "full_name") {
       val = record ? [record.first_name, record.last_name].filter(Boolean).join(" ") : "";
+    } else if (f.k === "price" && resource === "products") {
+      val = record ? (Number(record.price_minor) || 0) / 100 : "";
     } else if (record) {
       val = record[f.k] ?? "";
     } else if (defaults && defaults[f.k] !== undefined) {
       val = defaults[f.k];
     } else {
-      val = f.k === "stage" ? (stages[0] ? stages[0].key : "new") : f.k === "type" ? "task" : f.k === "status" ? "lead" : "";
+      val = f.k === "stage" ? (stages[0] ? stages[0].key : "new") : f.k === "type" ? "task" : f.k === "status" ? "lead" : f.k === "track" ? "1" : "";
     }
     let input;
     if (f.type === "textarea") {
@@ -1386,7 +2206,7 @@ function openForm(resource, record, defaults) {
         '<option value="' + esc(s.key) + '" ' + (s.key===val?"selected":"") + '>' + esc(s.label) + '</option>').join("") + '</select>';
     } else if (f.type === "select" && f.opts) {
       const labels = f.labels || {};
-      input = '<select name="' + f.k + '">' + f.opts.map(o => '<option value="' + o + '" ' + (o===val?"selected":"") + '>' + esc(labels[o] || o) + '</option>').join("") + '</select>';
+      input = '<select name="' + f.k + '">' + f.opts.map(o => '<option value="' + o + '" ' + (o===String(val)?"selected":"") + '>' + esc(labels[o] || o) + '</option>').join("") + '</select>';
     } else if (f.type === "select" && f.src) {
       const opts = state.data[f.src].map(o => {
         const label = f.src === "contacts" ? [o.first_name, o.last_name].filter(Boolean).join(" ") : o[f.labelKey];
@@ -1394,7 +2214,8 @@ function openForm(resource, record, defaults) {
       }).join("");
       input = '<select name="' + f.k + '"><option value="">—</option>' + opts + '</select>';
     } else {
-      input = '<input name="' + f.k + '" type="' + (f.type||"text") + '" value="' + esc(val) + '" ' + (f.req?"required":"") + '>';
+      input = '<input name="' + f.k + '" type="' + (f.type||"text") + '" value="' + esc(val) + '" ' + (f.req?"required":"") +
+        (f.type === "number" ? ' step="any"' : '') + (f.list ? ' list="' + f.list + '" autocomplete="off"' : '') + '>';
     }
     return '<div class="field"><label>' + f.l + '</label>' + input + '</div>';
   }).join("");
@@ -1415,6 +2236,10 @@ $("#form").onsubmit = async (e) => {
     body.first_name = parts.shift() || "";
     body.last_name = parts.join(" ");
     delete body.full_name;
+  }
+  if (editing.resource === "products") {
+    body.price_minor = Math.round((Number(String(body.price || "0").replace(",", ".")) || 0) * 100);
+    delete body.price;
   }
   try {
     if (editing.id) await api("/" + editing.resource + "/" + editing.id, {method:"PUT", body: JSON.stringify(body)});
@@ -1439,12 +2264,13 @@ $("#nextStageBtn").onclick = async () => {
 $("#cancelBtn").onclick = closeForm;
 $("#closeX").onclick = closeForm;
 $("#modal").onclick = (e) => { if (e.target.id === "modal") closeForm(); };
-$("#q").oninput = (e) => { state.q = e.target.value; if (state.tab !== "dashboard" && state.tab !== "settings") render(); };
+$("#q").oninput = (e) => { state.q = e.target.value; if (!["dashboard","settings","reports","messages"].includes(state.tab)) render(); };
 $("#newBtn").onclick = () => {
   if (state.tab === "settings") return;
   if (state.tab === "deals") return openForm("deals", null);
   if (state.tab.indexOf("stage:") === 0) return openForm("deals", null, {stage: state.tab.slice(6)});
   if (state.tab === "dashboard") return openForm("contacts", null);
+  if (!SCHEMA[state.tab]) return;
   openForm(state.tab, null);
 };
 

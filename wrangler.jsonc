@@ -5,8 +5,8 @@
   "workers_dev": true,
   "preview_urls": true,
 
-  // index.html імпортується у worker.js як текстовий модуль
-  "rules": [{ "type": "Text", "globs": ["**/*.html"] }],
+  // index.html і schema.sql імпортуються у worker.js як текстові модулі
+  "rules": [{ "type": "Text", "globs": ["**/*.html", "**/*.sql"] }],
 
   "d1_databases": [
     {
@@ -15,6 +15,9 @@
       "database_id": "f02c1666-e031-4c03-9601-939560f3cc84"
     }
   ],
+
+  // Cron: автооновлення статусів посилок Нової Пошти кожні 30 хв (Free: до 5 cron-тригерів на акаунт)
+  "triggers": { "crons": ["*/30 * * * *"] },
 
   "observability": { "enabled": true }
 }

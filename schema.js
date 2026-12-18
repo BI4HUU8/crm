@@ -1,0 +1,102 @@
+/* Автоматична міграція бази.
+   Джерело правди — schema.sql (його текст передає worker.js). Один раз на ізолят читається
+   settings.schema_version; якщо версія актуальна — більше нічого не виконується (1 рядок читання). */
+
+/* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
+export const SCHEMA_VERSION = 4;
+
+/* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
+const ADDED_COLUMNS = {
+  contacts: [
+    ["delivery_city", "TEXT"], ["delivery_warehouse", "TEXT"],
+    ["delivery_recipient", "TEXT"], ["delivery_phone", "TEXT"],
+    ["phone_key", "TEXT"],
+  ],
+  deals: [
+    ["payment_method", "TEXT"],
+    ["stock_applied", "INTEGER NOT NULL DEFAULT 0"],
+    ["order_id", "TEXT"],
+  ],
+  shipments: [
+    ["service_type", "TEXT"],
+    ["cod_amount", "REAL"],
+  ],
+};
+
+/* Розбір schema.sql на окремі інструкції. Тригери містять «;» всередині BEGIN … END. */
+export function splitSql(sql) {
+  const out = [];
+  let cur = "";
+  for (const line of String(sql).split("\n")) {
+    if (/^\s*--/.test(line)) continue;
+    cur += line + "\n";
+    const t = cur.trim();
+    if (/;\s*$/.test(t) && (!/\bBEGIN\b/i.test(t) || /\bEND\s*;\s*$/i.test(t))) {
+      out.push(t.replace(/;\s*$/, ""));
+      cur = "";
+    }
+  }
+  return out;
+}
+
+const digits = (col) =>
+  "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(" + col +
+  ",''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),'')";
+
+const BACKFILL_PHONE_KEY =
+  "UPDATE contacts SET phone_key = substr(" + digits("phone") + ", -9) " +
+  "WHERE phone_key IS NULL AND length(" + digits("phone") + ") >= 9";
+
+let ready = null;
+let lastError = "";
+let failedAt = 0;
+
+export const schemaError = () => lastError;
+
+export function ensureSchema(env, sql) {
+  // Після невдалої міграції не блокуємо весь API: пробуємо знову не частіше ніж раз на хвилину
+  if (lastError && Date.now() - failedAt < 60000) return Promise.resolve();
+  if (!ready) {
+    ready = run(env, sql).then(
+      () => { lastError = ""; },
+      (e) => { lastError = String((e && e.message) || e); failedAt = Date.now(); ready = null; console.error("schema:", lastError); }
+    );
+  }
+  return ready;
+}
+
+async function run(env, sql) {
+  const [, ver] = await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)"),
+    env.DB.prepare("SELECT value FROM settings WHERE key = 'schema_version'"),
+  ]);
+  const current = Number(ver.results && ver.results[0] && ver.results[0].value) || 0;
+  if (current >= SCHEMA_VERSION) return;
+
+  const stmts = splitSql(sql).filter((s) => !/^PRAGMA/i.test(s));
+  const tables = stmts.filter((s) => /^CREATE TABLE/i.test(s));
+  const rest = stmts.filter((s) => !/^CREATE TABLE/i.test(s));
+
+  await env.DB.batch(tables.map((s) => env.DB.prepare(s)));
+
+  for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
+    const info = await env.DB.prepare("PRAGMA table_info(" + table + ")").all();
+    const have = new Set((info.results || []).map((r) => r.name));
+    for (const [name, type] of cols) {
+      if (have.has(name)) continue;
+      try {
+        await env.DB.prepare("ALTER TABLE " + table + " ADD COLUMN " + name + " " + type).run();
+      } catch (e) {
+        if (!/duplicate column/i.test(String(e.message || e))) throw e;
+      }
+    }
+  }
+
+  // Індекси й тригери — після колонок, на які вони посилаються
+  await env.DB.batch(rest.map((s) => env.DB.prepare(s)));
+  await env.DB.prepare(BACKFILL_PHONE_KEY).run();
+
+  await env.DB.prepare(
+    "INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+  ).bind(String(SCHEMA_VERSION)).run();
+}
