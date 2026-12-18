@@ -453,7 +453,7 @@ async function sendTelegram(env, text) {
   }
 }
 
-function orderMessage({ contact, deal, items }) {
+function orderMessage({ contact, deal, items, details }) {
   const name = [contact && contact.first_name, contact && contact.last_name].filter(Boolean).join(" ") || "—";
   const lines = (items || []).map((i) =>
     "• " + tgEsc(i.name || i.slug || "—") + " × " + (Number(i.quantity) || 0) +
@@ -465,6 +465,7 @@ function orderMessage({ contact, deal, items }) {
     (contact && contact.phone ? "📞 " + tgEsc(contact.phone) + "\n" : "") +
     (contact && contact.email ? "✉️ " + tgEsc(contact.email) + "\n" : "") +
     (lines.length ? "\n" + lines.join("\n") + "\n" : "") +
+    (details ? "\n" + tgEsc(details.replace(/^orderId: .*\n?/m, "")) + "\n" : "") +
     "\n💰 <b>" + money(deal.amount) + " ₴</b>";
 }
 
@@ -503,29 +504,81 @@ async function tgChats(env) {
 async function createOrder(request, env, ctx) {
   const body = await request.json().catch(() => null);
   if (!body || body.website) return bad("Invalid request");
-  if (!body.name || !body.email) return bad("name and email are required");
+  const str = (v) => (v == null ? "" : String(v).trim());
+  const name = str(body.name);
+  const phone = str(body.phone);
+  const email = str(body.email) || null;
+  if (!name) return bad("name is required");
+  if (phone.replace(/\D/g, "").length < 10) return bad("phone must contain at least 10 digits");
   if (!Array.isArray(body.items) || !body.items.length) return bad("items are required");
 
-  const parts = String(body.name).trim().split(/\s+/);
+  // Ідемпотентність: повторна відправка того самого orderId не створює дубль.
+  const orderId = str(body.orderId).slice(0, 64);
+  if (orderId) {
+    const dup = await env.DB.prepare("SELECT id FROM deals WHERE notes LIKE ? LIMIT 1")
+      .bind("%orderId: " + orderId + "%").first();
+    if (dup) return json({ reference: String(dup.id), id: dup.id, duplicate: true }, 200);
+  }
+
+  const parts = name.split(/\s+/);
   const firstName = parts.shift() || "Customer";
   const lastName = parts.join(" ") || null;
 
+  // Ціни приходять із браузера. Каталогу на сервері немає, тому лише санітизуємо;
+  // для перерахунку за каталогом (і 409 «ціна змінилася») потрібне джерело цін.
   const items = body.items.map((item) => ({
-    slug: String(item.slug || "").trim() || null,
-    name: String(item.name || item.slug || "").trim() || null,
-    quantity: Math.max(1, Number(item.quantity) || 1),
-    unitPriceMinor: Math.max(0, Number(item.unitPriceMinor) || 0),
+    slug: str(item.slug) || null,
+    name: str(item.title || item.name || item.slug) || null,
+    quantity: Math.max(1, Math.floor(Number(item.quantity)) || 1),
+    unitPriceMinor: Math.max(0, Math.round(Number(item.unitPriceMinor)) || 0),
+    currency: str(item.currency),
   }));
   const amountMinor = items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0);
+  const currency = items.find((i) => i.currency)?.currency
+    || str(body.totals && body.totals[0] && body.totals[0].currency) || "UAH";
 
-  const contact = await env.DB.prepare(
-    "INSERT INTO contacts (first_name,last_name,email,phone,status,notes) VALUES (?,?,?,?,?,?) RETURNING *"
-  ).bind(firstName, lastName, body.email || null, body.phone || null, "lead", "Created from web order").first();
+  const d = body.delivery && typeof body.delivery === "object" ? body.delivery : {};
+  const pay = body.payment && typeof body.payment === "object" ? body.payment : {};
+  const dCity = str(d.city);
+  const dBranch = str(d.branch);
+  const dAddress = str(d.address);
+  const messenger = str(body.messenger);
+  const messengerContact = str(body.messengerContact);
+
+  const details = [
+    orderId && "orderId: " + orderId,
+    messenger && "Месенджер: " + messenger + (messengerContact ? " (" + messengerContact + ")" : ""),
+    (str(d.method) || dCity || dBranch || dAddress) &&
+      "Доставка: " + [str(d.method), dCity, dBranch, dAddress].filter(Boolean).join(", "),
+    str(pay.method) && "Оплата: " + str(pay.method),
+    // Якщо окремих полів немає, уся інформація лежить у текстовому notes
+    !body.delivery && !body.payment && str(body.notes) && str(body.notes),
+    str(body.source) && "Джерело: " + str(body.source),
+  ].filter(Boolean).join("\n");
+
+  // Контакт з тим самим телефоном використовуємо повторно (друга покупка)
+  let contact = await env.DB.prepare("SELECT * FROM contacts WHERE phone = ? ORDER BY id DESC LIMIT 1")
+    .bind(phone).first();
+  if (contact) {
+    contact = await env.DB.prepare(
+      "UPDATE contacts SET email=COALESCE(?,email), " +
+      "delivery_city=COALESCE(NULLIF(?,''),delivery_city), " +
+      "delivery_warehouse=COALESCE(NULLIF(?,''),delivery_warehouse), " +
+      "delivery_recipient=COALESCE(delivery_recipient,?), " +
+      "delivery_phone=COALESCE(delivery_phone,?) WHERE id=? RETURNING *"
+    ).bind(email, dCity, dBranch, name, phone, contact.id).first();
+  } else {
+    contact = await env.DB.prepare(
+      "INSERT INTO contacts (first_name,last_name,email,phone,status,notes,delivery_city,delivery_warehouse,delivery_recipient,delivery_phone) " +
+      "VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING *"
+    ).bind(firstName, lastName, email, phone, "lead", "Created from web order",
+      dCity || null, dBranch || null, name, phone).first();
+  }
 
   const title = items.length === 1 ? items[0].name || items[0].slug : "Web order (" + items.length + " items)";
   const deal = await env.DB.prepare(
     "INSERT INTO deals (title,contact_id,amount,currency,stage,notes) VALUES (?,?,?,?,?,?) RETURNING *"
-  ).bind(title, contact.id, amountMinor / 100, "UAH", "new", "Website order\n" + (body.website || "")).first();
+  ).bind(title, contact.id, amountMinor / 100, currency, "new", "Website order\n" + details).first();
 
   for (const item of items) {
     await env.DB.prepare(
@@ -534,14 +587,15 @@ async function createOrder(request, env, ctx) {
   }
 
   // Завдання при створенні замовлення НЕ створюється — додається вручну кнопкою «+ Створити завдання»
-  const payload = { contact, deal, items };
+  const payload = { contact, deal, items: items.map((i) => ({ ...i, unit_price_minor: i.unitPriceMinor })), details };
 
   // Сповіщення — поза критичним шляхом відповіді: замовлення повертається одразу,
   // а помилка Telegram ніколи не ламає створення замовлення.
   if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(notifyTelegram(env, payload));
   else notifyTelegram(env, payload).catch(() => {});
 
-  return json(payload, 201);
+  // Фронтенд бере номер з reference / orderNumber / number / id
+  return json({ reference: String(deal.id), id: deal.id, contact, deal, items }, 201);
 }
 
 async function handleApi(request, env, url, ctx) {
