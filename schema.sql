@@ -81,6 +81,8 @@ CREATE TABLE IF NOT EXISTS deal_items (
   name              TEXT,
   quantity          INTEGER NOT NULL DEFAULT 1,
   unit_price_minor  INTEGER NOT NULL DEFAULT 0,
+  crm_id            TEXT,                        -- crm-public: ідентифікатор товару із сайту (= slug)
+  full_slug         TEXT,                        -- crm-public: посилання на товар
   created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -188,4 +190,12 @@ BEGIN
     THEN substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NEW.phone,''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),''), -9)
     ELSE NULL END
   WHERE id = NEW.id;
+END;
+
+-- Склад: залишок товару з обліком не може піти в мінус. Блокується лише зменшення нижче нуля,
+-- тож повернення на товар, який уже був у мінусі (старі дані), проходить.
+CREATE TRIGGER IF NOT EXISTS trg_products_no_negative BEFORE UPDATE OF stock ON products
+WHEN NEW.track = 1 AND NEW.stock < 0 AND NEW.stock < OLD.stock
+BEGIN
+  SELECT RAISE(ABORT, 'Недостатньо товару на складі');
 END;

@@ -32,7 +32,7 @@ function pick(resource, body) {
     if (f === "amount") v = Number(v) || 0;
     if (f === "quantity") v = Math.max(1, Number(v) || 1);
     if (f === "unit_price_minor" || (f === "price_minor" && resource === "products")) v = Math.max(0, Math.round(Number(v)) || 0);
-    if (f === "stock") v = Math.trunc(Number(v)) || 0;
+    if (f === "stock") v = Math.max(0, Math.trunc(Number(v)) || 0);
     if (f === "min_stock") v = Math.max(0, Math.trunc(Number(v)) || 0);
     if (f === "track") v = v === "0" || v === 0 || v === false || v === "false" ? 0 : 1;
     if (f === "done") v = v ? 1 : 0;
@@ -161,6 +161,12 @@ async function createOrder(request, env, ctx) {
     }
   }
 
+  // Склад: не приймаємо замовлення, якщо товару з обліком не вистачає
+  const short = await stock.shortages(env, stock.needFromItems(items));
+  if (short.length) {
+    return json({ error: stock.shortageText(short), out_of_stock: short.map((p) => ({ slug: p.slug, available: Math.max(0, p.stock) })) }, 409);
+  }
+
   const amountMinor = items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0);
   const currency = items.find((i) => i.currency)?.currency
     || str(body.totals && body.totals[0] && body.totals[0].currency) || "UAH";
@@ -229,11 +235,16 @@ async function createOrder(request, env, ctx) {
     throw e;
   }
 
-  // Склад: списуємо залишки; помилка тут не повинна ламати вже збережене замовлення
+  // Склад: списуємо залишки. Якщо одночасне замовлення встигло забрати товар, тригер у базі
+  // відхилить списання — тоді замовлення прибираємо і відповідаємо 409.
   try {
     await stock.applyDealStock(env, deal.id);
     ctx && ctx.waitUntil && ctx.waitUntil(stock.notifyLowStock(env, ctx, items.map((i) => i.slug)).catch(() => {}));
   } catch (e) {
+    if (stock.isStockError(e)) {
+      await env.DB.prepare("DELETE FROM deals WHERE id = ?").bind(deal.id).run().catch(() => {});
+      return bad(stock.STOCK_ERROR, 409);
+    }
     console.error("stock:", e && e.message);
   }
 
@@ -319,6 +330,10 @@ async function handleApi(request, env, url, ctx) {
     const keys = Object.keys(data);
     if (!keys.length) return bad("No fields provided");
     if (resource === "products" && !data.slug) return bad("Вкажіть SKU / slug товару");
+    if (resource === "deal_items") {
+      const err = await stock.checkItemCreate(env, data);
+      if (err) return bad(err, 409);
+    }
     const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
     const row = await env.DB.prepare(sql).bind(...keys.map((k) => data[k])).first();
 
@@ -346,6 +361,12 @@ async function handleApi(request, env, url, ctx) {
     const pre = resource === "deal_items" || resource === "deals"
       ? await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first()
       : null;
+    if (pre) {
+      const err = resource === "deal_items"
+        ? await stock.checkItemUpdate(env, pre, data)
+        : await stock.checkDealUpdate(env, pre, data);
+      if (err) return bad(err, 409);
+    }
     const sql = "UPDATE " + resource + " SET " + keys.map((k) => k + " = ?").join(", ") + " WHERE id = ? RETURNING *";
     const row = await env.DB.prepare(sql).bind(...keys.map((k) => data[k]), id).first();
     if (!row) return bad("Not found", 404);

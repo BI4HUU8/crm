@@ -2,7 +2,9 @@
    products.slug ↔ deal_items.slug. Залишки списуються при створенні веб-замовлення
    (deals.stock_applied = 1), повертаються при статусі «lost» / видаленні замовлення /
    зменшенні кількості, і списуються знову, якщо замовлення виводять зі статусу «lost».
-   Товари з track = 0 не обліковуються. Залишок може піти в мінус — це видно в інтерфейсі. */
+   Товари з track = 0 не обліковуються. Залишок не може піти в мінус: перед кожним списанням
+   check*() перевіряють наявність (відповідь 409 з переліком), а тригер trg_products_no_negative
+   у базі відхиляє будь-яке списання нижче нуля (страховка від одночасних замовлень). */
 import { tgNotify, tgEsc } from "./telegram.js";
 
 /* Списати залишки за всіма позиціями замовлення і позначити замовлення як «списано» */
@@ -25,6 +27,78 @@ export async function restoreDealStock(env, dealId) {
     ).bind(dealId),
     env.DB.prepare("UPDATE deals SET stock_applied = 0 WHERE id = ?").bind(dealId),
   ]);
+}
+
+/* ---------- Заборона мінусових залишків ---------- */
+
+export const STOCK_ERROR = "Недостатньо товару на складі";
+export const isStockError = (e) => String((e && e.message) || e).includes(STOCK_ERROR);
+
+/* need: Map slug → кількість, яку треба списати. Повертає товари, яких не вистачає. */
+export async function shortages(env, need) {
+  const slugs = [...need.keys()].filter((k) => k && need.get(k) > 0);
+  if (!slugs.length) return [];
+  const { results } = await env.DB.prepare(
+    "SELECT slug, name, stock FROM products WHERE track = 1 AND slug IN (" + slugs.map(() => "?").join(",") + ")"
+  ).bind(...slugs).all();
+  return results
+    .filter((p) => p.stock < need.get(p.slug))
+    .map((p) => ({ slug: p.slug, name: p.name, stock: p.stock, need: need.get(p.slug) }));
+}
+
+export function shortageText(list) {
+  return STOCK_ERROR + ": " +
+    list.map((p) => (p.name || p.slug) + " — є " + Math.max(0, p.stock) + ", потрібно " + p.need).join("; ");
+}
+
+const addNeed = (need, slug, qty) => {
+  if (slug && qty > 0) need.set(slug, (need.get(slug) || 0) + qty);
+  return need;
+};
+
+export function needFromItems(items) {
+  const need = new Map();
+  for (const i of items || []) addNeed(need, i.slug, Number(i.quantity) || 0);
+  return need;
+}
+
+async function dealNeed(env, dealId) {
+  const { results } = await env.DB.prepare("SELECT slug, quantity FROM deal_items WHERE deal_id = ?").bind(dealId).all();
+  return needFromItems(results);
+}
+
+const verdict = async (env, need) => {
+  const list = await shortages(env, need);
+  return list.length ? shortageText(list) : null;
+};
+
+/* Перед POST /api/deal_items. Повертає текст помилки або null. */
+export async function checkItemCreate(env, data) {
+  if (!data.deal_id || !data.slug) return null;
+  const deal = await env.DB.prepare("SELECT id, stage, stock_applied FROM deals WHERE id = ?").bind(data.deal_id).first();
+  if (!deal) return null;
+  const qty = Number(data.quantity) || 1;
+  if (deal.stock_applied) return verdict(env, addNeed(new Map(), data.slug, qty));
+  if (deal.stage !== "lost") return verdict(env, addNeed(await dealNeed(env, deal.id), data.slug, qty));
+  return null;
+}
+
+/* Перед PUT /api/deal_items/:id (pre — рядок до зміни, data — нові поля) */
+export async function checkItemUpdate(env, pre, data) {
+  const deal = await env.DB.prepare("SELECT stock_applied FROM deals WHERE id = ?").bind(pre.deal_id).first();
+  if (!deal || !deal.stock_applied) return null;
+  const row = { ...pre, ...data };
+  const qty = Number(row.quantity) || 0;
+  const need = (row.slug || null) === (pre.slug || null)
+    ? addNeed(new Map(), row.slug, qty - (Number(pre.quantity) || 0))
+    : addNeed(new Map(), row.slug, qty);
+  return verdict(env, need);
+}
+
+/* Перед PUT /api/deals/:id: вихід зі «Відмовлено» списує все замовлення знову */
+export async function checkDealUpdate(env, pre, data) {
+  if (!data.stage || pre.stage !== "lost" || data.stage === "lost" || pre.stock_applied) return null;
+  return verdict(env, await dealNeed(env, pre.id));
 }
 
 const adjust = (env, slug, delta) =>
