@@ -13,6 +13,8 @@
 | `schema.js` | Автоміграція: застосовує `schema.sql` до будь-якої бази (нової чи старої) |
 | `novaposhta.js` | Нова Пошта: ТТН (відділення / кур'єр / накладений платіж), друк, статуси |
 | `stock.js` | Склад: списання, повернення залишків, перехід статусів |
+| `catalog.js` | `GET`/`POST /api/catalog`: склад для адмінки сайту (`/admin/`) — назва, ціна, залишок (compare-and-set) |
+| `admin/` | Адмінка сайту-магазину, віддається на `/admin/` (Workers assets, `.assetsignore`) |
 | `reports.js` | Звіти та експорт у CSV |
 | `telegram.js` | Сповіщення в Telegram + журнал спроб |
 | `messengers.js` | Instagram і Viber: вебхуки, відповіді з CRM |

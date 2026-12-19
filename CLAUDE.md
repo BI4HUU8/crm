@@ -13,6 +13,13 @@
   на будь-яку хвилину за останні 7 днів (Free) / 30 днів (Paid):
   `npx wrangler d1 time-travel restore crm-db --timestamp=<час>`.
   Не пропонуйте окремий бекап через cron.
+- **Валюти: товари в UAH або USD, CRM — лише гривні.** Адмінка (`admin/`, «Налаштування → CRM і замовлення») має
+  «Курс USD, грн за $1» (`site.usdRate`). За ним ціна USD-товару йде в «Склад» CRM і в замовлення з кошика
+  (`unitPriceMinor` у копійках, `currency: "UAH"`). Без курсу USD-товари в CRM не надсилаються. Ціні з браузера
+  не в гривнях не довіряють ні crm-public, ні `POST /api/orders` (ціна береться зі «Складу»). Угоди в CRM — завжди UAH.
+- **Склад для адмінки — `GET`/`POST /api/catalog` у цій CRM** (`catalog.js`), не в crm-public. Адмінка живе тут же
+  (`admin/` → `/admin/`, Workers assets), запити йдуть з cookie Cloudflare Access — токена немає.
+  crm-public — лише замовлення й зворотний зв'язок.
 - **Мінусові залишки заборонені** (`stock.js`: `check*()` → 409; тригер `trg_products_no_negative`).
 
 ## Завдання (по черзі)

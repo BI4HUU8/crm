@@ -1681,48 +1681,54 @@ const crmUrl = () => {
 };
 const crmHref = () => crmUrl() || "#/settings/crm";
 
-/* ---------- Склад CRM: каталог crm-public (/api/public/catalog) ----------
- * Назва й ціна (лише UAH) ідуть з адмінки в CRM; залишок, мінімум і облік живуть у CRM.
- * Токен синхронізації — лише в localStorage цього браузера (як токен GitHub): не в base.json, ревізіях чи експорті.
+/* ---------- Склад CRM: каталог самої CRM (/api/catalog) ----------
+ * Назва й ціна (у гривнях) ідуть з адмінки в CRM; залишок, мінімум і облік живуть у CRM.
+ * Адмінка відкривається в CRM (<crmUrl>/admin/) за Cloudflare Access: запити йдуть на той самий домен
+ * з cookie входу, тож окремого токена немає. Відкрита деінде (localhost, інший домен) — склад недоступний.
  * У товарі: crmId — постійний ключ (= products.slug у CRM); crmPending = { stock, minStock, track } — ще не надіслано
  * (піде першою синхронізацією); crmLinked — товар уже є в CRM, тож crmId заблоковано.
  * crmPending і crmLinked не потрапляють в експорт сайту й ревізії. */
-const CRM_TOKEN = "admin:crm:sync-token";
-const CRM_MAX = 200; // товарів за один запит (ліміт crm-public)
-const CRM_CUR_ERR = "CRM рахує в гривнях: змініть валюту на UAH";
+const CRM_MAX = 200; // товарів за один запит (ліміт /api/catalog)
+const CRM_CUR_ERR = "CRM рахує в гривнях: змініть валюту на UAH або задайте курс USD (Налаштування → CRM і замовлення)";
+/** Курс USD → грн із налаштувань (D.site.usdRate); 0 — не задано. Ним рахується ціна USD-товару в CRM і в кошику. */
+const usdRate = () => { const r = Number(String(D.site.usdRate ?? "").replace(",", ".")); return Number.isFinite(r) && r > 0 ? r : 0; };
+/** Множник валюти товару до гривні; 0 — перевести не можна (не UAH і курсу немає). */
+const uahFactor = (p) => { const c = p.currency || "UAH"; return c === "UAH" ? 1 : c === "USD" ? usdRate() : 0; };
 const CRM_LOCK_MSG = "Зміна розірве зв'язок із замовленнями і складом CRM";
 const CRM = {
-	get token() { return localStorage.getItem(CRM_TOKEN) || ""; },
-	set token(v) { v = String(v || "").trim(); v ? localStorage.setItem(CRM_TOKEN, v) : localStorage.removeItem(CRM_TOKEN); },
 	cache: new Map(), // slug → рядок products із CRM (пам'ять сесії)
 	sending: new Set(), // id товарів, які саме надсилаються
 	all: false, // у кеші весь каталог
 	tried: false, // список товарів уже пробував завантажити каталог
 	error: "",
 	reset() { this.cache = new Map(); this.all = this.tried = false; this.error = ""; },
-	url() { try { return new URL(D.site.orderApiUrl).origin + "/api/public/catalog"; } catch { return ""; } },
-	ready() { return !!(this.token && this.url()); },
+	/** Адреса адмінки всередині CRM — там склад доступний. */
+	home() { const c = crmUrl(); return c ? c.replace(/\/+$/, "") + "/admin/" : ""; },
+	/** /api/catalog — лише коли адмінку відкрито на домені CRM (той самий вхід Cloudflare Access). */
+	url() { try { return crmUrl() && new URL(crmUrl()).origin === location.origin ? location.origin + "/api/catalog" : ""; } catch { return ""; } },
+	ready() { return !!this.url(); },
+	notHere() { return this.home() ? `Склад CRM доступний, коли адмінку відкрито в CRM: ${this.home()}` : "Вкажіть «Адресу CRM» (Налаштування → CRM і замовлення)"; },
 	async req(method, { slugs, body } = {}) {
 		const base = this.url();
-		if (!base) throw new Error("Не задано «Адресу API замовлень» (Налаштування → CRM і замовлення)");
-		if (!this.token) throw new Error("Не задано токен синхронізації (Налаштування → CRM і замовлення)");
+		if (!base) throw new Error(this.notHere());
 		let r;
 		try {
 			r = await fetch(base + (slugs ? "?slugs=" + encodeURIComponent(slugs.join(",")) : ""), {
-				method, cache: "no-store",
-				headers: { Authorization: "Bearer " + this.token, ...(body ? { "Content-Type": "application/json" } : {}) },
+				method, cache: "no-store", credentials: "same-origin", redirect: "manual",
+				headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
 				body: body ? JSON.stringify(body) : undefined,
 			});
 		} catch {
-			throw new Error("Немає зв'язку з CRM: перевірте інтернет і «Адресу API замовлень». Якщо вони в порядку — crm-public ще без каталогу (не задеплоєно) або браузер заблокував запит (CORS).");
+			throw new Error("Немає зв'язку з CRM: перевірте інтернет і спробуйте ще раз.");
 		}
-		const j = await r.json().catch(() => ({}));
-		if (r.ok) return j;
-		throw new Error({
-			401: "CRM не прийняла токен синхронізації (401): перевірте його в Налаштування → CRM і замовлення",
-			404: "Каталог CRM не знайдено (404): у crm-public не задано SYNC_TOKEN або задеплоєно стару версію",
-			429: "Забагато запитів до CRM (429): зачекайте хвилину й спробуйте ще раз",
-		}[r.status] || `CRM відповіла помилкою ${r.status}${j.error ? ": " + j.error : ""}`);
+		// Cloudflare Access відправляє на сторінку входу, коли сесія закінчилась
+		if (r.type === "opaqueredirect" || (r.status >= 300 && r.status < 400) || r.status === 0) {
+			throw new Error("Сесія входу в CRM закінчилась: перезавантажте сторінку й увійдіть знову.");
+		}
+		const j = await r.json().catch(() => null);
+		if (r.ok && j) return j;
+		if (!j) throw new Error(`CRM відповіла не JSON (${r.status}): перезавантажте сторінку — можливо, треба увійти знову.`);
+		throw new Error(r.status === 404 ? "Каталог CRM не знайдено (404): задеплойте свіжу версію воркера crm" : `CRM відповіла помилкою ${r.status}${j.error ? ": " + j.error : ""}`);
 	},
 	remember(rows) { for (const r of rows || []) this.cache.set(r.slug, r); },
 	async fetchAll() {
@@ -1768,7 +1774,7 @@ function crmAutoId(item) {
 	if (el) el.value = item.crmId;
 }
 const crmLocked = (p) => !p.isNew && (!!p.crmLinked || (!!crmIdOf(p) && CRM.cache.has(crmIdOf(p))));
-const crmPriceMinor = (p) => Math.max(0, Math.round((Number(p.price) || 0) * 100));
+const crmPriceMinor = (p) => Math.max(0, Math.round((Number(p.price) || 0) * uahFactor(p) * 100)); // копійки, у гривнях
 const crmBase = (p) => ({ slug: crmIdOf(p), name: String(p.title || "").trim().slice(0, 200), price_minor: crmPriceMinor(p) });
 /** Поля CRM із crmPending; row — наявний рядок у CRM (тоді залишок іде через compare-and-set). */
 function crmPendingFields(pd, row) {
@@ -1929,8 +1935,8 @@ function validateSite() {
 	}
 	// Кошик шле unitPriceMinor у валюті товару, а CRM рахує лише гривні: долари запишуться як гривні
 	if (String(D.site.orderApiUrl || "").trim()) for (const p of live(D.products)) {
-		if (p.status !== "published" || !crmIdOf(p) || (p.currency || "UAH") === "UAH") continue;
-		out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» у ${p.currency} має ID у CRM: замовлення з кошика піде в CRM з неправильною сумою (центи запишуться як копійки). ${CRM_CUR_ERR}`, href: `#/content/products/${p.id}` });
+		if (p.status !== "published" || !crmIdOf(p) || !crmCurBad(p)) continue;
+		out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» у ${p.currency} має ID у CRM, але його ціну не можна перевести в гривні: замовлення з кошика піде в CRM без ціни з сайту (лише ціна з «Складу» CRM, якщо вона там є). ${CRM_CUR_ERR}`, href: `#/content/products/${p.id}` });
 	}
 	const an = D.site.analytics || {};
 	if (has(an.ga4) && !/^G-[A-Z0-9]+$/i.test(an.ga4.trim())) out.push({ level: "warn", msg: "Google Analytics 4: ID має вигляд G-XXXXXXXXXX", href: "#/settings/analytics" });
@@ -2370,7 +2376,8 @@ function renderField(slug, item, f) {
 			return `<div class="field"><div class="check-row">${sw(v !== false, bind(item, key))} ${esc(f.label)}</div></div>`;
 		case "select": {
 			const options = f.validation?.options || [];
-			return `<div class="field">${label}<select class="select" id="${id}" style="max-width:220px" ${bind(item, key)}>${options.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+			// валюта товару впливає на панель «Склад (CRM)» (ціна в гривнях за курсом) — перемальовуємо
+			return `<div class="field">${label}<select class="select" id="${id}" style="max-width:220px" ${bind(item, key, key === "currency" && slug === "products" ? { after: () => rerender() } : undefined)}>${options.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
 		}
 		case "reference": {
 			const isProd = slug === "products";
@@ -2657,7 +2664,7 @@ function viewEditor(slug, id) {
 
 /* ================= Склад CRM: панель у редакторі товару, синхронізація ================= */
 const crmInt = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Math.max(0, Math.floor(Number(v))));
-const crmCurBad = (p) => (p.currency || "UAH") !== "UAH";
+const crmCurBad = (p) => !uahFactor(p);
 /** Новий товар: типова кількість 1, мінімум 0, облік увімкнено; crmId за правилом. */
 function crmInitNew(item) {
 	if (!item.crmPending) item.crmPending = { stock: 1, minStock: 0, track: true };
@@ -2717,8 +2724,9 @@ function crmPanel(item) {
 		<div class="field" style="margin:0 0 9px"><div class="check-row">${sw(o.track !== false, bind(o, "track", { store, after: () => store !== false && rerender() }))} Вести облік залишку</div></div></div>
 		<div class="hint">Залишок нижче мінімуму — сповіщення в Telegram з CRM. Без обліку товар продається без перевірки залишку.</div>`;
 	let body = "";
-	if (cur) body += `<div class="notice" style="margin-bottom:12px"><div><b>${esc(CRM_CUR_ERR)}</b>Поки валюта не UAH, товар не надсилається в CRM${pd ? ", а кількість чекає" : ""}.</div></div>`;
-	else if (!ready) body += `<div class="notice info" style="margin-bottom:12px"><div><b>Токен синхронізації не задано</b>${isNew || pd ? "Товар створиться, а кількість піде в CRM при наступній синхронізації." : "Без нього залишок із CRM не видно."}</div><a class="btn btn-sm" href="#/settings/crm">Налаштувати</a></div>`;
+	if (cur) body += `<div class="notice" style="margin-bottom:12px"><div><b>${esc(CRM_CUR_ERR)}</b>Поки валюту не можна перевести в гривні, товар не надсилається в CRM${pd ? ", а кількість чекає" : ""}.</div></div>`;
+	else if ((item.currency || "UAH") !== "UAH") body += `<div class="hint" style="margin-bottom:12px">Ціна в CRM — у гривнях за курсом ${esc(String(usdRate()))} грн/$: ${esc(String(crmPriceMinor(item) / 100))} грн.</div>`;
+	else if (!ready) body += `<div class="notice info" style="margin-bottom:12px"><div><b>Склад CRM тут недоступний</b>${esc(CRM.notHere())}. ${isNew || pd ? "Товар створиться, а кількість піде в CRM при наступній синхронізації звідти." : "Звідси залишок із CRM не видно."}</div>${CRM.home() ? `<a class="btn btn-sm" href="${esc(CRM.home())}#/content/products/${esc(item.id || "")}">Відкрити в CRM</a>` : `<a class="btn btn-sm" href="#/settings/crm">Налаштувати</a>`}</div>`;
 	if (isNew) {
 		body += grid(pd, "base");
 		if (ready && !cur) body += `<div class="hint">Після «Зберегти чернетку» чи «Опублікувати» товар одразу з'явиться в CRM із цим залишком.</div>`;
@@ -2811,7 +2819,7 @@ function crmStockCell(p) {
 	if (!id) return '<span class="faint" title="Немає ID у CRM">—</span>';
 	if (crmCurBad(p)) return `<span class="faint" title="${esc(CRM_CUR_ERR)}">—</span>`;
 	const row = CRM.cache.get(id);
-	if (!row) return !CRM.ready() ? '<span class="faint" title="Не задано токен синхронізації">—</span>' : CRM.all ? '<span class="faint">немає в CRM</span>' : CRM.error ? `<span class="faint" title="${esc(CRM.error)}">—</span>` : '<span class="faint">…</span>';
+	if (!row) return !CRM.ready() ? '<span class="faint" title="Склад CRM доступний лише в адмінці всередині CRM">—</span>' : CRM.all ? '<span class="faint">немає в CRM</span>' : CRM.error ? `<span class="faint" title="${esc(CRM.error)}">—</span>` : '<span class="faint">…</span>';
 	if (row.track !== 1) return '<span class="faint" title="Без обліку залишку">без обліку</span>';
 	return row.stock <= row.min_stock ? `<span class="badge badge-danger" title="Не більше мінімуму (${row.min_stock})">${row.stock}</span>` : `<span>${row.stock}</span>`;
 }
@@ -2877,7 +2885,7 @@ function crmPlanHTML(plan) {
 			<p class="hint" style="margin-top:0">Назва й ціна (UAH) ідуть з адмінки в CRM; «В наявності» рахується із залишку CRM для товарів з обліком. ${same ? `Без змін: ${same}.` : ""}</p>
 			${table}
 			${list("Без ID у CRM", plan.noId, "Відмічені отримають ID за правилом (артикул, інакше slug) і підуть у CRM.", ({ p, id, row }) => `<label class="check-row"><input type="checkbox" class="checkbox" data-crm-assign="${esc(p.id)}" ${id ? "checked" : "disabled"}> ${link(p)} → <span class="mono">${esc(id || "немає артикула й slug")}</span>${row ? ' <span class="faint">(уже є в CRM — звʼяжеться з ним)</span>' : ""}</label>`)}
-			${list("Валюта не UAH — пропускаються", plan.foreign, esc(CRM_CUR_ERR) + ".", (p) => `<div>${link(p)} <span class="faint">${esc(p.currency)}</span></div>`)}
+			${list("Валюта не переводиться в гривні — пропускаються", plan.foreign, esc(CRM_CUR_ERR) + ".", (p) => `<div>${link(p)} <span class="faint">${esc(p.currency)}</span></div>`)}
 			${list("Повторюваний ID у CRM — пропускаються", plan.dup, "Кілька товарів адмінки мають однаковий ID: залиште його одному.", (p) => `<div>${link(p)} <span class="mono faint">${esc(crmIdOf(p))}</span></div>`)}
 			${list("У кошику адмінки — не надсилаються", plan.trash, "", (p) => `<div>${esc(p.title || p.slug)} <span class="mono faint">${esc(crmIdOf(p))}</span></div>`)}
 			${list("У CRM є, на сайті немає — лише інформація", plan.orphans, "З адмінки товари CRM не видаляються: на них посилаються замовлення.", (r) => `<div><span class="mono">${esc(r.slug)}</span> ${esc(r.name || "")} <span class="faint">· ${r.track === 1 ? `залишок ${r.stock}` : "без обліку"}</span></div>`)}
@@ -2886,7 +2894,7 @@ function crmPlanHTML(plan) {
 		<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="crm-sync-apply" ${plan.send.length || plan.noId.length ? "" : "disabled"}>Застосувати</button></div></div>`;
 }
 async function crmSyncOpen() {
-	if (!CRM.token) { toast("Спершу задайте токен синхронізації", true); location.hash = "#/settings/crm"; return; }
+	if (!CRM.ready()) { toast(CRM.notHere(), true); return; }
 	modal(`<div class="modal"><div class="modal-head"><h3>Синхронізація з CRM</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div><div class="modal-body"><p class="muted">Читаю каталог CRM…</p></div></div>`);
 	try {
 		S.crmPlan = crmPlan(await CRM.fetchAll());
@@ -4113,12 +4121,12 @@ function viewSettingsPage(id) {
 		crm: () => `${settingsHead("CRM і замовлення", "Адреса CRM і API, куди кошик надсилає замовлення")}
 			<div class="panel"><div class="field"><label>Адреса CRM</label><input class="input mono-input" placeholder="https://crm.example.com" value="${esc(D.site.crmUrl)}" ${bind(D.site, "crmUrl")}><div class="hint">Відкривається за пунктом «CRM» у меню зліва. Замовлення приходять туди, а не в адмінку.${D.site.crmUrl ? "" : " Порожньо — береться адреса з API замовлень."}</div></div>
 			<div class="field" style="margin:0"><label>Адреса API замовлень</label><input class="input mono-input" value="${esc(D.site.orderApiUrl)}" ${bind(D.site, "orderApiUrl")}><div class="hint">Повна URL-адреса, на яку кошик надсилає замовлення (POST).</div></div>
+			<div class="field" style="margin:16px 0 0"><label>Курс USD, грн за $1</label><input class="input mono-input" inputmode="decimal" placeholder="наприклад 41.5" value="${esc(D.site.usdRate ?? "")}" ${bind(D.site, "usdRate")}><div class="hint">CRM рахує лише в гривнях. За цим курсом ціна товарів у USD іде в «Склад» CRM і в замовлення з кошика (на сайті ціна лишається в доларах). Порожньо — USD-товари в CRM не надсилаються. Змінили курс — «Синхронізувати з CRM» оновить ціни.</div></div>
 			<div class="field" style="margin:16px 0 0"><label>Turnstile: site key</label><input class="input mono-input" placeholder="0x4AAAAAAA…" value="${esc(D.site.turnstileSiteKey || "")}" ${bind(D.site, "turnstileSiteKey")}><div class="hint">Захист кошика від ботів (Cloudflare Turnstile). Публічний ключ віджета; секрет — <span class="tag">wrangler secret put TURNSTILE_SECRET</span> у crm-public. Порожньо — без перевірки.</div></div></div>
 			<div class="panel"><h3>Склад CRM: синхронізація товарів</h3>
-				<div class="field"><label>Токен синхронізації</label><input class="input mono-input" type="password" autocomplete="off" spellcheck="false" value="${esc(CRM.token)}" ${bind(CRM, "token", { store: false, after: () => CRM.reset() })}>
-					<div class="hint">Той самий секрет, що <span class="tag">SYNC_TOKEN</span> у crm-public (<span class="tag">wrangler secret put SYNC_TOKEN</span>). Зберігається лише в localStorage цього браузера — у base.json, ревізії й експорт не потрапляє.</div></div>
+				<div class="hint" style="margin-bottom:10px">${CRM.ready() ? "Адмінку відкрито в CRM: склад синхронізується через вхід Cloudflare Access, токен не потрібен." : esc(CRM.notHere()) + "."}</div>
 				<div class="btn-row"><button class="btn btn-sm" data-act="crm-check">Перевірити</button><span class="hint" id="crm-check" style="margin:0"></span></div>
-				<div class="hint">Каталог: <span class="mono">${esc(CRM.url() || "спершу вкажіть адресу API замовлень")}</span>. Назва й ціна (лише UAH) ідуть з адмінки в CRM, а залишок, мінімум і облік живуть у CRM і визначають «В наявності». Кнопка «Синхронізувати з CRM» — у списку товарів.</div></div>`,
+				<div class="hint">Каталог: <span class="mono">${esc(CRM.url() || (CRM.home() ? CRM.home().replace(/admin\/$/, "api/catalog") : "—"))}</span>. Назва й ціна (у гривнях) ідуть з адмінки в CRM, а залишок, мінімум і облік живуть у CRM і визначають «В наявності». Кнопка «Синхронізувати з CRM» — у списку товарів.</div></div>`,
 		checkout: viewCheckout,
 
 		storage: viewStorage,
@@ -5764,7 +5772,7 @@ ${has(v.payment_note) ? `<p class="meta">${brText(v.payment_note)}</p>` : ""}${d
 	},
 	shop_cart(v, ctx) {
 		const L = (k, d) => esc(has(v[k]) ? v[k] : d);
-		return `<section class="wrap sec shop-cart" data-cart data-api="${esc(D.site.orderApiUrl || "")}" data-order-fields="${D.site.checkout?.separateFields === false ? "0" : "1"}"data-each="${L("each_label", "за шт.")}" data-remove="${L("remove_label", "Видалити")}" data-success="${L("success_message", "Замовлення прийнято!")}" data-ref="${L("reference_label", "Номер замовлення:")}" data-error="${L("error_message", "Не вдалося надіслати замовлення. Спробуйте ще раз.")}" data-price-changed="${L("price_changed_message", "Ціни змінилися. Перевірте суму й надішліть ще раз.")}">
+		return `<section class="wrap sec shop-cart" data-cart data-api="${esc(D.site.orderApiUrl || "")}" data-usd-rate="${usdRate() || ""}" data-order-fields="${D.site.checkout?.separateFields === false ? "0" : "1"}"data-each="${L("each_label", "за шт.")}" data-remove="${L("remove_label", "Видалити")}" data-success="${L("success_message", "Замовлення прийнято!")}" data-ref="${L("reference_label", "Номер замовлення:")}" data-error="${L("error_message", "Не вдалося надіслати замовлення. Спробуйте ще раз.")}" data-price-changed="${L("price_changed_message", "Ціни змінилися. Перевірте суму й надішліть ще раз.")}">
 <h1 class="display d3">${esc(ctx.page?.title || "Кошик")}</h1>
 <div class="shop-cart__empty" data-cart-empty><p>${L("empty_text", "Ваш кошик порожній.")} ${has(v.empty_link_label) ? `<a href="${esc(v.empty_link_url || "/")}">${esc(v.empty_link_label)}</a>` : ""}</p></div>
 <p class="lead" data-cart-done hidden></p>
@@ -6308,12 +6316,20 @@ function siteRuntime() {
 			// Повний JSON замовлення: поля CRM (crmId, quantity, fullSlug) лишаються, решта — для журналу й звірки цін.
 			const totals = {};
 			c.forEach((x) => (totals[x.currency] = (totals[x.currency] || 0) + x.price * x.qty));
-			payload.items = c.map((x) => ({
-				crmId: x.crmId || "", quantity: x.qty, fullSlug: "/shop/" + x.slug,
-				id: x.id || "", slug: x.slug, sku: x.sku || "", title: x.title, url: x.url || "",
-				currency: x.currency, unitPriceMinor: x.price, unitPrice: x.price / 100,
-				lineTotalMinor: x.price * x.qty, lineTotal: x.price * x.qty / 100,
-			}));
+			// CRM рахує в гривнях: ціна USD-товару йде за курсом сайту (data-usd-rate); без курсу — у валюті товару,
+			// і crm-public такій ціні не довіряє (бере ціну з каталогу CRM).
+			const rate = +L.usdRate || 0;
+			const uahMinor = (x) => (x.currency || "UAH") === "UAH" ? x.price : x.currency === "USD" && rate ? Math.round(x.price * rate) : null;
+			payload.items = c.map((x) => {
+				const u = uahMinor(x), unit = u ?? x.price;
+				return {
+					crmId: x.crmId || "", quantity: x.qty, fullSlug: "/shop/" + x.slug,
+					id: x.id || "", slug: x.slug, sku: x.sku || "", title: x.title, url: x.url || "",
+					currency: u == null ? x.currency : "UAH", unitPriceMinor: unit, unitPrice: unit / 100,
+					lineTotalMinor: unit * x.qty, lineTotal: unit * x.qty / 100,
+					siteCurrency: x.currency, sitePriceMinor: x.price,
+				};
+			});
 			payload.orderId = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
 			payload.createdAt = new Date().toISOString();
 			payload.locale = document.documentElement.lang || "";

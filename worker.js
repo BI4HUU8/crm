@@ -7,6 +7,7 @@ import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
 import { handleWebhook, handleMessengersApi } from "./messengers.js";
 import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
+import { handleCatalog } from "./catalog.js";
 
 const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
@@ -141,8 +142,9 @@ async function createOrder(request, env, ctx) {
     slug: str(item.slug || item.sku) || null,
     name: str(item.title || item.name || item.slug) || null,
     quantity: Math.max(1, Math.floor(Number(item.quantity)) || 1),
-    unitPriceMinor: Math.max(0, Math.round(Number(item.unitPriceMinor)) || 0),
-    currency: str(item.currency),
+    // CRM рахує лише в гривнях: ціні з браузера в іншій валюті не довіряємо (як у crm-public)
+    unitPriceMinor: (str(item.currency) || "UAH").toUpperCase() === "UAH"
+      ? Math.max(0, Math.round(Number(item.unitPriceMinor)) || 0) : 0,
   }));
 
   // Ціни приходять із браузера. Якщо в налаштуваннях увімкнено «Ціни з каталогу складу»,
@@ -168,8 +170,7 @@ async function createOrder(request, env, ctx) {
   }
 
   const amountMinor = items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0);
-  const currency = items.find((i) => i.currency)?.currency
-    || str(body.totals && body.totals[0] && body.totals[0].currency) || "UAH";
+  const currency = "UAH";
 
   const d = body.delivery && typeof body.delivery === "object" ? body.delivery : {};
   const pay = body.payment && typeof body.payment === "object" ? body.payment : {};
@@ -268,6 +269,7 @@ async function handleApi(request, env, url, ctx) {
   const method = request.method;
 
   if (resource === "orders" && method === "POST") return createOrder(request, env, ctx);
+  if (resource === "catalog") return handleCatalog(request, env, url); // склад для адмінки сайту (/admin/)
   if (resource === "shell") return json(await shell(env));
   if (resource === "poll") return json(await poll(env));
   if (resource === "reports" && method === "GET") return handleReports(env, url);
