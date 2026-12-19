@@ -1,4 +1,4 @@
-# CRM — нотатки для Claude
+Додати Turnstile # CRM — нотатки для Claude
 
 Огляд проєкту, файли й деплой — у `README.md`. Структура бази — тільки в `schema.sql`;
 після зміни схеми підніміть `SCHEMA_VERSION` у `schema.js`.
