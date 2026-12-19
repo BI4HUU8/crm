@@ -3414,11 +3414,7 @@
    "published": "2026-12-02T14:28:41.868Z",
    "deleted": null,
    "category": "01M8P54M34WPCR6Z5FSZ0RXDTH",
-   "crmPending": {
-    "stock": 2,
-    "minStock": 1,
-    "track": true
-   }
+   "crmLinked": true
   },
   {
    "id": "01M8VJATPCR726D7DHN8W6KCYN",
@@ -3444,11 +3440,7 @@
    "published": "2026-12-02T14:25:28.807Z",
    "deleted": null,
    "category": "01M8SF6SQ96FNXZE13W2NVDK0N",
-   "crmPending": {
-    "stock": 1,
-    "minStock": 0,
-    "track": true
-   }
+   "crmLinked": true
   },
   {
    "id": "01M8VHM5237J55PSP3ZQRJQH28",
@@ -3476,11 +3468,7 @@
    "published": "2026-12-02T14:13:05.770Z",
    "deleted": null,
    "category": "01M8SHRBPBBRJCYN7RSAG46T18",
-   "crmPending": {
-    "stock": 0,
-    "minStock": 0,
-    "track": true
-   }
+   "crmLinked": true
   },
   {
    "id": "01M8VEC4M3J7CQX5CHMFY30JGW",
@@ -3506,11 +3494,7 @@
    "published": "2026-12-02T13:16:17.447Z",
    "deleted": null,
    "category": "01M8P54M34WPCR6Z5FSZ0RXDTH",
-   "crmPending": {
-    "stock": 3,
-    "minStock": 1,
-    "track": true
-   }
+   "crmLinked": true
   }
  ],
  "categories": [
