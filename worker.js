@@ -397,6 +397,16 @@ export default {
       return new Response(null, { status: 204, headers: CORS });
     }
 
+    // Адмінка сайту: статика з admin/ (binding ASSETS) під префіксом /admin/
+    if (url.pathname === "/admin") {
+      return Response.redirect(url.origin + "/admin/" + url.search, 301);
+    }
+    if (url.pathname.startsWith("/admin/") && env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
+      const assetUrl = new URL(request.url);
+      assetUrl.pathname = url.pathname.slice("/admin".length);
+      return env.ASSETS.fetch(new Request(assetUrl, request));
+    }
+
     // Вебхуки Instagram / Viber: звертаються сервери Meta і Viber, тому в Cloudflare Access
     // для /webhook/* потрібне правило Bypass; справжність перевіряється підписом (HMAC) у messengers.js
     if (url.pathname.startsWith("/webhook/")) {

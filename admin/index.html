@@ -4112,7 +4112,8 @@ function viewSettingsPage(id) {
 			<div class="panel">${[["facebook", "Facebook"], ["instagram", "Instagram"], ["youtube", "YouTube"], ["x", "X (Twitter)"], ["linkedin", "LinkedIn"], ["github", "GitHub"], ["telegram", "Telegram"], ["tiktok", "TikTok"]].map(([k, l]) => `<div class="field"><label>${l}</label><input class="input mono-input" value="${esc(D.site.social[k] || "")}" placeholder="https://" ${bind(D.site.social, k)}></div>`).join("")}</div>`,
 		crm: () => `${settingsHead("CRM і замовлення", "Адреса CRM і API, куди кошик надсилає замовлення")}
 			<div class="panel"><div class="field"><label>Адреса CRM</label><input class="input mono-input" placeholder="https://crm.example.com" value="${esc(D.site.crmUrl)}" ${bind(D.site, "crmUrl")}><div class="hint">Відкривається за пунктом «CRM» у меню зліва. Замовлення приходять туди, а не в адмінку.${D.site.crmUrl ? "" : " Порожньо — береться адреса з API замовлень."}</div></div>
-			<div class="field" style="margin:0"><label>Адреса API замовлень</label><input class="input mono-input" value="${esc(D.site.orderApiUrl)}" ${bind(D.site, "orderApiUrl")}><div class="hint">Повна URL-адреса, на яку кошик надсилає замовлення (POST).</div></div></div>
+			<div class="field" style="margin:0"><label>Адреса API замовлень</label><input class="input mono-input" value="${esc(D.site.orderApiUrl)}" ${bind(D.site, "orderApiUrl")}><div class="hint">Повна URL-адреса, на яку кошик надсилає замовлення (POST).</div></div>
+			<div class="field" style="margin:16px 0 0"><label>Turnstile: site key</label><input class="input mono-input" placeholder="0x4AAAAAAA…" value="${esc(D.site.turnstileSiteKey || "")}" ${bind(D.site, "turnstileSiteKey")}><div class="hint">Захист кошика від ботів (Cloudflare Turnstile). Публічний ключ віджета; секрет — <span class="tag">wrangler secret put TURNSTILE_SECRET</span> у crm-public. Порожньо — без перевірки.</div></div></div>
 			<div class="panel"><h3>Склад CRM: синхронізація товарів</h3>
 				<div class="field"><label>Токен синхронізації</label><input class="input mono-input" type="password" autocomplete="off" spellcheck="false" value="${esc(CRM.token)}" ${bind(CRM, "token", { store: false, after: () => CRM.reset() })}>
 					<div class="hint">Той самий секрет, що <span class="tag">SYNC_TOKEN</span> у crm-public (<span class="tag">wrangler secret put SYNC_TOKEN</span>). Зберігається лише в localStorage цього браузера — у base.json, ревізії й експорт не потрапляє.</div></div>
@@ -5779,6 +5780,7 @@ ${has(v.payment_note) ? `<p class="shop-cart__payment-note">${brText(v.payment_n
 <label><span>${L("messenger_label", "Месенджер")} <span class="shop-cart__optional">${L("optional_label", "(необов'язково)")}</span></span><select name="messenger"><option value="">—</option><option>Telegram</option><option>Viber</option><option>WhatsApp</option><option>Signal</option></select></label>
 <label data-messenger-contact hidden>${L("messenger_contact_label", "Логін у месенджері")}<input name="messengerContact" autocomplete="off" placeholder="@login"></label>
 ${checkoutHTML()}<div class="shop-cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+${has(D.site.turnstileSiteKey) ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(D.site.turnstileSiteKey.trim())}" data-size="flexible" data-language="uk"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer><\/script>` : ""}
 <button class="btn btn--lg" type="submit">${L("submit_label", "Надіслати замовлення")}</button>
 <p class="shop-cart__status" data-cart-status role="status"></p>
 </form></div></section>`;
@@ -6318,6 +6320,11 @@ function siteRuntime() {
 			payload.itemsCount = c.reduce((n, x) => n + x.qty, 0);
 			payload.totals = Object.entries(totals).map(([currency, minor]) => ({ currency, totalMinor: minor, total: minor / 100 }));
 			payload.userAgent = navigator.userAgent;
+			const ts = form.querySelector(".cf-turnstile");
+			if (ts) {
+				payload.turnstileToken = String(fd.get("cf-turnstile-response") || "");
+				if (!payload.turnstileToken) { st.textContent = L.captcha || "Зачекайте перевірку «я не робот» і надішліть ще раз."; btn.disabled = false; return; }
+			}
 			try {
 				const r = await fetch(L.api, {
 					method: "POST",
@@ -6340,6 +6347,8 @@ function siteRuntime() {
 				st.textContent = L.error;
 			} finally {
 				btn.disabled = false;
+				// токен Turnstile одноразовий — для наступної відправки потрібен новий
+				if (ts && window.turnstile) try { window.turnstile.reset(ts); } catch (e) {}
 			}
 		});
 	}

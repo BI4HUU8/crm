@@ -13,6 +13,7 @@
    "titleSeparator": "—"
   },
   "orderApiUrl": "https://crm-public.be4huu.workers.dev/api/public/order",
+  "turnstileSiteKey": "0x4AAAAAAG31wc9Vb7DhgZAB",
   "crmUrl": "https://crm.be4huu.workers.dev",
   "reading": {},
   "business": {}

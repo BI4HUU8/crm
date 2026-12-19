@@ -8,6 +8,14 @@
   // index.html і schema.sql імпортуються у worker.js як текстові модулі
   "rules": [{ "type": "Text", "globs": ["**/*.html", "**/*.sql"] }],
 
+  // Адмінка сайту (admin/) віддається з /admin/. run_worker_first: статику не показувати на корені,
+  // бо "/" — це інтерфейс CRM; worker.js сам направляє /admin/* у binding ASSETS.
+  "assets": {
+    "directory": "./admin",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+
   "d1_databases": [
     {
       "binding": "DB",

@@ -1,0 +1,7 @@
+.assetsignore
+.claude
+.git-astrocastom-backup
+.gitignore
+wrangler.jsonc
+package.json
+*.md
