@@ -1,0 +1,8 @@
+{
+  "name": "astrocastom",
+  "version": "1.0.0",
+  "description": "Адмінка інтернет-магазину з експортом статичного сайту, без збірки",
+  "type": "module",
+  "keywords": ["admin", "static-export", "no-build", "vanilla-js"],
+  "license": "ISC"
+}
