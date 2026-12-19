@@ -3390,7 +3390,7 @@
   {
    "id": "01M8VJGQ777H0N0VM1SRDG87ND",
    "slug": "nissan-x-trail-t32-bamper-perednii",
-   "title": "Nissan X-Trail T32 ROGUE РОГ Хтрейл Передній бампер комплектний дорест",
+   "title": "Nissan X-Trail T32 ROGUE РОГ Хтрейл Передній бампер",
    "status": "published",
    "sku": "AS-0001",
    "brand": "Nissan",
@@ -4179,6 +4179,32 @@
  },
  "revisions": {
   "01M8VJGQ777H0N0VM1SRDG87ND": [
+   {
+    "at": "2026-12-19T21:58:01.420Z",
+    "data": {
+     "slug": "nissan-x-trail-t32-bamper-perednii",
+     "title": "Nissan X-Trail T32 ROGUE РОГ Хтрейл Передній бампер",
+     "sku": "AS-0001",
+     "brand": "Nissan",
+     "oem": "",
+     "condition": "Б/в",
+     "warranty": "14 днів на перевірку",
+     "compat": "Nissan X-Trail T32 2014–2017 (дорестайлінг)\nNissan Rogue 2014–2016",
+     "price": 5500,
+     "compareAt": null,
+     "currency": "UAH",
+     "description": "В наявності передній бампер у зборі на Nissan X-Trail T32 / Nissan Rogue (Нісан Ікс Трейл Т32, Нісан Рог).\n\nБампер у гарному стані. Колір K23. Без пошкоджень.\n\nДодаткові фото або відео надішлю у Viber.\n\nВідправляю Новою Поштою. Або самовивіз, м. Черкаси.\n\nТакож є багато інших запчастин на Nissan X-Trail T32 / Nissan Rogue.\n\nТелефонуйте.",
+     "image": "media/m06.webp",
+     "gallery": [
+      "media/m05.webp",
+      "media/m04.webp"
+     ],
+     "active": true,
+     "inStock": true,
+     "crmId": "AS-0001",
+     "category": "01M8P54M34WPCR6Z5FSZ0RXDTH"
+    }
+   },
    {
     "at": "2026-12-19T11:19:18.204Z",
     "data": {
