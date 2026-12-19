@@ -413,9 +413,10 @@ function applySettings(raw) {
     delete_buttons: raw.delete_buttons === undefined ? false : truthy(raw.delete_buttons),
     // За замовчуванням заголовки карточки приховані
     card_headers: raw.card_headers === undefined ? false : truthy(raw.card_headers),
-    np_token: raw.np_token || "",
+    // Самі токени сервер у браузер не віддає — лише ознаку «задано» (np_token_set / tg_token_set)
+    np_token: raw.np_token_set ? "1" : "",
     np_sender: raw.np_sender || "{}",
-    tg_token: raw.tg_token || "",
+    tg_token: raw.tg_token_set ? "1" : "",
     tg_chat_id: raw.tg_chat_id || "",
     // Автоматизація й сповіщення (за замовчуванням увімкнено)
     np_auto_stage: raw.np_auto_stage === undefined ? true : truthy(raw.np_auto_stage),
@@ -832,7 +833,7 @@ function viewNovaPoshta() {
         '<div class="setting-t">API-токен</div>' +
         '<div class="hint">Ключ з особистого кабінету Нової Пошти. Потрібен для створення та відстеження посилок.</div>' +
         '<div class="token-row">' +
-          '<input type="password" id="npTokenInput" placeholder="Вставте API-токен" autocomplete="off" value="' + esc(settings.np_token) + '">' +
+          '<input type="password" id="npTokenInput" placeholder="' + (settings.np_token ? "Збережено — введіть новий, щоб замінити" : "Вставте API-токен") + '" autocomplete="new-password">' +
           '<button class="btn primary" id="npTokenSave">Зберегти</button>' +
           '<button class="btn" id="npTokenCheck">Перевірити</button>' +
         '</div>' +
@@ -863,7 +864,7 @@ function viewTelegram() {
         '<div class="setting-t">Токен бота</div>' +
         '<div class="hint">Від @BotFather → /newbot. Формат: 123456789:AA...</div>' +
         '<div class="token-row">' +
-          '<input type="password" id="tgTokenInput" placeholder="Вставте токен бота" autocomplete="new-password" value="' + esc(settings.tg_token) + '">' +
+          '<input type="password" id="tgTokenInput" placeholder="' + (settings.tg_token ? "Збережено — введіть новий, щоб замінити" : "Вставте токен бота") + '" autocomplete="new-password">' +
           '<button class="btn primary" id="tgTokenSave">Зберегти</button>' +
           '<button class="btn" id="tgCheck">Перевірити бота</button>' +
         '</div>' +
@@ -1061,10 +1062,13 @@ function bindView() {
   const tokenSave = $("#npTokenSave");
   if (tokenSave) tokenSave.onclick = async () => {
     const v = $("#npTokenInput").value.trim();
+    if (!v) { $("#npTokenMsg").textContent = settings.np_token ? "Токен уже збережено. Введіть новий, щоб замінити." : "Вставте токен."; return; }
     try {
       await api("/settings", {method:"PUT", body: JSON.stringify({np_token: v})});
-      settings.np_token = v;
-      $("#npTokenMsg").textContent = v ? "Токен збережено." : "Токен видалено.";
+      settings.np_token = "1";
+      $("#npTokenInput").value = "";
+      $("#npTokenInput").placeholder = "Збережено — введіть новий, щоб замінити";
+      $("#npTokenMsg").textContent = "Токен збережено.";
     } catch (e) { $("#npTokenMsg").textContent = "Помилка: " + e.message; }
   };
   const tokenCheck = $("#npTokenCheck");
@@ -1899,10 +1903,13 @@ function bindTelegram() {
   if (!tgTokenSave) return;
   tgTokenSave.onclick = async () => {
     const v = $("#tgTokenInput").value.trim();
+    if (!v) { msg(settings.tg_token ? "Токен уже збережено. Введіть новий, щоб замінити." : "Вставте токен бота."); return; }
     try {
       await api("/settings", {method:"PUT", body: JSON.stringify({tg_token: v})});
-      settings.tg_token = v;
-      msg(v && settings.tg_chat_id ? "Збережено. Натисніть «Перевірити бота» і «Тест замовлення»." : "Токен збережено. Додайте chat_id.");
+      settings.tg_token = "1";
+      $("#tgTokenInput").value = "";
+      $("#tgTokenInput").placeholder = "Збережено — введіть новий, щоб замінити";
+      msg(settings.tg_chat_id ? "Збережено. Натисніть «Перевірити бота» і «Тест замовлення»." : "Токен збережено. Додайте chat_id.");
     } catch (e) { msg("Помилка: " + e.message); }
   };
   $("#tgChatSave").onclick = async () => {

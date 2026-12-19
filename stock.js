@@ -7,15 +7,21 @@
    у базі відхиляє будь-яке списання нижче нуля (страховка від одночасних замовлень). */
 import { tgNotify, tgEsc } from "./telegram.js";
 
-/* Списати залишки за всіма позиціями замовлення і позначити замовлення як «списано» */
-export async function applyDealStock(env, dealId) {
-  await env.DB.batch([
+/* Два запити «списати залишки за позиціями замовлення + stock_applied = 1».
+   Їх можна покласти в один env.DB.batch разом із вставкою позицій: або все, або нічого. */
+export function applyStockStatements(env, dealId) {
+  return [
     env.DB.prepare(
       "UPDATE products SET stock = stock - (SELECT COALESCE(SUM(di.quantity),0) FROM deal_items di WHERE di.deal_id = ?1 AND di.slug = products.slug) " +
       "WHERE track = 1 AND slug IN (SELECT slug FROM deal_items WHERE deal_id = ?1 AND slug IS NOT NULL)"
     ).bind(dealId),
     env.DB.prepare("UPDATE deals SET stock_applied = 1 WHERE id = ?").bind(dealId),
-  ]);
+  ];
+}
+
+/* Списати залишки за всіма позиціями замовлення і позначити замовлення як «списано» */
+export async function applyDealStock(env, dealId) {
+  await env.DB.batch(applyStockStatements(env, dealId));
 }
 
 /* Повернути залишки за всіма позиціями замовлення */
