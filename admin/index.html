@@ -2162,6 +2162,7 @@ async function saveAll({ note = "" } = {}) {
 			r = await Store.save(true);
 		}
 		toast(r.mode !== "download" ? `Збережено (${Store.where()}): ${r.saved.join(", ")}` : `Завантажено ${r.saved.join(", ")} — замініть ними файли проєкту`);
+		if (r.saved.includes("base.json") && !crmAuto.busy) setTimeout(() => crmAutoSync(true), 0); // назви й ціни → CRM
 	} catch (e) {
 		toast("Не вдалося зберегти: " + e.message, true);
 	}
@@ -2377,7 +2378,37 @@ function fieldValue(slug, item, f) {
 	return item[fkey(slug, f)];
 }
 
+/** Пояснення під полями редактора: що це й навіщо. */
+const FIELD_HINTS = {
+	products: {
+		sku: "Ваш внутрішній код товару. Якщо заповнено — з нього береться ID у CRM; також іде у фіди (vendorCode).",
+		brand: "Виробник запчастини. Йде в розмітку Google (бренд) і фід Merchant Center; без нього там пишеться назва сайту.",
+		oem: "Оригінальні каталожні номери через кому. Покупці шукають запчастини саме за ними — показуються в характеристиках і йдуть у розмітку.",
+		condition: "Нове / Б/в / Відновлене: показується на сторінці й передається в Google Merchant (condition).",
+		warranty: "Наприклад: «14 днів на перевірку». Показується в характеристиках товару.",
+		compat: "Для яких авто підходить: кожен варіант з нового рядка. Допомагає покупцям і пошуку.",
+		compare_at_uah: "Стара ціна, закреслена поруч із поточною. Має бути більшою за ціну, інакше не показується як знижка.",
+		description: "Текст на сторінці товару. Перший абзац стає метаописом для Google, якщо SEO-опис порожній.",
+		image: "Головне фото: у каталозі, кошику, на сторінці товару й у прев'ю для соцмереж.",
+		gallery: "Ще до 12 фото — гортаються на сторінці товару під головним.",
+		image_alt: "Короткий опис фото для незрячих і Google Картинок. Порожній — береться назва товару.",
+		active: "Вимкніть, щоб сховати товар з каталогу, не видаляючи його.",
+		category: "Розділ каталогу: товар з'явиться на сторінці категорії та в хлібних крихтах.",
+	},
+	product_categories: {
+		description: "Текст угорі сторінки категорії й метаопис для Google.",
+		image: "Картинка категорії в каталозі.",
+	},
+};
+const fieldHint = (slug, f) => {
+	const h = FIELD_HINTS[slug]?.[f.slug];
+	return h ? `<div class="hint">${esc(h)}</div>` : "";
+};
+
 function renderField(slug, item, f) {
+	return renderFieldBody(slug, item, f).replace(/<\/div>$/, () => fieldHint(slug, f) + "</div>");
+}
+function renderFieldBody(slug, item, f) {
 	const key = fkey(slug, f);
 	const v = item[key];
 	const id = `f-${f.slug}`;
@@ -2442,7 +2473,8 @@ function imageField(src, set) {
 }
 
 /* ---------- Поле «Вміст» з блоками ---------- */
-const maxBlocks = () => COL.pages?.fields.find((f) => f.type === "blocks")?.validation?.maxItems || 20;
+const MAX_BLOCKS = 100;
+const maxBlocks = () => COL.pages?.fields.find((f) => f.type === "blocks")?.validation?.maxItems || MAX_BLOCKS;
 const blocksFull = (blocks) => (blocks?.length || 0) >= maxBlocks();
 const LIMIT_MSG = () => `Ліміт — ${maxBlocks()} ${plural(maxBlocks(), "блок", "блоки", "блоків")} на сторінці`;
 function blocksField(item, f) {
@@ -2601,6 +2633,12 @@ function ensureSeoSchema() {
 	add("condition", { slug: "warranty", label: "Гарантія", type: "string" });
 	add("warranty", { slug: "compat", label: "Сумісність: марка, модель, роки, двигун (по одному на рядок)", type: "text" });
 	add("image", { slug: "image_alt", label: "Alt-текст фото", type: "string" });
+	// «Додаткові фото товару» — одразу під «Фото товару»
+	const gi = f.findIndex((x) => x.slug === "gallery"), ii = f.findIndex((x) => x.slug === "image");
+	if (gi >= 0 && ii >= 0 && gi !== ii + 1) f.splice(f.findIndex((x) => x.slug === "image") + 1, 0, ...f.splice(gi, 1));
+	// Ліміт блоків на сторінці — 100 (раніше 20)
+	const bf = COL.pages?.fields.find((x) => x.type === "blocks");
+	if (bf && (bf.validation?.maxItems || 0) < MAX_BLOCKS) (bf.validation ??= {}).maxItems = MAX_BLOCKS;
 }
 /** Стара адреса опублікованого запису після зміни slug йде в item.oldSlugs → редірект 301 в експорті. */
 const slugBase = new WeakMap();
@@ -2667,16 +2705,17 @@ function viewEditor(slug, id) {
 			</div>
 			<div class="side-sec">
 				<h4>URL</h4>
-				<div class="field"><label for="f-slug">Slug</label><input class="input input-sm mono-input" id="f-slug" value="${esc(item.slug)}" placeholder="avtomatychno-z-nazvy" ${bind(item, "slug", { after: () => { isNew && (item._manualSlug = true); slugHint(slug, item); trackSlug(item); refreshSerp(); if (slug === "products") crmAutoId(item); } })}><div class="hint err" id="slug-err" ${validateItem(slug, item).some((v) => v.field === "slug") ? "" : "hidden"}>${esc(validateItem(slug, item).find((v) => v.field === "slug")?.msg || "")}</div></div>
+				<div class="field"><label for="f-slug">Slug</label><input class="input input-sm mono-input" id="f-slug" value="${esc(item.slug)}" placeholder="avtomatychno-z-nazvy" ${bind(item, "slug", { after: () => { isNew && (item._manualSlug = true); slugHint(slug, item); trackSlug(item); refreshSerp(); if (slug === "products") crmAutoId(item); } })}><div class="hint">Частина адреси сторінки: латиниця, цифри, дефіси. Після зміни стара адреса перенаправляє на нову (301).</div><div class="hint err" id="slug-err" ${validateItem(slug, item).some((v) => v.field === "slug") ? "" : "hidden"}>${esc(validateItem(slug, item).find((v) => v.field === "slug")?.msg || "")}</div></div>
 			</div>
 			${seo ? `<div class="side-sec">
 				<h4>SEO</h4>
 				<div id="serp">${serpHTML(slug, item)}</div>
-				<div class="field"><label>OG-зображення</label>${imageField(item.seo?.image, (src) => ((item.seo ??= {}).image = src))}</div>
-				<div class="field"><label>SEO-заголовок</label><input class="input input-sm" placeholder="${esc(item.title)}" value="${esc(item.seo?.title)}" data-count="60" ${bind(item, "", { ...so("title"), after: refreshSerp })}><div class="count-hint"><span>${(item.seo?.title || "").length}/60 символів</span></div></div>
-				<div class="field"><label>Метаопис</label><textarea class="textarea" style="min-height:76px" data-count="160" ${bind(item, "", { ...so("description"), after: refreshSerp })}>${esc(item.seo?.description)}</textarea><div class="count-hint"><span>${(item.seo?.description || "").length}/160 символів</span></div></div>
-				<div class="field"><label>Канонічний URL</label><input class="input input-sm mono-input" placeholder="https://" value="${esc(item.seo?.canonical)}" ${bind(item, "", so("canonical"))}></div>
+				<div class="field"><label>OG-зображення</label>${imageField(item.seo?.image, (src) => ((item.seo ??= {}).image = src))}<div class="hint">Картинка в прев'ю, коли посилання надсилають у Viber, Telegram, Facebook. Порожньо — головне фото${slug === "products" ? " товару" : ""}. Найкраще 1200×630.</div></div>
+				<div class="field"><label>SEO-заголовок</label><input class="input input-sm" placeholder="${esc(item.title)}" value="${esc(item.seo?.title)}" data-count="60" ${bind(item, "", { ...so("title"), after: refreshSerp })}><div class="count-hint"><span>${(item.seo?.title || "").length}/60 символів</span></div><div class="hint">Заголовок у результатах Google і на вкладці браузера. Порожньо — назва.</div></div>
+				<div class="field"><label>Метаопис</label><textarea class="textarea" style="min-height:76px" data-count="160" ${bind(item, "", { ...so("description"), after: refreshSerp })}>${esc(item.seo?.description)}</textarea><div class="count-hint"><span>${(item.seo?.description || "").length}/160 символів</span></div><div class="hint">Текст під заголовком у Google. Порожньо — перший абзац опису.</div></div>
+				<div class="field"><label>Канонічний URL</label><input class="input input-sm mono-input" placeholder="https://" value="${esc(item.seo?.canonical)}" ${bind(item, "", so("canonical"))}><div class="hint">Головна адреса цього вмісту для Google. Потрібна, лише якщо той самий текст є за іншою адресою (дубль, копія на іншому сайті) — тоді вкажіть адресу оригіналу, і пошук рахуватиме тільки її. Порожньо — береться адреса цієї сторінки, це правильно майже завжди.</div></div>
 				<label class="check-row" style="font-size:13px"><input type="checkbox" class="checkbox" ${item.seo?.noindex ? "checked" : ""} ${bind(item, "", so("noindex"))}> Приховати від пошукових систем</label>
+				<div class="hint" style="margin-top:4px">Сторінка лишається на сайті, але Google її не показує й не включає в sitemap.xml.</div>
 				${item.oldSlugs?.length ? `<div class="hint" style="margin-top:8px">Редіректи 301 зі старих адрес: ${item.oldSlugs.map((x) => `<span class="tag">${esc(x)}</span>`).join(" ")}</div>` : ""}
 			</div>` : ""}
 			${revisionsPanel(slug, item)}
@@ -2972,6 +3011,59 @@ async function crmSyncApply(btn) {
 			${res.conflicts.length ? `<div class="notice" style="margin-top:12px"><div><b>Залишок у CRM змінився під час синхронізації</b>${res.conflicts.map((c) => `«${esc(c.slug)}»: було ${c.expected}, зараз ${c.actual}`).join("; ")}. Кількість лишилась «не надіслано» — перевірте її в редакторі товару й синхронізуйте ще раз.</div></div>` : ""}
 			<div class="notice info" style="margin-top:12px"><div><b>Зробіть «Експорт»</b>щоб наявність з'явилась на сайті.</div><a class="btn btn-sm" href="#/export">Експорт</a></div></div>
 		<div class="modal-foot"><button class="btn btn-primary" data-act="close">Готово</button></div></div>`);
+}
+
+/* ---------- Автосинхронізація з CRM: при відкритті адмінки, кожні 5 хв і при поверненні у вкладку ----------
+ * Те саме, що «Синхронізувати з CRM», але без вікна: товари без ID у CRM не чіпає (їх присвоює ручна синхронізація).
+ * Є незбережені правки — лише підтягує «В наявності» з CRM (назви/ціни з незбереженого в CRM не шле і не зберігає за вас). */
+const CRM_AUTO_EVERY = 5 * 60 * 1000;
+const crmAuto = { busy: false, last: 0 };
+async function crmAutoSync(force = false) {
+	if (crmAuto.busy || !CRM.ready() || !D.products?.length) return;
+	if (!force && Date.now() - crmAuto.last < 60 * 1000) return;
+	crmAuto.busy = true;
+	crmAuto.last = Date.now();
+	try {
+		const rows = await CRM.fetchAll();
+		const clean = !Store.dirtyAny;
+		const plan = crmPlan(rows);
+		let stock = 0, changed = false, conflicts = [];
+		// у CRM — лише коли немає незбережених правок (інакше пішли б незбережені назви й ціни)
+		const send = clean ? plan.send.filter((x) => x.ch.some((c) => c.dir === "crm")) : [];
+		if (send.length) {
+			const cas = new Set();
+			const body = send.map(({ p, id, row }) => {
+				const extra = p.crmPending ? crmPendingFields(p.crmPending, row) : {};
+				if ("expected_stock" in extra) cas.add(id);
+				return { ...crmBase(p), slug: id, ...extra };
+			});
+			const res = crmApplyResult(send.map((x) => x.p), await CRM.push(body), cas);
+			stock += res.stock; changed ||= res.changed; conflicts = res.conflicts;
+		}
+		// «В наявності» ← залишок CRM для решти
+		const sent = new Set(send.map((x) => x.p));
+		for (const { p, row } of plan.send) {
+			if (sent.has(p) || p.crmPending || !row) continue;
+			if (!p.crmLinked) { p.crmLinked = true; changed = true; }
+			if (crmApplyRow(p, row)) { stock++; changed = true; }
+		}
+		if (changed) {
+			Store.touch("base");
+			if (clean) await saveAll({ note: "автосинхронізація з CRM" });
+		}
+		if (stock) toast(`Наявність оновлено зі складу CRM: ${stock}. ${clean ? "Збережено" : "Натисніть «Зберегти»"} і опублікуйте сайт, щоб це з'явилось у магазині`);
+		if (conflicts.length) toast(`Залишок у CRM змінився під час синхронізації: ${conflicts.map((c) => c.slug).join(", ")}. Перевірте кількість у товарі`, true);
+		if (changed || send.length) rerender();
+	} catch (e) {
+		CRM.error = e.message; // тихо: ручна синхронізація покаже помилку
+	} finally {
+		crmAuto.busy = false;
+	}
+}
+function crmAutoStart() {
+	setTimeout(() => crmAutoSync(true), 1500);
+	setInterval(() => document.visibilityState === "visible" && crmAutoSync(true), CRM_AUTO_EVERY);
+	document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && crmAutoSync());
 }
 
 /* ================= Імпорт і експорт товарів: CSV і YML ================= */
@@ -3357,6 +3449,19 @@ function sizedImg(src, size) {
 	const m = mediaOf(src);
 	const v = size && m?.sizes?.[size];
 	return v ? { src: v.src, width: v.width, height: v.height, m } : { src, width: m?.width, height: m?.height, m };
+}
+/** Логотип у шапці/підвалі (до 180×40): старий логотип без зменшеної копії (logoSize) — з варіантів 300/800 медіатеки,
+ * а не оригінал на тисячі пікселів. sizes — ширина при висоті 40 px. */
+function logoImg(cls) {
+	const src = D.site.logo, alt = esc(D.site.title);
+	const m = !D.site.logoSize && !isSvg(src) ? mediaOf(src) : null;
+	if (!m?.sizes?.sm || !m.width || !m.height) {
+		const sz = D.site.logoSize;
+		return `<img class="${cls}" src="${esc(src)}" alt="${alt}"${sz ? ` width="${sz.width}" height="${sz.height}"` : ""}>`;
+	}
+	const sm = m.sizes.sm, w = Math.min(180, Math.ceil((40 * m.width) / m.height));
+	const set = [sm, m.sizes.md].filter(Boolean).map((v) => `${v.src} ${v.width}w`).join(", ");
+	return `<img class="${cls}" src="${esc(sm.src)}" srcset="${esc(set)}" sizes="${w}px" width="${sm.width}" height="${sm.height}" alt="${alt}">`;
 }
 /** srcset із наявних варіантів (300w, 800w, оригінал) — браузер бере найменший достатній. */
 function srcsetOf(src, upTo = "md") {
@@ -5316,6 +5421,8 @@ function link(a, label, url) {
 }
 /** size: "sm" — картки й мініатюри (300×300, зі srcset до 800), "md" — слайдер (800×800); без size — основний файл. */
 const CARD_SIZES = "(max-width: 640px) 50vw, 300px";
+const BLOCK_SIZES = "auto, (max-width: 640px) 100vw, 50vw"; // auto — справжня ширина (Chrome/Edge), далі — запасний варіант
+
 function image(img, v, alt, size) {
 	const src = imgSrc(v);
 	if (!img || !src) return false;
@@ -5324,8 +5431,13 @@ function image(img, v, alt, size) {
 	["style", "srcset", "sizes", "data-emdash-placeholder", "fetchpriority"].forEach((a) => img.removeAttribute(a));
 	if (r.width && r.height) { img.setAttribute("width", r.width); img.setAttribute("height", r.height); }
 	else { img.removeAttribute("width"); img.removeAttribute("height"); }
-	const set = size === "sm" ? srcsetOf(src, "md") : "";
-	if (set) { img.setAttribute("srcset", set); img.setAttribute("sizes", CARD_SIZES); }
+	// sm — картки; без size — картинки блоків: усі варіанти (300/800/оригінал), браузер бере найменший достатній
+	const set = size === "sm" ? srcsetOf(src, "md") : !size || size === "full" ? srcsetOf(src, "lg") : "";
+	if (set) {
+		img.setAttribute("srcset", set);
+		img.setAttribute("sizes", size === "sm" ? CARD_SIZES : size === "full" ? "100vw" : BLOCK_SIZES);
+		if (!size && !img.hasAttribute("loading")) img.setAttribute("loading", "lazy"); // sizes=auto працює лише з lazy
+	}
 	img.setAttribute("alt", alt ?? r.m?.alt ?? "");
 	return true;
 }
@@ -5699,7 +5811,7 @@ const FILL = {
 	},
 	shop_promo(f, v) {
 		const bg = q(f, ".cover-bg");
-		if (bg && !image(q(bg, "img"), v.image, "")) bg.remove();
+		if (bg && !image(q(bg, "img"), v.image, "", "full")) bg.remove();
 		put(q(f, ".eyebrow"), v.eyebrow);
 		put(q(f, ".heading"), v.headline);
 		put(q(f, ".body"), v.body, true);
@@ -5746,7 +5858,7 @@ const FILL = {
 	},
 	marketing_cta(f, v) {
 		const bg = q(f, ".cover-bg");
-		if (bg && !image(q(bg, "img"), v.image, "")) bg.remove();
+		if (bg && !image(q(bg, "img"), v.image, "", "full")) bg.remove();
 		put(q(f, "h2"), v.headline);
 		put(q(f, ".body"), v.body, true);
 		const a = qa(f, ".row a");
@@ -5883,7 +5995,7 @@ function siteHeader(ctx) {
 	const style = { solid: "header--solid", minimal: "header--minimal", dark: "header--night" }[D.theme?.headerStyle] || "";
 	const items = menuItems("primary");
 	const a = (i, cls = "") => `<a href="${esc(i.url)}"${cls || i.classes ? ` class="${esc([cls, i.classes].filter(Boolean).join(" "))}"` : ""}${/^https?:/.test(i.url) ? ' target="_blank" rel="noopener"' : ""}>${esc(i.label)}</a>`;
-	const logo = D.site.logo ? `<img class="nav__logo-img" src="${esc(D.site.logo)}" alt="${esc(D.site.title)}">` : esc(D.site.title);
+	const logo = D.site.logo ? logoImg("nav__logo-img") : esc(D.site.title);
 	const cart = ctx.hasCart ? `<a class="nav__cart" href="/cart" aria-label="Кошик">${icon("cart")}<span class="nav__cart-count" data-cart-count hidden>0</span></a>` : "";
 	const btn = items.length ? `<button class="nav__menu-btn" type="button" aria-expanded="false" aria-controls="nav-panel" aria-label="Меню"><span class="nav__menu-open">${icon("menu")}</span><span class="nav__menu-close">${icon("close")}</span></button>` : "";
 	return `${topbar()}<header class="site-header ${style}"><nav class="nav" aria-label="Головне меню">
@@ -5900,7 +6012,7 @@ function siteFooter(ctx) {
 	const style = { simple: "footer--simple", panel: "footer--night" }[D.theme?.footerStyle] || "";
 	const extra = renderBlocks((fp?.blocks || []).filter((b) => b._type !== "site_footer"), ctx);
 	const cols = ["footer_product", "footer_company", "footer_support"].map((n) => D.menus.find((m) => m.name === n)).filter((m) => m && menuItems(m.name).length);
-	const logo = D.site.logo ? `<img class="footer__logo-img" src="${esc(D.site.logo)}" alt="${esc(D.site.title)}">` : esc(D.site.title);
+	const logo = D.site.logo ? logoImg("footer__logo-img") : esc(D.site.title);
 	const tagline = has(fv.tagline) ? fv.tagline : D.site.tagline;
 	const soc = socials();
 	const copy = String(has(fv.copyright) ? fv.copyright : "© {year} {site}").replace(/\{year\}/g, new Date().getFullYear()).replace(/\{site\}/g, D.site.title || "");
@@ -7326,6 +7438,7 @@ const migrated = migrateCategories();
 render();
 if (migrated) toast(`Товарам (${migrated}) призначено категорії за назвою. Перевірте їх і збережіть`);
 else if (Store.restored) toast("Відновлено незбережені зміни з минулого сеансу");
+crmAutoStart();
 </script>
 </body>
 </html>
