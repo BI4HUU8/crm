@@ -2413,7 +2413,7 @@ function renderFieldBody(slug, item, f) {
 	const v = item[key];
 	const id = `f-${f.slug}`;
 	const opt = !f.required && ["string", "number", "reference"].includes(f.type) ? ` <span class="opt">(необов'язково)</span>` : "";
-	const label = `<label class="label" for="${id}">${esc(f.label)}${opt}</label>`;
+	const label = `<label class="label" for="${id}">${esc(String(f.label).replace(/\s*\((та сама валюта, )?необов'язково\)/i, ""))}${opt}</label>`;
 	switch (f.type) {
 		case "string":
 			return `<div class="field">${label}<input class="input" id="${id}" value="${esc(v)}" placeholder="${f.slug === "title" ? "" : "Введіть текст…"}" ${bind(item, key, f.slug === "title" ? { after: (t) => autoSlug(item, t) } : slug === "products" && f.slug === "sku" ? { after: () => crmAutoId(item) } : {})}></div>`;
