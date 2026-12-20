@@ -3419,7 +3419,7 @@
   {
    "id": "01M8VJATPCR726D7DHN8W6KCYN",
    "slug": "lexus-rx-amortyzatory-komplekt",
-   "title": "Lexus RX 300/330/350/400H Лексус Стійки Амортизатори Пружини Комплект",
+   "title": "Lexus RX 300/330/350/400H Лексус Стійки Амортизатори",
    "status": "published",
    "sku": "AS-0002",
    "brand": "Lexus",
@@ -4249,6 +4249,29 @@
    }
   ],
   "01M8VJATPCR726D7DHN8W6KCYN": [
+   {
+    "at": "2026-12-20T13:34:10.719Z",
+    "data": {
+     "slug": "lexus-rx-amortyzatory-komplekt",
+     "title": "Lexus RX 300/330/350/400H Лексус Стійки Амортизатори",
+     "sku": "AS-0002",
+     "brand": "Lexus",
+     "oem": "",
+     "condition": "Б/в",
+     "warranty": "14 днів на перевірку",
+     "compat": "Lexus RX 300/330/350 2003–2008\nLexus RX 400h 2005–2008",
+     "price": 16500,
+     "compareAt": null,
+     "currency": "UAH",
+     "description": "400 $ / за 1 шт.\n\nВ продажі є комплект амортизаторів для лексус РХ 300/330/350/400H. Стан хороший, не течуть, пружини цілі. \n\nЧудовий варіант на заміну з пневми на звичайні стойки пружини. Продаються тільки комплектом 4 шт.\n\nВідправлю новою поштою без передплат.\n\nСамовивіз м. Черкаси.",
+     "image": "media/m07.webp",
+     "gallery": [],
+     "active": true,
+     "inStock": true,
+     "crmId": "AS-0002",
+     "category": "01M8SF6SQ96FNXZE13W2NVDK0N"
+    }
+   },
    {
     "at": "2026-12-19T11:19:18.204Z",
     "data": {
