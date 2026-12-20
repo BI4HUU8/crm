@@ -5420,7 +5420,7 @@ function link(a, label, url) {
 	return a;
 }
 /** size: "sm" — картки й мініатюри (300×300, зі srcset до 800), "md" — слайдер (800×800); без size — основний файл. */
-const CARD_SIZES = "(max-width: 640px) 50vw, 300px";
+const CARD_SIZES = "auto, (max-width: 640px) 50vw, 400px"; // картки бувають до ~380 px; auto — справжня ширина (lazy)
 const BLOCK_SIZES = "auto, (max-width: 640px) 100vw, 50vw"; // auto — справжня ширина (Chrome/Edge), далі — запасний варіант
 
 function image(img, v, alt, size) {
