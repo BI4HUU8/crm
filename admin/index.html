@@ -2435,8 +2435,6 @@ function renderFieldBody(slug, item, f) {
 		case "text":
 			if (slug === "products" && f.slug === "description")
 				return `<div class="field">${label}${rteHtml(v, bind(item, key))}<div class="hint">Заголовки, жирний, курсив, списки, цитати й посилання зберігаються як простий текст (markdown).</div></div>`;
-			return `<div class="field">${label}<div class="rt-area" id="${id}" contenteditable="true" data-ph="Почніть писати…" style="min-height:200px" ${bind(item, key)}>${html}</div><div class="hint">Абзаци розділяються порожнім рядком; заголовок — окремий абзац, що починається з «## ».</div></div>`;
-			}
 			return `<div class="field">${label}<textarea class="textarea" id="${id}" rows="${f.slug === "description" ? 9 : 4}" ${bind(item, key)}>${esc(v)}</textarea></div>`;
 		case "number": {
 			const min = f.validation?.min;
