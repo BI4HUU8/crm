@@ -2789,7 +2789,8 @@ function crmSendPending(p) {
 	return CRM.push([{ ...crmBase(p), ...extra }])
 		.then((r) => {
 			const res = crmApplyResult([p], r, cas);
-			if (res.changed) Store.touch("base");
+			// Склад у CRM уже змінено — наявність і зв'язок одразу в base.json, інакше вони лишаються чернеткою браузера
+			if (res.changed) { Store.touch("base"); saveAll({ note: "склад CRM" }); }
 			const c = res.conflicts[0];
 			if ((r.added || []).includes(id)) toast(`Товар створено в CRM${p.inStock === false ? " (немає в наявності)" : ""}`);
 			else if (c) toast(`Залишок у CRM змінився: було ${c.expected}, зараз ${c.actual}. Перевірте й збережіть ще раз`, true);
@@ -2824,9 +2825,10 @@ async function crmSaveItem(btn) {
 		crmSetRow(st, (r.products || []).find((x) => x.slug === st.slug) || null);
 		st.msgErr = !!c;
 		st.msg = c ? `Залишок у CRM змінився: було ${c.expected}, зараз ${c.actual}. Перевірте й збережіть ще раз` : (r.added || []).length ? "Товар створено в CRM" : (r.updated || []).length ? "Збережено в CRM" : "У CRM уже ці значення";
-		if (res.stock) st.msg += `. «В наявності»: ${item.inStock ? "є" : "немає"} — натисніть «Зберегти» й зробіть «Експорт»`;
-		if (res.changed) Store.touch("base");
+		if (res.stock) st.msg += `. «В наявності»: ${item.inStock ? "є" : "немає"} — зробіть «Експорт», щоб це з'явилось на сайті`;
 		toast(st.msg, !!c);
+		// Залишок у CRM уже змінено — «В наявності» одразу в base.json, а не лише в чернетку браузера
+		if (res.changed) { Store.touch("base"); await saveAll({ note: "склад CRM" }); }
 	} catch (e) {
 		st.msg = e.message;
 		st.msgErr = true;
