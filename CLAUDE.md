@@ -17,9 +17,9 @@
   «Курс USD, грн за $1» (`site.usdRate`). За ним ціна USD-товару йде в «Склад» CRM і в замовлення з кошика
   (`unitPriceMinor` у копійках, `currency: "UAH"`). Без курсу USD-товари в CRM не надсилаються. Ціні з браузера
   не в гривнях не довіряють ні crm-public, ні `POST /api/orders` (ціна береться зі «Складу»). Угоди в CRM — завжди UAH.
-- **Склад для адмінки — `GET`/`POST /api/catalog` у цій CRM** (`catalog.js`), не в crm-public. Адмінка живе тут же
-  (`admin/` → `/admin/`, Workers assets), запити йдуть з cookie Cloudflare Access — токена немає.
-  crm-public — лише замовлення й зворотний зв'язок.
+- **Склад для адмінки — `GET`/`POST /api/catalog` у цій CRM** (`catalog.js`, за Access: адмінка на цьому ж домені, токена немає)
+  **і дубль `GET`/`POST /api/public/catalog` у crm-public** (Bearer `CATALOG_TOKEN`, `CATALOG_LIMIT`) — для адмінки поза доменом CRM
+  (поле «Токен синхронізації» в адмінці, лише `localStorage`). Міняючи одне, міняйте й інше.
 - **Мінусові залишки заборонені** (`stock.js`: `check*()` → 409; тригер `trg_products_no_negative`).
 
 ## Завдання (по черзі)

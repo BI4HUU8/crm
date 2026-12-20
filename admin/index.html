@@ -1681,10 +1681,11 @@ const crmUrl = () => {
 };
 const crmHref = () => crmUrl() || "#/settings/crm";
 
-/* ---------- Склад CRM: каталог самої CRM (/api/catalog) ----------
+/* ---------- Склад CRM: каталог (/api/public/catalog у crm-public або /api/catalog у CRM) ----------
  * Назва й ціна (у гривнях) ідуть з адмінки в CRM; залишок, мінімум і облік живуть у CRM.
- * Адмінка відкривається в CRM (<crmUrl>/admin/) за Cloudflare Access: запити йдуть на той самий домен
- * з cookie входу, тож окремого токена немає. Відкрита деінде (localhost, інший домен) — склад недоступний.
+ * Два способи доступу: (1) «Токен синхронізації» (лише localStorage, секрет CATALOG_TOKEN у crm-public) — працює з
+ * будь-якого домену; (2) без токена — лише коли адмінку відкрито в CRM (<crmUrl>/admin/), за входом Cloudflare Access.
+ * Немає ні токена, ні CRM-домену — склад недоступний, нові товари лишаються з crmPending.
  * У товарі: crmId — постійний ключ (= products.slug у CRM); crmPending = { stock, minStock, track } — ще не надіслано
  * (піде першою синхронізацією); crmLinked — товар уже є в CRM, тож crmId заблоковано.
  * crmPending і crmLinked не потрапляють в експорт сайту й ревізії. */
@@ -1695,6 +1696,12 @@ const usdRate = () => { const r = Number(String(D.site.usdRate ?? "").replace(",
 /** Множник валюти товару до гривні; 0 — перевести не можна (не UAH і курсу немає). */
 const uahFactor = (p) => { const c = p.currency || "UAH"; return c === "UAH" ? 1 : c === "USD" ? usdRate() : 0; };
 const CRM_LOCK_MSG = "Зміна розірве зв'язок із замовленнями і складом CRM";
+const CRM_TOKEN = "admin:crm:token";
+/** Токен синхронізації складу: лише в localStorage цього браузера, у base.json / експорт / ревізії не потрапляє. */
+const crmAuth = {
+	get token() { return localStorage.getItem(CRM_TOKEN) || ""; },
+	set token(v) { v = String(v || "").trim(); v ? localStorage.setItem(CRM_TOKEN, v) : localStorage.removeItem(CRM_TOKEN); CRM.reset(); },
+};
 const CRM = {
 	cache: new Map(), // slug → рядок products із CRM (пам'ять сесії)
 	sending: new Set(), // id товарів, які саме надсилаються
@@ -1704,18 +1711,27 @@ const CRM = {
 	reset() { this.cache = new Map(); this.all = this.tried = false; this.error = ""; },
 	/** Адреса адмінки всередині CRM — там склад доступний. */
 	home() { const c = crmUrl(); return c ? c.replace(/\/+$/, "") + "/admin/" : ""; },
-	/** /api/catalog — лише коли адмінку відкрито на домені CRM (той самий вхід Cloudflare Access). */
-	url() { try { return crmUrl() && new URL(crmUrl()).origin === location.origin ? location.origin + "/api/catalog" : ""; } catch { return ""; } },
+	/** Адреса crm-public (з «Адреси API замовлень») + /api/public/catalog — для режиму з токеном. */
+	publicUrl() { try { return new URL(D.site.orderApiUrl).origin + "/api/public/catalog"; } catch { return ""; } },
+	/** Режим доступу: "token" — Bearer-токен до crm-public; "access" — адмінку відкрито в CRM; "" — склад недоступний. */
+	mode() {
+		if (crmAuth.token) return this.publicUrl() ? "token" : "";
+		try { return crmUrl() && new URL(crmUrl()).origin === location.origin ? "access" : ""; } catch { return ""; }
+	},
+	url() { const m = this.mode(); return m === "token" ? this.publicUrl() : m === "access" ? location.origin + "/api/catalog" : ""; },
 	ready() { return !!this.url(); },
-	notHere() { return this.home() ? `Склад CRM доступний, коли адмінку відкрито в CRM: ${this.home()}` : "Вкажіть «Адресу CRM» (Налаштування → CRM і замовлення)"; },
+	notHere() {
+		if (crmAuth.token) return "Для токена потрібна «Адреса API замовлень» (Налаштування → CRM і замовлення): з неї береться адреса crm-public";
+		return "Вкажіть «Токен синхронізації» (Налаштування → CRM і замовлення)" + (this.home() ? ` або відкрийте адмінку в CRM: ${this.home()}` : "");
+	},
 	async req(method, { slugs, body } = {}) {
-		const base = this.url();
+		const base = this.url(), token = this.mode() === "token";
 		if (!base) throw new Error(this.notHere());
 		let r;
 		try {
 			r = await fetch(base + (slugs ? "?slugs=" + encodeURIComponent(slugs.join(",")) : ""), {
-				method, cache: "no-store", credentials: "same-origin", redirect: "manual",
-				headers: { Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
+				method, cache: "no-store", redirect: token ? "follow" : "manual", credentials: token ? "omit" : "same-origin",
+				headers: { Accept: "application/json", ...(token ? { Authorization: "Bearer " + crmAuth.token } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
 				body: body ? JSON.stringify(body) : undefined,
 			});
 		} catch {
@@ -1727,6 +1743,9 @@ const CRM = {
 		}
 		const j = await r.json().catch(() => null);
 		if (r.ok && j) return j;
+		if (token && r.status === 401) throw new Error("Токен не підійшов (401): перевірте «Токен синхронізації» — він має збігатися з секретом CATALOG_TOKEN у crm-public.");
+		if (token && r.status === 404) throw new Error("Каталог у crm-public вимкнено (404): власник має задати секрет CATALOG_TOKEN (wrangler secret put CATALOG_TOKEN) і задеплоїти свіжий crm-public.");
+		if (r.status === 429) throw new Error("Забагато запитів до каталогу: спробуйте за хвилину.");
 		if (!j) throw new Error(`CRM відповіла не JSON (${r.status}): перезавантажте сторінку — можливо, треба увійти знову.`);
 		throw new Error(r.status === 404 ? "Каталог CRM не знайдено (404): задеплойте свіжу версію воркера crm" : `CRM відповіла помилкою ${r.status}${j.error ? ": " + j.error : ""}`);
 	},
@@ -1756,6 +1775,11 @@ const CRM = {
 		return out;
 	},
 };
+/** Пояснення поточного режиму складу для сторінки налаштувань. */
+const crmModeText = () => ({
+	token: "Режим: токен синхронізації (запити йдуть у crm-public).",
+	access: "Режим: адмінку відкрито в CRM — склад синхронізується через вхід Cloudflare Access, токен не потрібен.",
+}[CRM.mode()] || CRM.notHere() + ".");
 const crmIdOf = (p) => String(p?.crmId ?? "").trim();
 const crmTaken = (id, p) => !!id && D.products.some((x) => x !== p && crmIdOf(x) === id);
 /** crmId за правилом: артикул, інакше slug сайту; унікальний серед товарів адмінки (і зайнятих у reserved). */
@@ -2726,7 +2750,7 @@ function crmPanel(item) {
 	let body = "";
 	if (cur) body += `<div class="notice" style="margin-bottom:12px"><div><b>${esc(CRM_CUR_ERR)}</b>Поки валюту не можна перевести в гривні, товар не надсилається в CRM${pd ? ", а кількість чекає" : ""}.</div></div>`;
 	else if ((item.currency || "UAH") !== "UAH") body += `<div class="hint" style="margin-bottom:12px">Ціна в CRM — у гривнях за курсом ${esc(String(usdRate()))} грн/$: ${esc(String(crmPriceMinor(item) / 100))} грн.</div>`;
-	else if (!ready) body += `<div class="notice info" style="margin-bottom:12px"><div><b>Склад CRM тут недоступний</b>${esc(CRM.notHere())}. ${isNew || pd ? "Товар створиться, а кількість піде в CRM при наступній синхронізації звідти." : "Звідси залишок із CRM не видно."}</div>${CRM.home() ? `<a class="btn btn-sm" href="${esc(CRM.home())}#/content/products/${esc(item.id || "")}">Відкрити в CRM</a>` : `<a class="btn btn-sm" href="#/settings/crm">Налаштувати</a>`}</div>`;
+	else if (!ready) body += `<div class="notice info" style="margin-bottom:12px"><div><b>Склад CRM тут недоступний</b>${esc(CRM.notHere())}. ${isNew || pd ? "Товар збережеться з позначкою «не надіслано в CRM», а кількість піде в CRM при наступній синхронізації (з токеном або з адмінки в CRM)." : "Звідси залишок із CRM не видно."}</div>${CRM.home() ? `<a class="btn btn-sm" href="${esc(CRM.home())}#/content/products/${esc(item.id || "")}">Відкрити в CRM</a>` : `<a class="btn btn-sm" href="#/settings/crm">Налаштувати</a>`}</div>`;
 	if (isNew) {
 		body += grid(pd, "base");
 		if (ready && !cur) body += `<div class="hint">Після «Зберегти чернетку» чи «Опублікувати» товар одразу з'явиться в CRM із цим залишком.</div>`;
@@ -2819,7 +2843,7 @@ function crmStockCell(p) {
 	if (!id) return '<span class="faint" title="Немає ID у CRM">—</span>';
 	if (crmCurBad(p)) return `<span class="faint" title="${esc(CRM_CUR_ERR)}">—</span>`;
 	const row = CRM.cache.get(id);
-	if (!row) return !CRM.ready() ? '<span class="faint" title="Склад CRM доступний лише в адмінці всередині CRM">—</span>' : CRM.all ? '<span class="faint">немає в CRM</span>' : CRM.error ? `<span class="faint" title="${esc(CRM.error)}">—</span>` : '<span class="faint">…</span>';
+	if (!row) return !CRM.ready() ? '<span class="faint" title="Склад CRM недоступний: задайте токен синхронізації або відкрийте адмінку в CRM">—</span>' : CRM.all ? '<span class="faint">немає в CRM</span>' : CRM.error ? `<span class="faint" title="${esc(CRM.error)}">—</span>` : '<span class="faint">…</span>';
 	if (row.track !== 1) return '<span class="faint" title="Без обліку залишку">без обліку</span>';
 	return row.stock <= row.min_stock ? `<span class="badge badge-danger" title="Не більше мінімуму (${row.min_stock})">${row.stock}</span>` : `<span>${row.stock}</span>`;
 }
@@ -4124,9 +4148,10 @@ function viewSettingsPage(id) {
 			<div class="field" style="margin:16px 0 0"><label>Курс USD, грн за $1</label><input class="input mono-input" inputmode="decimal" placeholder="наприклад 41.5" value="${esc(D.site.usdRate ?? "")}" ${bind(D.site, "usdRate")}><div class="hint">CRM рахує лише в гривнях. За цим курсом ціна товарів у USD іде в «Склад» CRM і в замовлення з кошика (на сайті ціна лишається в доларах). Порожньо — USD-товари в CRM не надсилаються. Змінили курс — «Синхронізувати з CRM» оновить ціни.</div></div>
 			<div class="field" style="margin:16px 0 0"><label>Turnstile: site key</label><input class="input mono-input" placeholder="0x4AAAAAAA…" value="${esc(D.site.turnstileSiteKey || "")}" ${bind(D.site, "turnstileSiteKey")}><div class="hint">Захист кошика від ботів (Cloudflare Turnstile). Публічний ключ віджета; секрет — <span class="tag">wrangler secret put TURNSTILE_SECRET</span> у crm-public. Порожньо — без перевірки.</div></div></div>
 			<div class="panel"><h3>Склад CRM: синхронізація товарів</h3>
-				<div class="hint" style="margin-bottom:10px">${CRM.ready() ? "Адмінку відкрито в CRM: склад синхронізується через вхід Cloudflare Access, токен не потрібен." : esc(CRM.notHere()) + "."}</div>
+				<div class="field"><label>Токен синхронізації</label><input class="input mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="значення секрету CATALOG_TOKEN" value="${esc(crmAuth.token)}" ${bind(crmAuth, "token", { store: false, after: () => { const h = document.getElementById("crm-mode"); if (h) h.textContent = crmModeText(); } })}><div class="hint">Зберігається лише в цьому браузері (<span class="tag">localStorage</span>), у base.json, експорт і ревізії не потрапляє. Секрет <span class="tag">CATALOG_TOKEN</span> задає власник: <span class="tag">wrangler secret put CATALOG_TOKEN</span> у crm-public. Порожньо — склад працює лише коли адмінку відкрито в CRM (вхід Cloudflare Access).</div></div>
+				<div class="hint" style="margin-bottom:10px" id="crm-mode">${esc(crmModeText())}</div>
 				<div class="btn-row"><button class="btn btn-sm" data-act="crm-check">Перевірити</button><span class="hint" id="crm-check" style="margin:0"></span></div>
-				<div class="hint">Каталог: <span class="mono">${esc(CRM.url() || (CRM.home() ? CRM.home().replace(/admin\/$/, "api/catalog") : "—"))}</span>. Назва й ціна (у гривнях) ідуть з адмінки в CRM, а залишок, мінімум і облік живуть у CRM і визначають «В наявності». Кнопка «Синхронізувати з CRM» — у списку товарів.</div></div>`,
+				<div class="hint">Каталог: <span class="mono">${esc(CRM.url() || "—")}</span>. Назва й ціна (у гривнях) ідуть з адмінки в CRM, а залишок, мінімум і облік живуть у CRM і визначають «В наявності». Кнопка «Синхронізувати з CRM» — у списку товарів.</div></div>`,
 		checkout: viewCheckout,
 
 		storage: viewStorage,
