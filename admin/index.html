@@ -470,6 +470,21 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .save-state.local::before { background: var(--brand); }
 .btn[disabled] { opacity: 0.5; cursor: default; }
 .toast.err { background: var(--danger); color: #fff; }
+.rte .rt-toolbar { flex-wrap: wrap; align-items: center; }
+.rte .rte-b { width: 30px; height: 30px; padding: 0; }
+.rte .rte-b svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.rte .rte-b[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); }
+.rte .rt-sep { width: 1px; align-self: stretch; margin: 4px; background: var(--border-strong); }
+.rte .rt-area { border-radius: 0 0 var(--radius) var(--radius); min-height: 220px; }
+.rte .rt-area > * + * { margin-top: .7em; }
+.rte .rt-area h3 { font-size: 20px; font-weight: 600; line-height: 1.3; }
+.rte .rt-area h4 { font-size: 16.5px; font-weight: 600; line-height: 1.3; }
+.rte .rt-area blockquote { padding: 2px 0 2px 14px; border-left: 3px solid var(--border-strong); color: var(--text-2); }
+.rte .rt-area ul, .rte .rt-area ol { padding-left: 1.5em; }
+.rte .rt-area a { color: var(--brand); text-decoration: underline; }
+.rte .rt-linkbar { display: none; gap: 6px; padding: 6px 8px; border: 1px solid var(--border-strong); border-bottom: 0; background: var(--bg-muted); }
+.rte .rt-linkbar.open { display: flex; }
+.rte .rt-linkbar input { flex: 1; min-width: 0; }
 .rt-area:empty::before { content: attr(data-ph); color: var(--text-3); }
 .rep-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -2418,9 +2433,9 @@ function renderFieldBody(slug, item, f) {
 		case "string":
 			return `<div class="field">${label}<input class="input" id="${id}" value="${esc(v)}" placeholder="${f.slug === "title" ? "" : "Введіть текст…"}" ${bind(item, key, f.slug === "title" ? { after: (t) => autoSlug(item, t) } : slug === "products" && f.slug === "sku" ? { after: () => crmAutoId(item) } : {})}></div>`;
 		case "text":
-			if (slug === "products" && f.slug === "description") {
-				const html = paras(v).map((p) => (p.startsWith("## ") ? `<h3>${esc(p.slice(3))}</h3>` : `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)).join("");
-				return `<div class="field">${label}<div class="rt-area" id="${id}" contenteditable="true" data-ph="Почніть писати…" style="min-height:200px" ${bind(item, key)}>${html}</div><div class="hint">Абзаци розділяються порожнім рядком; заголовок — окремий абзац, що починається з «## ».</div></div>`;
+			if (slug === "products" && f.slug === "description")
+				return `<div class="field">${label}${rteHtml(v, bind(item, key))}<div class="hint">Заголовки, жирний, курсив, списки, цитати й посилання зберігаються як простий текст (markdown).</div></div>`;
+			return `<div class="field">${label}<div class="rt-area" id="${id}" contenteditable="true" data-ph="Почніть писати…" style="min-height:200px" ${bind(item, key)}>${html}</div><div class="hint">Абзаци розділяються порожнім рядком; заголовок — окремий абзац, що починається з «## ».</div></div>`;
 			}
 			return `<div class="field">${label}<textarea class="textarea" id="${id}" rows="${f.slug === "description" ? 9 : 4}" ${bind(item, key)}>${esc(v)}</textarea></div>`;
 		case "number": {
@@ -4956,10 +4971,129 @@ document.addEventListener("click", (e) => {
 	}
 });
 
+/* ---------- редактор опису (toolbar, markdown ↔ HTML; див. redector.html) ---------- */
+const RTE_SAFE = (u) => { u = String(u || "").trim(); return /^(https?:|mailto:|tel:|\/|#)/i.test(u) ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? "https://" + u : ""; };
+function rteInl(src) {
+	return esc(src)
+		.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+		.replace(/(^|[\s(])\*(?!\s)(.+?)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
+		.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => `<a href="${esc(RTE_SAFE(u.replace(/&amp;/g, "&")) || "#")}">${t}</a>`)
+		.replace(/\n/g, "<br>");
+}
+function rteToHtml(src) {
+	const item = /^\s*(?:[-•*]|\d+[.)])\s+/, out = [];
+	let list = null;
+	for (const b of String(src || "").replace(/\r/g, "").split(/\n{2,}/).map((x) => x.trim()).filter(Boolean)) {
+		const ls = b.split("\n");
+		if (ls.every((l) => item.test(l))) {
+			const tag = /^\s*\d/.test(ls[0]) ? "ol" : "ul";
+			if (!list || list.tag !== tag) out.push((list = { tag, items: [] }));
+			ls.forEach((l) => list.items.push(rteInl(l.replace(item, ""))));
+			continue;
+		}
+		list = null;
+		const h = /^(#{2,3})\s+(.+)$/.exec(b);
+		if (h && ls.length === 1) out.push(`<h${h[1].length + 1}>${rteInl(h[2])}</h${h[1].length + 1}>`);
+		else if (ls.every((l) => /^>\s?/.test(l))) out.push(`<blockquote>${rteInl(ls.map((l) => l.replace(/^>\s?/, "")).join("\n"))}</blockquote>`);
+		else out.push(`<p>${rteInl(b)}</p>`);
+	}
+	return out.map((x) => (typeof x === "string" ? x : `<${x.tag}>${x.items.map((i) => `<li>${i}</li>`).join("")}</${x.tag}>`)).join("");
+}
+const rteWrap = (s, m) => { const l = s.match(/^\s*/)[0], r = s.match(/\s*$/)[0]; return l + m + s.trim() + m + r; };
+function rteInlMd(node) {
+	let s = "";
+	for (const n of node.childNodes) {
+		if (n.nodeType === 3) { s += n.textContent.replace(/\u00a0/g, " "); continue; }
+		if (n.nodeType !== 1) continue;
+		const t = n.nodeName, inner = rteInlMd(n);
+		if (t === "BR") s += "\n";
+		else if (!inner.trim()) s += inner;
+		else if (t === "STRONG" || t === "B") s += rteWrap(inner, "**");
+		else if (t === "EM" || t === "I") s += rteWrap(inner, "*");
+		else if (t === "A") { const h = RTE_SAFE(n.getAttribute("href")); s += h ? `[${inner}](${h})` : inner; }
+		else if (/^(DIV|P|H[1-6]|LI|BLOCKQUOTE)$/.test(t)) s += "\n" + inner + "\n";
+		else s += inner;
+	}
+	return s;
+}
+function rteToMd(root) {
+	const blocks = [];
+	const push = (s) => { s = s.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim(); if (s) blocks.push(s); };
+	for (const n of root.childNodes) {
+		if (n.nodeType === 3) { push(n.textContent); continue; }
+		if (n.nodeType !== 1) continue;
+		const t = n.nodeName;
+		if (t === "H1" || t === "H2" || t === "H3") push("## " + rteInlMd(n).replace(/\s+/g, " ").trim());
+		else if (/^H[4-6]$/.test(t)) push("### " + rteInlMd(n).replace(/\s+/g, " ").trim());
+		else if (t === "BLOCKQUOTE") push(rteInlMd(n).trim().split("\n").map((l) => "> " + l.trim()).join("\n"));
+		else if (t === "UL" || t === "OL") push([...n.children].map((li, i) => (t === "OL" ? i + 1 + ". " : "- ") + rteInlMd(li).replace(/\s+/g, " ").trim()).join("\n"));
+		else push(rteInlMd(n));
+	}
+	return blocks.join("\n\n");
+}
+const rteHtml = (value, bindAttr) => `<div class="rte"><div class="rt-toolbar" role="toolbar" aria-label="Форматування тексту"><button class="btn btn-ghost btn-icon rte-b" data-cmd="h3" title="Заголовок (##)" aria-label="Заголовок"><svg viewBox="0 0 24 24"><path d="M4 12h8M4 4v16M12 4v16M17 10l3-2v8"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="h4" title="Підзаголовок (###)" aria-label="Підзаголовок"><svg viewBox="0 0 24 24"><path d="M4 12h8M4 4v16M12 4v16M17 12c0-3 4-3 4-.5 0 2-4 3-4 5.5h4"/></svg></button><span class="rt-sep"></span><button class="btn btn-ghost btn-icon rte-b" data-cmd="bold" title="Жирний (Ctrl+B)" aria-label="Жирний"><svg viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="italic" title="Курсив (Ctrl+I)" aria-label="Курсив"><svg viewBox="0 0 24 24"><path d="M19 4h-9M14 20H5M15 4 9 20"/></svg></button><span class="rt-sep"></span><button class="btn btn-ghost btn-icon rte-b" data-cmd="ul" title="Маркований список" aria-label="Маркований список"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="ol" title="Нумерований список" aria-label="Нумерований список"><svg viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="quote" title="Цитата (>)" aria-label="Цитата"><svg viewBox="0 0 24 24"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2zM5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="center" title="По центру" aria-label="Текст по центру"><svg viewBox="0 0 24 24"><path d="M21 6H3M17 12H7M19 18H5"/></svg></button><span class="rt-sep"></span><button class="btn btn-ghost btn-icon rte-b" data-cmd="link" title="Посилання (Ctrl+K)" aria-label="Посилання"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="clear" title="Прибрати форматування" aria-label="Прибрати форматування"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16M3 3l18 18"/></svg></button><span class="rt-sep"></span><button class="btn btn-ghost btn-icon rte-b" data-cmd="undo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати"><svg viewBox="0 0 24 24"><path d="M3 7v6h6M3 13a9 9 0 1 1 3 6.7"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="redo" title="Повторити (Ctrl+Shift+Z)" aria-label="Повторити"><svg viewBox="0 0 24 24"><path d="M21 7v6h-6M21 13a9 9 0 1 0-3 6.7"/></svg></button></div>
+	<div class="rt-linkbar"><input class="input" type="text" placeholder="https://…, /сторінка, tel:…, mailto:…" aria-label="Адреса посилання"><button type="button" class="btn btn-primary btn-sm" data-rte="ok">Застосувати</button><button type="button" class="btn btn-sm" data-rte="del">Прибрати</button><button type="button" class="btn btn-ghost btn-sm" data-rte="x">Скасувати</button></div>
+	<div class="rt-area" id="f-description" contenteditable="true" data-md data-ph="Почніть писати…" spellcheck="true" ${bindAttr}>${rteToHtml(value)}</div></div>`;
+(() => {
+	let saved = null;
+	const root = (el) => el.closest(".rte");
+	const area = (r) => r.querySelector(".rt-area");
+	const blockOf = (a) => { let n = getSelection().anchorNode; while (n && n !== a && !/^(P|DIV|H[1-6]|BLOCKQUOTE|LI)$/.test(n.nodeName)) n = n.parentNode; return n && n !== a ? n : null; };
+	const toggle = (a, tag) => document.execCommand("formatBlock", false, blockOf(a)?.nodeName === tag.toUpperCase() ? "p" : tag);
+	const fire = (a) => a.dispatchEvent(new Event("input", { bubbles: true }));
+	const marks = () => {
+		const a = document.activeElement?.closest?.(".rt-area[data-md]"); if (!a) return;
+		const b = blockOf(a)?.nodeName, q = (c) => document.queryCommandState(c);
+		const on = { h3: b === "H3", h4: b === "H4", quote: b === "BLOCKQUOTE", bold: q("bold"), italic: q("italic"), center: q("justifyCenter"), ul: q("insertUnorderedList"), ol: q("insertOrderedList") };
+		root(a).querySelectorAll("[data-cmd]").forEach((x) => x.setAttribute("aria-pressed", on[x.dataset.cmd] ? "true" : "false"));
+	};
+	const openLink = (r) => {
+		const a = area(r), s = getSelection(), bar = r.querySelector(".rt-linkbar"), inp = bar.querySelector("input");
+		saved = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
+		const an = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentNode).closest?.("a");
+		inp.value = an ? an.getAttribute("href") : ""; bar.classList.add("open"); inp.focus(); inp.select();
+	};
+	const closeLink = (r) => { r.querySelector(".rt-linkbar").classList.remove("open"); area(r).focus(); if (saved) { const s = getSelection(); s.removeAllRanges(); s.addRange(saved); } };
+	const applyLink = (r) => {
+		const h = RTE_SAFE(r.querySelector(".rt-linkbar input").value);
+		if (!h) return toast("Дозволені http(s), mailto:, tel:, /шлях або #якір", true);
+		closeLink(r);
+		if (getSelection().isCollapsed) document.execCommand("insertHTML", false, `<a href="${esc(h)}">${esc(h)}</a>`); else document.execCommand("createLink", false, h);
+		fire(area(r));
+	};
+	const CMD = {
+		h3: (a) => toggle(a, "h3"), h4: (a) => toggle(a, "h4"), bold: () => document.execCommand("bold"), italic: () => document.execCommand("italic"),
+		ul: () => document.execCommand("insertUnorderedList"), ol: () => document.execCommand("insertOrderedList"), quote: (a) => toggle(a, "blockquote"),
+		center: () => document.execCommand(document.queryCommandState("justifyCenter") ? "justifyLeft" : "justifyCenter"),
+		clear: () => { document.execCommand("removeFormat"); document.execCommand("unlink"); for (const c of ["insertUnorderedList", "insertOrderedList"]) if (document.queryCommandState(c)) document.execCommand(c); document.execCommand("formatBlock", false, "p"); },
+		undo: () => document.execCommand("undo"), redo: () => document.execCommand("redo"),
+	};
+	document.addEventListener("mousedown", (e) => { if (e.target.closest(".rte .rt-toolbar button")) e.preventDefault(); });
+	document.addEventListener("click", (e) => {
+		const r = e.target.closest(".rte"); if (!r) return;
+		const c = e.target.closest("[data-cmd]"), d = e.target.closest("[data-rte]");
+		if (c) { const a = area(r); a.focus(); if (c.dataset.cmd === "link") openLink(r); else { CMD[c.dataset.cmd](a); fire(a); } marks(); }
+		else if (d) { const k = d.dataset.rte; if (k === "ok") applyLink(r); else if (k === "x") closeLink(r); else { closeLink(r); document.execCommand("unlink"); fire(area(r)); } }
+	});
+	document.addEventListener("focusin", (e) => { if (e.target.closest?.(".rt-area[data-md]")) { document.execCommand("defaultParagraphSeparator", false, "p"); document.execCommand("styleWithCSS", false, true); } });
+	document.addEventListener("selectionchange", marks);
+	document.addEventListener("keydown", (e) => {
+		const a = e.target.closest?.(".rt-area[data-md]");
+		if (a && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openLink(root(a)); }
+		const inp = e.target.closest?.(".rte .rt-linkbar input");
+		if (inp) { if (e.key === "Enter") { e.preventDefault(); applyLink(root(inp)); } if (e.key === "Escape") closeLink(root(inp)); }
+	});
+	document.addEventListener("paste", (e) => { // лише простий текст
+		if (!e.target.closest?.(".rt-area[data-md]")) return;
+		e.preventDefault(); document.execCommand("insertText", false, (e.clipboardData || window.clipboardData).getData("text/plain"));
+	});
+})();
+
 /** Текст із contenteditable у формат base.json: абзаци через порожній рядок, «## » для заголовків */
 const ptFromDom = (el) => [...el.childNodes].map((n) => (n.nodeType === 3 ? n.textContent : (/^H\d$/.test(n.nodeName) ? "## " : "") + n.textContent).trim()).filter(Boolean).join("\n\n");
 function readEl(el) {
 	if (el.type === "checkbox") return el.checked;
+	if (el.dataset?.md !== undefined) return rteToMd(el);
 	if (el.isContentEditable) return ptFromDom(el);
 	if (el.type === "number" || el.type === "range") return el.value === "" ? null : Number(el.value);
 	return el.value;
@@ -5898,7 +6032,7 @@ const CUSTOM = {
 			? `<figure class="media ratio-1 product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="Відкрити фото на весь екран">${imgTag(pics[0], prodAlt(p), " data-gallery-main", "md")}</a></figure>`
 			: '<div class="media ratio-1 product-main"><span class="product-card__placeholder" style="height:100%">Без фото</span></div>';
 		const thumbs = pics.length > 1 ? `<ul class="grid product-thumbs" role="list">${pics.map((src, i) => `<li><button type="button" class="media ratio-1" data-gallery-thumb data-i="${i}" data-md="${esc(sizedImg(src, "md").src)}" data-full="${esc(src)}" aria-label="Фото ${i + 1}"${i ? "" : ' aria-current="true"'}>${imgTag(src, `${p.title}, фото ${i + 1}`, "", "sm")}</button></li>`).join("")}</ul>` : "";
-		const desc = v.show_description !== false && has(p.description) ? `<div class="prose">${paras(p.description).map((x) => (x.startsWith("## ") ? `<h3>${esc(x.slice(3))}</h3>` : `<p>${brText(x)}</p>`)).join("")}</div>` : "";
+		const desc = v.show_description !== false && has(p.description) ? `<div class="prose">${richText(p.description)}</div>` : "";
 		const specs = [["Бренд", p.brand], ["Стан", condOf(p)], ["OEM-номери", splitList(p.oem).join(", ")], ["Гарантія", p.warranty], ["Категорія", catOf(p)?.title]].filter(([, x]) => has(x));
 		const compat = lines(p.compat);
 		const faq = prodFaq(p);
