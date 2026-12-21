@@ -1,4 +1,5 @@
 import HTML from "./index.html";
+import REPORTS_UI from "./reports.ui.js";
 import SCHEMA_SQL from "./schema.sql";
 import { CORS, json, bad, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS, findContactByPhone, normSku } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
@@ -452,6 +453,13 @@ export default {
       } catch (err) {
         return json({ error: String(err.message || err) }, 500);
       }
+    }
+
+    // Інтерфейс «Звітів»: CRM довантажує його при вході в розділ
+    if (url.pathname === "/ui/reports.js") {
+      return new Response(REPORTS_UI, {
+        headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" },
+      });
     }
 
     return new Response(HTML, {
