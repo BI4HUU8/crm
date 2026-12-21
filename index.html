@@ -188,8 +188,9 @@
     #newBtn{order:1}
     .grow{order:2}
     .search{order:3;flex-basis:100%}
-    nav{padding:0 12px 6px;gap:2px;flex-wrap:wrap;overflow-x:visible}
-    nav button{font-size:16px;padding:6px 10px}
+    nav{display:grid;grid-template-columns:repeat(5,auto);justify-content:space-between;gap:2px 0;padding:0 6px 6px}
+    nav button{font-size:12px;padding:7px 2px}
+    nav .nav-badge{margin-left:3px;min-width:16px;padding:0 4px;font-size:11px;line-height:16px}
     th,td{padding:0 8px}
     th{font-size:11px}
     .items-table td,.items-table th{padding:0 6px}
