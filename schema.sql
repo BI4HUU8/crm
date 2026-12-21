@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS deal_items (
   unit_price_minor  INTEGER NOT NULL DEFAULT 0,
   crm_id            TEXT,                        -- crm-public: ідентифікатор товару із сайту (= slug)
   full_slug         TEXT,                        -- crm-public: посилання на товар
+  client_price_minor INTEGER,                    -- ціна, яку надіслав сайт (копійки); відрізняється від unit_price_minor — сайт не оновив ціну
   created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

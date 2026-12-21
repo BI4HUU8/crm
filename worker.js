@@ -239,8 +239,8 @@ async function createOrder(request, env, ctx) {
   try {
     await env.DB.batch([
       ...items.map((item) =>
-        env.DB.prepare("INSERT INTO deal_items (deal_id,slug,name,quantity,unit_price_minor,crm_id,full_slug) VALUES (?,?,?,?,?,?,?)")
-          .bind(deal.id, item.slug, item.name, item.quantity, item.unitPriceMinor, item.slug, item.fullSlug)
+        env.DB.prepare("INSERT INTO deal_items (deal_id,slug,name,quantity,unit_price_minor,crm_id,full_slug,client_price_minor) VALUES (?,?,?,?,?,?,?,?)")
+          .bind(deal.id, item.slug, item.name, item.quantity, item.unitPriceMinor, item.slug, item.fullSlug, item.clientPriceMinor > 0 ? item.clientPriceMinor : null)
       ),
       ...stock.applyStockStatements(env, deal.id),
     ]);

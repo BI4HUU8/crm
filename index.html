@@ -56,6 +56,9 @@
   td.actions .btn{margin-left:6px}
   .muted{color:var(--muted)}
   .empty{padding:34px 16px;text-align:center;color:var(--muted)}
+  .price-warn{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;cursor:help;white-space:nowrap}
+  .col-status{min-width:170px}
+  td select[data-stage]{min-width:150px;max-width:190px}
   .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eef2ff;color:#3730a3}
   .pill.won{background:#dcfce7;color:#166534}
   .pill.lost{background:#fee2e2;color:#000}
@@ -1452,7 +1455,7 @@ function viewDeals(tab) {
   });
 
   const head = '<th>Товар</th><th>Повне імя</th>' + (showCompany ? '<th>Компанія</th>' : '') +
-    '<th>Сума</th><th>Оплата</th><th>ТТН</th><th>Статус</th><th>Створено</th><th></th>';
+    '<th>Сума</th><th>Оплата</th><th>ТТН</th><th class="col-status">Статус</th><th>Створено</th><th></th>';
 
   const rows = [];
   for (const d of deals) {
@@ -1467,13 +1470,13 @@ function viewDeals(tab) {
           (settings.delete_buttons ? '<button class="btn sm danger" data-del="deals:' + d.id + '">Видалити</button>' : '')
         : '';
       rows.push('<tr class="row-deal" data-open="' + d.id + '"' + stageRowStyle(d.stage) + '>' +
-        '<td>' + esc(product) + '</td>' +
+        '<td>' + esc(product) + priceWarn(it) + '</td>' +
         '<td>' + (esc(contactName(d.contact_id)) || '<span class="muted">—</span>') + '</td>' +
         (showCompany ? '<td>' + (esc(companyName(d.company_id)) || '<span class="muted">—</span>') + '</td>' : '') +
         '<td>' + num(sum) + '</td>' +
         '<td>' + (idx === 0 && d.payment_method ? esc(d.payment_method) : '<span class="muted">—</span>') + '</td>' +
         '<td>' + (idx === 0 && ship ? esc(ship.number) : '<span class="muted">—</span>') + '</td>' +
-        '<td><select data-stage="' + d.id + '" style="max-width:170px">' +
+        '<td class="col-status"><select data-stage="' + d.id + '">' +
           stages.map(s => '<option value="' + esc(s.key) + '" ' + (s.key===d.stage?"selected":"") + '>' + esc(s.label) + '</option>').join("") +
         '</select></td>' +
         '<td>' + (esc(fmtDateTime(d.created_at)) || '<span class="muted">—</span>') + '</td>' +
@@ -1561,6 +1564,13 @@ function viewShipments() {
 }
 
 /* ====================== Склад ====================== */
+/* Ціна з сайту ≠ ціна в базі — найімовірніше, сайт не оновив ціну (або її підмінили) */
+function priceWarn(it) {
+  const c = it ? Number(it.client_price_minor) || 0 : 0;
+  const u = it ? Number(it.unit_price_minor) || 0 : 0;
+  if (!c || c === u) return "";
+  return '<span class="price-warn" title="Сайт надіслав ' + num(c / 100) + ' ₴, у базі ' + num(u / 100) + ' ₴. Врахована ціна з бази. Можливо, ціна на сайті не оновилась.">⚠ ціна на сайті ' + num(c / 100) + '</span>';
+}
 const isLow = (p) => Number(p.track) === 1 && Number(p.stock) <= Number(p.min_stock);
 
 function viewProducts() {
@@ -2141,7 +2151,7 @@ function openDealCard(id) {
         items.map(item => {
           const quantity = Number(item.quantity) || 0;
           const price = Number(item.unit_price_minor) || 0;
-          return '<tr><td>' + esc(item.name || item.slug || "—") + '</td>' +
+          return '<tr><td>' + esc(item.name || item.slug || "—") + priceWarn(item) + '</td>' +
             '<td><input type="number" class="qty-input" min="1" step="1" data-item="' + item.id + '" value="' + quantity + '"></td>' +
             '<td>' + num(price / 100) + '</td><td>' + num(quantity * price / 100) + '</td></tr>';
         }).join("") + '</tbody></table></div><div class="items-total">Разом: ' + num(totalMinor / 100) + '</div>'
