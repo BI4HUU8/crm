@@ -1702,8 +1702,10 @@ const crmHref = () => crmUrl() || "#/settings/crm";
  * будь-якого домену; (2) без токена — лише коли адмінку відкрито в CRM (<crmUrl>/admin/), за входом Cloudflare Access.
  * Немає ні токена, ні CRM-домену — склад недоступний, нові товари лишаються з crmPending.
  * У товарі: crmId — постійний ключ (= products.slug у CRM); crmPending = { stock, minStock, track } — ще не надіслано
- * (піде першою синхронізацією); crmLinked — товар уже є в CRM, тож crmId заблоковано.
- * crmPending і crmLinked не потрапляють в експорт сайту й ревізії. */
+ * (піде першою синхронізацією); crmLinked — товар уже є в CRM, тож crmId заблоковано;
+ * crmSeen = { name, price_minor } — назва й ціна, на яких адмінка й CRM зійшлися востаннє: за ним видно, хто змінив поле
+ * (змінили лише в CRM — значення переходить в адмінку, інакше перемагає адмінка).
+ * crmPending, crmLinked і crmSeen не потрапляють в експорт сайту й ревізії. */
 const CRM_MAX = 200; // товарів за один запит (ліміт /api/catalog)
 const CRM_CUR_ERR = "Валюта товару не підтримується (лише UAH або USD)";
 /** Курс USD → грн із налаштувань (D.site.usdRate); 0 — не задано. Ним рахується ціна USD-товару в CRM і в кошику. */
@@ -1833,6 +1835,16 @@ function crmApplyRow(p, row) {
 	p.updated = nowISO();
 	return true;
 }
+/** Запам'ятати назву й ціну, на яких адмінка й CRM зійшлися; true — значення змінилося. */
+function crmSeenSet(p, row) {
+	if (!row) return false;
+	const b = crmBase(p);
+	if ((row.name || "") !== b.name || row.price_minor !== b.price_minor) return false;
+	const s = p.crmSeen;
+	if (s && s.name === b.name && s.price_minor === b.price_minor) return false;
+	p.crmSeen = { name: b.name, price_minor: b.price_minor };
+	return true;
+}
 /** Відповідь POST → товари адмінки: crmLinked, crmPending, inStock.
  * cas — slug, для яких залишок ішов через expected_stock. Повертає { changed, stock: змінено наявностей, conflicts }. */
 function crmApplyResult(list, r, cas = new Set()) {
@@ -1843,13 +1855,14 @@ function crmApplyResult(list, r, cas = new Set()) {
 	for (const p of list) {
 		const id = crmIdOf(p), row = rows.get(id);
 		if (!row) continue;
-		const was = JSON.stringify([p.crmLinked, p.crmPending, p.inStock]);
+		const was = JSON.stringify([p.crmLinked, p.crmPending, p.inStock, p.crmSeen]);
 		p.crmLinked = true;
+		crmSeenSet(p, row);
 		const pd = p.crmPending;
 		// Кількість застосовано: новий товар, успішний compare-and-set або кількості й не було
 		if (pd && (added.has(id) || (cas.has(id) && !conf.has(id)) || pd.stock == null || pd.stock === "")) delete p.crmPending;
 		if (!p.crmPending && crmApplyRow(p, row)) stock++;
-		if (JSON.stringify([p.crmLinked, p.crmPending, p.inStock]) !== was) changed = true;
+		if (JSON.stringify([p.crmLinked, p.crmPending, p.inStock, p.crmSeen]) !== was) changed = true;
 	}
 	return { changed, stock, conflicts: [...conf.values()] };
 }
@@ -2796,7 +2809,8 @@ function crmPanel(item) {
 	if (!isNew && id && ready && !cur && !sending && S.crm?.id !== item.id) crmLoadItem(item);
 	const st = S.crm?.id === item.id ? S.crm : null;
 	const row = st?.row || null;
-	const locked = crmLocked(item) || !!row;
+	const gone = st?.status === "missing" && !!item.crmLinked; // був у CRM, а тепер немає: видалили або змінили ID
+	const locked = !gone && (crmLocked(item) || !!row);
 	const badge = pd ? '<span class="badge badge-warning">не надіслано в CRM</span>' : locked ? '<span class="badge badge-success">у CRM</span>' : "";
 	const grid = (o, store) => `<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
 		<div class="field" style="flex:0 0 170px;margin:0"><label class="label" for="f-crm-stock">Кількість на складі</label><input class="input" id="f-crm-stock" type="number" min="0" step="1" value="${esc(o.stock ?? "")}" ${bind(o, "stock", { store, map: crmInt, after: () => store !== false && crmStockInput(item) })}></div>
@@ -2818,7 +2832,7 @@ function crmPanel(item) {
 	else if (!cur && ready && st) {
 		if (st.status === "loading") body += `<div class="hint">Завантажую залишок із CRM…</div>`;
 		else if (st.status === "error") body += `<div class="notice" style="margin-bottom:0"><div><b>Не вдалося прочитати залишок</b>${esc(st.error)}</div><button type="button" class="btn btn-sm" data-act="crm-reload">Повторити</button></div>`;
-		else if (st.status === "missing") body += `<div class="hint" style="margin-top:0">Товару з ID «${esc(id)}» ще немає в CRM. Порожня кількість — товар без обліку залишку.</div>${grid(st.form, false)}<div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn-sm btn-primary" data-act="crm-save">Створити в CRM</button></div>`;
+		else if (st.status === "missing") body += `<div class="hint" style="margin-top:0">${gone ? `Товару з ID «${esc(id)}» більше немає в CRM: його видалили або змінили там ID. Впишіть новий ID нижче й натисніть «Оновити» — або створіть товар у CRM знову.` : `Товару з ID «${esc(id)}» ще немає в CRM.`} Порожня кількість — товар без обліку залишку.</div>${grid(st.form, false)}<div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn-sm btn-primary" data-act="crm-save">Створити в CRM</button></div>`;
 		else body += `${grid(st.form, false)}<div class="hint">У CRM зараз: <b>${row.stock}</b> шт. · мінімум ${row.min_stock} · ${row.track === 1 ? "облік увімкнено" : "без обліку"}. Назва й ціна теж підуть у CRM; залишок зміниться, лише якщо в CRM він досі ${st.expected}.</div>
 			<div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn-sm btn-primary" data-act="crm-save">Зберегти</button></div>`;
 	}
@@ -2917,7 +2931,7 @@ function crmListLoad() {
 /** План синхронізації: що піде в CRM, що зміниться в адмінці, що пропускається. */
 function crmPlan(rows) {
 	const by = new Map(rows.map((r) => [r.slug, r]));
-	const plan = { send: [], noId: [], foreign: [], trash: [], dup: [], orphans: [] };
+	const plan = { send: [], noId: [], foreign: [], trash: [], dup: [], gone: [], orphans: [] };
 	const count = new Map();
 	for (const p of live(D.products)) if (crmIdOf(p)) count.set(crmIdOf(p), (count.get(crmIdOf(p)) || 0) + 1);
 	const reserved = new Set();
@@ -2935,12 +2949,21 @@ function crmPlan(rows) {
 		if (count.get(id) > 1) { plan.dup.push(p); continue; }
 		const row = by.get(id) || null, pd = p.crmPending, ch = [];
 		const pdStock = pd && pd.stock != null && pd.stock !== "" ? crmInt(pd.stock) : null;
+		// Товар уже був у CRM, а тепер його там немає — не створюємо мовчки знову (вирішує власник у вікні синхронізації)
+		if (!row && p.crmLinked && !pd) { plan.gone.push({ p, id, to: null }); continue; }
 		if (!row) {
 			ch.push({ f: "товар", from: "—", to: pdStock != null ? `створити: ${pdStock} шт., мін. ${crmInt(pd.minStock) ?? 0}, ${pd.track === false ? "без обліку" : "облік"}` : "створити без обліку залишку", dir: "crm" });
 		} else {
-			const b = crmBase(p);
-			if ((row.name || "") !== b.name) ch.push({ f: "назва", from: row.name || "—", to: b.name, dir: "crm" });
-			if (row.price_minor !== b.price_minor) ch.push({ f: "ціна", from: money(row.price_minor), to: money(b.price_minor), dir: "crm" });
+			const b = crmBase(p), seen = p.crmSeen, rn = row.name || "";
+			// Змінили лише в CRM (в адмінці досі значення останньої синхронізації) — переносимо в адмінку; інакше перемагає адмінка
+			if (rn !== b.name) {
+				if (seen && rn && seen.name === b.name) ch.push({ f: "назва", from: b.name, to: rn, dir: "admin", set: (q) => { q.title = rn; } });
+				else ch.push({ f: "назва", from: rn || "—", to: b.name, dir: "crm" });
+			}
+			if (row.price_minor !== b.price_minor) {
+				if (seen && seen.price_minor === b.price_minor) ch.push({ f: "ціна", from: money(b.price_minor), to: money(row.price_minor), dir: "admin", set: (q) => { q.price = row.price_minor / 100; } });
+				else ch.push({ f: "ціна", from: money(row.price_minor), to: money(b.price_minor), dir: "crm" });
+			}
 			if (pdStock != null && pdStock !== row.stock) ch.push({ f: "залишок", from: row.stock, to: pdStock, dir: "crm" });
 			if (pd && (crmInt(pd.minStock) ?? 0) !== row.min_stock) ch.push({ f: "мінімум", from: row.min_stock, to: crmInt(pd.minStock) ?? 0, dir: "crm" });
 			if (pd && (pd.track === false ? 0 : 1) !== row.track && (pdStock != null || pd.track === false)) ch.push({ f: "облік", from: row.track ? "так" : "ні", to: pd.track === false ? "ні" : "так", dir: "crm" });
@@ -2952,7 +2975,34 @@ function crmPlan(rows) {
 	}
 	const known = new Set(D.products.map(crmIdOf).filter(Boolean));
 	plan.orphans = rows.filter((r) => !known.has(r.slug));
+	// ID змінили в CRM: зниклий товар і новий рядок CRM з тією самою назвою — пропонуємо перев'язати
+	for (const g of plan.gone) {
+		const names = new Set([crmBase(g.p).name, g.p.crmSeen?.name].filter(Boolean));
+		g.to = plan.orphans.find((r) => r.name && names.has(r.name)) || null;
+		if (g.to) plan.orphans = plan.orphans.filter((r) => r !== g.to);
+	}
 	return plan;
+}
+/** Перенести в товар адмінки назву / ціну, змінені лише в CRM; true — щось змінено. */
+function crmPull({ p, row, ch }) {
+	const pull = ch.filter((c) => c.set);
+	if (!pull.length) return false;
+	for (const c of pull) c.set(p);
+	p.updated = nowISO();
+	crmSeenSet(p, row);
+	return true;
+}
+/** Рядок CRM без пари в адмінці → чернетка товару (без фото й опису: власник доповнить і опублікує). */
+function crmImportRow(r) {
+	const now = nowISO();
+	const title = String(r.name || "").trim() || `Товар ${r.slug}`;
+	const base = slugify(title) || "tovar-" + (slugify(r.slug) || uid().toLowerCase());
+	let slug = base, n = 2;
+	while (D.products.some((x) => x.slug === slug)) slug = `${base}-${n++}`;
+	const p = { id: uid(), slug, title, status: "draft", sku: r.slug, price: (Number(r.price_minor) || 0) / 100, compareAt: null, currency: "UAH", description: "", image: null, gallery: [], active: true, inStock: r.track !== 1 || r.stock > 0, crmId: r.slug, crmLinked: true, category: null, created: now, updated: now, published: null, deleted: null };
+	crmSeenSet(p, r);
+	D.products.unshift(p);
+	return p;
 }
 function crmPlanHTML(plan) {
 	const link = (p) => `<a href="#/content/products/${esc(p.id)}">${esc(p.title || p.slug)}</a>`;
@@ -2964,16 +3014,17 @@ function crmPlanHTML(plan) {
 	return `<div class="modal modal-lg">
 		<div class="modal-head"><h3>Синхронізація з CRM</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div>
 		<div class="modal-body">
-			<p class="hint" style="margin-top:0">Назва й ціна (UAH) ідуть з адмінки в CRM; «В наявності» рахується із залишку CRM для товарів з обліком. ${same ? `Без змін: ${same}.` : ""}</p>
+			<p class="hint" style="margin-top:0">Назва й ціна (UAH) ідуть з адмінки в CRM, а змінені лише в CRM — з CRM в адмінку; «В наявності» рахується із залишку CRM для товарів з обліком. ${same ? `Без змін: ${same}.` : ""}</p>
 			${table}
 			${list("Без ID у CRM", plan.noId, "Відмічені отримають ID за правилом (артикул, інакше slug) і підуть у CRM.", ({ p, id, row }) => `<label class="check-row"><input type="checkbox" class="checkbox" data-crm-assign="${esc(p.id)}" ${id ? "checked" : "disabled"}> ${link(p)} → <span class="mono">${esc(id || "немає артикула й slug")}</span>${row ? ' <span class="faint">(уже є в CRM — звʼяжеться з ним)</span>' : ""}</label>`)}
 			${list("Валюта не переводиться в гривні — пропускаються", plan.foreign, esc(CRM_CUR_ERR) + ".", (p) => `<div>${link(p)} <span class="faint">${esc(p.currency)}</span></div>`)}
 			${list("Повторюваний ID у CRM — пропускаються", plan.dup, "Кілька товарів адмінки мають однаковий ID: залиште його одному.", (p) => `<div>${link(p)} <span class="mono faint">${esc(crmIdOf(p))}</span></div>`)}
 			${list("У кошику адмінки — не надсилаються", plan.trash, "", (p) => `<div>${esc(p.title || p.slug)} <span class="mono faint">${esc(crmIdOf(p))}</span></div>`)}
-			${list("У CRM є, на сайті немає — лише інформація", plan.orphans, "З адмінки товари CRM не видаляються: на них посилаються замовлення.", (r) => `<div><span class="mono">${esc(r.slug)}</span> ${esc(r.name || "")} <span class="faint">· ${r.track === 1 ? `залишок ${r.stock}` : "без обліку"}</span></div>`)}
+			${list("Зникли з CRM", plan.gone, "Товар був у CRM, а тепер його там немає: видалили або змінили ID. Без позначки нічого не зміниться. Щоб прибрати товар із сайту, сховайте його в адмінці.", ({ p, id, to }) => `<label class="check-row"><input type="checkbox" class="checkbox" data-crm-gone="${esc(p.id)}" ${to ? "checked" : ""}> ${link(p)} <span class="mono faint">${esc(id)}</span> → ${to ? `перев'язати до ID <span class="mono">${esc(to.slug)}</span> <span class="faint">(та сама назва в CRM)</span>` : "створити в CRM знову (без обліку залишку)"}</label>`)}
+			${list("У CRM є, в адмінці немає", plan.orphans, "Відмічені з'являться в адмінці чернетками з назвою, ціною й наявністю з CRM: додайте фото й опис і опублікуйте. З адмінки товари CRM не видаляються: на них посилаються замовлення.", (r) => `<label class="check-row"><input type="checkbox" class="checkbox" data-crm-import="${esc(r.slug)}"> <span class="mono">${esc(r.slug)}</span> ${esc(r.name || "без назви")} <span class="faint">· ${esc(price((r.price_minor || 0) / 100, "UAH"))} · ${r.track === 1 ? `залишок ${r.stock}` : "без обліку"}</span> → додати в адмінку</label>`)}
 			<div class="hint err" id="crm-sync-err"></div>
 		</div>
-		<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="crm-sync-apply" ${plan.send.length || plan.noId.length ? "" : "disabled"}>Застосувати</button></div></div>`;
+		<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="crm-sync-apply" ${plan.send.length || plan.noId.length || plan.gone.length || plan.orphans.length ? "" : "disabled"}>Застосувати</button></div></div>`;
 }
 async function crmSyncOpen() {
 	if (!CRM.ready()) { toast(CRM.notHere(), true); return; }
@@ -2991,7 +3042,14 @@ async function crmSyncApply(btn) {
 	const plan = S.crmPlan;
 	if (!plan) return;
 	const assign = [...document.querySelectorAll("[data-crm-assign]")].filter((c) => c.checked).map((c) => plan.noId.find((x) => x.p.id === c.dataset.crmAssign)).filter((x) => x?.id);
-	const entries = [...plan.send, ...assign];
+	const gone = [...document.querySelectorAll("[data-crm-gone]")].filter((c) => c.checked).map((c) => plan.gone.find((x) => x.p.id === c.dataset.crmGone)).filter(Boolean);
+	const relink = gone.filter((g) => g.to).map((g) => ({ p: g.p, id: g.to.slug, row: g.to }));
+	const recreate = gone.filter((g) => !g.to).map((g) => ({ p: g.p, id: g.id, row: null }));
+	const imports = [...document.querySelectorAll("[data-crm-import]")].filter((c) => c.checked).map((c) => plan.orphans.find((r) => r.slug === c.dataset.crmImport)).filter(Boolean);
+	// Назва / ціна, змінені лише в CRM, — спершу в адмінку, тоді в CRM піде вже узгоджене значення
+	let pulled = 0;
+	for (const x of plan.send) if (crmPull(x)) pulled++;
+	const entries = [...plan.send, ...assign, ...relink, ...recreate];
 	const cas = new Set();
 	const body = entries.map(({ p, id, row }) => {
 		const extra = p.crmPending ? crmPendingFields(p.crmPending, row) : {};
@@ -3006,14 +3064,16 @@ async function crmSyncApply(btn) {
 	} catch (e) {
 		btn.disabled = false;
 		btn.textContent = "Застосувати";
+		if (pulled) Store.touch("base"); // назви / ціни з CRM уже в адмінці — лишаються незбереженими правками
 		const el = document.getElementById("crm-sync-err");
 		if (el) el.textContent = e.message;
 		return toast(e.message, true);
 	}
-	for (const a of assign) { a.p.crmId = a.id; a.p.updated = nowISO(); }
+	for (const a of [...assign, ...relink]) { a.p.crmId = a.id; a.p.updated = nowISO(); }
 	const res = crmApplyResult(entries.map((x) => x.p), r, cas);
+	for (const row of imports) crmImportRow(row);
 	S.crmPlan = null;
-	if (assign.length || res.changed) {
+	if (assign.length || relink.length || imports.length || pulled || res.changed) {
 		Store.touch("base");
 		await saveAll({ note: "синхронізація з CRM" });
 	}
@@ -3022,19 +3082,24 @@ async function crmSyncApply(btn) {
 		<div class="modal-body"><div class="stats" style="grid-template-columns:repeat(2,1fr)">
 			<div class="stat"><div class="k">Додано в CRM</div><div class="v">${r.added.length}</div></div>
 			<div class="stat"><div class="k">Оновлено в CRM</div><div class="v">${r.updated.length}</div></div>
+			<div class="stat"><div class="k">Оновлено в адмінці (назва, ціна)</div><div class="v">${pulled}</div></div>
 			<div class="stat"><div class="k">Змінено наявностей</div><div class="v">${res.stock}</div></div>
+			<div class="stat"><div class="k">Додано в адмінку</div><div class="v">${imports.length}</div></div>
 			<div class="stat"><div class="k">Конфлікти</div><div class="v">${res.conflicts.length}</div></div></div>
 			${assign.length ? `<p class="hint">Присвоєно ID у CRM: ${assign.length}.</p>` : ""}
+			${relink.length ? `<p class="hint">Перев'язано до нового ID у CRM: ${relink.length}.</p>` : ""}
+			${imports.length ? `<p class="hint">Нові товари додано в адмінку чернетками: додайте фото й опис і опублікуйте.</p>` : ""}
 			${res.conflicts.length ? `<div class="notice" style="margin-top:12px"><div><b>Залишок у CRM змінився під час синхронізації</b>${res.conflicts.map((c) => `«${esc(c.slug)}»: було ${c.expected}, зараз ${c.actual}`).join("; ")}. Кількість лишилась «не надіслано» — перевірте її в редакторі товару й синхронізуйте ще раз.</div></div>` : ""}
 			<div class="notice info" style="margin-top:12px"><div><b>Зробіть «Експорт»</b>щоб наявність з'явилась на сайті.</div><a class="btn btn-sm" href="#/export">Експорт</a></div></div>
 		<div class="modal-foot"><button class="btn btn-primary" data-act="close">Готово</button></div></div>`);
 }
 
 /* ---------- Автосинхронізація з CRM: при відкритті адмінки, кожні 5 хв і при поверненні у вкладку ----------
- * Те саме, що «Синхронізувати з CRM», але без вікна: товари без ID у CRM не чіпає (їх присвоює ручна синхронізація).
+ * Те саме, що «Синхронізувати з CRM», але без вікна: товари без ID у CRM, зниклі з CRM і нові в CRM не чіпає
+ * (вирішує власник у ручній синхронізації — про них одне нагадування за сесію). Назву й ціну, змінені лише в CRM, переносить в адмінку.
  * Є незбережені правки — лише підтягує «В наявності» з CRM (назви/ціни з незбереженого в CRM не шле і не зберігає за вас). */
 const CRM_AUTO_EVERY = 5 * 60 * 1000;
-const crmAuto = { busy: false, last: 0 };
+const crmAuto = { busy: false, last: 0, noted: "" };
 async function crmAutoSync(force = false) {
 	if (crmAuto.busy || !CRM.ready() || !D.products?.length) return;
 	if (!force && Date.now() - crmAuto.last < 60 * 1000) return;
@@ -3044,7 +3109,9 @@ async function crmAutoSync(force = false) {
 		const rows = await CRM.fetchAll();
 		const clean = !Store.dirtyAny;
 		const plan = crmPlan(rows);
-		let stock = 0, changed = false, conflicts = [];
+		let stock = 0, changed = false, conflicts = [], pulled = 0;
+		// назва / ціна, змінені лише в CRM → адмінка (правок адмінки не перетирає: тоді значення не збігається з crmSeen)
+		for (const x of plan.send) if (crmPull(x)) { pulled++; changed = true; }
 		// у CRM — лише коли немає незбережених правок (інакше пішли б незбережені назви й ціни)
 		const send = clean ? plan.send.filter((x) => x.ch.some((c) => c.dir === "crm")) : [];
 		if (send.length) {
@@ -3062,13 +3129,17 @@ async function crmAutoSync(force = false) {
 		for (const { p, row } of plan.send) {
 			if (sent.has(p) || p.crmPending || !row) continue;
 			if (!p.crmLinked) { p.crmLinked = true; changed = true; }
+			if (crmSeenSet(p, row)) changed = true;
 			if (crmApplyRow(p, row)) { stock++; changed = true; }
 		}
 		if (changed) {
 			Store.touch("base");
 			if (clean) await saveAll({ note: "автосинхронізація з CRM" });
 		}
-		if (stock) toast(`Наявність оновлено зі складу CRM: ${stock}. ${clean ? "Збережено" : "Натисніть «Зберегти»"} і опублікуйте сайт, щоб це з'явилось у магазині`);
+		if (stock || pulled) toast(`${[stock ? `наявність: ${stock}` : "", pulled ? `назва чи ціна: ${pulled}` : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())} — оновлено з CRM. ${clean ? "Збережено" : "Натисніть «Зберегти»"} і опублікуйте сайт, щоб це з'явилось у магазині`);
+		const note = [plan.orphans.length ? `у CRM є нових товарів: ${plan.orphans.length}` : "", plan.gone.length ? `зникли з CRM: ${plan.gone.length}` : ""].filter(Boolean).join(", ");
+		if (!note) crmAuto.noted = "";
+		else if (note !== crmAuto.noted && !stock && !pulled) { crmAuto.noted = note; toast(`Склад CRM і товари адмінки розходяться (${note}). Відкрийте «Товари» → «Синхронізувати з CRM»`, true); }
 		if (conflicts.length) toast(`Залишок у CRM змінився під час синхронізації: ${conflicts.map((c) => c.slug).join(", ")}. Перевірте кількість у товарі`, true);
 		if (changed || send.length) rerender();
 	} catch (e) {
@@ -3322,7 +3393,7 @@ async function importProducts() {
 /* D.revisions[id] — збережені версії запису (новіші першими). Знімок робиться під час «Зберегти»
  * для кожного запису, що відрізняється від версії на диску; перша ревізія — стан до змін. */
 const REV_MAX = 20;
-const REV_SKIP = new Set(["updated", "isNew", "_manualSlug", "_manualCrm", "crmPending", "crmLinked"]); // crm* — службові поля складу CRM
+const REV_SKIP = new Set(["updated", "isNew", "_manualSlug", "_manualCrm", "crmPending", "crmLinked", "crmSeen"]); // crm* — службові поля складу CRM
 const REV_KEEP = new Set(["id", "status", "published", "deleted", "created"]); // не відновлюються з ревізії
 const revOn = (slug) => !!COL[slug]?.supports?.includes("revisions");
 const revData = (it) => JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(it).filter(([k]) => !REV_SKIP.has(k) && !REV_KEEP.has(k)))));
@@ -4509,7 +4580,7 @@ document.addEventListener("click", (e) => {
 			}
 			if (op === "dup") {
 				const copy = { ...structuredClone(it), id: uid(), slug: uniqueSlug(arr, `${it.slug}-copy`), title: `${it.title} (копія)`, status: "draft", created: nowISO(), updated: nowISO(), published: null };
-				if (el.dataset.col === "products") { copy.crmId = ""; delete copy.crmLinked; delete copy.crmPending; } // crmId унікальний: копії присвоюється при синхронізації
+				if (el.dataset.col === "products") { copy.crmId = ""; delete copy.crmLinked; delete copy.crmPending; delete copy.crmSeen; } // crmId унікальний: копії присвоюється при синхронізації
 				arr.splice(i, 0, copy);
 			}
 			if (op === "trash") it.deleted = nowISO();
@@ -7169,7 +7240,7 @@ function siteJSON() {
 			id, slug, title, updated, published, seo,
 			blocks: (blocks || []).map(({ _type, _key, values }) => ({ _type, _key, component: TYPE2COMP[_type] || null, ...values })),
 		})),
-		products: pub(D.products).map(({ deleted, crmPending, crmLinked, ...p }) => p),
+		products: pub(D.products).map(({ deleted, crmPending, crmLinked, crmSeen, ...p }) => p),
 		categories: pub(D.categories).map(({ deleted, ...c }) => c),
 		media: D.media.map(({ id, filename, src, mime, width, height, alt }) => ({ id, filename, src, mime, width, height, alt })),
 	};
