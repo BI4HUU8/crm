@@ -395,6 +395,12 @@ const stageIndex = (v) => { const i = stages.findIndex(s => s.key === v); return
 const menuStageKeys = () => stages.filter(s => s.menu).map(s => s.key);
 const closedStageKeys = () => stages.filter(s => s.closed).map(s => s.key);
 const telHref = (v) => String(v || "").replace(/[^\d+]/g, "");
+/* Відкриває чат із клієнтом у застосунку Viber на цьому пристрої — безкоштовно, без бота */
+function viberLink(phone) {
+  let d = String(phone || "").replace(/\D/g, "");
+  if (d.length === 10 && d[0] === "0") d = "38" + d;
+  return d.length >= 11 ? ' <a class="tel" href="viber://chat?number=%2B' + d + '">Viber</a>' : "";
+}
 
 function fmtDateTime(v) {
   if (!v) return "";
@@ -446,6 +452,7 @@ function applySettings(raw) {
     np_auto_stage: raw.np_auto_stage === undefined ? true : truthy(raw.np_auto_stage),
     tg_notify_np: raw.tg_notify_np === undefined ? true : truthy(raw.tg_notify_np),
     tg_notify_messages: raw.tg_notify_messages === undefined ? true : truthy(raw.tg_notify_messages),
+    viber_ch_on: raw.viber_ch_on === undefined ? true : truthy(raw.viber_ch_on),
     catalog_prices: truthy(raw.catalog_prices),
     x: raw,
   };
@@ -1703,7 +1710,7 @@ function convHeadHtml(c) {
   const contact = c.contact_id ? state.data.contacts.find(x => x.id === c.contact_id) : null;
   return '<div class="th-head">' +
     '<b>' + esc(convName(c)) + '</b><span class="ch-tag ch-' + esc(c.channel) + '">' + esc((CH[c.channel] || [0, c.channel])[1]) + '</span>' +
-    (c.username ? '<span class="muted">@' + esc(c.username) + '</span>' : '') +
+    (c.username ? '<a class="tel" href="https://www.instagram.com/' + esc(encodeURIComponent(c.username)) + '/" target="_blank" rel="noopener">@' + esc(c.username) + '</a>' : '') +
     (c.phone ? '<a class="tel" href="tel:' + esc(telHref(c.phone)) + '">' + esc(c.phone) + '</a>' : '') +
     '<span class="grow-sp"></span>' +
     '<select id="convContact"><option value="">— контакт не привʼязано —</option>' +
@@ -1777,6 +1784,7 @@ function paintThread() {
   el.innerHTML = '<div id="convHead"></div>' +
     '<div class="th-msgs" id="convMsgs"></div>' +
     '<div class="th-compose"><textarea id="convText" rows="2" placeholder="Повідомлення… (Ctrl+Enter — надіслати)"></textarea>' +
+    '<input type="file" id="convFile" accept="image/*" hidden><button class="btn" id="convPhoto">Фото</button>' +
     '<button class="btn primary" id="convSend">Надіслати</button></div><div class="err" id="convErr" style="padding:0 16px 10px"></div>';
   paintHead();
   paintMsgs();
@@ -1785,6 +1793,35 @@ function paintThread() {
   ta.oninput = () => { state.conv.draft = ta.value; };
   ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendConv(); } };
   $("#convSend").onclick = sendConv;
+  $("#convPhoto").onclick = () => $("#convFile").click();
+  $("#convFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) sendPhoto(f); };
+}
+
+/* Стискає фото до JPEG ≤ 600 КБ: такий формат приймають і Instagram, і Viber */
+async function photoBase64(file) {
+  const img = await createImageBitmap(file).catch(() => { throw new Error("Не вдалося прочитати фото"); });
+  for (let side = 1600, q = 0.85; side >= 400; side *= 0.75, q = 0.75) {
+    const k = Math.min(1, side / Math.max(img.width, img.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(1, Math.round(img.width * k)); cv.height = Math.max(1, Math.round(img.height * k));
+    const g = cv.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);   // прозорий PNG у JPEG стає чорним
+    g.drawImage(img, 0, 0, cv.width, cv.height);
+    const b64 = cv.toDataURL("image/jpeg", q).split(",")[1];
+    if (b64.length <= 800000) return b64;
+  }
+  throw new Error("Фото завелике");
+}
+
+async function sendPhoto(file) {
+  const id = state.conv.active, btn = $("#convPhoto"), err = $("#convErr");
+  if (!id) return;
+  btn.disabled = true; btn.textContent = "Надсилаємо…"; err.textContent = "";
+  try {
+    await api("/conversations/" + id + "/messages", {method:"POST", body: JSON.stringify({photo: await photoBase64(file)})});
+    await refreshMessages();
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; btn.textContent = "Фото"; }
 }
 
 async function openConversation(id) {
@@ -1925,13 +1962,11 @@ function bindTelegram() {
 function viewMessengers() {
   const x = settings.x || {};
   const sel = (opts, cur) => opts.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + l + '</option>').join("");
-  const origin = location.origin;
   const igInfo = x.ig_account_name ? "Підключено: " + esc(x.ig_account_name) + (x.ig_token_until ? " · токен діє до " + esc(x.ig_token_until) : "") : (x.ig_token_set ? "Токен збережено — натисніть «Перевірити»." : "Не підключено.");
   const vbInfo = x.viber_name ? "Підключено: " + esc(x.viber_name) : (x.viber_token_set ? "Токен збережено — натисніть «Перевірити» і «Встановити webhook»." : "Не підключено.");
   return '<div class="panel" style="margin-bottom:18px"><h2>Месенджери: Instagram і Viber</h2><div class="settings">' +
     '<div class="setting" style="display:block"><div class="hint">Повідомлення клієнтів зʼявляються у вкладці «Повідомлення», відповідати можна прямо з CRM. ' +
-      'Meta та Viber надсилають події на адреси нижче, тому в <b>Cloudflare Access</b> для шляху <b>/webhook/*</b> потрібне правило <b>Bypass</b> ' +
-      '(справжність запиту перевіряється підписом). Решта CRM лишається закритою.</div></div>' +
+      'Meta та Viber надсилають події на адреси нижче; справжність кожного запиту перевіряється підписом. У Cloudflare Access нічого міняти не потрібно.</div></div>' +
 
     '<div class="setting" style="display:block"><div class="setting-t">Instagram</div>' +
       '<div class="hint">Потрібен бізнес-акаунт і додаток у Meta for Developers з доступом Instagram Messaging. Відповісти клієнту можна протягом 24 годин після його останнього повідомлення.</div>' +
@@ -1939,16 +1974,28 @@ function viewMessengers() {
         sel([["instagram","Instagram Login (токен IGAA…)"],["facebook","Facebook Login (токен сторінки)"]], x.ig_api || "instagram") + '</select></div>' +
       '<div class="field"><label>Токен доступу</label><input type="password" id="igToken" autocomplete="new-password" placeholder="' + (x.ig_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен") + '"></div>' +
       '<div class="field"><label>App Secret (для перевірки підпису вебхуків)</label><input type="password" id="igSecret" autocomplete="new-password" placeholder="' + (x.ig_app_secret_set ? "Збережено — введіть новий, щоб замінити" : "Вставте App Secret") + '"></div>' +
-      '<div class="row"><div class="field"><label>Callback URL</label><input type="text" readonly class="code-in" value="' + esc(origin + "/webhook/instagram") + '" onfocus="this.select()"></div>' +
+      '<div class="row"><div class="field"><label>Callback URL</label><input type="text" readonly class="code-in" id="igHookUrl" value="…" onfocus="this.select()"></div>' +
       '<div class="field"><label>Verify token</label><input type="text" readonly class="code-in" id="igVerify" value="…" onfocus="this.select()"></div></div>' +
-      '<div class="token-row"><button class="btn primary" id="igSave">Зберегти</button><button class="btn" id="igCheck">Перевірити</button><button class="btn" id="igRefresh">Продовжити токен</button></div>' +
+      '<div class="token-row"><button class="btn primary" id="igSave">Зберегти</button><button class="btn" id="igCheck">Перевірити й підписатися</button><button class="btn" id="igRefresh">Продовжити токен</button></div>' +
       '<div class="np-hint" id="igMsg">' + igInfo + '</div></div>' +
 
-    '<div class="setting" style="display:block"><div class="setting-t">Viber</div>' +
-      '<div class="hint">Створіть бота на partners.viber.com і вставте токен. Писати клієнту можна, коли він сам написав боту або підписався.</div>' +
+    '<div class="setting" style="display:block"><div class="setting-t">Viber — сповіщення у ваш канал</div>' +
+      '<div class="hint">Як у Telegram: нові замовлення, посилки, залишки й повідомлення приходять у ваш канал Viber. Канал можуть бачити інші, тому імʼя, телефон і адреса клієнта туди не надсилаються.</div>' +
+      '<div class="token-row"><input type="password" id="vcToken" autocomplete="new-password" placeholder="' + (x.viber_ch_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен каналу") + '">' +
+      '<button class="btn primary" id="vcConnect">Підключити</button></div>' +
+      '<label class="chk"><input type="checkbox" data-setting="viber_ch_on" ' + (settings.viber_ch_on ? "checked" : "") + '> Надсилати сповіщення в канал</label>' +
+      '<div class="np-hint" id="vcMsg">' + (x.viber_ch_name ? "Підключено: " + esc(x.viber_ch_name) : "Не підключено.") + '</div>' +
+      '<details class="np-help"><summary>Де взяти токен?</summary><ol>' +
+        '<li>У Viber на телефоні створіть <b>канал</b> (або відкрийте свій, де ви головний адміністратор).</li>' +
+        '<li>Відкрийте <b>інформацію про канал</b> і прогорніть до <b>«Інструменти розробника»</b> (Developer Tools).</li>' +
+        '<li>Скопіюйте токен, вставте вище й натисніть <b>«Підключити»</b> — у канал прийде тестовий допис.</li></ol></details></div>' +
+
+    '<div class="setting" style="display:block"><div class="setting-t">Viber — бот для листування з клієнтами</div>' +
+      '<div class="hint">Потрібен лише якщо відповідати клієнтам прямо з CRM. Боти, створені після 5 лютого 2024, платні (€100 на місяць). ' +
+      'Безкоштовно: кнопка «Viber» біля телефону в замовленні відкриває чат із клієнтом у вашому застосунку. Писати через бота можна, коли клієнт сам йому написав або підписався.</div>' +
       '<div class="field" style="margin-top:10px"><label>Токен бота</label><input type="password" id="vbToken" autocomplete="new-password" placeholder="' + (x.viber_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен") + '"></div>' +
       '<div class="row"><div class="field"><label>Імʼя відправника (до 28 символів)</label><input type="text" id="vbName" maxlength="28" value="' + esc(x.viber_sender_name || "") + '" placeholder="Магазин"></div>' +
-      '<div class="field"><label>Callback URL</label><input type="text" readonly class="code-in" value="' + esc(origin + "/webhook/viber") + '" onfocus="this.select()"></div></div>' +
+      '<div class="field"><label>Callback URL</label><input type="text" readonly class="code-in" id="vbHookUrl" value="…" onfocus="this.select()"></div></div>' +
       '<div class="field"><label>Привітання при першому відкритті чату (необовʼязково)</label><textarea id="vbWelcome" rows="2">' + esc(x.viber_welcome || "") + '</textarea></div>' +
       '<div class="token-row"><button class="btn primary" id="vbSave">Зберегти</button><button class="btn" id="vbCheck">Перевірити</button><button class="btn" id="vbHook">Встановити webhook</button></div>' +
       '<div class="np-hint" id="vbMsg">' + vbInfo + '</div></div>' +
@@ -1957,7 +2004,11 @@ function viewMessengers() {
 
 function bindMessengers() {
   if (!$("#igSave")) return;
-  api("/messengers").then(r => { const el = $("#igVerify"); if (el) el.value = r.ig_verify_token || ""; }).catch(() => {});
+  api("/messengers").then(r => { 
+    for (const [id, v] of [["#igVerify", r.ig_verify_token], ["#igHookUrl", r.instagram_webhook], ["#vbHookUrl", r.viber_webhook]]) {
+      const el = $(id); if (el) el.value = v || "";
+    }
+  }).catch(() => {});
   const put = async (obj) => { applySettings(await api("/settings", {method:"PUT", body: JSON.stringify(obj)})); renderNav(); };
   const run = async (btn, msgEl, fn) => {
     btn.disabled = true;
@@ -1978,11 +2029,20 @@ function bindMessengers() {
     const r = await api("/messengers/instagram/check", {method:"POST", body: JSON.stringify({})});
     if (!r.ok) { $("#igMsg").textContent = r.error || "Не вдалося перевірити"; return; }
     settings.x = await api("/settings"); renderNav();
-    $("#igMsg").textContent = "✅ Підключено: " + r.name + (r.secret ? "" : " · додайте App Secret, інакше вебхуки відхилятимуться");
+    $("#igMsg").textContent = "✅ Підключено: " + r.name + (r.secret ? "" : " · додайте App Secret, інакше вебхуки відхилятимуться") + (r.warning ? " · ⚠️ " + r.warning : "");
   });
   $("#igRefresh").onclick = (e) => run(e.target, "#igMsg", async () => {
     const r = await api("/messengers/instagram/refresh", {method:"POST", body: JSON.stringify({})});
     $("#igMsg").textContent = r.ok ? "✅ Токен продовжено до " + r.until : (r.error || "Не вдалося продовжити");
+  });
+
+  $("#vcConnect").onclick = (e) => run(e.target, "#vcMsg", async () => {
+    const v = $("#vcToken").value.trim();
+    $("#vcMsg").textContent = "Підключаємо…";
+    if (v) { await put({ viber_ch_token: v }); $("#vcToken").value = ""; }
+    const r = await api("/messengers/viber-channel/connect", {method:"POST", body: JSON.stringify({})});
+    if (r.ok) settings.x = await api("/settings");
+    $("#vcMsg").textContent = r.ok ? "✅ Підключено: " + r.name + ". Перевірте тестовий допис у каналі." : (r.error || "Не вдалося підключити");
   });
 
   $("#vbSave").onclick = (e) => run(e.target, "#vbMsg", async () => {
@@ -2081,7 +2141,7 @@ function openDealCard(id) {
     '<div class="row">' +
       '<div class="field"><label>Email</label><div>' + esc(contact?.email || "—") + '</div></div>' +
       '<div class="field"><label>Телефон</label><div>' +
-        (contact?.phone ? '<a class="tel" href="tel:' + esc(telHref(contact.phone)) + '">' + esc(contact.phone) + '</a>' : "—") +
+        (contact?.phone ? '<a class="tel" href="tel:' + esc(telHref(contact.phone)) + '">' + esc(contact.phone) + '</a>' + viberLink(contact.phone) : "—") +
       '</div></div>' +
     '</div>' +
     '<div class="row">' +

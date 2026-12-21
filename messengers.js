@@ -1,10 +1,12 @@
 /* ============================================================
    Instagram (Instagram Messaging API / Meta Graph API) і Viber Bot API
-   - вебхуки: /webhook/instagram, /webhook/viber (з перевіркою підпису)
+   - вебхуки: /webhook/instagram, /webhook/viber (з перевіркою підпису), приходять через crm-public
+   - /webhook/media/<id>.jpeg — фото, які CRM надсилає клієнтам
    - API для інтерфейсу: /api/conversations…, /api/messengers…
    ============================================================ */
 import { json, bad, getSettings, saveSettings, findContactByPhone } from "./shared.js";
 import { tgNotify, tgEsc } from "./telegram.js";
+import { channelConnect } from "./viberchannel.js";
 
 const GRAPH_VERSION = "v23.0"; // версія Graph API; Meta підтримує кожну щонайменше 2 роки
 const VIBER_API = "https://chatapi.viber.com/pa/";
@@ -172,12 +174,56 @@ async function igHandleEvent(env, s, ev, accountId, ctx) {
   if (added && !echo) notifyInbound(env, ctx, s, conv, m.text || "", attachments);
 }
 
-async function igSend(s, conv, text) {
+async function igSend(s, conv, text, imageUrl) {
+  if (!imageUrl && new TextEncoder().encode(text).length > 1000) {
+    throw new Error("Задовге повідомлення: Instagram приймає до 1000 байтів (приблизно 500 українських літер)");
+  }
+  const message = imageUrl ? { attachments: { type: "image", payload: { url: imageUrl } } } : { text };
   const r = await igFetch(s, "/me/messages", {
     method: "POST",
-    body: JSON.stringify({ recipient: { id: conv.external_id }, message: { text } }),
+    body: JSON.stringify({ recipient: { id: conv.external_id }, message }),
   });
   return r.message_id || null;
+}
+
+/* Без цієї підписки Meta не надсилає вебхуки, навіть якщо токен і Callback URL правильні */
+async function igSubscribe(s, accountId) {
+  const node = s.ig_api === "facebook" ? "me" : encodeURIComponent(accountId);
+  await igFetch(s, "/" + node + "/subscribed_apps?subscribed_fields=messages", { method: "POST" });
+}
+
+/* Довгостроковий токен Instagram Login діє 60 днів; продовжити можна, якщо йому вже понад 24 години */
+async function igRefreshToken(env, s) {
+  const res = await fetch("https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=" +
+    encodeURIComponent(s.ig_token));
+  const data = await res.json().catch(() => ({}));
+  if (!data.access_token) throw new Error((data.error && data.error.message) || "Не вдалося продовжити токен");
+  const until = new Date(Date.now() + (Number(data.expires_in) || 0) * 1000).toISOString().slice(0, 10);
+  await saveSettings(env, { ig_token: data.access_token, ig_token_until: until });
+  return until;
+}
+
+const PHOTO_DAYS = 90;
+
+/* Cron: продовжує токен Instagram, коли лишилось менш як 20 днів або строк невідомий (спроба раз на добу);
+   прибирає старі надіслані фото */
+export async function messengersCron(env, ctx) {
+  await env.DB.prepare("DELETE FROM media WHERE created_at < datetime('now', ?)").bind("-" + PHOTO_DAYS + " days").run();
+  const s = await getSettings(env);
+  if (!s.ig_token || s.ig_api === "facebook") return;
+  const left = s.ig_token_until ? (Date.parse(s.ig_token_until) - Date.now()) / 864e5 : null;
+  if (left !== null && left > 20) return;
+  if (Date.now() - (Date.parse(s.ig_refresh_at || "") || 0) < 864e5) return;
+  await saveSettings(env, { ig_refresh_at: new Date().toISOString() });
+  try {
+    await igRefreshToken(env, s);
+  } catch (e) {
+    console.error("ig refresh:", e.message);
+    if (left !== null && left < 7) {
+      await tgNotify(env, ctx, "⚠️ <b>Instagram</b>: токен діє до " + tgEsc(s.ig_token_until) +
+        ", продовжити автоматично не вдалося. Вставте новий у Налаштуваннях CRM.", "message", s);
+    }
+  }
 }
 
 /* ============================================================
@@ -233,7 +279,8 @@ async function viberWebhook(request, env, s, ctx) {
       const conv = await upsertConversation(env, "viber", u.id, { name: u.name, avatar: u.avatar });
       if (!s.viber_welcome) return new Response("OK");
       const welcome = viberTextMessage(s, s.viber_welcome, !conv.phone);
-      await addMessage(env, conv, { direction: "out", text: s.viber_welcome, status: "sent" });
+      // Подія приходить при кожному відкритті чату — в історію пишемо лише перше привітання
+      if (!conv.last_at) await addMessage(env, conv, { direction: "out", text: s.viber_welcome, status: "sent" });
       return new Response(JSON.stringify(welcome), { headers: { "content-type": "application/json" } });
     }
 
@@ -288,8 +335,10 @@ async function viberWebhook(request, env, s, ctx) {
   }
 }
 
-async function viberSend(s, conv, text) {
-  const r = await viberCall(s.viber_token, "send_message", { receiver: conv.external_id, ...viberTextMessage(s, text, !conv.phone) });
+async function viberSend(s, conv, text, imageUrl) {
+  const msg = viberTextMessage(s, text, !conv.phone);
+  if (imageUrl) Object.assign(msg, { type: "picture", text: "", media: imageUrl });
+  const r = await viberCall(s.viber_token, "send_message", { receiver: conv.external_id, ...msg });
   return r.message_token || null;
 }
 
@@ -297,8 +346,11 @@ async function viberSend(s, conv, text) {
    Вхідна точка вебхуків
    ============================================================ */
 export async function handleWebhook(request, env, url, ctx) {
+  const [, channel, file] = url.pathname.split("/").filter(Boolean);
+  // Канал Viber подій не надсилає: адреса потрібна лише щоб set_webhook отримав 200
+  if (channel === "viber-channel") return new Response("OK");
+  if (channel === "media") return serveMedia(env, file);
   const s = await getSettings(env);
-  const channel = url.pathname.split("/").filter(Boolean)[1];
   if (channel === "instagram") return igWebhook(request, env, s, ctx);
   if (channel === "viber") return viberWebhook(request, env, s, ctx);
   return new Response("Not found", { status: 404 });
@@ -315,20 +367,44 @@ async function getConversation(env, id) {
   return await env.DB.prepare("SELECT * FROM conversations WHERE id=?").bind(id).first();
 }
 
-async function sendToConversation(env, conv, text) {
+/* Фото для клієнта: адреса — випадковий UUID, вгадати її не можна */
+async function serveMedia(env, file) {
+  const m = /^([0-9a-f-]{36})\.jpeg$/.exec(file || "");
+  const row = m && await env.DB.prepare("SELECT data FROM media WHERE id=?").bind(m[1]).first();
+  if (!row) return new Response("Not found", { status: 404 });
+  return new Response(Uint8Array.from(atob(row.data), (c) => c.charCodeAt(0)), {
+    headers: { "content-type": "image/jpeg", "x-content-type-options": "nosniff", "cache-control": "public, max-age=86400" },
+  });
+}
+
+/* Стиснутий браузером JPEG у base64, до ~600 КБ */
+const validPhoto = (v) => typeof v === "string" && v.length <= 800000 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
+
+async function savePhoto(env, data) {
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO media (id, data) VALUES (?, ?)").bind(id, data).run();
+  return env.PUBLIC_ORIGIN + "/webhook/media/" + id + ".jpeg";
+}
+
+async function sendToConversation(env, conv, text, photo) {
   const s = await getSettings(env);
-  let externalId = null;
+  let externalId = null, imageUrl = "";
   if (conv.channel === "instagram") {
     if (!s.ig_token) throw new Error("Не задано токен Instagram");
-    externalId = await igSend(s, conv, text);
+    if (photo) imageUrl = await savePhoto(env, photo);
+    externalId = await igSend(s, conv, text, imageUrl);
   } else if (conv.channel === "viber") {
     if (!s.viber_token) throw new Error("Не задано токен Viber");
-    externalId = await viberSend(s, conv, text);
+    if (photo) imageUrl = await savePhoto(env, photo);
+    externalId = await viberSend(s, conv, text, imageUrl);
   } else {
     throw new Error("Невідомий канал");
   }
   // Instagram ще пришле це повідомлення як echo — унікальний індекс не дасть задублювати
-  await addMessage(env, conv, { direction: "out", text, externalId, status: "sent" });
+  await addMessage(env, conv, {
+    direction: "out", text, externalId, status: "sent",
+    attachments: imageUrl ? [{ type: "image", url: imageUrl }] : null,
+  });
 }
 
 /* Контакт із розмови: якщо є номер і такий контакт уже є — прив'язуємо до нього */
@@ -382,8 +458,9 @@ export async function handleMessengersApi(request, env, url, parts) {
     if (sub === "messages" && method === "POST") {
       const body = await readBody(request);
       const text = String(body.text || "").trim();
-      if (!text) return bad("Порожнє повідомлення");
-      try { await sendToConversation(env, conv, text); }
+      if (body.photo && !validPhoto(body.photo)) return bad("Фото має бути JPEG до 600 КБ");
+      if (!text && !body.photo) return bad("Порожнє повідомлення");
+      try { await sendToConversation(env, conv, body.photo ? "" : text, body.photo); }
       catch (e) { return bad(e.message, 502); }
       return json({ ok: true }, 201);
     }
@@ -406,8 +483,8 @@ export async function handleMessengersApi(request, env, url, parts) {
       await saveSettings(env, { ig_verify_token: verify });
     }
     return json({
-      instagram_webhook: url.origin + "/webhook/instagram",
-      viber_webhook: url.origin + "/webhook/viber",
+      instagram_webhook: env.PUBLIC_ORIGIN + "/webhook/instagram",
+      viber_webhook: env.PUBLIC_ORIGIN + "/webhook/viber",
       ig_verify_token: verify,
     });
   }
@@ -419,23 +496,20 @@ export async function handleMessengersApi(request, env, url, parts) {
       const me = await igFetch(s, "/me?fields=" + fields);
       const name = me.username ? "@" + me.username : (me.name || "");
       await saveSettings(env, { ig_account_name: name, ig_account_id: me.user_id || me.id || "" });
-      return json({ ok: true, name, secret: !!s.ig_app_secret });
+      let warning = "";
+      try { await igSubscribe(s, me.user_id || me.id || ""); }
+      catch (e) { warning = "підписка на повідомлення не вдалася: " + e.message; }
+      return json({ ok: true, name, secret: !!s.ig_app_secret, warning });
     } catch (e) {
       return json({ ok: false, error: e.message });
     }
   }
 
   if (channel === "instagram" && action === "refresh" && method === "POST") {
-    // Довгостроковий токен Instagram Login діє 60 днів; продовжити можна, якщо йому вже понад 24 години
     if (!s.ig_token) return json({ ok: false, error: "Спочатку збережіть токен" });
     if (s.ig_api === "facebook") return json({ ok: false, error: "Токен сторінки Facebook продовжувати не потрібно" });
-    const res = await fetch("https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=" +
-      encodeURIComponent(s.ig_token));
-    const data = await res.json().catch(() => ({}));
-    if (!data.access_token) return json({ ok: false, error: (data.error && data.error.message) || "Не вдалося продовжити токен" });
-    const until = new Date(Date.now() + (Number(data.expires_in) || 0) * 1000).toISOString().slice(0, 10);
-    await saveSettings(env, { ig_token: data.access_token, ig_token_until: until });
-    return json({ ok: true, until });
+    try { return json({ ok: true, until: await igRefreshToken(env, s) }); }
+    catch (e) { return json({ ok: false, error: e.message }); }
   }
 
   if (channel === "viber" && action === "check" && method === "POST") {
@@ -453,15 +527,19 @@ export async function handleMessengersApi(request, env, url, parts) {
     if (!s.viber_token) return json({ ok: false, error: "Спочатку збережіть токен" });
     try {
       await viberCall(s.viber_token, "set_webhook", {
-        url: url.origin + "/webhook/viber",
+        url: env.PUBLIC_ORIGIN + "/webhook/viber",
         event_types: ["delivered", "seen", "failed", "subscribed", "unsubscribed", "conversation_started"],
         send_name: true,
         send_photo: true,
       });
-      return json({ ok: true, url: url.origin + "/webhook/viber" });
+      return json({ ok: true, url: env.PUBLIC_ORIGIN + "/webhook/viber" });
     } catch (e) {
       return json({ ok: false, error: e.message });
     }
+  }
+
+  if (channel === "viber-channel" && action === "connect" && method === "POST") {
+    return json(await channelConnect(env, env.PUBLIC_ORIGIN + "/webhook/viber-channel"));
   }
 
   return bad("Unknown messenger action", 404);

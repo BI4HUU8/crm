@@ -5,7 +5,7 @@ import { CORS, json, bad, getSettings, saveSettings, publicSettings, SERVER_KEYS
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
-import { handleWebhook, handleMessengersApi } from "./messengers.js";
+import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers.js";
 import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
 import { handleCatalog } from "./catalog.js";
@@ -312,6 +312,9 @@ async function handleApi(request, env, url, ctx) {
         if (SECRET_KEYS.includes(k) && !String(v ?? "").trim()) continue;
         values[k] = v;
       }
+      // Новий токен — старі строк дії та власник каналу вже не про нього
+      if (values.ig_token) Object.assign(values, { ig_token_until: "", ig_refresh_at: "" });
+      if (values.viber_ch_token) Object.assign(values, { viber_ch_from: "", viber_ch_name: "" });
       await saveSettings(env, values);
       return json(publicSettings(await getSettings(env)));
     }
@@ -434,8 +437,8 @@ export default {
       return env.ASSETS.fetch(new Request(assetUrl, request));
     }
 
-    // Вебхуки Instagram / Viber: звертаються сервери Meta і Viber, тому в Cloudflare Access
-    // для /webhook/* потрібне правило Bypass; справжність перевіряється підписом (HMAC) у messengers.js
+    // Вебхуки Instagram / Viber: сервери Meta і Viber звертаються до crm-public, а він передає запит сюди
+    // через service binding (повз Access); справжність перевіряється підписом (HMAC) у messengers.js
     if (url.pathname.startsWith("/webhook/")) {
       try {
         await ensureSchema(env, SCHEMA_SQL);
@@ -476,6 +479,7 @@ export default {
       } catch (err) {
         console.error("cron:", err && err.message);
       }
+      try { await messengersCron(env, ctx); } catch (err) { console.error("cron messengers:", err && err.message); }
     })());
   },
 };

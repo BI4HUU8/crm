@@ -3,6 +3,7 @@
    тож у Налаштуваннях видно, чому сповіщення не прийшло. Помилка Telegram ніколи
    не ламає основну дію (замовлення, повідомлення, оновлення статусів). */
 import { getSettings, saveSettings, sleep, money } from "./shared.js";
+import { channelNotify } from "./viberchannel.js";
 
 const TG = "https://api.telegram.org/bot";
 
@@ -86,10 +87,11 @@ export async function sendTelegram(env, text, kind = "message", settings) {
   return res;
 }
 
-/* Надіслати у фоні: відповідь користувачу не чекає на Telegram */
+/* Надіслати у фоні: відповідь користувачу не чекає на Telegram. Те саме (без даних клієнта) — у канал Viber */
 export function tgNotify(env, ctx, text, kind, settings) {
   const p = sendTelegram(env, text, kind, settings).catch(() => ({ ok: false }));
-  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(p);
+  const v = channelNotify(env, text, settings);
+  if (ctx && typeof ctx.waitUntil === "function") { ctx.waitUntil(p); ctx.waitUntil(v); }
   return p;
 }
 

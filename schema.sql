@@ -148,6 +148,13 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at       TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Фото, надіслані клієнтам з CRM (JPEG у base64). Instagram і Viber забирають їх за адресою /webhook/media/<id>.jpeg
+CREATE TABLE IF NOT EXISTS media (
+  id          TEXT PRIMARY KEY,
+  data        TEXT NOT NULL,
+  created_at  TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ---------- Індекси ----------
 CREATE INDEX IF NOT EXISTS idx_contacts_company     ON contacts(company_id);
 CREATE INDEX IF NOT EXISTS idx_contacts_phone_key   ON contacts(phone_key);

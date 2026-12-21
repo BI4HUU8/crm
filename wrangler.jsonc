@@ -16,6 +16,10 @@
     "run_worker_first": true
   },
 
+  // Публічна адреса для вебхуків: crm-public передає /webhook/* сюди через service binding,
+  // тож CRM лишається повністю за Cloudflare Access
+  "vars": { "PUBLIC_ORIGIN": "https://crm-public.be4huu.workers.dev" },
+
   "d1_databases": [
     {
       "binding": "DB",
