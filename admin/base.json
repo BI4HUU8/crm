@@ -3392,7 +3392,7 @@
    "slug": "nissan-x-trail-t32-bamper-perednii",
    "title": "Nissan X-Trail T32 ROGUE РОГ Хтрейл Передній бампер",
    "status": "published",
-   "sku": "AS-0001",
+   "sku": "1",
    "brand": "Nissan",
    "oem": "",
    "condition": "Б/в",
@@ -3409,7 +3409,7 @@
    ],
    "active": true,
    "inStock": true,
-   "crmId": "AS-0001",
+   "crmId": "1",
    "updated": "2026-12-19T18:17:41.000Z",
    "published": "2026-12-02T14:28:41.868Z",
    "deleted": null,
@@ -3421,7 +3421,7 @@
    "slug": "lexus-rx-amortyzatory-komplekt",
    "title": "Lexus RX 300/330/350/400H Лексус Стійки Амортизатори",
    "status": "published",
-   "sku": "AS-0002",
+   "sku": "2",
    "brand": "Lexus",
    "oem": "",
    "condition": "Б/в",
@@ -3435,7 +3435,7 @@
    "gallery": [],
    "active": true,
    "inStock": true,
-   "crmId": "AS-0002",
+   "crmId": "2",
    "updated": "2026-12-20T17:39:46.048Z",
    "published": "2026-12-02T14:25:28.807Z",
    "deleted": null,
@@ -3447,7 +3447,7 @@
    "slug": "nissan-x-trail-t31-salon",
    "title": "Nissan X-Trail T31 бежеві шкіряні сидіння, салон",
    "status": "published",
-   "sku": "AS-0003",
+   "sku": "3",
    "brand": "Nissan",
    "oem": "",
    "condition": "Б/в",
@@ -3463,7 +3463,7 @@
    ],
    "active": true,
    "inStock": true,
-   "crmId": "AS-0003",
+   "crmId": "3",
    "updated": "2026-12-20T18:32:53.011Z",
    "published": "2026-12-02T14:13:05.770Z",
    "deleted": null,
@@ -3475,7 +3475,7 @@
    "slug": "nissan-x-trail-t32-qashqai-j11-kpp",
    "title": "Nissan X-Trail T32 Qashqai j11 КПП коробка передач 6 ступінчаста.",
    "status": "published",
-   "sku": "AS-0004",
+   "sku": "4",
    "brand": "Nissan",
    "oem": "320104BR1D",
    "condition": "Б/в",
@@ -3489,7 +3489,7 @@
    "gallery": [],
    "active": true,
    "inStock": true,
-   "crmId": "AS-0004",
+   "crmId": "4",
    "updated": "2026-12-19T18:17:41.000Z",
    "published": "2026-12-02T13:16:17.447Z",
    "deleted": null,
@@ -4184,7 +4184,7 @@
     "data": {
      "slug": "nissan-x-trail-t32-bamper-perednii",
      "title": "Nissan X-Trail T32 ROGUE РОГ Хтрейл Передній бампер",
-     "sku": "AS-0001",
+     "sku": "1",
      "brand": "Nissan",
      "oem": "",
      "condition": "Б/в",
@@ -4201,7 +4201,7 @@
      ],
      "active": true,
      "inStock": true,
-     "crmId": "AS-0001",
+     "crmId": "1",
      "category": "01M8P54M34WPCR6Z5FSZ0RXDTH"
     }
    },
@@ -4254,7 +4254,7 @@
     "data": {
      "slug": "lexus-rx-amortyzatory-komplekt",
      "title": "Lexus RX 300/330/350/400H Лексус Стійки Амортизатори",
-     "sku": "AS-0002",
+     "sku": "2",
      "brand": "Lexus",
      "oem": "",
      "condition": "Б/в",
@@ -4268,7 +4268,7 @@
      "gallery": [],
      "active": true,
      "inStock": true,
-     "crmId": "AS-0002",
+     "crmId": "2",
      "category": "01M8SF6SQ96FNXZE13W2NVDK0N"
     }
    },
@@ -4315,7 +4315,7 @@
     "data": {
      "slug": "nissan-x-trail-t31-salon",
      "title": "Nissan X-Trail T31 бежеві шкіряні сидіння, салон",
-     "sku": "AS-0003",
+     "sku": "3",
      "brand": "Nissan",
      "oem": "",
      "condition": "Б/в",
@@ -4331,7 +4331,7 @@
      ],
      "active": true,
      "inStock": true,
-     "crmId": "AS-0003",
+     "crmId": "3",
      "category": "01M8SHRBPBBRJCYN7RSAG46T18"
     },
     "note": "автосинхронізація з CRM"
@@ -4341,7 +4341,7 @@
     "data": {
      "slug": "nissan-x-trail-t31-salon",
      "title": "Nissan X-Trail T31 бежеві шкіряні сидіння, салон",
-     "sku": "AS-0003",
+     "sku": "3",
      "brand": "Nissan",
      "oem": "",
      "condition": "Б/в",
@@ -4357,7 +4357,7 @@
      ],
      "active": true,
      "inStock": false,
-     "crmId": "AS-0003",
+     "crmId": "3",
      "category": "01M8SHRBPBBRJCYN7RSAG46T18"
     },
     "note": "автосинхронізація з CRM"
@@ -4367,7 +4367,7 @@
     "data": {
      "slug": "nissan-x-trail-t31-salon",
      "title": "Nissan X-Trail T31 бежеві шкіряні сидіння, салон",
-     "sku": "AS-0003",
+     "sku": "3",
      "brand": "Nissan",
      "oem": "",
      "condition": "Б/в",
@@ -4383,7 +4383,7 @@
      ],
      "active": true,
      "inStock": true,
-     "crmId": "AS-0003",
+     "crmId": "3",
      "category": "01M8SHRBPBBRJCYN7RSAG46T18"
     },
     "note": "синхронізація з CRM"

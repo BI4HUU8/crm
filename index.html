@@ -317,7 +317,7 @@ const SCHEMA = {
     singular:"Товар",
     fields:[
       {k:"name", l:"Назва"},
-      {k:"slug", l:"SKU / slug (як у замовленні з сайту)", ph:"Порожньо — призначиться автоматично (AS-0001, AS-0002…)"},
+      {k:"slug", l:"ID (як у замовленні з сайту)", ph:"Порожньо — призначиться автоматично (1, 2, 3…)"},
       {k:"price", l:"Ціна, ₴", type:"number"},
       {k:"stock", l:"Залишок", type:"number"},
       {k:"min_stock", l:"Мінімальний залишок (сповіщення)", type:"number"},
@@ -1588,10 +1588,10 @@ function viewProducts() {
     csvLink("products") + '</div>';
 
   return '<div class="panel">' + bar +
-    '<div class="np-hint" style="padding:10px 16px 0">Залишок списується, коли приходить замовлення з сайту, і повертається при статусі «Відмовлено» чи видаленні. Збіг — за полем SKU / slug.</div>' +
+    '<div class="np-hint" style="padding:10px 16px 0">Залишок списується, коли приходить замовлення з сайту, і повертається при статусі «Відмовлено» чи видаленні. Збіг — за полем ID.</div>' +
     '<div class="table-wrap">' +
     (rows.length
-      ? '<table><thead><tr><th>Назва</th><th>SKU / slug</th><th>Ціна, ₴</th><th>Облік</th><th>Залишок</th><th>Мінімум</th><th></th></tr></thead><tbody>' + body + '</tbody></table>'
+      ? '<table><thead><tr><th>Назва</th><th>ID</th><th>Ціна, ₴</th><th>Облік</th><th>Залишок</th><th>Мінімум</th><th></th></tr></thead><tbody>' + body + '</tbody></table>'
       : '<div class="empty">' + (all.length ? 'Немає товарів за цим фільтром.' : 'Товарів ще немає. Натисніть «+ Новий» або «Додати товари з замовлень».') + '</div>') +
   '</div></div>';
 }

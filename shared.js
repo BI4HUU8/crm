@@ -12,6 +12,9 @@ export const json = (data, status = 200) =>
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS },
   });
 
+/* Старі артикули «AS-0001» → «1» (опубліковані сторінки сайту ще можуть слати їх) */
+export const normSku = (s) => (s == null ? s : String(s).replace(/^AS-0*(\d+)$/i, "$1"));
+
 export const bad = (message, status = 400) => json({ error: message }, status);
 
 /* Усі налаштування, разом із секретами — тільки для використання всередині воркера */

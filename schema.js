@@ -3,7 +3,7 @@
    settings.schema_version; якщо версія актуальна — більше нічого не виконується (1 рядок читання). */
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -51,6 +51,14 @@ const digits = (col) =>
 const BACKFILL_PHONE_KEY =
   "UPDATE contacts SET phone_key = substr(" + digits("phone") + ", -9) " +
   "WHERE phone_key IS NULL AND length(" + digits("phone") + ") >= 9";
+
+/* v7: артикули «AS-0001» → «1» (товари й позиції замовлень) */
+const LEGACY = "GLOB 'AS-[0-9]*' AND SUBSTR(%c, 4) NOT GLOB '*[^0-9]*'";
+const LEGACY_SKU_RENAME = [
+  "UPDATE products SET slug = CAST(SUBSTR(slug, 4) AS INTEGER) WHERE slug " + LEGACY.replace("%c", "slug"),
+  "UPDATE deal_items SET slug = CAST(SUBSTR(slug, 4) AS INTEGER) WHERE slug " + LEGACY.replace("%c", "slug"),
+  "UPDATE deal_items SET crm_id = CAST(SUBSTR(crm_id, 4) AS INTEGER) WHERE crm_id " + LEGACY.replace("%c", "crm_id"),
+];
 
 let ready = null;
 let lastError = "";
@@ -100,6 +108,7 @@ async function run(env, sql) {
   // Індекси й тригери — після колонок, на які вони посилаються
   await env.DB.batch(rest.map((s) => env.DB.prepare(s)));
   await env.DB.prepare(BACKFILL_PHONE_KEY).run();
+  await env.DB.batch(LEGACY_SKU_RENAME.map((s) => env.DB.prepare(s)));
 
   await env.DB.prepare(
     "INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"

@@ -149,14 +149,14 @@ const EXPORTS = {
   products: {
     file: "products",
     cols: [
-      ["slug", "SKU / slug"], ["name", "Назва"], ["price", "Ціна"], ["stock", "Залишок"], ["min_stock", "Мінімум"], ["track", "Облік (1/0)"],
+      ["slug", "ID"], ["name", "Назва"], ["price", "Ціна"], ["stock", "Залишок"], ["min_stock", "Мінімум"], ["track", "Облік (1/0)"],
     ],
     sql: () => "SELECT slug, name, price_minor / 100.0 AS price, stock, min_stock, track FROM products ORDER BY name LIMIT " + LIMIT,
   },
   deal_items: {
     file: "order-items",
     cols: [
-      ["deal_id", "Замовлення"], ["created_at", "Дата"], ["name", "Товар"], ["slug", "SKU / slug"],
+      ["deal_id", "Замовлення"], ["created_at", "Дата"], ["name", "Товар"], ["slug", "ID"],
       ["quantity", "К-ть"], ["price", "Ціна"], ["total", "Сума"],
     ],
     sql: () =>

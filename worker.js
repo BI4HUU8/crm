@@ -1,6 +1,6 @@
 import HTML from "./index.html";
 import SCHEMA_SQL from "./schema.sql";
-import { CORS, json, bad, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS, findContactByPhone } from "./shared.js";
+import { CORS, json, bad, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS, findContactByPhone, normSku } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
@@ -142,7 +142,7 @@ async function createOrder(request, env, ctx) {
   const lastName = parts.join(" ") || null;
 
   const items = body.items.map((item) => {
-    const slug = str(item.crmId || item.sku || item.id || item.slug, 100);
+    const slug = normSku(str(item.crmId || item.sku || item.id || item.slug, 100));
     return {
       slug,
       name: str(item.title || item.name || item.slug, 300) || null,
@@ -345,11 +345,11 @@ async function handleApi(request, env, url, ctx) {
     }
     let row;
     if (resource === "products" && !data.slug) {
-      // SKU не вказано — видаємо наступний короткий: AS-0001, AS-0002, … (автоінкремент за максимумом).
+      // ID не вказано — видаємо наступний короткий числовий: 1, 2, 3, … (автоінкремент за максимумом).
       // Якщо одночасний запит узяв той самий номер, унікальний індекс відхилить вставку — пробуємо ще раз.
       keys.splice(0, keys.length, ...keys.filter((k) => k !== "slug")); // порожній slug (null) не передаємо
       const cols = ["slug", ...keys];
-      const nextSku = "'AS-' || printf('%04d', COALESCE((SELECT MAX(CAST(SUBSTR(slug, 4) AS INTEGER)) FROM products WHERE slug GLOB 'AS-[0-9]*'), 0) + 1)";
+      const nextSku = "COALESCE((SELECT MAX(CAST(slug AS INTEGER)) FROM products WHERE slug NOT GLOB '*[^0-9]*'), 0) + 1";
       const sql = "INSERT INTO products (" + cols.join(",") + ") VALUES (" + [nextSku, ...keys.map(() => "?")].join(",") + ") RETURNING *";
       for (let attempt = 0; !row; attempt++) {
         try {
@@ -383,7 +383,7 @@ async function handleApi(request, env, url, ctx) {
     const data = pick(resource, body);
     const keys = Object.keys(data);
     if (!keys.length) return bad("No fields provided");
-    if (resource === "products" && "slug" in data && !data.slug) return bad("Вкажіть SKU / slug товару");
+    if (resource === "products" && "slug" in data && !data.slug) return bad("Вкажіть ID товару");
     const pre = resource === "deal_items" || resource === "deals"
       ? await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first()
       : null;
