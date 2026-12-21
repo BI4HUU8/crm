@@ -58,7 +58,7 @@
   .empty{padding:34px 16px;text-align:center;color:var(--muted)}
   .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eef2ff;color:#3730a3}
   .pill.won{background:#dcfce7;color:#166534}
-  .pill.lost{background:#fee2e2;color:#991b1b}
+  .pill.lost{background:#fee2e2;color:#000}
   .pill.lead{background:#fef3c7;color:#92400e}
   .pill.customer{background:#dcfce7;color:#166534}
   .pill.churned{background:#f3f4f6;color:#4b5563}
@@ -317,7 +317,7 @@ const SCHEMA = {
     singular:"Товар",
     fields:[
       {k:"name", l:"Назва"},
-      {k:"slug", l:"SKU / slug (як у замовленні з сайту)", req:true},
+      {k:"slug", l:"SKU / slug (як у замовленні з сайту)", ph:"Порожньо — призначиться автоматично (AS-0001, AS-0002…)"},
       {k:"price", l:"Ціна, ₴", type:"number"},
       {k:"stock", l:"Залишок", type:"number"},
       {k:"min_stock", l:"Мінімальний залишок (сповіщення)", type:"number"},
@@ -362,7 +362,7 @@ const STAGE_BG = { new:"#CCFFCC", contacted:"#E0E0E0", qualified:"#CCCCFF", prop
 function stageRowStyle(key) {
   const bg = STAGE_BG[key];
   if (!bg) return "";
-  return ' style="background:' + bg + (key === "lost" ? ";color:#fff" : "") + '"';
+  return ' style="background:' + bg + (key === "lost" ? ";color:#000" : "") + '"';
 }
 const typeLabel = (v) => ACTIVITY_TYPE_LABELS[v] || v || "";
 const statusLabel = (v) => CONTACT_STATUS_LABELS[v] || v || "";
@@ -2222,7 +2222,7 @@ function openForm(resource, record, defaults) {
       }).join("");
       input = '<select name="' + f.k + '"><option value="">—</option>' + opts + '</select>';
     } else {
-      input = '<input name="' + f.k + '" type="' + (f.type||"text") + '" value="' + esc(val) + '" ' + (f.req?"required":"") +
+      input = '<input name="' + f.k + '" type="' + (f.type||"text") + '" value="' + esc(val) + '" ' + (f.req?"required":"") + (f.ph && !record ? ' placeholder="' + esc(f.ph) + '"' : '') +
         (f.type === "number" ? ' step="any"' : '') + (f.list ? ' list="' + f.list + '" autocomplete="off"' : '') + '>';
     }
     return '<div class="field"><label>' + f.l + '</label>' + input + '</div>';

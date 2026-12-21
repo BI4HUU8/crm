@@ -339,13 +339,29 @@ async function handleApi(request, env, url, ctx) {
     const data = pick(resource, body);
     const keys = Object.keys(data);
     if (!keys.length) return bad("No fields provided");
-    if (resource === "products" && !data.slug) return bad("Вкажіть SKU / slug товару");
     if (resource === "deal_items") {
       const err = await stock.checkItemCreate(env, data);
       if (err) return bad(err, 409);
     }
-    const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
-    const row = await env.DB.prepare(sql).bind(...keys.map((k) => data[k])).first();
+    let row;
+    if (resource === "products" && !data.slug) {
+      // SKU не вказано — видаємо наступний короткий: AS-0001, AS-0002, … (автоінкремент за максимумом).
+      // Якщо одночасний запит узяв той самий номер, унікальний індекс відхилить вставку — пробуємо ще раз.
+      keys.splice(0, keys.length, ...keys.filter((k) => k !== "slug")); // порожній slug (null) не передаємо
+      const cols = ["slug", ...keys];
+      const nextSku = "'AS-' || printf('%04d', COALESCE((SELECT MAX(CAST(SUBSTR(slug, 4) AS INTEGER)) FROM products WHERE slug GLOB 'AS-[0-9]*'), 0) + 1)";
+      const sql = "INSERT INTO products (" + cols.join(",") + ") VALUES (" + [nextSku, ...keys.map(() => "?")].join(",") + ") RETURNING *";
+      for (let attempt = 0; !row; attempt++) {
+        try {
+          row = await env.DB.prepare(sql).bind(...keys.map((k) => data[k])).first();
+        } catch (e) {
+          if (attempt >= 3 || !/UNIQUE/i.test(String(e.message || e))) throw e;
+        }
+      }
+    } else {
+      const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
+      row = await env.DB.prepare(sql).bind(...keys.map((k) => data[k])).first();
+    }
 
     // Нове замовлення з CRM — сповіщення в Telegram (на сервері, не залежить від відкритого браузера)
     if (resource === "deals" && row) {
