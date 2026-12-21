@@ -178,7 +178,8 @@ async function igSend(s, conv, text, imageUrl) {
   if (!imageUrl && new TextEncoder().encode(text).length > 1000) {
     throw new Error("Задовге повідомлення: Instagram приймає до 1000 байтів (приблизно 500 українських літер)");
   }
-  const message = imageUrl ? { attachments: { type: "image", payload: { url: imageUrl } } } : { text };
+  // Send API Meta: одне фото — message.attachment (однина); поле attachments Meta читає як масив
+  const message = imageUrl ? { attachment: { type: "image", payload: { url: imageUrl } } } : { text };
   const r = await igFetch(s, "/me/messages", {
     method: "POST",
     body: JSON.stringify({ recipient: { id: conv.external_id }, message }),
