@@ -2123,7 +2123,7 @@
   {
    "id": "01M9P3ABJ9GNB5AHXF7DJY487G",
    "slug": "demo",
-   "title": "Демо блоків",
+   "title": "Демо блоків 1",
    "status": "draft",
    "updated": "2026-12-22T19:27:56.711Z",
    "published": "2026-12-12T21:42:41.857Z",
@@ -4645,6 +4645,659 @@
    }
   ],
   "01M9P3ABJ9GNB5AHXF7DJY487G": [
+   {
+    "at": "2026-12-22T20:53:14.765Z",
+    "data": {
+     "slug": "demo",
+     "title": "Демо блоків 1",
+     "blocks": [
+      {
+       "_type": "marketing_banner",
+       "_key": "demo0",
+       "summary": "Нове: щотижневі звіти про енергоспоживання тепер приходять на пошту.",
+       "values": {
+        "text": "Нове: щотижневі звіти про енергоспоживання тепер приходять на пошту.",
+        "link_label": "Детальніше",
+        "link_url": "/contact",
+        "tone": "night"
+       }
+      },
+      {
+       "_type": "marketing_hero",
+       "_key": "demo-hero",
+       "summary": "Демо блоків",
+       "values": {
+        "eyebrow": "Усі блоки сайту на одній сторінці",
+        "eyebrow_url": "#demo-blocks",
+        "headline": "Демо блоків",
+        "subheadline": "Кожен блок, який можна додати на сторінку в адмінці. Замініть тексти й фото на свої або видаліть зайве.",
+        "primary_cta_label": "До каталогу",
+        "primary_cta_url": "#catalog",
+        "secondary_cta_label": "Контакти",
+        "secondary_cta_url": "/contact",
+        "image": {
+         "image": "media/m14.jpg"
+        },
+        "image_caption": "Блок «Головний екран» (Hero)",
+        "centered": false
+       }
+      },
+      {
+       "_type": "marketing_logos",
+       "_key": "demo-logos",
+       "summary": "Марки, під які розбираємо авто",
+       "values": {
+        "headline": "Марки, під які розбираємо авто",
+        "logos": [
+         {
+          "name": "Lexus"
+         },
+         {
+          "name": "Toyota"
+         },
+         {
+          "name": "Nissan"
+         },
+         {
+          "name": "Range Rover"
+         },
+         {
+          "name": "Suzuki"
+         },
+         {
+          "name": "Renault"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_features",
+       "_key": "demo-features",
+       "summary": "Чому купують у нас.",
+       "values": {
+        "anchor_id": "demo-blocks",
+        "eyebrow": "Переваги",
+        "headline": "Чому купують у нас.",
+        "subheadline": "Блок «Переваги» з іконками.",
+        "features": [
+         {
+          "icon": "check",
+          "title": "Перевірка перед відправкою",
+          "description": "Кожну деталь оглядаємо й фотографуємо перед пакуванням."
+         },
+         {
+          "icon": "clock",
+          "title": "Відправка за 1–2 дні",
+          "description": "Нова пошта або самовивіз після підтвердження замовлення."
+         },
+         {
+          "icon": "shield",
+          "title": "14 днів на повернення",
+          "description": "Якщо деталь не підійшла за номером, повернемо гроші."
+         },
+         {
+          "icon": "gauge",
+          "title": "Відомий пробіг",
+          "description": "Для двигунів і КПП вказуємо пробіг донора."
+         },
+         {
+          "icon": "users",
+          "title": "Підбір за VIN",
+          "description": "Менеджер перевірить сумісність за номером кузова."
+         },
+         {
+          "icon": "star",
+          "title": "Оригінал",
+          "description": "Лише заводські деталі з розібраних авто."
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_split",
+       "_key": "demo-split",
+       "summary": "Розбираємо авто, а не перепродуємо.",
+       "values": {
+        "eyebrow": "Текст і фото",
+        "headline": "Розбираємо авто, а не перепродуємо.",
+        "body": "Ми самі купуємо пошкоджені автомобілі, розбираємо їх на складі й перевіряємо кожен вузол.\n\nТому знаємо історію кожної деталі.",
+        "points": "Фото реальної деталі, не каталожне\nНомер деталі в описі\nВідповідь менеджера протягом години",
+        "cta_label": "Написати менеджеру",
+        "cta_url": "/contact",
+        "image": {
+         "image": "media/m15.jpg"
+        },
+        "image_caption": "Склад у Києві",
+        "image_first": false
+       }
+      },
+      {
+       "_type": "marketing_stats",
+       "_key": "demo-stats",
+       "summary": "Цифри за минулий рік.",
+       "values": {
+        "headline": "Цифри за минулий рік.",
+        "subheadline": "Блок «Статистика».",
+        "stats": [
+         {
+          "value": "120",
+          "label": "Авто розібрано"
+         },
+         {
+          "value": "3 400",
+          "label": "Деталей відправлено"
+         },
+         {
+          "value": "1–2 дні",
+          "label": "До відправки"
+         },
+         {
+          "value": "98%",
+          "label": "Замовлень без повернень"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_steps",
+       "_key": "demo1",
+       "summary": "Від договору до першої економії.",
+       "values": {
+        "eyebrow": "Як це працює",
+        "headline": "Від договору до першої економії.",
+        "subheadline": "Чотири кроки, близько шести тижнів.",
+        "steps": [
+         {
+          "title": "Аудит",
+          "description": "Знімаємо показники лічильників і план будівлі."
+         },
+         {
+          "title": "Підключення",
+          "description": "Під'єднуємо датчики до вашої BMS без зупинки роботи."
+         },
+         {
+          "title": "Навчання",
+          "description": "Система два тижні вивчає, як будівля поводиться зазвичай."
+         },
+         {
+          "title": "Економія",
+          "description": "Ви отримуєте сповіщення, впорядковані за вартістю."
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_bento",
+       "_key": "demo2",
+       "summary": "Усе про будівлю на одному екрані.",
+       "values": {
+        "eyebrow": "Платформа",
+        "headline": "Усе про будівлю на одному екрані.",
+        "items": [
+         {
+          "title": "Живі дані",
+          "description": "Показники кожні 15 хвилин.",
+          "image": {
+           "image": "media/m14.jpg"
+          },
+          "size": "wide"
+         },
+         {
+          "title": "Сповіщення",
+          "description": "Лише ті, що коштують грошей.",
+          "size": "regular"
+         },
+         {
+          "title": "Звіти",
+          "description": "PDF для бухгалтерії щомісяця.",
+          "image": {
+           "image": "media/m15.jpg"
+          },
+          "size": "tall"
+         },
+         {
+          "title": "API",
+          "description": "Експорт у ваші системи.",
+          "size": "regular"
+         },
+         {
+          "title": "Доступи",
+          "description": "Ролі для кожного орендаря.",
+          "size": "regular"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_cards",
+       "_key": "demo3",
+       "summary": "Кейси клієнтів.",
+       "values": {
+        "headline": "Кейси клієнтів.",
+        "subheadline": "Цифри з реальних будівель.",
+        "cards": [
+         {
+          "image": {
+           "image": "media/m14.jpg"
+          },
+          "label": "Офіс",
+          "title": "Бізнес-центр на 12 поверхів",
+          "description": "Мінус 18% на опаленні за першу зиму.",
+          "link_label": "Читати",
+          "link_url": "/contact"
+         },
+         {
+          "image": {
+           "image": "media/m15.jpg"
+          },
+          "label": "Склад",
+          "title": "Логістичний комплекс",
+          "description": "Нічне освітлення вимикається автоматично.",
+          "link_label": "Читати",
+          "link_url": "/contact"
+         },
+         {
+          "image": {
+           "image": "media/m16.jpg"
+          },
+          "label": "Ритейл",
+          "title": "Мережа з 9 магазинів",
+          "description": "Одна панель замість дев'яти таблиць.",
+          "link_label": "Читати",
+          "link_url": "/contact"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_testimonials",
+       "_key": "demo-testimonials",
+       "summary": "Відгуки",
+       "values": {
+        "headline": "Відгуки",
+        "testimonials": [
+         {
+          "quote": "Замовив стійки на RX 350, прийшли наступного дня, все як на фото.",
+          "author": "Олександр",
+          "role": "Lexus RX 350",
+          "company": "Київ"
+         },
+         {
+          "quote": "Підібрали бампер за VIN, підійшов без доробок.",
+          "author": "Ірина",
+          "role": "Nissan X-Trail T32",
+          "company": "Львів"
+         },
+         {
+          "quote": "Коробка працює вже пів року. Дякую за чесний опис пробігу.",
+          "author": "Сергій",
+          "role": "Nissan Qashqai J11",
+          "company": "Одеса"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_quote",
+       "_key": "demo4",
+       "summary": "За пів року ми знайшли чотири системи, які працювали вночі без потреби. Окупилося за три м",
+       "values": {
+        "quote": "За пів року ми знайшли чотири системи, які працювали вночі без потреби. Окупилося за три місяці.",
+        "author": "Олена Коваль",
+        "role": "Головна інженерка, Riverside Offices"
+       }
+      },
+      {
+       "_type": "marketing_comparison",
+       "_key": "demo5",
+       "summary": "Чим ми відрізняємось.",
+       "values": {
+        "headline": "Чим ми відрізняємось.",
+        "left_label": "Halden",
+        "right_label": "Звичайний моніторинг",
+        "rows": [
+         {
+          "label": "Дані кожні 15 хвилин",
+          "left": "так",
+          "right": "ні"
+         },
+         {
+          "label": "Сповіщення за вартістю",
+          "left": "так",
+          "right": "ні"
+         },
+         {
+          "label": "Час підключення",
+          "left": "6 тижнів",
+          "right": "3–6 місяців"
+         },
+         {
+          "label": "Інтеграції з BMS",
+          "left": "400+",
+          "right": "так"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_pricing",
+       "_key": "demo-pricing",
+       "summary": "Тарифи (блок «Ціни»).",
+       "values": {
+        "headline": "Тарифи (блок «Ціни»).",
+        "plans": [
+         {
+          "name": "Самовивіз",
+          "price": "0 ₴",
+          "period": "зі складу",
+          "description": "Заберіть замовлення самі.",
+          "features": "Огляд деталі на місці\nОплата при отриманні",
+          "cta_label": "Обрати",
+          "cta_url": "/contact"
+         },
+         {
+          "name": "Нова пошта",
+          "price": "від 90 ₴",
+          "period": "за тарифом перевізника",
+          "description": "Відправка по всій Україні.",
+          "features": "Відправка за 1–2 дні\nНакладений платіж\nСтрахування вантажу",
+          "cta_label": "Обрати",
+          "cta_url": "/contact",
+          "highlighted": true,
+          "badge": "Найчастіше"
+         },
+         {
+          "name": "Вантажне таксі",
+          "price": "від 600 ₴",
+          "period": "по Києву",
+          "description": "Для двигунів, КПП і кузовних деталей.",
+          "features": "Доставка в день замовлення\nДопомога з розвантаженням",
+          "cta_label": "Обрати",
+          "cta_url": "/contact"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_timeline",
+       "_key": "demo6",
+       "summary": "Як ми росли.",
+       "values": {
+        "eyebrow": "Історія",
+        "headline": "Як ми росли.",
+        "items": [
+         {
+          "date": "2019",
+          "title": "Перший клієнт",
+          "description": "Один офіс у Львові."
+         },
+         {
+          "date": "2021",
+          "title": "100 будівель",
+          "description": "Вихід на ринок складів."
+         },
+         {
+          "date": "2023",
+          "title": "Відкрите API",
+          "description": "Інтеграції з будь-якою BMS."
+         },
+         {
+          "date": "2025",
+          "title": "800 будівель",
+          "description": "Шість країн."
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_team",
+       "_key": "demo7",
+       "summary": "Команда.",
+       "values": {
+        "headline": "Команда.",
+        "subheadline": "Інженери та аналітики.",
+        "members": [
+         {
+          "name": "Андрій Мельник",
+          "role": "Засновник",
+          "photo": {
+           "image": "media/m14.jpg"
+          },
+          "bio": "15 років в енергоаудиті."
+         },
+         {
+          "name": "Ірина Бондар",
+          "role": "Технічна директорка",
+          "bio": "Будує платформу даних."
+         },
+         {
+          "name": "Тарас Шевчук",
+          "role": "Підтримка клієнтів"
+         },
+         {
+          "name": "Марія Лисенко",
+          "role": "Аналітикиня"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_gallery",
+       "_key": "demo8",
+       "summary": "Наші об'єкти.",
+       "values": {
+        "headline": "Наші об'єкти.",
+        "columns": "3",
+        "images": [
+         {
+          "image": {
+           "image": "media/m14.jpg"
+          },
+          "caption": "Бізнес-центр"
+         },
+         {
+          "image": {
+           "image": "media/m15.jpg"
+          }
+         },
+         {
+          "image": {
+           "image": "media/m16.jpg"
+          },
+          "caption": "Склад"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_video",
+       "_key": "demo9",
+       "summary": "Огляд за дві хвилини.",
+       "values": {
+        "headline": "Огляд за дві хвилини.",
+        "video_url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+        "title": "Демонстраційне відео",
+        "caption": "Відео-заглушка: замініть на своє."
+       }
+      },
+      {
+       "_type": "marketing_faq",
+       "_key": "demo-faq",
+       "summary": "Часті запитання.",
+       "values": {
+        "headline": "Часті запитання.",
+        "subheadline": "Блок FAQ: відкрите питання закриває інші.",
+        "items": [
+         {
+          "question": "Як перевірити, чи підійде деталь?",
+          "answer": "Надішліть VIN-код менеджеру, і ми звіримо номер деталі з каталогом виробника."
+         },
+         {
+          "question": "Чи можна повернути деталь?",
+          "answer": "Так, протягом 14 днів, якщо деталь не була у встановленні.\n\nВитрати на доставку при поверненні сплачує покупець."
+         },
+         {
+          "question": "Як оплатити замовлення?",
+          "answer": "Накладеним платежем, на картку після підтвердження або готівкою при самовивозі."
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_text",
+       "_key": "demo-text",
+       "summary": "Блок «Текст»",
+       "values": {
+        "headline": "Блок «Текст»",
+        "body": {
+         "pt": "Для сторінок на кшталт «Про нас», «Доставка» чи «Оферта». Підтримує заголовки, списки, посилання й цитати.\n\n## Що можна форматувати\n\n• жирний і курсив\n\n• посилання на доставку й оплату\n\nЦитата виділяється окремо."
+        }
+       }
+      },
+      {
+       "_type": "shop_categories",
+       "_key": "demo-categories",
+       "summary": "Категорії",
+       "values": {
+        "anchor_id": "catalog",
+        "headline": "Категорії",
+        "subheadline": "Блок «Категорії магазину»."
+       }
+      },
+      {
+       "_type": "shop_products",
+       "_key": "demo-products",
+       "summary": "Товари",
+       "values": {
+        "headline": "Товари",
+        "subheadline": "Блок «Товари»: останні 4.",
+        "category_slug": "",
+        "limit": 4
+       }
+      },
+      {
+       "_type": "shop_featured",
+       "_key": "demo-featured",
+       "summary": "Товар тижня",
+       "values": {
+        "headline": "Товар тижня",
+        "product_slug": "nissan-x-trail-t32-rogue-рог-хтрейл-передній-бампер-комплектний-дорест",
+        "button_label": "Додати в кошик"
+       }
+      },
+      {
+       "_type": "shop_benefits",
+       "_key": "demo-benefits",
+       "summary": "Купувати в нас безпечно",
+       "values": {
+        "headline": "Купувати в нас безпечно",
+        "items": [
+         {
+          "title": "Оплата при отриманні",
+          "description": "Перевірте деталь на пошті, потім платіть."
+         },
+         {
+          "title": "Повернення 14 днів",
+          "description": "Без зайвих запитань, якщо не підійшло."
+         },
+         {
+          "title": "Реальні фото",
+          "description": "Фотографуємо саме ту деталь, яку відправимо."
+         }
+        ]
+       }
+      },
+      {
+       "_type": "shop_promo",
+       "_key": "demo-promo",
+       "summary": "Акція",
+       "values": {
+        "eyebrow": "Акція",
+        "headline": "Бампери T32 зі знижкою 10%.",
+        "body": "До кінця місяця на всі кузовні деталі Nissan X-Trail T32.",
+        "button_label": "Дивитися",
+        "button_url": "/shop/category/Nissan-X-Trai-T32-ROGUE",
+        "image": {
+         "image": "media/m06.webp"
+        }
+       }
+      },
+      {
+       "_type": "marketing_contact",
+       "_key": "demo-contact",
+       "summary": "Як з нами зв'язатися.",
+       "values": {
+        "eyebrow": "Контакти",
+        "headline": "Як з нами зв'язатися.",
+        "options": [
+         {
+          "icon": "phone",
+          "title": "Телефон",
+          "description": "Пн–Сб, 9:00–19:00.",
+          "link_label": "",
+          "link_url": ""
+         },
+         {
+          "icon": "chat",
+          "title": "Telegram",
+          "description": "Надішліть VIN і фото деталі.",
+          "link_label": "Написати",
+          "link_url": "https://t.me/"
+         },
+         {
+          "icon": "location",
+          "title": "Склад",
+          "description": "Самовивіз за попереднім дзвінком.",
+          "link_label": "На карті",
+          "link_url": "#map"
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_map",
+       "_key": "demo-map",
+       "summary": "Де нас знайти.",
+       "values": {
+        "anchor_id": "map",
+        "eyebrow": "Карта Google",
+        "headline": "Де нас знайти.",
+        "subheadline": "Адреса-приклад: замініть на свою.",
+        "address": "Київ, вулиця Хрещатик, 1",
+        "details": "Пн–Пт: 9:00–19:00\nСб: 10:00–16:00\nНд: вихідний",
+        "zoom": 16,
+        "link_label": "Відкрити в Google Maps"
+       }
+      },
+      {
+       "_type": "marketing_code",
+       "_key": "demo-code",
+       "summary": "<div class=\"box\"><p>Блок «HTML / CSS / JS код» працює в ізольованому фреймі.</p><button id",
+       "values": {
+        "html": "<div class=\"box\"><p>Блок «HTML / CSS / JS код» працює в ізольованому фреймі.</p><button id=\"btn\">Натиснуто: 0</button></div>",
+        "css": "body{margin:0;font-family:system-ui,sans-serif}.box{padding:24px;border-radius:16px;background:#f3f1ec;text-align:center}button{padding:10px 18px;border:0;border-radius:999px;background:#1c1b19;color:#fff;font:inherit;cursor:pointer}",
+        "js": "let n=0;const b=document.getElementById('btn');b.addEventListener('click',()=>{b.textContent='Натиснуто: '+(++n)});"
+       }
+      },
+      {
+       "_type": "marketing_cta",
+       "_key": "demo-cta",
+       "summary": "Не знайшли потрібну деталь?",
+       "values": {
+        "headline": "Не знайшли потрібну деталь?",
+        "body": "Напишіть марку, модель і рік: перевіримо склад і авто, що чекають на розбір.",
+        "primary_cta_label": "Залишити запит",
+        "primary_cta_url": "/contact",
+        "secondary_cta_label": "",
+        "secondary_cta_url": "",
+        "image": {
+         "image": "media/m17.jpg"
+        }
+       }
+      }
+     ]
+    }
+   },
    {
     "at": "2026-12-22T19:45:00.601Z",
     "data": {
