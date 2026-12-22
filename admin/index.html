@@ -5985,7 +5985,8 @@ ${has(v.payment_note) ? `<p class="shop-cart__payment-note">${brText(v.payment_n
 <label>${L("phone_label", "Телефон")}<input name="phone" type="tel" required minlength="10" autocomplete="tel" placeholder="+380501234567"></label>
 <label><span>${L("email_label", "Email")} <span class="shop-cart__optional">${L("optional_label", "(необов'язково)")}</span></span><input name="email" type="email" autocomplete="email"></label>
 ${checkoutHTML()}<div class="shop-cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
-${has(D.site.turnstileSiteKey) ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(D.site.turnstileSiteKey.trim())}" data-size="flexible" data-language="uk"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer><\/script>` : ""}
+${/* TODO: повернути перед запуском — Turnstile у кошику тимчасово вимкнено (22.12.2026), разом із handleOrder у crm-public
+has(D.site.turnstileSiteKey) ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(D.site.turnstileSiteKey.trim())}" data-size="flexible" data-language="uk"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer><\/script>` : "" */ ""}
 <button class="btn btn--lg" type="submit">${L("submit_label", "Надіслати замовлення")}</button>
 <p class="shop-cart__status" data-cart-status role="status"></p>
 </form></div></section>`;
