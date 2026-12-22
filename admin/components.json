@@ -7807,7 +7807,7 @@
        "selector": ".shop-cart__form label",
        "decls": {
         "gap": "8px",
-        "font-size": "11.9px",
+        "font-size": "14px",
         "font-weight": "500",
         "display": "grid"
        }
@@ -7830,6 +7830,7 @@
         "min-height": "46px",
         "color": "var(--color-text)",
         "font": "inherit",
+        "font-size": "16px",
         "border-radius": "12px",
         "padding": "10px 14px"
        }
