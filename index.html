@@ -194,7 +194,7 @@
   .conv .cn{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .conv .cl{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ch-tag{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;margin-right:6px;vertical-align:1px;color:#fff}
-  .ch-instagram{background:#c13584}.ch-viber{background:#7360f2}
+  .ch-instagram{background:#c13584}.ch-viber{background:#7360f2}.ch-telegram{background:#229ed9}
   .msg-thread{display:flex;flex-direction:column;min-width:0}
   .th-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .th-head select{width:auto;max-width:220px}
@@ -461,6 +461,7 @@ function applySettings(raw) {
     tg_notify_np: raw.tg_notify_np === undefined ? true : truthy(raw.tg_notify_np),
     tg_notify_messages: raw.tg_notify_messages === undefined ? true : truthy(raw.tg_notify_messages),
     viber_ch_on: raw.viber_ch_on === undefined ? true : truthy(raw.viber_ch_on),
+    order_chat_links: raw.order_chat_links === undefined ? true : truthy(raw.order_chat_links),
     catalog_prices: truthy(raw.catalog_prices),
     x: raw,
   };
@@ -1466,7 +1467,7 @@ const csvLink = (resource, extra, label) =>
 
 function messagesVisible() {
   const x = settings.x || {};
-  return !!(x.ig_token_set || x.viber_token_set || Number(state.stats.conversations) > 0);
+  return !!(x.ig_token_set || x.viber_token_set || x.tgc_token_set || Number(state.stats.conversations) > 0);
 }
 
 /* ====================== Замовлення (з фільтрами) ====================== */
@@ -1680,7 +1681,7 @@ function viewReportsTab() {
 }
 
 /* ====================== Повідомлення (Instagram / Viber) ====================== */
-const CH = { instagram:["IG","Instagram"], viber:["VB","Viber"] };
+const CH = { instagram:["IG","Instagram"], viber:["VB","Viber"], telegram:["TG","Telegram"] };
 const MSG_STATUS = { sent:"надіслано", delivered:"доставлено", seen:"прочитано", failed:"помилка доставки" };
 const convName = (c) => c.name || (c.username ? "@" + c.username : "Клієнт #" + c.id);
 const activeConv = () => state.conv.list.find(c => c.id === state.conv.active) || null;
@@ -1706,7 +1707,8 @@ function bubbleHtml(m) {
   try {
     const arr = m.attachments ? JSON.parse(m.attachments) : [];
     att = arr.map(a => {
-      const u = safeUrl(a.url);
+      // Файли Telegram (tgfile:<id>) CRM віддає через свій API: пряма адреса містить токен бота
+      const u = /^tgfile:/.test(a.url || "") ? "/api/messengers/telegram/file/" + encodeURIComponent(a.url.slice(7)) : safeUrl(a.url);
       if (!u) return "";
       return a.type === "image"
         ? '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></a>'
@@ -1721,7 +1723,7 @@ function convHeadHtml(c) {
   const contact = c.contact_id ? state.data.contacts.find(x => x.id === c.contact_id) : null;
   return '<div class="th-head">' +
     '<b>' + esc(convName(c)) + '</b><span class="ch-tag ch-' + esc(c.channel) + '">' + esc((CH[c.channel] || [0, c.channel])[1]) + '</span>' +
-    (c.username ? '<a class="tel" href="https://www.instagram.com/' + esc(encodeURIComponent(c.username)) + '/" target="_blank" rel="noopener">@' + esc(c.username) + '</a>' : '') +
+    (c.username ? '<a class="tel" href="' + (c.channel === "telegram" ? "https://t.me/" : "https://www.instagram.com/") + esc(encodeURIComponent(c.username)) + '" target="_blank" rel="noopener">@' + esc(c.username) + '</a>' : '') +
     (c.phone ? '<a class="tel" href="tel:' + esc(telHref(c.phone)) + '">' + esc(c.phone) + '</a>' : '') +
     '<span class="grow-sp"></span>' +
     '<select id="convContact"><option value="">— контакт не привʼязано —</option>' +
@@ -1731,7 +1733,7 @@ function convHeadHtml(c) {
     (contact ? '<button class="btn sm" id="convNewDeal">+ Замовлення</button>' : '<button class="btn sm" id="convMkContact">Створити контакт</button>') +
     (settings.delete_buttons ? '<button class="btn sm danger" id="convDel">Видалити</button>' : '') +
   '</div>' +
-  (c.channel === "viber" && Number(c.subscribed) === 0 ? '<div class="banner" style="margin:10px 16px 0">Клієнт відписався від бота — Viber не дозволяє писати йому.</div>' : '');
+  (Number(c.subscribed) === 0 && c.channel !== "instagram" ? '<div class="banner" style="margin:10px 16px 0">Клієнт відписався від бота або заблокував його — ' + esc((CH[c.channel] || [0, c.channel])[1]) + ' не дозволяє писати йому.</div>' : '');
 }
 
 function scrollMsgs() { const el = $("#convMsgs"); if (el) el.scrollTop = el.scrollHeight; }
@@ -1928,7 +1930,7 @@ function paintDealChat(deal) {
   box.innerHTML = '<div class="deal-chat">' +
     '<div class="dc-head"><h4>Повідомлення</h4>' +
       (c ? '<span class="ch-tag ch-' + esc(c.channel) + '">' + esc((CH[c.channel] || [0, c.channel])[1]) + '</span>' : '') + sel + '</div>' +
-    (c ? (c.channel === "viber" && Number(c.subscribed) === 0 ? '<div class="banner" style="margin:10px 12px 0">Клієнт відписався від бота — Viber не дозволяє писати йому.</div>' : '') +
+    (c ? (c.channel !== "instagram" && Number(c.subscribed) === 0 ? '<div class="banner" style="margin:10px 12px 0">Клієнт відписався від бота або заблокував його — писати йому не можна.</div>' : '') +
       '<div class="th-msgs" id="dcMsgs"></div>' +
       '<div class="th-compose"><textarea id="dcText" rows="2" placeholder="Повідомлення… (Ctrl+Enter — надіслати)"></textarea>' +
       '<input type="file" id="dcFile" accept="image/*" hidden><button type="button" class="btn" id="dcPhoto">Фото</button>' +
@@ -2085,9 +2087,28 @@ function viewMessengers() {
   const sel = (opts, cur) => opts.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + l + '</option>').join("");
   const igInfo = x.ig_account_name ? "Підключено: " + esc(x.ig_account_name) + (x.ig_token_until ? " · токен діє до " + esc(x.ig_token_until) : "") : (x.ig_token_set ? "Токен збережено — натисніть «Перевірити»." : "Не підключено.");
   const vbInfo = x.viber_name ? "Підключено: " + esc(x.viber_name) : (x.viber_token_set ? "Токен збережено — натисніть «Перевірити» і «Встановити webhook»." : "Не підключено.");
-  return '<div class="panel" style="margin-bottom:18px"><h2>Месенджери: Instagram і Viber</h2><div class="settings">' +
+  const tgcInfo = x.tgc_username ? "Підключено: @" + esc(x.tgc_username) : (x.tgc_token_set ? "Токен збережено — натисніть «Встановити webhook»." : "Не підключено.");
+  return '<div class="panel" style="margin-bottom:18px"><h2>Месенджери: Instagram, Viber і Telegram</h2><div class="settings">' +
     '<div class="setting" style="display:block"><div class="hint">Повідомлення клієнтів зʼявляються у вкладці «Повідомлення», відповідати можна прямо з CRM. ' +
-      'Meta та Viber надсилають події на адреси нижче; справжність кожного запиту перевіряється підписом. У Cloudflare Access нічого міняти не потрібно.</div></div>' +
+      'Meta, Viber і Telegram надсилають події на адреси нижче; справжність кожного запиту перевіряється підписом або секретом. У Cloudflare Access нічого міняти не потрібно.</div></div>' +
+
+    '<div class="setting" style="display:block"><div class="setting-t">Кнопки месенджерів після замовлення на сайті</div>' +
+      '<div class="hint">Покупець бачить кнопки підключених месенджерів одразу після оформлення замовлення. Коли він відкриває чат за кнопкою, розмова сама привʼязується до замовлення й контакту, і писати можна прямо з картки замовлення. ' +
+      'Кнопка зʼявляється для каналу, який підключено нижче: Telegram — після «Встановити webhook», Viber — після «Перевірити», Instagram — після «Перевірити й підписатися» (у Meta for Developers увімкніть для вебхука поле <b>messaging_referral</b>). ' +
+      'На сайті кнопки зʼявляться після «Опублікувати» в адмінці.</div>' +
+      '<label class="chk" style="margin-top:8px"><input type="checkbox" data-setting="order_chat_links" ' + (settings.order_chat_links ? "checked" : "") + '> Показувати кнопки після замовлення</label>' +
+      '<div class="field" style="margin-top:8px"><label>Текст над кнопками</label><input type="text" id="ocText" value="' + esc(x.order_chat_text || "") + '" placeholder="Напишіть нам у месенджер — там швидко відповімо на питання щодо замовлення:"></div>' +
+      '<div class="field"><label>Перше повідомлення клієнту, коли він відкрив чат за кнопкою ({order} — номер замовлення)</label><textarea id="ocWelcome" rows="2" placeholder="Дякуємо! Замовлення №{order} отримали. Якщо є питання — пишіть сюди, менеджер відповість у цьому чаті.">' + esc(x.order_chat_welcome || "") + '</textarea></div>' +
+      '<div class="token-row"><button class="btn primary" id="ocSave">Зберегти</button></div><div class="np-hint" id="ocMsg"></div></div>' +
+
+    '<div class="setting" style="display:block"><div class="setting-t">Telegram — бот для листування з клієнтами</div>' +
+      '<div class="hint">Безкоштовно. Створіть бота в @BotFather командою /newbot і вставте токен. Писати клієнту можна, коли він запустив бота (наприклад, кнопкою після замовлення). ' +
+      'Краще окремий бот, не той, що надсилає вам сповіщення: його назву бачитимуть клієнти.</div>' +
+      '<div class="field" style="margin-top:10px"><label>Токен бота</label><input type="password" id="tgcToken" autocomplete="new-password" placeholder="' + (x.tgc_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен від @BotFather") + '"></div>' +
+      '<div class="field"><label>Callback URL (встановлюється кнопкою)</label><input type="text" readonly class="code-in" id="tgcHookUrl" value="…" onfocus="this.select()"></div>' +
+      '<div class="field"><label>Привітання, коли клієнт запустив бота сам, без кнопки замовлення (необовʼязково)</label><textarea id="tgcWelcome" rows="2">' + esc(x.tgc_welcome || "") + '</textarea></div>' +
+      '<div class="token-row"><button class="btn primary" id="tgcSave">Зберегти</button><button class="btn" id="tgcHook">Встановити webhook</button><button class="btn" id="tgcCheck">Перевірити</button></div>' +
+      '<div class="np-hint" id="tgcMsg">' + tgcInfo + '</div></div>' +
 
     '<div class="setting" style="display:block"><div class="setting-t">Instagram</div>' +
       '<div class="hint">Потрібен бізнес-акаунт і додаток у Meta for Developers з доступом Instagram Messaging. Відповісти клієнту можна протягом 24 годин після його останнього повідомлення.</div>' +
@@ -2126,7 +2147,7 @@ function viewMessengers() {
 function bindMessengers() {
   if (!$("#igSave")) return;
   api("/messengers").then(r => { 
-    for (const [id, v] of [["#igVerify", r.ig_verify_token], ["#igHookUrl", r.instagram_webhook], ["#vbHookUrl", r.viber_webhook]]) {
+    for (const [id, v] of [["#igVerify", r.ig_verify_token], ["#igHookUrl", r.instagram_webhook], ["#vbHookUrl", r.viber_webhook], ["#tgcHookUrl", r.telegram_webhook]]) {
       const el = $(id); if (el) el.value = v || "";
     }
   }).catch(() => {});
@@ -2155,6 +2176,32 @@ function bindMessengers() {
   $("#igRefresh").onclick = (e) => run(e.target, "#igMsg", async () => {
     const r = await api("/messengers/instagram/refresh", {method:"POST", body: JSON.stringify({})});
     $("#igMsg").textContent = r.ok ? "✅ Токен продовжено до " + r.until : (r.error || "Не вдалося продовжити");
+  });
+
+  $("#ocSave").onclick = (e) => run(e.target, "#ocMsg", async () => {
+    await put({ order_chat_text: $("#ocText").value.trim(), order_chat_welcome: $("#ocWelcome").value.trim() });
+    $("#ocMsg").textContent = "Збережено.";
+  });
+
+  $("#tgcSave").onclick = (e) => run(e.target, "#tgcMsg", async () => {
+    const obj = { tgc_welcome: $("#tgcWelcome").value.trim() };
+    const tok = $("#tgcToken").value.trim();
+    if (tok) obj.tgc_token = tok;
+    await put(obj);
+    $("#tgcToken").value = "";
+    $("#tgcMsg").textContent = tok ? "Збережено. Натисніть «Встановити webhook»." : "Збережено.";
+  });
+  $("#tgcHook").onclick = (e) => run(e.target, "#tgcMsg", async () => {
+    $("#tgcMsg").textContent = "Встановлюємо…";
+    const r = await api("/messengers/telegram/webhook", {method:"POST", body: JSON.stringify({})});
+    if (r.ok) { settings.x = await api("/settings"); renderNav(); }
+    $("#tgcMsg").textContent = r.ok ? "✅ Бот @" + r.username + " підключено, webhook: " + r.url : (r.error || "Не вдалося встановити webhook");
+  });
+  $("#tgcCheck").onclick = (e) => run(e.target, "#tgcMsg", async () => {
+    $("#tgcMsg").textContent = "Перевіряємо…";
+    const r = await api("/messengers/telegram/check", {method:"POST", body: JSON.stringify({})});
+    if (!r.ok) { $("#tgcMsg").textContent = r.error || "Не вдалося перевірити"; return; }
+    $("#tgcMsg").textContent = "✅ Бот @" + r.username + (r.webhook ? " · webhook: " + r.webhook : " · webhook ще не встановлено") + (r.error_hint ? " · ⚠️ остання помилка: " + r.error_hint : "");
   });
 
   $("#vcConnect").onclick = (e) => run(e.target, "#vcMsg", async () => {

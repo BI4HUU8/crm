@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS deals (
   payment_method  TEXT,                        -- «Накладений платіж», «Картка» …
   stock_applied   INTEGER NOT NULL DEFAULT 0,  -- 1 — залишки за цим замовленням уже списані
   order_id        TEXT,                        -- orderId із сайту: повторна відправка не створює дубль
-  conversation_id INTEGER,                     -- розмова Instagram/Viber, з якої створено замовлення
+  conversation_id INTEGER,                     -- розмова Instagram/Viber/Telegram, привʼязана до замовлення
+  chat_token      TEXT,                        -- випадковий код для кнопок месенджерів після замовлення на сайті
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -173,6 +174,7 @@ CREATE INDEX IF NOT EXISTS idx_deal_items_slug      ON deal_items(slug);
 CREATE INDEX IF NOT EXISTS idx_shipments_deal_id    ON shipments(deal_id);
 CREATE INDEX IF NOT EXISTS idx_shipments_contact_id ON shipments(contact_id);
 CREATE INDEX IF NOT EXISTS idx_shipments_number     ON shipments(number);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_deals_chat_token ON deals(chat_token) WHERE chat_token IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_deals_conversation   ON deals(conversation_id) WHERE conversation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_conv_unread          ON conversations(unread) WHERE unread > 0;
 CREATE INDEX IF NOT EXISTS messages_conv            ON messages(conversation_id, id);

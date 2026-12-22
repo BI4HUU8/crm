@@ -315,6 +315,7 @@ async function handleApi(request, env, url, ctx) {
       // Новий токен — старі строк дії та власник каналу вже не про нього
       if (values.ig_token) Object.assign(values, { ig_token_until: "", ig_refresh_at: "" });
       if (values.viber_ch_token) Object.assign(values, { viber_ch_from: "", viber_ch_name: "" });
+      if (values.tgc_token) Object.assign(values, { tgc_username: "", tgc_name: "" });
       await saveSettings(env, values);
       return json(publicSettings(await getSettings(env)));
     }

@@ -6697,6 +6697,26 @@ function siteRuntime() {
 				const done = cart.querySelector("[data-cart-done]");
 				done.textContent = L.success + (ref ? " " + L.ref + " " + ref : "");
 				done.hidden = false;
+				// Кнопки месенджерів від CRM: чат, відкритий за ними, сам привʼязується до замовлення
+				cart.querySelector("[data-cart-chat]")?.remove();
+				const links = (j.chat && Array.isArray(j.chat.links) ? j.chat.links : []).filter((l) => /^(https:\/\/|viber:)/.test(String(l.url || "")));
+				if (links.length) {
+					const box = document.createElement("div"), p = document.createElement("p"), row = document.createElement("div");
+					box.className = "shop-cart__chat stack";
+					box.setAttribute("data-cart-chat", "");
+					p.textContent = j.chat.text || "";
+					row.className = "row";
+					links.forEach((l) => {
+						const a = document.createElement("a");
+						a.className = "btn btn--lg shop-cart__chat-" + String(l.channel || "").replace(/\W/g, "");
+						a.href = l.url;
+						if (/^https:/.test(l.url)) { a.target = "_blank"; a.rel = "noopener"; }
+						a.textContent = l.label || l.channel;
+						row.appendChild(a);
+					});
+					box.append(p, row);
+					done.after(box);
+				}
 				form.reset();
 				if (mbox) mbox.hidden = true;
 				syncDelivery();
