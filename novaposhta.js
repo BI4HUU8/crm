@@ -4,6 +4,7 @@
 import { json, bad, getSettings, saveSettings } from "./shared.js";
 import { tgNotify, tgEsc } from "./telegram.js";
 import { setDealStage } from "./stock.js";
+import { sendTtnToClient } from "./messengers.js";
 
 const NP_URL = "https://api.novaposhta.ua/v2.0/json/";
 
@@ -378,6 +379,7 @@ async function saveShipment(request, env) {
     try { tracked = await npTrackOne(token, number); }
     catch (e) { trackError = e.message; }
   }
+  const known = await env.DB.prepare("SELECT deal_id FROM shipments WHERE number = ?").bind(number).first();
   const row = await persistShipment(env, {
     deal_id: body.deal_id,
     contact_id: body.contact_id,
@@ -389,7 +391,10 @@ async function saveShipment(request, env) {
     cod_amount: body.cod_amount,
     tracked,
   });
-  return json({ shipment: row, tracked, error: trackError }, 201);
+  // Лише нова для замовлення посилка, ще не отримана й без відмови
+  const fresh = !(known && known.deal_id) && !(tracked && FINAL.includes(String(tracked.status_code)));
+  const client = fresh ? await sendTtnToClient(env, row.deal_id, row.number) : null;
+  return json({ shipment: row, tracked, error: trackError, client }, 201);
 }
 
 /* ---------- Друк (PDF проксується воркером, токен у браузер не потрапляє) ---------- */
@@ -483,7 +488,7 @@ export async function handleNp(request, env, url, parts, ctx) {
         cod_amount: created.cod_amount,
         tracked,
       });
-      return json({ shipment: row, created }, 201);
+      return json({ shipment: row, created, client: await sendTtnToClient(env, row.deal_id, row.number) }, 201);
     }
 
     if (action === "check" && method === "POST") {

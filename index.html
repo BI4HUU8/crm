@@ -122,6 +122,8 @@
   .deal-chat .th-msgs{max-height:300px;min-height:80px}
   .deal-chat .th-compose{padding:10px 12px}
   .deal-chat .err{padding:0 12px 8px}
+  .tpl-row{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px 0}
+  .deal-chat .tpl-row:last-child,.tpl-row.pad{padding-bottom:10px}
   .items-table td,.items-table th{padding:9px 10px}
   .items-total{text-align:right;font-weight:700;padding:10px}
   .settings{padding:8px 16px 16px}
@@ -462,6 +464,7 @@ function applySettings(raw) {
     tg_notify_np: raw.tg_notify_np === undefined ? true : truthy(raw.tg_notify_np),
     tg_notify_messages: raw.tg_notify_messages === undefined ? true : truthy(raw.tg_notify_messages),
     viber_ch_on: raw.viber_ch_on === undefined ? true : truthy(raw.viber_ch_on),
+    client_ttn_tg: raw.client_ttn_tg === undefined ? true : truthy(raw.client_ttn_tg),
     order_chat_links: raw.order_chat_links === undefined ? true : truthy(raw.order_chat_links),
     catalog_prices: truthy(raw.catalog_prices),
     x: raw,
@@ -1350,6 +1353,7 @@ $("#npSaveBtn").onclick = async () => {
     closeNpModal();
     await load();
     openDealCard(npCtx.dealId);
+    if (r.client) $("#formErr").textContent = r.client.sent ? "✅ ТТН надіслано клієнту в Telegram" : "ТТН збережено, але клієнту в Telegram не надіслано: " + r.client.error;
   } catch (e) { $("#npErr").textContent = e.message; }
   finally { $("#npSaveBtn").disabled = false; }
 };
@@ -1398,6 +1402,7 @@ $("#npCreateBtn").onclick = async () => {
     closeNpModal();
     await load();
     openDealCard(npCtx.dealId);
+    if (r.client) $("#formErr").textContent = r.client.sent ? "✅ ТТН надіслано клієнту в Telegram" : "ТТН збережено, але клієнту в Telegram не надіслано: " + r.client.error;
   } catch (e) { $("#npErr").textContent = e.message; }
   finally { $("#npCreateBtn").disabled = false; $("#npCreateBtn").textContent = "Створити ТТН"; }
 };
@@ -1796,7 +1801,7 @@ function paintThread() {
   const c = activeConv();
   if (!c) { el.innerHTML = '<div class="empty">Оберіть розмову зліва.</div>'; return; }
   el.innerHTML = '<div id="convHead"></div>' +
-    '<div class="th-msgs" id="convMsgs"></div>' +
+    '<div class="th-msgs" id="convMsgs"></div><div class="tpl-row" id="convTpl">' + tplButtons() + '</div>' +
     '<div class="th-compose"><textarea id="convText" rows="2" placeholder="Повідомлення… (Ctrl+Enter — надіслати)"></textarea>' +
     '<input type="file" id="convFile" accept="image/*" hidden><button class="btn" id="convPhoto">Фото</button>' +
     '<button class="btn primary" id="convSend">Надіслати</button></div><div class="err" id="convErr" style="padding:0 16px 10px"></div>';
@@ -1806,6 +1811,10 @@ function paintThread() {
   ta.value = state.conv.draft || "";
   ta.oninput = () => { state.conv.draft = ta.value; };
   ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendConv(); } };
+  // Найновіше замовлення: привʼязане до розмови, інакше — того самого контакту
+  const newest = (f) => state.data.deals.filter(f).sort((a, b) => b.id - a.id)[0];
+  bindTemplates($("#convTpl"), newest(d => d.conversation_id === c.id) || (c.contact_id && newest(d => d.contact_id === c.contact_id)) || null,
+    $("#convErr"), (text) => insertText(ta, text));
   $("#convSend").onclick = sendConv;
   $("#convPhoto").onclick = () => $("#convFile").click();
   $("#convFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) sendPhoto(f); };
@@ -1901,6 +1910,55 @@ function dealConvFor(deal) {
   return tail.length === 9 ? list.find(c => phoneTail(c.phone) === tail) || null : null;
 }
 
+/* ---------- Готові тексти ----------
+   settings.msg_templates: тексти через порожній рядок, перший рядок кожного — назва кнопки.
+   Підстановки: {name} {order} {sum} {ttn} */
+const DEFAULT_TEMPLATES = "Підтверджено\nДобрий день, {name}! Замовлення №{order} на суму {sum} грн підтверджено. Готуємо до відправки.\n\n" +
+  "ТТН\nЗамовлення №{order} оформлено до відправки Новою Поштою.\nТТН: {ttn}\nВідстежити: https://novaposhta.ua/tracking/?cargo_number={ttn}\n\n" +
+  "Уточнити доставку\nДобрий день, {name}! Уточніть, будь ласка, місто й відділення Нової Пошти для замовлення №{order}.\n\n" +
+  "Немає в наявності\nДобрий день, {name}! На жаль, товару із замовлення №{order} зараз немає в наявності. Підібрати заміну?";
+const msgTemplates = () => String((settings.x || {}).msg_templates || DEFAULT_TEMPLATES).replace(/\r/g, "").split(/\n\s*\n/)
+  .map(b => { const [name, ...rest] = b.trim().split("\n"); return { name: name.trim(), text: rest.join("\n").trim() }; })
+  .filter(t => t.name && t.text);
+const tplButtons = () => msgTemplates().map((t, i) => '<button type="button" class="btn sm" data-tpl="' + i + '">' + esc(t.name) + '</button>').join("");
+
+function fillTemplate(text, deal) {
+  if (!deal && /\{(name|order|sum|ttn)\}/.test(text)) throw new Error("До розмови не привʼязано замовлення — нічого підставити в текст.");
+  if (!deal) return text;
+  const contact = state.data.contacts.find(c => c.id === deal.contact_id);
+  const ship = (state.data.shipments || []).find(s => s.deal_id === deal.id);
+  if (/\{ttn\}/.test(text) && !ship) throw new Error("У замовленні ще немає ТТН — спершу створіть накладну.");
+  const name = (contact && contact.first_name) || "";
+  return (name ? text : text.replace(/,?\s*\{name\}/g, "")).replace(/\{(name|order|sum|ttn)\}/g, (m, k) =>
+    k === "name" ? name : k === "order" ? deal.id : k === "sum" ? num(deal.amount) : ship.number);
+}
+
+/* use(text) отримує заповнений текст; помилка підстановки — у errEl */
+function bindTemplates(root, deal, errEl, use) {
+  root.querySelectorAll("[data-tpl]").forEach(b => b.onclick = async () => {
+    errEl.textContent = "";
+    try { await use(fillTemplate(msgTemplates()[Number(b.dataset.tpl)].text, deal)); } catch (e) { errEl.textContent = e.message; }
+  });
+}
+function insertText(ta, text) {
+  ta.value = ta.value.trim() ? ta.value.trimEnd() + "\n" + text : text;
+  ta.dispatchEvent(new Event("input"));
+  ta.focus();
+}
+
+/* Клієнт обрав Viber (без бота): текст копіюється, менеджер вставляє його у своєму Viber */
+function paintViberTemplates(deal, contact) {
+  const box = $("#dealViberBox");
+  if (!box || deal.messenger !== "viber" || !(contact && contact.phone)) return;
+  box.innerHTML = '<div class="deal-chat"><div class="dc-head"><h4>Готові тексти для Viber</h4>' + viberLink(contact.phone) + '</div>' +
+    '<div class="tpl-row pad">' + tplButtons() + '</div><div class="err" id="dvErr" role="status"></div></div>';
+  bindTemplates(box, deal, $("#dvErr"), async (text) => {
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) { throw new Error("Браузер не дав скопіювати. Текст: " + text); }
+    $("#dvErr").textContent = "✅ Скопійовано — відкрийте «Viber» і вставте текст у чат.";
+  });
+}
+
 async function openDealChat(deal) {
   const box = $("#dealChatBox");
   if (!box) return;
@@ -1932,7 +1990,7 @@ function paintDealChat(deal) {
     '<div class="dc-head"><h4>Повідомлення</h4>' +
       (c ? '<span class="ch-tag ch-' + esc(c.channel) + '">' + esc((CH[c.channel] || [0, c.channel])[1]) + '</span>' : '') + sel + '</div>' +
     (c ? (c.channel !== "instagram" && Number(c.subscribed) === 0 ? '<div class="banner" style="margin:10px 12px 0">Клієнт відписався від бота або заблокував його — писати йому не можна.</div>' : '') +
-      '<div class="th-msgs" id="dcMsgs"></div>' +
+      '<div class="th-msgs" id="dcMsgs"></div><div class="tpl-row" id="dcTpl">' + tplButtons() + '</div>' +
       '<div class="th-compose"><textarea id="dcText" rows="2" placeholder="Повідомлення… (Ctrl+Enter — надіслати)"></textarea>' +
       '<input type="file" id="dcFile" accept="image/*" hidden><button type="button" class="btn" id="dcPhoto">Фото</button>' +
       '<button type="button" class="btn primary" id="dcSend">Надіслати</button></div>'
@@ -1952,6 +2010,7 @@ function paintDealChat(deal) {
   ta.value = dealChat.draft;
   ta.oninput = () => { dealChat.draft = ta.value; };
   ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendDealChat({text: ta.value.trim()}); } };
+  bindTemplates($("#dcTpl"), deal, $("#dcErr"), (text) => insertText(ta, text));
   $("#dcSend").onclick = () => sendDealChat({text: ta.value.trim()});
   $("#dcPhoto").onclick = () => $("#dcFile").click();
   $("#dcFile").onchange = async (e) => {
@@ -2004,7 +2063,8 @@ function viewAutomation() {
   const items = [
     ["np_auto_stage", "Автостатус за ТТН", "Статус замовлення змінюється сам: посилка в дорозі → «Відправленні», отримано → «Виконані», відмова → «Відмовлено». Статуси посилок оновлюються кожні 30 хвилин."],
     ["tg_notify_np", "Сповіщення в Telegram про посилки", "Прибуло у відділення, отримано, відмова, невдала спроба доставки"],
-    ["tg_notify_messages", "Сповіщення в Telegram про повідомлення", "Нові повідомлення з Instagram / Viber"],
+    ["tg_notify_messages", "Сповіщення в Telegram про повідомлення", "Нові повідомлення клієнтів і вибір Viber після покупки («клієнт чекає у Viber»)"],
+    ["client_ttn_tg", "ТТН клієнту в Telegram", "Щойно створено накладну, клієнт отримує її номер у чаті з ботом — якщо він відкривав цей чат. Одна накладна — одне повідомлення"],
     ["catalog_prices", "Ціни з каталогу складу", "Для товарів зі «Складу» ціна береться з каталогу, а не з браузера клієнта (захист від підміни ціни)"],
   ];
   return '<div class="panel" style="margin-bottom:18px"><h2>Автоматизація та сповіщення</h2><div class="settings">' +
@@ -2103,6 +2163,13 @@ function viewMessengers() {
       '<div class="field"><label>Перше повідомлення клієнту, коли він відкрив чат за кнопкою ({order} — номер замовлення)</label><textarea id="ocWelcome" rows="2" placeholder="Дякуємо! Замовлення №{order} отримали. Якщо є питання — пишіть сюди, менеджер відповість у цьому чаті.">' + esc(x.order_chat_welcome || "") + '</textarea></div>' +
       '<div class="token-row"><button class="btn primary" id="ocSave">Зберегти</button></div><div class="np-hint" id="ocMsg"></div></div>' +
 
+    '<div class="setting" style="display:block"><div class="setting-t">Готові тексти</div>' +
+      '<div class="hint">Кнопки над полем повідомлення. Тексти розділяйте порожнім рядком, перший рядок — назва кнопки. ' +
+      'Підставляються: {name} — імʼя, {order} — номер замовлення, {sum} — сума, {ttn} — номер ТТН. Порожнє поле — стандартні тексти.</div>' +
+      '<div class="field" style="margin-top:8px"><textarea id="tplText" rows="12">' + esc(x.msg_templates || DEFAULT_TEMPLATES) + '</textarea></div>' +
+      '<div class="field"><label>Автоматичне повідомлення з ТТН у Telegram ({order}, {ttn})</label><textarea id="tplTtn" rows="3" placeholder="Ваше замовлення №{order} оформлено до відправки Новою Поштою. ТТН: {ttn}">' + esc(x.client_ttn_text || "") + '</textarea></div>' +
+      '<div class="token-row"><button class="btn primary" id="tplSave">Зберегти</button></div><div class="np-hint" id="tplMsg"></div></div>' +
+
     '<div class="setting" style="display:block"><div class="setting-t">Telegram — бот для листування з клієнтами</div>' +
       '<div class="hint">Безкоштовно. Створіть бота в @BotFather командою /newbot і вставте токен. Писати клієнту можна, коли він запустив бота (наприклад, кнопкою після замовлення). ' +
       'Краще окремий бот, не той, що надсилає вам сповіщення: його назву бачитимуть клієнти.</div>' +
@@ -2178,6 +2245,14 @@ function bindMessengers() {
   $("#igRefresh").onclick = (e) => run(e.target, "#igMsg", async () => {
     const r = await api("/messengers/instagram/refresh", {method:"POST", body: JSON.stringify({})});
     $("#igMsg").textContent = r.ok ? "✅ Токен продовжено до " + r.until : (r.error || "Не вдалося продовжити");
+  });
+
+  $("#tplSave").onclick = (e) => run(e.target, "#tplMsg", async () => {
+    const t = $("#tplText").value.trim(), ttn = $("#tplTtn").value.trim();
+    if (ttn && !ttn.includes("{ttn}")) throw new Error("у тексті про ТТН має бути {ttn}");
+    await put({ msg_templates: t === DEFAULT_TEMPLATES ? "" : t, client_ttn_text: ttn });
+    if (!t) $("#tplText").value = DEFAULT_TEMPLATES;
+    $("#tplMsg").textContent = "Збережено. Кнопок: " + msgTemplates().length;
   });
 
   $("#ocSave").onclick = (e) => run(e.target, "#ocMsg", async () => {
@@ -2346,7 +2421,8 @@ function openDealCard(id) {
 
   $("#fields").insertAdjacentHTML("beforeend",
     '<button type="button" class="np-wide" id="createTaskBtn">+ Створити завдання</button>');
-  $("#fields").insertAdjacentHTML("beforeend", '<div id="dealChatBox"></div>');
+  $("#fields").insertAdjacentHTML("beforeend", '<div id="dealViberBox"></div><div id="dealChatBox"></div>');
+  paintViberTemplates(deal, contact);
   openDealChat(deal);
   $("#createTaskBtn").onclick = () => openForm("activities", null, {
     contact_id: deal.contact_id || "",
