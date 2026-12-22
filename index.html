@@ -1882,13 +1882,20 @@ async function sendConv() {
 }
 
 /* ---------- Листування в картці замовлення ----------
-   Розмова: deals.conversation_id, а якщо не привʼязано — розмова того самого контакту */
+   Розмова: deals.conversation_id; якщо не привʼязано (замовлення з сайту) — розмова того самого контакту
+   або розмова Viber з тим самим номером (останні 9 цифр, як contacts.phone_key) */
 const dealChat = { conv:null, msgs:[], draft:"" };
+const phoneTail = (p) => String(p || "").replace(/\D/g, "").slice(-9);
 
 function dealConvFor(deal) {
   const list = state.conv.list || [];
-  return list.find(c => c.id === deal.conversation_id) ||
-    (deal.contact_id ? list.find(c => c.contact_id === deal.contact_id) : null) || null;
+  const byId = list.find(c => c.id === deal.conversation_id);
+  if (byId || !deal.contact_id) return byId || null;
+  const byContact = list.find(c => c.contact_id === deal.contact_id);
+  if (byContact) return byContact;
+  const contact = state.data.contacts.find(c => c.id === deal.contact_id);
+  const tail = contact ? phoneTail(contact.phone) : "";
+  return tail.length === 9 ? list.find(c => phoneTail(c.phone) === tail) || null : null;
 }
 
 async function openDealChat(deal) {
