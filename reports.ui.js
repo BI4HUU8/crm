@@ -119,7 +119,7 @@ function bindReports() {
   const repApply = $("#repApply");
   if (repApply) repApply.onclick = () => {
     const from = $("#repFrom").value, to = $("#repTo").value;
-    if (!from || !to || from > to) { alert("Вкажіть коректний період"); return; }
+    if (!from || !to || from > to) { toast("Вкажіть коректний період", true); return; }
     Object.assign(state.report, { from, to, preset: "custom", data: null, err: "" });
     loadReport();
   };

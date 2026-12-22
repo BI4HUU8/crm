@@ -205,6 +205,8 @@ svg.i-lg { width: 20px; height: 20px; }
 .rows > a:hover { background: var(--bg-hover); }
 .rows .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rows .ok { color: var(--success); }
+.dash-col { width: 120px; }
+.dash-ago { width: 110px; text-align: end; white-space: nowrap; }
 
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .bulk-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-active); font-size: 13px; }
@@ -452,6 +454,29 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 @media (max-width: 760px) {
 	.app { grid-template-columns: 1fr; }
 	.sidebar { display: none; }
+	.app.nav-open .sidebar { display: flex; position: fixed; inset: var(--header-h) 0 0 0; z-index: 40; overflow: auto; }
+	.app.nav-open .sidebar .brand a[href="#/"], .sidebar-foot { display: none; }
+	#nav-btn { display: inline-flex; }
+	.topbar { padding: 0 10px; }
+	.topbar .wide, #save-state { font-size: 0; }
+	#save-state { gap: 0; }
+	#deploy-btn { min-width: 0; }
+	.dash-col { display: none; }
+	.dash-ago { width: auto; }
+	.page-head { flex-wrap: wrap; }
+	/* Списки: рядок таблиці — картка: назва, під нею ціна, наявність, залишок, статус */
+	.list-table, .list-table tbody { display: block; }
+	.list-table thead, .list-table .c-grip, .list-table .c-date { display: none; }
+	.list-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px; border-bottom: 1px solid var(--border); }
+	.list-table tr[hidden] { display: none; }
+	.list-table tr:last-child { border-bottom: 0; }
+	.list-table td { padding: 0; height: auto; border: 0; width: auto; order: 3; font-size: 13px; }
+	.list-table .w-check, .list-table .c-thumb { order: 0; width: auto; }
+	.list-table .title-cell { order: 1; flex: 1 1 0; min-width: calc(100% - 84px); white-space: normal; font-size: 14px; }
+	.list-table .c-thumb ~ .title-cell { min-width: calc(100% - 134px); }
+	.list-table .w-act { order: 2; width: auto; }
+	.list-table .c-price { font-weight: 600; }
+	.list-table .c-stock::before { content: "Залишок: "; color: var(--text-2); }
 	.page { padding: 20px 16px; }
 	.stats { grid-template-columns: 1fr; }
 	.picker-grid, .choice-grid, .two-col { grid-template-columns: 1fr; }
@@ -464,6 +489,7 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .boot-err { max-width: 600px; margin: 12vh auto; }
 .boot-err pre { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-subtle); }
 .topbar .grow { flex: 1; }
+#nav-btn { display: none; }
 .save-state { font-size: 12.5px; color: var(--text-2); display: inline-flex; align-items: center; gap: 7px; margin-inline-end: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .save-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--success); flex: none; }
 .save-state.dirty::before { background: var(--warning); }
@@ -471,10 +497,12 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .btn[disabled] { opacity: 0.5; cursor: default; }
 /* «Зберегти»: коліщатко, поки триває запис (усі кнопки збереження на сторінці), потім коротка галочка */
 #save-btn { min-width: 108px; justify-content: center; }
+#deploy-btn { min-width: 158px; justify-content: center; }
 .saving [data-act="save"] { pointer-events: none; opacity: 0.8; }
-.saving [data-act="save"] > svg { display: none; }
-.saving [data-act="save"]::before { content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: spin 0.6s linear infinite; }
-#save-btn.saved { opacity: 1; color: var(--success); border-color: var(--success); }
+.deploying [data-act="gh-deploy"] { pointer-events: none; opacity: 0.8; }
+.saving [data-act="save"] > svg, .deploying [data-act="gh-deploy"] > svg { display: none; }
+.saving [data-act="save"]::before, .deploying [data-act="gh-deploy"]::before { content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: spin 0.6s linear infinite; }
+#save-btn.saved, #deploy-btn.saved { opacity: 1; color: var(--success); border-color: var(--success); }
 .saving .save-state::before { background: var(--brand); animation: save-pulse 0.8s ease-in-out infinite alternate; }
 @keyframes save-pulse { to { opacity: 0.25; } }
 .toast.err { background: var(--danger); color: #fff; }
@@ -890,9 +918,13 @@ const GH = {
 		return o.raw ? r : r.status === 204 ? null : r.json();
 	},
 	/** Останній коміт гілки: { commit, tree } · null, якщо гілки немає · { empty: true } для порожнього репозиторію. */
-	async head(branch, repo) {
+	async head(branch, repo, withFiles = false) {
 		try {
 			const ref = await this.api(`/{repo}/git/ref/heads/${encSeg(branch)}`, { repo });
+			if (withFiles) { // список файлів — за sha коміту, одночасно з самим комітом
+				const [c, files] = await Promise.all([this.api(`/{repo}/git/commits/${ref.object.sha}`, { repo }), this.files(ref.object.sha, repo)]);
+				return { commit: ref.object.sha, tree: c.tree.sha, files };
+			}
 			const c = await this.api(`/{repo}/git/commits/${ref.object.sha}`, { repo });
 			return { commit: ref.object.sha, tree: c.tree.sha };
 		} catch (e) {
@@ -933,14 +965,16 @@ const GH = {
 	 * Один коміт з багатьох файлів.
 	 * files: [[шлях від prefix, тіло]] · deletes: [шлях від prefix] · mirror: видалити в prefix усе, чого немає у files (крім keep(шлях)).
 	 * confirm({ changed, deleted }) → false скасовує коміт до того, як щось записано.
+	 * known: { commit, tree, files } — щойно прочитаний стан гілки: не перечитуємо його, а тексти йдуть одразу в дереві, без окремих blob.
+	 * Якщо гілка тим часом пішла вперед, GitHub відхилить запис (не fast-forward) — чужий коміт не затирається.
 	 */
-	async commit({ repo = this.repo, branch, prefix = "", files = [], deletes = [], mirror = false, keep = () => false, message, confirm: ok, progress }) {
-		let head = await this.head(branch, repo);
+	async commit({ known = null, repo = this.repo, branch, prefix = "", files = [], deletes = [], mirror = false, keep = () => false, message, confirm: ok, progress }) {
+		let head = known || (await this.head(branch, repo));
 		if (head?.empty) { // Git Data API не працює з порожнім репозиторієм: спершу README через Contents API
 			await this.api(`/{repo}/contents/README.md`, { repo, method: "PUT", body: { message: "Initial commit", content: this.b64(new TextEncoder().encode(`# ${repo.split("/")[1]}\n`)), branch } });
 			head = await this.head(branch, repo);
 		}
-		const existing = head ? await this.files(head.tree, repo) : [];
+		const existing = known ? known.files : head ? await this.files(head.tree, repo) : [];
 		const old = new Map(existing.map((x) => [x.path, x.sha]));
 		const pre = prefix ? prefix + "/" : "";
 		const want = new Set(), todo = [];
@@ -949,7 +983,7 @@ const GH = {
 			want.add(path);
 			const bytes = await toBytes(body);
 			const sha = await this.blobSha(bytes);
-			if (!sha || old.get(path) !== sha) todo.push({ path, bytes });
+			if (!sha || old.get(path) !== sha) todo.push({ path, bytes, sha, text: known && sha && typeof body === "string" ? body : null });
 		}
 		const del = new Set(deletes.map((p) => joinPath(prefix, p)).filter((p) => old.has(p)));
 		if (mirror) for (const x of existing) if (x.path.startsWith(pre) && !want.has(x.path) && !keep(x.path.slice(pre.length))) del.add(x.path);
@@ -962,7 +996,9 @@ const GH = {
 		const queue = [...todo];
 		await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
 			for (let t; (t = queue.shift()); ) {
+				if (t.text !== null) { tree.push({ path: t.path, mode: "100644", type: "blob", content: t.text }); continue; }
 				const b = await this.api(`/{repo}/git/blobs`, { repo, method: "POST", body: { content: this.b64(t.bytes), encoding: "base64" } });
+				t.sha = b.sha;
 				tree.push({ path: t.path, mode: "100644", type: "blob", sha: b.sha });
 				progress?.(++done, todo.length);
 			}
@@ -972,7 +1008,7 @@ const GH = {
 		const c = await this.api(`/{repo}/git/commits`, { repo, method: "POST", body: { message: message || "Адмінка: оновлення", tree: t.sha, parents: head ? [head.commit] : [] } });
 		if (head) await this.api(`/{repo}/git/refs/heads/${encSeg(branch)}`, { repo, method: "PATCH", body: { sha: c.sha } });
 		else await this.api(`/{repo}/git/refs`, { repo, method: "POST", body: { ref: "refs/heads/" + branch, sha: c.sha } });
-		return { ...plan, commit: c.sha, url: `https://github.com/${repo}/commit/${c.sha}` };
+		return { ...plan, commit: c.sha, tree: t.sha, written: todo.map((x) => ({ path: x.path, sha: x.sha, size: x.bytes.length, type: "blob" })), url: `https://github.com/${repo}/commit/${c.sha}` };
 	},
 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
@@ -981,14 +1017,17 @@ const PROTECTED = ["base.json", "components.json", "index.html", "compon.js", "R
 const GitHubIO = {
 	kind: "github",
 	tree: null, // Map шлях → { sha, size } з останнього status()
+	at: null, // { commit, tree } — коміт, якому відповідає tree
 	label: () => `GitHub ${GH.repo}`,
 	p: (rel) => joinPath(GH.dir, rel),
 	async refresh() {
-		const h = await GH.head(GH.branch);
-		this.tree = new Map(h && !h.empty ? (await GH.files(h.tree)).map((x) => [x.path, x]) : []);
+		const h = await GH.head(GH.branch, undefined, true);
+		this.at = h && !h.empty ? { commit: h.commit, tree: h.tree } : null;
+		this.tree = new Map((h?.files || []).map((x) => [x.path, x]));
 	},
-	async status() {
-		await this.refresh();
+	/** cached — без запиту: tree уже оновлено після власного запису. */
+	async status(cached = false) {
+		if (!cached || !this.tree) await this.refresh();
 		const files = {};
 		for (const n of Object.values(FILES)) if (this.tree.has(this.p(n))) files[n] = this.tree.get(this.p(n)).sha;
 		const pre = this.p("exports") + "/";
@@ -1006,8 +1045,23 @@ const GitHubIO = {
 			taken.add(rel);
 			files.push([rel, body]);
 		}
-		await GH.commit({ branch: GH.branch, prefix: GH.dir, files, message: message || `Адмінка: ${files.map(([r]) => r).join(", ").slice(0, 120)}` });
-		await this.refresh();
+		const write = () => GH.commit({ known: this.at && { ...this.at, files: [...this.tree.values()] }, branch: GH.branch, prefix: GH.dir, files, message: message || `Адмінка: ${files.map(([r]) => r).join(", ").slice(0, 120)}` });
+		let r;
+		try {
+			r = await write();
+		} catch (e) {
+			if (e.status !== 422 || !/fast.?forward/i.test(e.message)) throw e;
+			// Хтось закомітив між перевіркою і записом: наші файли не чіпали — пишемо поверх нового коміту, інакше це конфлікт
+			const was = this.tree;
+			await this.refresh();
+			const hit = files.map(([rel]) => rel).filter((rel) => was.get(this.p(rel))?.sha !== this.tree.get(this.p(rel))?.sha);
+			if (hit.length) throw Object.assign(new Error(`файл щойно змінився в GitHub: ${hit.join(", ")}`), { conflict: hit });
+			r = await write();
+		}
+		if (r.commit) {
+			for (const x of r.written) this.tree.set(x.path, x);
+			this.at = { commit: r.commit, tree: r.tree };
+		}
 		return files.map(([rel, body]) => ({ ok: true, path: rel, size: bodySize(body) }));
 	},
 	async put(path, body) { return (await this.putMany([[path, body]]))[0]; },
@@ -1070,9 +1124,9 @@ const Store = {
 		this.disk = { ...(this.server?.files || {}) };
 		await this.restoreDraft();
 	},
-	async status() {
+	async status(cached = false) {
 		try {
-			this.server = await this.io.status();
+			this.server = await this.io.status(cached);
 			this.ioError = "";
 		} catch (e) {
 			console.warn("Сховище недоступне", e);
@@ -1193,7 +1247,7 @@ const Store = {
 				this.dirty[k] = this.pending[k] = JSON.stringify(this[k]) !== snap[k]; // правки, зроблені під час запису, лишаються незбереженими
 			}
 			if (!this.pendingAny) localStorage.removeItem(DRAFT_KEY);
-			await this.status();
+			await this.status(true);
 			// лише записані файли: інший міг змінитися в сховищі, а в пам'яті він ще старий
 			for (const k of which) if (this.server?.files?.[FILES[k]]) this.disk[FILES[k]] = this.server.files[FILES[k]];
 			if (this.pendingAny) this.saveDraft(); // після оновлення disk: чернетка має посилатися на щойно записану версію
@@ -1932,11 +1986,12 @@ function shell() {
 			</div>
 		</aside>
 		<header class="topbar">
+			<button class="btn btn-ghost btn-sm btn-icon" data-act="nav-open" id="nav-btn" aria-label="Меню розділів">${ic("menu")}</button>
 			<span id="save-state" class="save-state"></span>
 			<button class="btn btn-sm" data-act="save" id="save-btn" title="Зберегти (Ctrl+S)">${ic("save", "i-sm")} Зберегти</button>
-			<button class="btn btn-sm" data-act="gh-deploy" id="deploy-btn" title="Опублікувати сайт на GitHub">${ic("github", "i-sm")} Опублікувати</button>
+			<button class="btn btn-sm" data-act="gh-deploy" id="deploy-btn" title="Опублікувати весь сайт на GitHub">${deployLabel()}</button>
 			<span class="grow"></span>
-			<a class="btn btn-ghost btn-sm" href="${esc(D.site.url)}" target="_blank" rel="noopener">${ic("external", "i-sm")} Живий сайт</a>
+			<a class="btn btn-ghost btn-sm" href="${esc(D.site.url)}" target="_blank" rel="noopener">${ic("external", "i-sm")}<span class="wide"> Живий сайт</span></a>
 			<button class="btn btn-ghost btn-sm btn-icon" data-act="dark" title="${S.dark ? "Увімкнути світлий режим" : "Увімкнути темний режим"}">${ic(S.dark ? "sun" : "moon")}</button>
 			<button class="btn btn-ghost btn-sm btn-icon" data-act="user-menu" title="Меню">${ic("more")}</button>
 		</header>
@@ -2098,6 +2153,7 @@ async function saveAll({ note = "" } = {}) {
 		setSaving(false, ok);
 	}
 	const route = location.hash.replace(/^#/, "") || "/";
+	if (ok) dash.at = 0; // головна заново порівняє дати збереження й публікації
 	if (route === "/" || route === "/export") rerender();
 	const rp = document.getElementById("rev-panel");
 	if (rp && S.current) rp.outerHTML = revisionsPanel(S.current.slug, S.current.item);
@@ -2121,17 +2177,79 @@ async function importJSON() {
 }
 
 /* ================= Панель керування ================= */
-function dashFilesCard() {
-	const row = (name, href, note, dirty) => `<a href="${href}"><span class="mono" style="width:140px">${name}</span><span class="grow muted">${note}</span>${dirty ? '<span class="badge badge-warning">не збережено</span>' : '<span class="badge badge-success">збережено</span>'}</a>`;
+/** Дані головної: нові замовлення й склад із CRM, дати останніх комітів даних і сайту. Перечитуються не частіше ніж раз на хвилину. */
+const dash = { at: 0, busy: false, orders: null, newCount: 0, low: null, crmErr: "", saved: "", site: "", siteErr: "" };
+async function dashLoad(force = false) {
+	if (dash.busy || (!force && Date.now() - dash.at < 60000)) return;
+	dash.busy = true;
+	const crm = async () => {
+		if (CRM.mode() !== "access") { dash.crmErr = "Відкрийте адмінку в CRM, щоб бачити замовлення"; return; }
+		const get = async (path) => {
+			const r = await fetch("/api/" + path, { cache: "no-store", redirect: "manual" });
+			if (!r.ok) throw new Error(r.type === "opaqueredirect" ? "сесія входу закінчилась, перезавантажте сторінку" : `HTTP ${r.status}`);
+			return r.json();
+		};
+		const [sh, deals, rows] = await Promise.all([get("shell"), get("deals?limit=100"), CRM.fetchAll()]);
+		dash.newCount = sh.stats?.new_deals ?? 0;
+		dash.orders = deals.filter((d) => d.stage === "new").slice(0, 5);
+		dash.low = rows.filter((x) => x.track === 1 && x.stock <= x.min_stock);
+		dash.crmErr = "";
+	};
+	const site = async () => {
+		if (!GH.ready() || !Store.canWrite) { dash.siteErr = "GitHub не підключено"; return; }
+		const last = async (repo, branch, path) => {
+			const [c] = await GH.api(`/{repo}/commits?per_page=1&sha=${encodeURIComponent(branch)}${path ? "&path=" + encodeURIComponent(path) : ""}`, { repo });
+			return c?.commit?.committer?.date || "";
+		};
+		const [a, b, pub] = await Promise.all([
+			...Object.values(FILES).map((f) => last(GH.repo, GH.branch, joinPath(GH.dir, f))),
+			last(GH.siteRepo, GH.siteBranch, GH.siteDir).catch((e) => { if (e.status === 404) return ""; throw e; }),
+		]);
+		dash.saved = a > b ? a : b;
+		dash.site = pub;
+		dash.siteErr = "";
+	};
+	await Promise.all([crm().catch((e) => (dash.crmErr = e.message)), site().catch((e) => (dash.siteErr = e.message))]);
+	dash.at = Date.now();
+	dash.busy = false;
+	if ((location.hash || "#/") === "#/") rerender();
+}
+function dashStateCard() {
+	const checked = localStorage.getItem(GH_CHECKED) || "";
+	const pub = Math.max(Date.parse(dash.site) || 0, Date.parse(checked) || 0);
+	const fresh = pub && pub >= (Date.parse(dash.saved) || 0);
+	const when = pub ? `Остання публікація: ${fmtLong(new Date(pub).toISOString())}` : "Сайт ще не публікували";
+	const wait = !dash.at;
+	const site = wait ? '<span class="badge">перевіряю…</span>' : dash.siteErr ? `<span class="badge badge-warning" title="${esc(dash.siteErr)}">не вдалося перевірити</span>`
+		: Store.dirtyAny ? '<span class="badge badge-warning">спершу збережіть зміни</span>'
+		: fresh ? '<span class="badge badge-success">усе опубліковано</span>' : '<span class="badge badge-warning">є неопубліковані зміни</span>';
 	return `<div class="card">
-		<div class="card-head">Файли застосунку ${Store.canWrite ? `<span class="badge badge-success">${esc(Store.where())}: запис</span>` : '<a class="badge badge-warning" href="#/settings/storage">GitHub не підключено</a>'}</div>
+		<div class="card-head">Стан сайту</div>
 		<div class="rows">
-			${row("base.json", "#/content/pages", `${live(D.pages).length} сторінок · ${live(D.products).length} товарів · ${D.media.length} медіа`, Store.dirty.base)}
-			${row("components.json", "#/components", `${C.blocks.length} блоків · ${Object.keys(C.styles).length} стилів`, Store.dirty.comp)}
-			<a href="#/export"><span class="mono" style="width:140px">Експорт</span><span class="grow muted">ZIP-архів сайту або публікація на GitHub</span>${ic("chevR", "i-sm faint")}</a>
+			<div class="row"><span class="grow">Зміни в адмінці</span>${!Store.canWrite ? '<a class="badge badge-warning" href="#/settings/storage">GitHub не підключено</a>' : Store.dirtyAny ? '<span class="badge badge-warning">не збережено</span>' : '<span class="badge badge-success">збережено</span>'}</div>
+			<div class="row"><span class="grow">Сайт для покупців <span class="muted">${wait || dash.siteErr ? "" : "· " + esc(when)}</span></span>${site}</div>
 		</div></div>`;
 }
+function dashCrmCards() {
+	const crm = `href="${esc(crmHref())}" ${crmUrl() ? 'target="_blank" rel="noopener"' : ""}`;
+	const note = (t) => `<div class="row"><span class="muted">${esc(t)}</span></div>`;
+	const wait = !dash.at ? note("Завантажую…") : dash.crmErr ? note(dash.crmErr) : "";
+	const bySlug = new Map(live(D.products).map((p) => [crmIdOf(p), p]));
+	return `<div class="card">
+			<div class="card-head">Нові замовлення ${dash.newCount ? `<span class="badge badge-warning">${dash.newCount}</span>` : ""}</div>
+			<div class="rows">${wait || (dash.orders.length ? dash.orders.map((d) => `<a ${crm}><span class="grow">№${d.id} · ${esc(d.title || "Без назви")}</span><b>${price(d.amount || 0, "UAH")}</b><span class="muted dash-ago">${ago(String(d.created_at).replace(" ", "T") + "Z")}</span></a>`).join("") : note("Нових замовлень немає"))}
+			${dash.newCount > (dash.orders?.length || 0) && !wait ? `<a ${crm}><span class="grow muted">Усі нові замовлення в CRM</span>${ic("chevR", "i-sm faint")}</a>` : ""}</div>
+		</div>
+		<div class="card">
+			<div class="card-head">Закінчуються на складі ${dash.low?.length ? `<span class="badge badge-danger">${dash.low.length}</span>` : ""}</div>
+			<div class="rows">${wait || (dash.low.length ? dash.low.slice(0, 8).map((x) => {
+				const p = bySlug.get(x.slug);
+				return `<a ${p ? `href="#/content/products/${esc(p.id)}"` : crm}><span class="grow">${esc(p?.title || x.name || x.slug)}</span><span class="badge badge-danger" title="Мінімум: ${x.min_stock}">залишок ${x.stock}</span></a>`;
+			}).join("") : note("Усього вистачає"))}</div>
+		</div>`;
+}
 function viewDashboard() {
+	setTimeout(dashLoad, 0);
 	const recent = [
 		...live(D.pages).map((p) => ({ ...p, col: "pages" })),
 		...live(D.products).map((p) => ({ ...p, col: "products" })),
@@ -2152,21 +2270,14 @@ function viewDashboard() {
 			</div>
 		</div>
 		<div class="grid-dash">
-			<div style="display:grid;gap:20px">${dashFilesCard()}
-				<div class="card">
-					<div class="card-head">Огляд</div>
-					<div class="stats">
-						<div class="stat"><div class="k">Чернеток</div><div class="v">${drafts}</div></div>
-						<div class="stat"><div class="k">Медіафайлів</div><div class="v">${D.media.length}</div></div>
-					</div>
-				</div>
+			<div style="display:grid;gap:20px;min-width:0">${dashStateCard()}${dashCrmCards()}
 				<div class="card">
 					<div class="card-head">Остання активність</div>
 					<div class="rows">
 						${recent
 							.map(
 								(r) => `<a href="#/content/${r.col}/${r.id}">${ic("checkCircle", "i-sm ok")}<span class="grow">${esc(r.title)}</span>
-								<span class="muted" style="width:120px">${esc(COL[r.col].label)}</span><span class="muted" style="width:110px;text-align:end">${ago(r.updated)}</span></a>`,
+								<span class="muted dash-col">${esc(COL[r.col].label)}</span><span class="muted dash-ago">${ago(r.updated)}</span></a>`,
 							)
 							.join("")}
 					</div>
@@ -2182,6 +2293,8 @@ function viewDashboard() {
 							${n ? `<span class="muted">${ic("checkCircle", "i-sm ok")}</span><span class="muted">${n}</span>` : `<span class="faint">Немає записів</span>`}</a>`;
 						})
 						.join("")}
+					<a href="#/media"><span class="grow" style="font-weight:500">Медіа</span><span class="muted">${D.media.length}</span></a>
+					${drafts ? `<div class="row"><span class="grow">Чернеток, яких не бачать покупці</span><span class="muted">${drafts}</span></div>` : ""}
 				</div>
 			</div>
 		</div>
@@ -2233,7 +2346,7 @@ function viewList(slug) {
 			${manual && rows.length > 1 ? `<span style="flex:1"></span><button class="btn btn-sm" data-act="order-by-date" data-col="${slug}" title="Новіші зверху">${ic("calendar", "i-sm")} Сортувати за датою</button>` : ""}
 		</div>`;
 	const body = rows.length
-		? `<table class="table">
+		? `<table class="table list-table">
 			<thead><tr>${manual ? "<th style='width:26px'></th>" : ""}<th class="w-check"><input type="checkbox" class="checkbox" data-act-input="bulk-all" aria-label="Обрати всі"></th>
 				${isProd || isCat ? "<th style='width:52px'></th>" : ""}
 				<th>Заголовок</th>${isProd ? "<th>Ціна</th><th>Наявність</th><th title='Залишок у CRM (кешується до перезавантаження адмінки)'>Залишок</th>" : ""}${slug === "pages" ? "<th>Адреса</th>" : ""}
@@ -2242,14 +2355,14 @@ function viewList(slug) {
 			${rows
 				.map(
 					(r) => `<tr data-row="${esc(r.title.toLowerCase())}" data-status="${esc(r.status || "")}" data-id="${esc(r.id)}" data-col="${slug}">
-					${manual ? `<td><span class="row-grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span></td>` : ""}
-					<td><input type="checkbox" class="checkbox" data-act-input="bulk-one" aria-label="Обрати"></td>
-					${isProd || isCat ? `<td>${r.image ? `<img class="thumb" src="${esc(sizedImg(imgSrc(r.image), "sm").src)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}</td>` : ""}
+					${manual ? `<td class="c-grip"><span class="row-grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span></td>` : ""}
+					<td class="w-check"><input type="checkbox" class="checkbox" data-act-input="bulk-one" aria-label="Обрати"></td>
+					${isProd || isCat ? `<td class="c-thumb">${r.image ? `<img class="thumb" src="${esc(sizedImg(imgSrc(r.image), "sm").src)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}</td>` : ""}
 					<td class="title-cell"><a href="#/content/${slug}/${r.id}">${esc(r.title)}</a>${SPECIAL[r.slug] && slug === "pages" ? ` <span class="badge" style="margin-inline-start:6px">${esc(SPECIAL[r.slug])}</span>` : ""}</td>
-					${isProd ? `<td style="white-space:nowrap">${price(r.price, r.currency)}${r.compareAt ? ` <s class="faint">${price(r.compareAt, r.currency)}</s>` : ""}</td><td>${r.inStock ? '<span class="badge badge-success">В наявності</span>' : '<span class="badge">Немає</span>'}</td><td style="white-space:nowrap">${crmStockCell(r)}</td>` : ""}
+					${isProd ? `<td class="c-price" style="white-space:nowrap">${price(r.price, r.currency)}${r.compareAt ? ` <s class="faint">${price(r.compareAt, r.currency)}</s>` : ""}</td><td>${r.inStock ? '<span class="badge badge-success">В наявності</span>' : '<span class="badge">Немає</span>'}</td><td class="c-stock" style="white-space:nowrap">${crmStockCell(r)}</td>` : ""}
 					${slug === "pages" ? `<td><span class="mono faint">/${r.slug === "home" ? "" : esc(r.slug)}</span></td>` : ""}
 					<td>${statusBadge(r)}</td>
-					<td class="muted">${fmtDate(S.listTab === "trash" ? r.deleted : dateOf(r, sortKey || "updated"))}</td>
+					<td class="muted c-date">${fmtDate(S.listTab === "trash" ? r.deleted : dateOf(r, sortKey || "updated"))}</td>
 					<td class="w-act"><button class="btn btn-ghost btn-sm btn-icon" data-act="row-menu" data-col="${slug}" data-id="${r.id}" aria-label="Дії">${ic("more")}</button></td>
 				</tr>`,
 				)
@@ -2603,10 +2716,10 @@ function viewEditor(slug, id) {
 			<div class="crumb"><a href="#/content/${slug}">${esc(col.label)}</a><span class="faint">/</span><b>${esc(item.title || (isNew ? `Новий запис: ${col.singular}` : "Без назви"))}</b></div>
 			${isNew ? `<span class="faint" style="font-size:12.5px">Не створено</span>
 				<button class="btn btn-sm" data-act="item-create" data-status="draft">Зберегти чернетку</button>
-				<button class="btn btn-sm btn-primary" data-act="item-create" data-status="published">Опублікувати</button>`
+				<button class="btn btn-sm btn-primary" data-act="item-create" data-status="published">Опублікувати: ${esc(col.singular)}</button>`
 			: `${url ? `<a class="btn btn-ghost btn-sm" href="${esc(D.site.url + url)}" target="_blank" rel="noopener">${ic("external", "i-sm")} Перегляд наживо</a>` : ""}
 				${slug === "pages" ? `<button class="btn btn-ghost btn-sm" data-act="page-preview" title="Сторінка з компонентів components.json">${ic("eye", "i-sm")} Макет із компонентів</button>` : ""}
-				<button class="btn btn-sm" data-act="item-publish">${ic(published ? "eyeOff" : "globe", "i-sm")} ${published ? `Зняти з публікації: ${esc(col.singular)}` : "Опублікувати"}</button>`}
+				<button class="btn btn-sm" data-act="item-publish">${ic(published ? "eyeOff" : "globe", "i-sm")} ${published ? `Зняти з публікації: ${esc(col.singular)}` : `Опублікувати: ${esc(col.singular)}`}</button>`}
 			<button class="btn btn-ghost btn-sm btn-icon" data-act="panel" title="${S.panel ? "Сховати налаштування" : "Показати налаштування"}">${ic("panelR", "i-sm")}</button>
 		</div>
 		<div class="editor-main"><div class="form">
@@ -4443,6 +4556,9 @@ document.addEventListener("click", (e) => {
 			document.documentElement.classList.toggle("dark", S.dark);
 			el.innerHTML = ic(S.dark ? "sun" : "moon");
 			break;
+		case "nav-open":
+			document.querySelector(".app").classList.toggle("nav-open");
+			break;
 		case "collapse":
 			S.collapsed = !S.collapsed;
 			localStorage.setItem("as-admin-collapsed", S.collapsed ? "1" : "0");
@@ -5241,8 +5357,9 @@ window.addEventListener("storage", (e) => {
 	if (e.key === DRAFT_KEY && e.newValue) warnConflict("Чернетку змінено в іншій вкладці адмінки. Збереження звідси може затерти ті зміни: перезавантажте сторінку.");
 });
 window.addEventListener("focus", async () => {
-	if (!Store.canWrite) return;
+	if (!Store.canWrite || S.saving) return;
 	const bad = await Store.changedOnDisk();
+	if (S.saving) return;
 	if (bad.length) warnConflict(`${bad.map((k) => FILES[k]).join(", ")} змінено в сховищі (${Store.where()}) поза цією вкладкою. ${Store.dirtyAny ? "Перед збереженням адмінка запитає, чи перезаписувати." : "Перезавантажте сторінку, щоб підхопити зміни."}`);
 });
 
@@ -7397,6 +7514,7 @@ async function clearExports() {
  * Незмінені файли (той самий git sha) не завантажуються; з mirror видаляються файли, яких більше немає в експорті. */
 const DEPLOY_KEEP = /^(\.github\/|\.gitignore$|\.gitattributes$|CNAME$|README\.md$|LICENSE)/;
 const GH_LAST = "admin:github:last";
+const GH_CHECKED = "admin:github:checked"; // коли публікація востаннє завершилась успішно в цьому браузері
 const ghLast = () => { try { return JSON.parse(localStorage.getItem(GH_LAST) || "null"); } catch { return null; } };
 const ghTarget = () => `${GH.siteRepo} → ${GH.siteBranch}${GH.siteDir ? " /" + GH.siteDir : " (корінь)"}`;
 /** Сайт і дані адмінки в одній теці однієї гілки одного репозиторію: mirror стер би файли проєкту. */
@@ -7416,17 +7534,33 @@ function deployCard() {
 		</div></div>`;
 }
 
+/** Кнопка «Опублікувати сайт» у шапці: звичайна → «Публікую…» з лічильником файлів → галочка на 1,8 с. */
+function deployLabel(state = S.deploying ? "busy" : "", note = "") {
+	return state === "busy" ? `Публікую…${note ? " " + note : ""}` : state === "ok" ? `${ic("check", "i-sm")} Опубліковано` : `${ic("github", "i-sm")} Опублікувати<span class="wide"> сайт</span>`;
+}
+function setDeploy(state, note = "") {
+	S.deploying = state === "busy";
+	document.documentElement.classList.toggle("deploying", S.deploying);
+	clearTimeout(setDeploy.t);
+	const b = document.getElementById("deploy-btn");
+	if (b) {
+		b.innerHTML = deployLabel(state, note);
+		b.classList.toggle("saved", state === "ok");
+		b.setAttribute("aria-busy", String(S.deploying));
+	}
+	if (state === "ok") setDeploy.t = setTimeout(() => setDeploy(""), 1800);
+}
 async function deployGitHub() {
+	if (S.deploying) return;
 	if (!GH.ready()) { location.hash = "#/settings/storage"; return toast("Спершу вкажіть токен і репозиторій GitHub", true); }
 	const mirror = GH.cfg.mirror !== false;
 	if (ghClash()) return toast("Сайт і адмінка в одній теці однієї гілки: index.html сайту перезаписав би адмінку — вкажіть для сайту окрему гілку або теку", true);
 	if (!exportErrorsOk()) return;
 	if (S.exportFileLinks && !confirm("Увімкнено «Посилання з index.html в кінці» — це режим для відкриття з диска. На GitHub Pages краще звичайні адреси.\n\nОпублікувати все одно?")) return;
 	const log = [];
-	S.deploying = true;
-	const db = document.getElementById("deploy-btn");
-	if (db) db.disabled = true;
-	rerender();
+	let ok = false;
+	setDeploy("busy");
+	if (location.hash.startsWith("#/export")) rerender();
 	const prog = (t) => { const el = document.getElementById("gh-progress"); if (el) el.textContent = t; };
 	try {
 		prog("Збираю сайт…");
@@ -7444,10 +7578,10 @@ async function deployGitHub() {
 			keep: (p) => DEPLOY_KEEP.test(p),
 			message: String(GH.cfg.message || "").trim() || `Публікація сайту з адмінки · ${new Date().toLocaleString("uk-UA")}`,
 			confirm: ({ deleted }) => !deleted.length || confirm(`У ${ghTarget()} буде видалено ${deleted.length} ${plural(deleted.length, "файл", "файли", "файлів")}, яких немає в експорті:\n\n${deleted.slice(0, 15).join("\n")}${deleted.length > 15 ? "\n…" : ""}\n\nПродовжити?`),
-			progress: (n, t) => prog(`Завантажую файли: ${n} з ${t}…`),
+			progress: (n, t) => { prog(`Завантажую файли: ${n} з ${t}…`); setDeploy("busy", `${n}/${t}`); },
 		});
 		if (r.cancelled) log.push("Публікацію скасовано");
-		else if (!r.commit) { log.push(`✓ Без змін: у ${ghTarget()} уже ця версія сайту`); toast("Без змін: сайт на GitHub уже актуальний"); }
+		else if (!r.commit) { log.push(`✓ Без змін: у ${ghTarget()} уже ця версія сайту`); toast("Без змін: сайт на GitHub уже актуальний"); ok = true; }
 		else {
 			log.push(`✓ Коміт ${r.commit.slice(0, 7)} у ${ghTarget()}: змінено ${r.changed.length}, видалено ${r.deleted.length}`);
 			r.changed.slice(0, 200).forEach((p) => log.push(`  ↑ ${p}`));
@@ -7456,13 +7590,15 @@ async function deployGitHub() {
 			try { pages = (await GH.api("/{repo}/pages", { repo: GH.siteRepo })).html_url || ""; } catch {}
 			localStorage.setItem(GH_LAST, JSON.stringify({ sha: r.commit, url: r.url, at: nowISO(), target: ghTarget(), pages }));
 			toast("Сайт опубліковано на GitHub");
+			ok = true;
 		}
 	} catch (e) {
 		log.push(`✗ ${e.message}`);
 		toast("Публікація не вдалася: " + e.message, true);
 	} finally {
-		S.deploying = false;
-		if (db) db.disabled = false;
+		if (ok) localStorage.setItem(GH_CHECKED, nowISO()); // «без змін» нового коміту не дає, але сайт актуальний
+		setDeploy(ok ? "ok" : "");
+		if (ok && (location.hash || "#/") === "#/") dashLoad(true);
 		S.exportLog = log.map(esc).join("<br>");
 		if (location.hash.startsWith("#/export")) rerender();
 	}
@@ -7637,7 +7773,7 @@ document.documentElement.classList.toggle("dark", S.dark);
 ensureSeoSchema();
 shell();
 onDirty();
-window.addEventListener("hashchange", () => { S.listTab = "all"; render(); });
+window.addEventListener("hashchange", () => { document.querySelector(".app")?.classList.remove("nav-open"); S.listTab = "all"; render(); });
 const migrated = migrateCategories();
 render();
 if (migrated) toast(`Товарам (${migrated}) призначено категорії за назвою. Перевірте їх і збережіть`);

@@ -49,10 +49,7 @@ const STATS_SQL =
   "SELECT " +
   "(SELECT COUNT(*) FROM contacts) AS contacts, " +
   "(SELECT COUNT(*) FROM companies) AS companies, " +
-  "(SELECT COUNT(*) FROM deals WHERE stage NOT IN ('won','lost')) AS open_deals, " +
-  "(SELECT COALESCE(SUM(amount),0) FROM deals WHERE stage NOT IN ('won','lost')) AS pipeline, " +
-  "(SELECT COALESCE(SUM(amount),0) FROM deals WHERE stage = 'won') AS won, " +
-  "(SELECT COUNT(*) FROM activities WHERE done = 0) AS open_tasks, " +
+  "(SELECT COUNT(*) FROM deals WHERE stage = 'new') AS new_deals, " + // головна адмінки
   "(SELECT COUNT(*) FROM deals) AS deals, " +
   "(SELECT COUNT(*) FROM activities) AS activities, " +
   "(SELECT COUNT(*) FROM deal_items) AS deal_items, " +
@@ -477,7 +474,8 @@ export default {
     }
     if (url.pathname.startsWith("/admin/") && env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
       const assetUrl = new URL(request.url);
-      assetUrl.pathname = url.pathname.slice("/admin".length);
+      // "/index.html" ASSETS перенаправив би на "/", а це вже CRM
+      assetUrl.pathname = url.pathname.slice("/admin".length).replace(/^\/index\.html$/, "/");
       return env.ASSETS.fetch(new Request(assetUrl, request));
     }
 

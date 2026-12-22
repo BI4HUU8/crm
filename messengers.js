@@ -618,27 +618,35 @@ async function sendToConversation(env, conv, text, photo) {
   });
 }
 
-/* Номер ТТН клієнту в Telegram одразу після створення накладної (вимикається: client_ttn_tg = 0).
-   Повертає null (немає кому або вже надсилали), { sent: true } чи { error }. Створення ТТН ніколи не ламає. */
+/* Номер ТТН клієнту одразу після створення накладної: Telegram (вимикається: client_ttn_tg = 0),
+   Instagram і Viber (вмикається: client_ttn_other = 1).
+   Повертає null (немає кому або вже надсилали), { sent: true, channel } чи { error }. Створення ТТН ніколи не ламає. */
 const DEFAULT_TTN_TEXT = "Ваше замовлення №{order} оформлено до відправки Новою Поштою.\nТТН: {ttn}\nВідстежити: https://novaposhta.ua/tracking/?cargo_number={ttn}";
 
 export async function sendTtnToClient(env, dealId, number) {
   try {
     const s = await getSettings(env);
-    if (!dealId || !number || !s.tgc_token || s.client_ttn_tg === "0") return null;
+    const other = s.client_ttn_other === "1";
+    const channels = [
+      s.tgc_token && s.client_ttn_tg !== "0" && "telegram",
+      other && s.ig_token && "instagram",
+      other && s.viber_token && "viber",
+    ].filter(Boolean);
+    if (!dealId || !number || !channels.length) return null;
     const deal = await env.DB.prepare("SELECT id, contact_id, conversation_id FROM deals WHERE id=?").bind(dealId).first();
     if (!deal) return null;
-    // Спершу розмова, привʼязана до замовлення, інакше — Telegram того самого контакту
+    // Спершу розмова, привʼязана до замовлення, інакше — того самого контакту (Telegram перший: він без обмежень)
     const conv = await env.DB.prepare(
-      "SELECT * FROM conversations WHERE channel='telegram' AND subscribed<>0 AND (id=?1 OR contact_id=?2) ORDER BY (id=?1) DESC, id DESC LIMIT 1"
-    ).bind(deal.conversation_id || 0, deal.contact_id || 0).first();
+      "SELECT * FROM conversations WHERE channel IN (SELECT value FROM json_each(?3)) AND subscribed<>0 AND (id=?1 OR contact_id=?2) " +
+      "ORDER BY (id=?1) DESC, (channel='telegram') DESC, id DESC LIMIT 1"
+    ).bind(deal.conversation_id || 0, deal.contact_id || 0, JSON.stringify(channels)).first();
     if (!conv) return null;
     const dup = await env.DB.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND direction='out' AND instr(text, ?) > 0 LIMIT 1")
       .bind(conv.id, number).first();
     if (dup) return null;
     await sendToConversation(env, conv, String(s.client_ttn_text || DEFAULT_TTN_TEXT)
       .replace(/\{order\}/g, String(deal.id)).replace(/\{ttn\}/g, number));
-    return { sent: true };
+    return { sent: true, channel: conv.channel };
   } catch (e) {
     console.error("ttn to client:", e && e.message);
     return { error: String((e && e.message) || e) };

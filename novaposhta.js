@@ -36,7 +36,9 @@ const TRANSIT = new Set(["4", "41", "5", "6", "7", "8", "101", "104", "112"]); /
 const DELIVERED = new Set(["9", "10", "11"]);                                  // отримано
 const REFUSED = new Set(["102", "103"]);                                       // відмова
 const FINAL = ["2", "9", "10", "11", "102", "103", "105"];                     // далі не опитуємо
-const NOTIFY = new Set(["7", "8", "9", "10", "11", "102", "103", "105", "111"]); // про ці статуси пишемо в Telegram
+// Про ці статуси пишемо в Telegram: доставка (tg_notify_np) і проблеми (tg_notify_np_bad)
+const NOTIFY_OK = new Set(["7", "8", "9", "10", "11"]);
+const NOTIFY_BAD = new Set(["102", "103", "105", "111"]);
 
 const DEFAULT_KEYS = ["new", "contacted", "qualified", "proposal", "won", "lost"];
 
@@ -127,6 +129,8 @@ export async function refreshShipments(env, ctx, rows) {
 
   const auto = s.np_auto_stage !== "0";
   const keys = stageKeys(s);
+  const notifyOk = s.tg_notify_np !== "0";
+  const notifyBad = (s.tg_notify_np_bad ?? s.tg_notify_np) !== "0"; // доки не чіпали — як «доставка»
   const lines = [];
   for (const { row, t, codeChanged } of changes) {
     let deal = null;
@@ -135,13 +139,14 @@ export async function refreshShipments(env, ctx, rows) {
       const target = targetStage(t.status_code, deal, keys);
       if (target) await setDealStage(env, ctx, deal.id, target);
     }
-    if (codeChanged && NOTIFY.has(t.status_code)) {
-      lines.push("📦 <b>" + tgEsc(row.number) + "</b> — " + tgEsc(t.status) +
+    const bad = NOTIFY_BAD.has(t.status_code);
+    if (codeChanged && (bad ? notifyBad : notifyOk && NOTIFY_OK.has(t.status_code))) {
+      lines.push((bad ? "⚠️" : "📦") + " <b>" + tgEsc(row.number) + "</b> — " + tgEsc(t.status) +
         (t.recipient || row.recipient ? "\n👤 " + tgEsc(t.recipient || row.recipient) : "") +
         (deal ? "\nЗамовлення #" + deal.id : ""));
     }
   }
-  if (lines.length && s.tg_notify_np !== "0") tgNotify(env, ctx, lines.join("\n\n"), "np", s);
+  if (lines.length) tgNotify(env, ctx, lines.join("\n\n"), "np", s);
   return { total: list.length, changed: changes.length };
 }
 
