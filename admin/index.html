@@ -452,15 +452,10 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 	.editor-main { padding: 24px 20px; }
 }
 @media (max-width: 760px) {
-	.app { grid-template-columns: 1fr; }
+	.app { grid-template-columns: minmax(0, 1fr); }
 	.sidebar { display: none; }
 	.app.nav-open .sidebar { display: flex; position: fixed; inset: var(--header-h) 0 0 0; z-index: 40; overflow: auto; }
 	.app.nav-open .sidebar .brand a[href="#/"], .sidebar-foot { display: none; }
-	#nav-btn { display: inline-flex; }
-	.topbar { padding: 0 10px; }
-	.topbar .wide, #save-state { font-size: 0; }
-	#save-state { gap: 0; }
-	#deploy-btn { min-width: 0; }
 	.dash-col { display: none; }
 	.dash-ago { width: auto; }
 	.page-head { flex-wrap: wrap; }
@@ -505,6 +500,14 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 #save-btn.saved, #deploy-btn.saved { opacity: 1; color: var(--success); border-color: var(--success); }
 .saving .save-state::before { background: var(--brand); animation: save-pulse 0.8s ease-in-out infinite alternate; }
 @keyframes save-pulse { to { opacity: 0.25; } }
+/* Шапка на телефоні: лише крапка стану, короткі кнопки; тема — у меню «⋯» */
+@media (max-width: 760px) {
+	#nav-btn { display: inline-flex; }
+	.topbar { padding: 0 10px; gap: 4px; }
+	.topbar .wide, .topbar [data-act="dark"] { display: none; }
+	#save-state { font-size: 0; gap: 0; }
+	#save-btn, #deploy-btn { min-width: 0; }
+}
 .toast.err { background: var(--danger); color: #fff; }
 .rte .rt-toolbar { flex-wrap: wrap; align-items: center; }
 .rte .rte-b { width: 30px; height: 30px; padding: 0; }
@@ -2108,7 +2111,7 @@ function onDirty() {
 	btn.disabled = !Store.dirtyAny;
 	btn.classList.toggle("btn-primary", Store.dirtyAny);
 	btn.hidden = !Store.canWrite;
-	const ok = S.savedFlash && !Store.dirtyAny && !S.saving;
+	const ok = !!S.savedFlash && !Store.dirtyAny && !S.saving;
 	btn.classList.toggle("saved", ok);
 	btn.setAttribute("aria-busy", String(!!S.saving));
 	btn.innerHTML = S.saving ? "Зберігаю…" : ok ? `${ic("check", "i-sm")} Збережено` : `${ic("save", "i-sm")} Зберегти`;
@@ -7536,7 +7539,7 @@ function deployCard() {
 
 /** Кнопка «Опублікувати сайт» у шапці: звичайна → «Публікую…» з лічильником файлів → галочка на 1,8 с. */
 function deployLabel(state = S.deploying ? "busy" : "", note = "") {
-	return state === "busy" ? `Публікую…${note ? " " + note : ""}` : state === "ok" ? `${ic("check", "i-sm")} Опубліковано` : `${ic("github", "i-sm")} Опублікувати<span class="wide"> сайт</span>`;
+	return state === "busy" ? `Публікую…${note ? " " + note : ""}` : state === "ok" ? `${ic("check", "i-sm")} Опубліковано` : `${ic("github", "i-sm")} <span>Опублікувати<span class="wide"> сайт</span></span>`;
 }
 function setDeploy(state, note = "") {
 	S.deploying = state === "busy";
