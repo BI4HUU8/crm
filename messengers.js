@@ -707,10 +707,12 @@ export async function handleMessengersApi(request, env, url, parts) {
   if (channel === "instagram" && action === "check" && method === "POST") {
     if (!s.ig_token) return json({ ok: false, error: "Спочатку збережіть токен" });
     try {
-      const fields = s.ig_api === "facebook" ? "id,name" : "user_id,username,name";
+      // Токен сторінки Facebook: імʼя Instagram — у привʼязаному бізнес-акаунті (потрібне для кнопки ig.me після замовлення)
+      const fields = s.ig_api === "facebook" ? "id,name,instagram_business_account{username}" : "user_id,username,name";
       const me = await igFetch(s, "/me?fields=" + fields);
-      const name = me.username ? "@" + me.username : (me.name || "");
-      await saveSettings(env, { ig_account_name: name, ig_account_id: me.user_id || me.id || "" });
+      const username = me.username || (me.instagram_business_account && me.instagram_business_account.username) || "";
+      const name = username ? "@" + username : (me.name || "");
+      await saveSettings(env, { ig_account_name: name, ig_username: username, ig_account_id: me.user_id || me.id || "" });
       let warning = "";
       try { await igSubscribe(s, me.user_id || me.id || ""); }
       catch (e) { warning = "підписка на повідомлення не вдалася: " + e.message; }
