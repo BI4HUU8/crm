@@ -1060,7 +1060,7 @@ const Store = {
 		this.saved = { base: JSON.stringify(this.base), comp: JSON.stringify(this.comp) };
 		await this.status();
 		this.disk = { ...(this.server?.files || {}) };
-		this.restoreDraft();
+		await this.restoreDraft();
 	},
 	async status() {
 		try {
@@ -1094,27 +1094,32 @@ const Store = {
 		onDirty();
 	},
 	saveDraft() {
-		const d = { ts: Date.now() };
-		for (const k of Object.keys(FILES)) if (this.pending[k]) d[k] = this[k];
+		const d = { ts: Date.now(), from: {} }; // from — версія файлу в сховищі, з якої зроблено чернетку
+		for (const k of Object.keys(FILES)) if (this.pending[k]) { d[k] = this[k]; d.from[k] = this.disk[FILES[k]] || ""; }
 		try {
 			localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
 		} catch (e) {
 			console.warn("Чернетку не вдалося зберегти в браузері", e);
 		}
 	},
-	restoreDraft() {
+	/** Повернути незбережене з минулого сеансу. Якщо файл у сховищі відтоді змінився (або версія чернетки невідома), вибирає людина. */
+	async restoreDraft() {
 		let d = null;
 		try {
 			d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
 		} catch {}
 		if (!d) return;
-		for (const k of Object.keys(FILES)) {
-			if (!d[k] || JSON.stringify(d[k]) === this.saved[k]) continue;
+		const changed = Object.keys(FILES).filter((k) => d[k] && JSON.stringify(d[k]) !== this.saved[k]);
+		const stale = changed.filter((k) => this.disk[FILES[k]] && d.from?.[k] !== this.disk[FILES[k]]);
+		const useStale = stale.length ? (await askStaleDraft(d, stale)) === "draft" : false;
+		for (const k of changed) {
+			if (stale.includes(k) && !useStale) continue;
 			this[k] = d[k];
 			this.dirty[k] = this.pending[k] = true;
 			this.restored = true;
 		}
 		if (!this.restored) localStorage.removeItem(DRAFT_KEY);
+		else if (stale.length) this.saveDraft(); // вибір зроблено — більше не питати про цю саму версію
 	},
 	/** Підмінити дані (імпорт) і перезапустити адмінку з ними як із чернеткою. */
 	replace(which, data) {
@@ -1181,7 +1186,8 @@ const Store = {
 			if (this.pendingAny) this.saveDraft();
 			else localStorage.removeItem(DRAFT_KEY);
 			await this.status();
-			this.disk = { ...this.disk, ...(this.server?.files || {}) };
+			// лише записані файли: інший міг змінитися в сховищі, а в пам'яті він ще старий
+			for (const k of which) if (this.server?.files?.[FILES[k]]) this.disk[FILES[k]] = this.server.files[FILES[k]];
 			return { mode: this.io.kind, saved: which.map((k) => FILES[k]) };
 		}
 		for (const k of which) {
@@ -1214,6 +1220,31 @@ function fixMediaBg(root) {
 		const probe = new Image();
 		probe.onerror = () => Store.blobURL(rel).then((u) => u && (el.style.backgroundImage = `url("${u}")`));
 		probe.src = m[1];
+	});
+}
+
+/** Чернетка в браузері зроблена не з тієї версії, що зараз у сховищі: яку взяти — "fresh" чи "draft". */
+function askStaleDraft(d, stale) {
+	return new Promise((resolve) => {
+		const names = { site: "налаштування", pages: "сторінки", products: "товари", categories: "категорії", menus: "меню", media: "медіа", theme: "тема" };
+		const diff = stale.includes("base") ? Object.keys(names).filter((k) => JSON.stringify(d.base[k]) !== JSON.stringify(Store.base[k])).map((k) => names[k]) : [];
+		if (stale.includes("comp")) diff.push("компоненти");
+		const when = d.ts ? ` від ${new Date(d.ts).toLocaleString("uk-UA", { dateStyle: "short", timeStyle: "short" })}` : "";
+		document.getElementById("app").innerHTML = `<div class="boot-err panel" id="stale-draft">
+			<h3>Чернетка може бути старішою за збережені дані</h3>
+			<p style="margin:0 0 8px">У цьому браузері є незбережена чернетка${when}, але дані в GitHub з того часу змінилися.</p>
+			${diff.length ? `<p style="margin:0 0 8px"><b>Відрізняються:</b> ${diff.join(", ")}.</p>` : ""}
+			<p class="hint" style="margin-bottom:14px">Якщо відкрити чернетку й натиснути «Зберегти», вона замінить новіші дані. Якщо взяти дані з GitHub, чернетку буде видалено — за потреби спершу завантажте її файлом.</p>
+			<div class="btn-row">
+				<button class="btn btn-primary" id="stale-fresh">Взяти дані з GitHub</button>
+				<button class="btn" id="stale-draft-open">Відкрити чернетку</button>
+				<button class="btn btn-ghost" id="stale-download">Завантажити чернетку файлом</button>
+			</div>
+		</div>`;
+		const q = (id) => document.getElementById(id);
+		q("stale-fresh").onclick = () => resolve("fresh");
+		q("stale-draft-open").onclick = () => resolve("draft");
+		q("stale-download").onclick = () => stale.forEach((k) => downloadFile(FILES[k].replace(".json", "-чернетка.json"), JSON.stringify(d[k], null, 1) + "\n", "application/json"));
 	});
 }
 
