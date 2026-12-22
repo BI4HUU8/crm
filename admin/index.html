@@ -1985,6 +1985,10 @@ function validateSite() {
 		else if (f.replace(/\/$/, "") === t.replace(/\/$/, "")) out.push({ level: "warn", msg: `Редірект «${f}» веде сам на себе`, href: "#/settings/redirects" });
 		else { const c = t.startsWith("/") ? checkLink(t) : null; if (c !== null && c !== true) out.push({ level: "warn", msg: `Редірект «${f}» → ${t}: ${c}`, href: "#/settings/redirects" }); }
 	}
+	// CRM не приймає замовлення на товар, якого немає в її «Складі»
+	if (String(D.site.orderApiUrl || "").trim()) for (const p of live(D.products)) {
+		if (p.status === "published" && !crmIdOf(p)) out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» без ID у CRM: замовлення з ним буде відхилено, доки його не синхронізовано зі «Складом»`, href: `#/content/products/${p.id}` });
+	}
 	// Кошик шле unitPriceMinor у валюті товару, а CRM рахує лише гривні: долари запишуться як гривні
 	if (String(D.site.orderApiUrl || "").trim()) for (const p of live(D.products)) {
 		if (p.status !== "published" || !crmIdOf(p) || !crmCurBad(p)) continue;
@@ -4356,22 +4360,33 @@ function viewSettingsPage(id) {
 
 /* ---------- Доставка й оплата (кошик сайту) ----------
  * D.site.checkout = { delivery: [{ id, type, label, note, enabled }], payment: [{ id, label, note, enabled }],
- *                     deliveryHeading, paymentHeading, separateFields }
+ *                     deliveryHeading, paymentHeading, separateFields, npDirectory, npApiUrl }
+ * Типи np_* беруть місто, відділення й вулицю з довідника Нової Пошти (npUrl), решта — прості текстові поля.
  * Тип доставки визначає, які поля питати в покупця: [тип, назва, поля, підпис поля «branch»]. */
 const DELIVERY_TYPES = [
-	["np_branch", "Нова Пошта: відділення", ["city", "branch"], "Номер відділення"],
-	["np_postomat", "Нова Пошта: поштомат", ["city", "branch"], "Номер поштомату"],
+	["np_branch", "Нова Пошта: відділення", ["city", "branch"], "Відділення (номер або адреса)"],
+	["np_postomat", "Нова Пошта: поштомат", ["city", "branch"], "Поштомат (номер або адреса)"],
+	["np_courier", "Нова Пошта: кур'єр", ["city", "street", "building", "flat"], ""],
 	["address", "Адресна доставка (кур'єр)", ["city", "address"], ""],
 	["ukrposhta", "Укрпошта", ["city", "branch"], "Індекс або номер відділення"],
 	["pickup", "Самовивіз (без адреси)", [], ""],
 ];
 const deliveryType = (t) => DELIVERY_TYPES.find((x) => x[0] === t) || DELIVERY_TYPES[0];
+const DELIVERY_FIELDS = { city: "місто", address: "адреса", street: "вулиця", building: "будинок", flat: "квартира" };
+/** Адреса довідника Нової Пошти: своя з налаштувань або сусідня з API замовлень (…/order → …/np). Порожньо — без підказок. */
+function npUrl() {
+	const C = D.site.checkout || {}, own = String(C.npApiUrl || "").trim().replace(/\/+$/, "");
+	if (C.npDirectory === false) return "";
+	if (own) return own;
+	const api = String(D.site.orderApiUrl || "").trim();
+	return /\/order\/?$/.test(api) ? api.replace(/\/order\/?$/, "/np") : "";
+}
 const checkoutOn = (list) => (list || []).filter((x) => x.enabled !== false && has(x.label));
 const checkoutDefaults = () => ({
 	delivery: [
 		{ id: "np-branch", type: "np_branch", label: "Нова Пошта — відділення", note: "Вартість — за тарифами перевізника", enabled: true },
 		{ id: "np-postomat", type: "np_postomat", label: "Нова Пошта — поштомат", note: "", enabled: true },
-		{ id: "np-courier", type: "address", label: "Кур'єр Нової Пошти", note: "Доставка за адресою", enabled: true },
+		{ id: "np-courier", type: "np_courier", label: "Кур'єр Нової Пошти", note: "Доставка за адресою", enabled: true },
 		{ id: "pickup", type: "pickup", label: "Самовивіз", note: "", enabled: false },
 	],
 	payment: [
@@ -4395,7 +4410,7 @@ function viewCheckout() {
 		<input class="input" style="margin-top:8px" placeholder="Пояснення під назвою (необов'язково): ціна, терміни, комісія" value="${esc(x.note)}" ${bind(x, "note")}>
 	</div>`;
 	const fill = !DL.length && !PL.length ? `<div class="btn-row" style="margin-bottom:12px"><button class="btn btn-sm" data-act="run" ${pick(() => Object.assign(C, checkoutDefaults()))}>${ic("plus", "i-sm")} Заповнити типовими (Нова Пошта, кур'єр, накладений платіж, карта)</button></div>` : "";
-	const types = DELIVERY_TYPES.map(([, t, f, bl]) => `<span class="tag">${esc(t)}</span> — ${f.length ? f.map((k) => ({ city: "місто", branch: bl.toLowerCase(), address: "адреса" })[k]).join(", ") : "без полів"}`).join("<br>");
+	const types = DELIVERY_TYPES.map(([, t, f, bl]) => `<span class="tag">${esc(t)}</span> — ${f.length ? f.map((k) => (k === "branch" ? bl.toLowerCase() : DELIVERY_FIELDS[k])).join(", ") : "без полів"}`).join("<br>");
 	return `${settingsHead("Доставка й оплата", "Способи доставки й оплати, які покупець обирає в кошику")}
 		${fill}
 		<div class="panel"><h3>Доставка</h3>
@@ -4407,6 +4422,9 @@ function viewCheckout() {
 			${sfIn("Заголовок у кошику", C, "paymentHeading", { ph: "Оплата", max: 320 })}
 			${PL.map((x, i) => row(PL, x, i, "payment")).join("")}
 			<button class="btn btn-sm" data-act="run" ${pick(() => PL.push({ id: "p-" + randHex(6), label: "", note: "", enabled: true }))}>${ic("plus", "i-sm")} Додати спосіб оплати</button></div>
+		<div class="panel"><h3>Форма Нової Пошти</h3>
+			${sfSw("Підказувати міста, відділення й вулиці", C, "npDirectory", true, "Для типів «Нова Пошта» покупець обирає місто, відділення, поштомат або вулицю зі списку. Вимкнено або довідник не відповідає — ті самі поля заповнюють вручну.")}
+			${sfIn("Адреса довідника", C, "npApiUrl", { mono: true, ph: npUrl() || "https://…/api/public/np", hint: "Порожньо — береться з «Адреси API замовлень»: <span class=\"tag\">…/order</span> → <span class=\"tag\">…/np</span>. Ключ Нової Пошти не потрібен." })}</div>
 		<div class="panel"><h3>Що отримує CRM</h3>
 			${sfSw("Надсилати окремими полями <span class=\"tag\">delivery</span> і <span class=\"tag\">payment</span>", C, "separateFields", true, "Доставка й оплата завжди дописуються текстом у <span class=\"tag\">notes</span> замовлення. Вимкніть окремі поля, якщо API замовлень відхиляє невідомі поля.")}
 			<div class="hint">Якщо жодного способу не ввімкнено, кошик виглядає як раніше. Вимкнений перемикач ховає спосіб з кошика, не видаляючи його. Після змін зробіть «Експорт».</div></div>`;
@@ -6118,7 +6136,7 @@ ${has(v.payment_note) ? `<p class="meta">${brText(v.payment_note)}</p>` : ""}${d
 	},
 	shop_cart(v, ctx) {
 		const L = (k, d) => esc(has(v[k]) ? v[k] : d);
-		return `<section class="wrap sec shop-cart" data-cart data-api="${esc(D.site.orderApiUrl || "")}" data-order-fields="${D.site.checkout?.separateFields === false ? "0" : "1"}"data-each="${L("each_label", "за шт.")}" data-remove="${L("remove_label", "Видалити")}" data-success="${L("success_message", "Замовлення прийнято!")}" data-ref="${L("reference_label", "Номер замовлення:")}" data-error="${L("error_message", "Не вдалося надіслати замовлення. Спробуйте ще раз.")}" data-price-changed="${L("price_changed_message", "Ціни змінилися. Перевірте суму й надішліть ще раз.")}">
+		return `<section class="wrap sec shop-cart" data-cart data-api="${esc(D.site.orderApiUrl || "")}" data-np="${esc(npUrl())}" data-order-fields="${D.site.checkout?.separateFields === false ? "0" : "1"}" data-each="${L("each_label", "за шт.")}" data-remove="${L("remove_label", "Видалити")}" data-success="${L("success_message", "Замовлення прийнято!")}" data-ref="${L("reference_label", "Номер замовлення:")}" data-error="${L("error_message", "Не вдалося надіслати замовлення. Спробуйте ще раз.")}" data-price-changed="${L("price_changed_message", "Ціни змінилися. Перевірте суму й надішліть ще раз.")}">
 <h1 class="display d3">${esc(ctx.page?.title || "Кошик")}</h1>
 <div class="shop-cart__empty" data-cart-empty><p>${L("empty_text", "Ваш кошик порожній.")} ${has(v.empty_link_label) ? `<a href="${esc(v.empty_link_url || "/")}">${esc(v.empty_link_label)}</a>` : ""}</p></div>
 <p class="lead" data-cart-done hidden></p>
@@ -6351,9 +6369,12 @@ function checkoutHTML() {
 	if (dl.length) out += `<fieldset class="shop-cart__choices" data-delivery><legend>${esc(has(C.deliveryHeading) ? C.deliveryHeading : "Доставка")}</legend>
 ${dl.map((x) => { const [type, , f, bl] = deliveryType(x.type); return choice("delivery", x, dl.length === 1, `data-type="${type}" data-fields="${f.join(",")}" data-branch-label="${esc(bl)}" `); }).join("\n")}
 <div class="shop-cart__delivery-fields">
-<label data-dfield="city" hidden>Місто<input name="city" autocomplete="address-level2" placeholder="Київ"></label>
-<label data-dfield="branch" hidden><span data-branch-label>Номер відділення</span><input name="branch" autocomplete="off"></label>
-<label data-dfield="address" hidden>Вулиця, будинок, квартира<input name="address" autocomplete="street-address"></label>
+<div data-dfield="city" hidden><label>Місто<input name="city" autocomplete="address-level2" placeholder="Київ"></label><div class="shop-cart__suggest" data-np-list="city" hidden></div></div>
+<div data-dfield="branch" hidden><label><span data-branch-label>Номер відділення</span><input name="branch" autocomplete="off"></label><div class="shop-cart__suggest" data-np-list="branch" hidden></div></div>
+<div data-dfield="street" hidden><label>Вулиця<input name="street" autocomplete="off"></label><div class="shop-cart__suggest" data-np-list="street" hidden></div></div>
+<div data-dfield="building" hidden><label>Будинок<input name="building" autocomplete="off"></label></div>
+<div data-dfield="flat" hidden><label><span>Квартира <span class="shop-cart__optional">(необов'язково)</span></span><input name="flat" autocomplete="off" data-optional></label></div>
+<div data-dfield="address" hidden><label>Вулиця, будинок, квартира<input name="address" autocomplete="street-address"></label></div>
 </div></fieldset>
 `;
 	if (pl.length) out += `<fieldset class="shop-cart__choices" data-payment><legend>${esc(has(C.paymentHeading) ? C.paymentHeading : "Оплата")}</legend>
@@ -6413,7 +6434,12 @@ const SITE_CSS = `
   .nav__panel-sub { display: grid; padding-inline-start: 14px; }
   .nav__panel-sub a { min-height: 42px; color: var(--color-text-secondary); }
   .footer__sub { display: grid; gap: 8px; margin-block-start: 8px; padding-inline-start: 12px; }
-  .shop-cart__form label[hidden] { display: none; }
+  .shop-cart__form label[hidden], .shop-cart__form [data-dfield][hidden], .shop-cart__suggest[hidden] { display: none; }
+  .shop-cart__suggest { max-height: 264px; margin-block-start: 6px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
+  .shop-cart__suggest button { display: block; width: 100%; padding: 10px 14px; border: 0; border-block-end: 1px solid var(--color-border); background: none; color: inherit; font: inherit; font-size: var(--fs-sm, 14px); text-align: start; cursor: pointer; }
+  .shop-cart__suggest button:last-child { border-block-end: 0; }
+  .shop-cart__suggest button:hover, .shop-cart__suggest button:focus-visible { background: var(--color-sunken); }
+  .shop-cart__suggest p { margin: 0; padding: 10px 14px; font-size: var(--fs-sm, 14px); }
   .shop-cart__form select { border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: inherit; padding: 10px 14px; font: inherit; }
   .shop-cart__choices { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .shop-cart__choices legend { padding: 0; margin-block-end: 10px; font-weight: 600; }
@@ -6423,7 +6449,7 @@ const SITE_CSS = `
   .shop-cart__choice > span { display: grid; gap: 2px; }
   .shop-cart__choice small { color: var(--color-muted, inherit); }
   .shop-cart__delivery-fields { display: grid; gap: 12px; }
-  .shop-cart__delivery-fields:not(:has(label:not([hidden]))) { display: none; }
+  .shop-cart__delivery-fields:not(:has([data-dfield]:not([hidden]))) { display: none; }
   .cookie-banner { position: fixed; z-index: 900; inset-inline: 16px; inset-block-end: 16px; max-width: 560px; margin-inline: auto; display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--color-border); border-radius: var(--radius-lg, 16px); background: var(--color-surface); color: var(--color-text); box-shadow: 0 10px 40px rgb(0 0 0 / .18); font-size: var(--fs-sm, 14px); }
   .cookie-banner[hidden] { display: none; }
   .cookie-banner__text { margin: 0; }
@@ -6615,14 +6641,75 @@ function siteRuntime() {
 			if (!dset) return;
 			const r = dpick(), f = dfields(r);
 			$$("[data-dfield]", dset).forEach((l) => {
-				const on = f.includes(l.dataset.dfield);
+				const on = f.includes(l.dataset.dfield), inp = l.querySelector("input");
 				l.hidden = !on;
-				l.querySelector("input").required = on;
+				inp.required = on && !("optional" in inp.dataset);
 			});
 			const bl = dset.querySelector("[data-branch-label]");
 			if (bl && r && r.dataset.branchLabel) bl.textContent = r.dataset.branchLabel;
+			$$("[data-np-list]", dset).forEach((b) => { b.hidden = true; });
+			form.elements.city.autocomplete = npType() ? "off" : "address-level2";
+			form.elements.name.placeholder = npType(true) ? "Ім'я та прізвище" : "";
 		};
-		dset?.addEventListener("change", syncDelivery);
+		/* Нова Пошта: підказки міста, відділення й вулиці з довідника (data-np).
+		   Довідник не відповідає (np.fail) — поля лишаються звичайними текстовими, замовлення не блокується. */
+		const np = { url: cart.dataset.np || "", fail: false, city: null };
+		const npType = (any) => { const t = (dpick() || { dataset: {} }).dataset.type || ""; return /^np_/.test(t) && (any || np.url) ? t : ""; };
+		const npField = (name, query, onPick) => {
+			const box = dset?.querySelector(`[data-np-list="${name}"]`), inp = form?.elements[name];
+			if (!box || !inp) return;
+			let timer = 0, seq = 0;
+			const hide = () => { seq++; clearTimeout(timer); box.hidden = true; };
+			const say = (t) => { const p = document.createElement("p"); p.textContent = t; box.replaceChildren(p); box.hidden = false; };
+			const run = async () => {
+				const path = npType() && query(inp.value.trim()), my = ++seq;
+				if (!path) { box.hidden = true; return; }
+				if (path.say) return say(path.say);
+				try {
+					const r = await fetch(np.url + path);
+					if (my !== seq) return;
+					if (r.status === 429) { box.hidden = true; return; }
+					if (!r.ok) throw new Error(r.status);
+					const items = (await r.json()).items || [];
+					if (my !== seq) return;
+					np.fail = false;
+					if (!items.length) return say("Нічого не знайдено. Перевірте назву.");
+					box.replaceChildren(...items.map((x) => {
+						const b = document.createElement("button");
+						b.type = "button";
+						b.textContent = x.label || x.name;
+						b.addEventListener("click", () => { inp.value = x.name; hide(); onPick?.(x); });
+						return b;
+					}));
+					box.scrollTop = 0;
+					box.hidden = false;
+				} catch (err) { if (my === seq) { np.fail = true; box.hidden = true; } }
+			};
+			inp.addEventListener("input", () => { if (npType()) onPick?.(null); clearTimeout(timer); timer = setTimeout(run, 300); });
+			inp.addEventListener("focus", () => { if (box.hidden) run(); });
+			box.parentElement.addEventListener("focusout", (e) => { if (!box.parentElement.contains(e.relatedTarget)) hide(); });
+			box.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); }); // клік не забирає фокус з поля
+			box.parentElement.addEventListener("keydown", (e) => {
+				if (box.hidden) return;
+				const all = $$("button", box), i = all.indexOf(document.activeElement);
+				if (e.key === "Escape") { hide(); }
+				else if (e.key === "ArrowDown" && all.length) { e.preventDefault(); all[Math.min(i + 1, all.length - 1)].focus(); }
+				else if (e.key === "ArrowUp" && i >= 0) { e.preventDefault(); (i ? all[i - 1] : inp).focus(); }
+				else if (e.key === "Enter" && e.target === inp && all.length) { e.preventDefault(); all[0].click(); }
+			});
+		};
+		const npNeedCity = { say: "Спочатку оберіть місто зі списку." };
+		npField("city", (q) => (q.length < 2 || np.city ? "" : "/cities?q=" + encodeURIComponent(q)), (x) => {
+			np.city = x;
+			["branch", "street"].forEach((k) => { form.elements[k].value = ""; });
+		});
+		npField("branch", (q) => (np.city ? "/warehouses?city=" + np.city.ref + "&kind=" + (npType() === "np_postomat" ? "postomat" : "branch") + "&q=" + encodeURIComponent(q) : np.fail ? "" : npNeedCity));
+		npField("street", (q) => (!np.city ? (np.fail ? "" : npNeedCity) : q.length < 2 ? "" : "/streets?city=" + np.city.ref + "&q=" + encodeURIComponent(q)));
+		dset?.addEventListener("change", (e) => {
+			if (e.target.name !== "delivery") return;
+			form.elements.branch.value = ""; // відділення й поштомат — різні списки
+			syncDelivery();
+		});
 		syncDelivery();
 		form?.addEventListener("submit", async (e) => {
 			e.preventDefault();
@@ -6638,11 +6725,18 @@ function siteRuntime() {
 			const payload = { name: fd.get("name"), phone }, notes = [], sep = L.orderFields !== "0";
 			if (email) payload.email = email;
 			const dr = dpick(), pr = form.querySelector("[name=payment]:checked");
+			const stop = (msg, field) => { st.textContent = msg; btn.disabled = false; form.elements[field].focus(); };
+			if (npType(true) && String(fd.get("name") || "").trim().split(/\s+/).length < 2) return stop("Для Нової Пошти вкажіть ім'я та прізвище отримувача.", "name");
+			if (npType() && !np.fail && !np.city) return stop("Оберіть місто зі списку Нової Пошти.", "city");
 			if (dr) {
 				const d = { method: dr.dataset.label, type: dr.dataset.type };
 				dfields(dr).forEach((k) => { const v = String(fd.get(k) || "").trim(); if (v) d[k] = v; });
+				if (npType() && np.city) Object.assign(d, { region: np.city.region || "", cityRef: np.city.ref });
+				if (d.street) d.address = [d.street, d.building && "буд. " + d.building, d.flat && "кв. " + d.flat].filter(Boolean).join(", ");
 				if (sep) payload.delivery = d;
-				notes.push("Доставка: " + [d.method, d.city, d.branch && (dr.dataset.branchLabel || "Відділення") + ": " + d.branch, d.address].filter(Boolean).join(", "));
+				// «Відділення №12: …» зі списку вже з назвою, а самому номеру потрібен підпис
+				const place = d.branch && (/^\d/.test(d.branch) ? (dr.dataset.branchLabel || "Відділення").replace(/\s*\(.*$/, "") + ": " : "") + d.branch;
+				notes.push("Доставка: " + [d.method, d.city, d.region, place, d.address].filter(Boolean).join(", "));
 			}
 			if (pr) {
 				if (sep) payload.payment = { method: pr.dataset.label };
@@ -6682,8 +6776,10 @@ function siteRuntime() {
 					body: JSON.stringify(payload),
 				});
 				const j = await r.json().catch(() => ({}));
+				// Відмова з поясненням (бракує товару, його немає в каталозі, забагато запитів) — показуємо причину від сервера
+				if (r.status >= 400 && r.status < 500 && j.error) { st.textContent = j.error; return; }
 				if (r.status === 409) { st.textContent = L.priceChanged; return; }
-				if (!r.ok) throw new Error(j.error || r.status);
+				if (!r.ok) throw new Error(r.status);
 				const ref = j.reference || j.orderNumber || j.number || j.id || "";
 				const done = cart.querySelector("[data-cart-done]");
 				done.textContent = L.success + (ref ? " " + L.ref + " " + ref : "");
@@ -6725,6 +6821,7 @@ function siteRuntime() {
 					done.after(box);
 				}
 				form.reset();
+				np.city = null;
 				syncDelivery();
 				st.textContent = "";
 				save([]);

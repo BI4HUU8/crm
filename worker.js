@@ -157,18 +157,23 @@ async function createOrder(request, env, ctx) {
   });
   if (items.some((i) => !i.slug)) return bad("Позиція без ідентифікатора");
 
-  // Ціна й назва — зі «Складу», як у crm-public. Ціні з браузера довіряємо лише для товарів, яких
-  // у каталозі немає, і лише якщо вимкнено «Ціни з каталогу складу».
+  // Ціна — лише зі «Складу», як у crm-public: ціні з браузера не довіряємо, невідомі товари не приймаємо.
   const slugs = [...new Set(items.map((i) => i.slug))];
   const { results: catalog } = await env.DB.prepare(
     "SELECT slug, name, price_minor FROM products WHERE slug IN (" + slugs.map(() => "?").join(",") + ")"
   ).bind(...slugs).all();
   const bySlug = new Map(catalog.map((p) => [p.slug, p]));
+  const unknown = items.filter((i) => !bySlug.has(i.slug));
+  if (unknown.length) {
+    return json({
+      error: "Товару вже немає в каталозі: " + [...new Set(unknown.map((i) => i.name || i.slug))].join("; ") + ". Приберіть з кошика або зв'яжіться з нами.",
+      unknown_items: unknown.map((i) => i.slug),
+    }, 409);
+  }
   for (const i of items) {
     const p = bySlug.get(i.slug);
-    if (p && p.price_minor > 0) i.unitPriceMinor = p.price_minor;
-    else if (s.catalog_prices !== "1") i.unitPriceMinor = i.clientPriceMinor;
-    if (p && p.name) i.name = i.name || p.name;
+    i.unitPriceMinor = Math.max(0, p.price_minor || 0);
+    if (p.name) i.name = i.name || p.name;
   }
 
   // Склад: не приймаємо замовлення, якщо товару з обліком не вистачає
@@ -193,7 +198,7 @@ async function createOrder(request, env, ctx) {
     orderId && "orderId: " + orderId,
     messenger && "Месенджер: " + messenger + (messengerContact ? " (" + messengerContact + ")" : ""),
     (str(d.method) || dCity || dBranch || dAddress) &&
-      "Доставка: " + [str(d.method), dCity, dBranch, dAddress].filter(Boolean).join(", "),
+      "Доставка: " + [str(d.method), dCity, str(d.region), dBranch, dAddress].filter(Boolean).join(", "),
     payMethod && "Оплата: " + payMethod,
     // Якщо окремих полів немає, уся інформація лежить у текстовому notes
     !body.delivery && !body.payment && str(body.notes, 2000) && str(body.notes, 2000),

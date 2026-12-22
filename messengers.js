@@ -101,19 +101,17 @@ async function setConversationPhone(env, conv, phone) {
 /* ---------- Автоприв'язка розмови до замовлення з сайту ----------
    crm-public дає кожному замовленню випадковий deals.chat_token і повертає сайту кнопки месенджерів із ним:
    Telegram ?start=<код>, Viber context=<код>, Instagram ig.me ?ref=<код>. Коли клієнт відкриває чат за кнопкою,
-   месенджер передає код — розмова привʼязується до замовлення, а якщо в неї ще немає контакту, то й до контакту. */
+   месенджер передає код — розмова привʼязується лише до цього замовлення. До контакту її привʼязує підтверджений номер
+   (кнопка «Поділитися номером») або менеджер: телефон у замовленні ніхто не перевіряє, і чужий номер інакше
+   відкрив би сторонній людині ТТН та листування справжнього клієнта. */
 const DEFAULT_ORDER_WELCOME = "Дякуємо! Замовлення №{order} отримали. Якщо є питання — пишіть сюди, менеджер відповість у цьому чаті.";
 
 async function linkOrderByToken(env, conv, token) {
   token = String(token || "").trim().toLowerCase();
   if (!/^[0-9a-f]{16}$/.test(token)) return null;
-  const deal = await env.DB.prepare("SELECT id, contact_id FROM deals WHERE chat_token=?").bind(token).first();
+  const deal = await env.DB.prepare("SELECT id FROM deals WHERE chat_token=?").bind(token).first();
   if (!deal) return null;
   await env.DB.prepare("UPDATE deals SET conversation_id=? WHERE id=?").bind(conv.id, deal.id).run();
-  if (!conv.contact_id && deal.contact_id) {
-    await env.DB.prepare("UPDATE conversations SET contact_id=? WHERE id=?").bind(deal.contact_id, conv.id).run();
-    conv.contact_id = deal.contact_id;
-  }
   return deal;
 }
 

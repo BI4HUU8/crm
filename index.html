@@ -466,7 +466,6 @@ function applySettings(raw) {
     viber_ch_on: raw.viber_ch_on === undefined ? true : truthy(raw.viber_ch_on),
     client_ttn_tg: raw.client_ttn_tg === undefined ? true : truthy(raw.client_ttn_tg),
     order_chat_links: raw.order_chat_links === undefined ? true : truthy(raw.order_chat_links),
-    catalog_prices: truthy(raw.catalog_prices),
     x: raw,
   };
   stages = parseStages(raw.stages);
@@ -2065,7 +2064,6 @@ function viewAutomation() {
     ["tg_notify_np", "Сповіщення в Telegram про посилки", "Прибуло у відділення, отримано, відмова, невдала спроба доставки"],
     ["tg_notify_messages", "Сповіщення в Telegram про повідомлення", "Нові повідомлення клієнтів і вибір Viber після покупки («клієнт чекає у Viber»)"],
     ["client_ttn_tg", "ТТН клієнту в Telegram", "Щойно створено накладну, клієнт отримує її номер у чаті з ботом — якщо він відкривав цей чат. Одна накладна — одне повідомлення"],
-    ["catalog_prices", "Ціни з каталогу складу", "Для товарів зі «Складу» ціна береться з каталогу, а не з браузера клієнта (захист від підміни ціни)"],
   ];
   return '<div class="panel" style="margin-bottom:18px"><h2>Автоматизація та сповіщення</h2><div class="settings">' +
     items.map(([k, t, h]) => '<div class="setting"><div><div class="setting-t">' + t + '</div><div class="hint">' + h + '</div></div>' +
