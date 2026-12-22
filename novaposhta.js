@@ -214,7 +214,7 @@ async function npWarehouses(s, { city, q, ref }) {
   return (data.data || []).filter((w) => !w.WarehouseStatus || w.WarehouseStatus === "Working").map((w) => ({
     ref: w.Ref, name: w.Description || "", number: w.Number || "",
     postomat: w.CategoryOfWarehouse === "Postomat", max_cost: Number(w.MaxDeclaredCost) || 0,
-  }));
+  })).sort((a, b) => (b.number === q) - (a.number === q)); // «3» — спершу №3, а не всі, де є «до 30 кг»
 }
 
 async function npStreets(s, cityRef, q) {

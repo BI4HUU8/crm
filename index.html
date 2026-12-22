@@ -1457,11 +1457,11 @@ function openNpModal(dealId) {
         '<div class="field"><label>Вага, кг</label><input type="number" step="0.1" min="0.1" id="npWeight" value="' + esc(cfg.weight || "0.5") + '"></div>' +
         '<div class="field" id="npSeatsBox"><label>Місць</label><input type="number" min="1" id="npSeats" value="' + esc(cfg.seats || "1") + '"></div>' +
       '</div>' +
-      '<div id="npDims" style="display:none"><div class="row">' +
+      '<div id="npDims" style="display:none"><div class="row" style="grid-template-columns:repeat(3,1fr)">' +
         '<div class="field"><label>Довжина, см</label><input type="number" min="1" max="60" id="npLength"></div>' +
         '<div class="field"><label>Ширина, см</label><input type="number" min="1" max="40" id="npWidth"></div>' +
         '<div class="field"><label>Висота, см</label><input type="number" min="1" max="30" id="npHeight"></div>' +
-      '</div><div class="np-hint" id="npDimsHint"></div></div>' +
+      '</div><div class="np-hint" id="npDimsHint" style="margin:0 0 12px"></div></div>' +
       '<div class="row">' +
         '<div class="field"><label>Оціночна вартість, ₴</label><input type="number" min="1" id="npCost" value="' + esc(String(Math.round(Number(deal.amount) || 0) || 500)) + '"></div>' +
         '<div class="field"><label>Опис</label><input type="text" id="npDesc" value="' + esc(cfg.description || "Товари") + '"></div>' +
