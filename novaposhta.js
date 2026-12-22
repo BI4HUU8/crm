@@ -3,7 +3,7 @@
    усі запити до api.novaposhta.ua і my.novaposhta.ua робить воркер. */
 import { json, bad, getSettings, saveSettings, localDay } from "./shared.js";
 import { tgNotify, tgEsc } from "./telegram.js";
-import { setDealStage } from "./stock.js";
+import { setDealStage, stageStockStatements } from "./stock.js";
 import { sendTtnToClient } from "./messengers.js";
 
 const NP_URL = "https://api.novaposhta.ua/v2.0/json/";
@@ -105,42 +105,74 @@ const ACTIVE_SQL =
   "SELECT * FROM shipments WHERE (status_code IS NULL OR status_code NOT IN (" + FINAL.map((c) => "'" + c + "'").join(",") + ") OR " + COD_WAIT + ") " +
   "AND created_at >= datetime('now','-60 days') ORDER BY COALESCE(" + COD_WAIT + ",0) ASC, COALESCE(updated_at, created_at) ASC LIMIT 100";
 
+/* D1 Free дозволяє 50 запитів на один запуск воркера. На зміну статусів замовлень відводимо 30:
+   решта — схема, налаштування, вибірки, запис посилок, Telegram і messengersCron. */
+const STAGE_BUDGET = 30;
+/* setDealStage: читання + зміна статусу; якщо рухається склад — ще списання, перевірка залишків і сповіщення */
+const STAGE_COST = 2;
+const STAGE_STOCK_COST = 9;
+
+/* Усі посилки одним запитом: значення передаються як JSON */
+const SAVE_SQL =
+  "UPDATE shipments SET status = j.value ->> 'status', status_code = j.value ->> 'status_code', " +
+  "city = COALESCE(NULLIF(j.value ->> 'city',''), city), warehouse = COALESCE(NULLIF(j.value ->> 'warehouse',''), warehouse), " +
+  "recipient = COALESCE(NULLIF(j.value ->> 'recipient',''), recipient), raw = j.value ->> 'raw', updated_at = CURRENT_TIMESTAMP " +
+  "FROM json_each(?) AS j WHERE shipments.id = j.value ->> 'id'";
+
 /* Оновлює статуси посилок: пише в БД лише те, що змінилось; рухає замовлення по статусах;
-   одним повідомленням у Telegram повідомляє про важливі зміни. */
+   одним повідомленням у Telegram повідомляє про важливі зміни.
+   Спершу статус замовлення, потім статус посилки: якщо запуск обірветься або вичерпається STAGE_BUDGET,
+   посилка лишається зі старим статусом, і наступний запуск обробить її знову (left — скільки таких). */
 export async function refreshShipments(env, ctx, rows) {
   const s = await getSettings(env);
   const token = needToken(s);
   const list = rows || (await env.DB.prepare(ACTIVE_SQL).all()).results;
-  if (!list.length) return { total: 0, changed: 0 };
+  if (!list.length) return { total: 0, changed: 0, left: 0 };
 
   const docs = await npTrackMany(token, list.map((r) => r.number));
   const byNumber = new Map(docs.map((d) => [d.number, d]));
-  const stmts = [];
   const changes = [];
   for (const r of list) {
     const t = byNumber.get(String(r.number).trim());
     if (!t || !t.status_code) continue;
     if (t.status_code === String(r.status_code || "") && t.status === (r.status || "")) continue;
-    stmts.push(env.DB.prepare(
-      "UPDATE shipments SET status=?, status_code=?, city=COALESCE(NULLIF(?,''),city), warehouse=COALESCE(NULLIF(?,''),warehouse), " +
-      "recipient=COALESCE(NULLIF(?,''),recipient), raw=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
-    ).bind(t.status, t.status_code, t.city, t.warehouse, t.recipient, JSON.stringify(t), r.id));
     changes.push({ row: r, t, codeChanged: t.status_code !== String(r.status_code || "") });
   }
-  if (stmts.length) await env.DB.batch(stmts);
+  if (!changes.length) return { total: list.length, changed: 0, left: 0 };
+
+  const dealIds = [...new Set(changes.map((c) => c.row.deal_id).filter(Boolean))];
+  const deals = new Map();
+  if (dealIds.length) {
+    const { results } = await env.DB.prepare(
+      "SELECT id, title, stage, stock_applied FROM deals WHERE id IN (SELECT value FROM json_each(?))"
+    ).bind(JSON.stringify(dealIds)).all();
+    for (const d of results) deals.set(d.id, d);
+  }
 
   const auto = s.np_auto_stage !== "0";
   const keys = stageKeys(s);
   const notifyOk = s.tg_notify_np !== "0";
   const notifyBad = (s.tg_notify_np_bad ?? s.tg_notify_np) !== "0"; // доки не чіпали — як «доставка»
   const lines = [];
+  const done = [];
+  let spent = 0;
   for (const { row, t, codeChanged } of changes) {
-    let deal = null;
-    if (row.deal_id) deal = await env.DB.prepare("SELECT id, title, stage FROM deals WHERE id = ?").bind(row.deal_id).first();
-    if (auto && deal && codeChanged) {
-      const target = targetStage(t.status_code, deal, keys);
-      if (target) await setDealStage(env, ctx, deal.id, target);
+    const deal = deals.get(row.deal_id) || null;
+    const target = auto && deal && codeChanged ? targetStage(t.status_code, deal, keys) : null;
+    if (target) {
+      const cost = stageStockStatements(env, deal, target).length ? STAGE_STOCK_COST : STAGE_COST;
+      if (spent && spent + cost > STAGE_BUDGET) continue; // наступного запуску
+      spent += cost;
+      try {
+        const moved = await setDealStage(env, ctx, deal.id, target);
+        if (moved) deals.set(deal.id, moved);
+      } catch (e) {
+        if (rows) throw e; // «Оновити статус» однієї посилки: помилку бачить користувач
+        console.error("np stage #" + deal.id + ":", e && e.message);
+        continue; // посилку не записуємо — спробуємо ще раз
+      }
     }
+    done.push({ id: row.id, status: t.status, status_code: t.status_code, city: t.city, warehouse: t.warehouse, recipient: t.recipient, raw: JSON.stringify(t) });
     const bad = NOTIFY_BAD.has(t.status_code);
     if (codeChanged && (bad ? notifyBad : notifyOk && NOTIFY_OK.has(t.status_code))) {
       lines.push((bad ? "⚠️" : "📦") + " <b>" + tgEsc(row.number) + "</b> — " + tgEsc(t.status) +
@@ -148,8 +180,9 @@ export async function refreshShipments(env, ctx, rows) {
         (deal ? "\nЗамовлення #" + deal.id : ""));
     }
   }
+  if (done.length) await env.DB.prepare(SAVE_SQL).bind(JSON.stringify(done)).run();
   if (lines.length) tgNotify(env, ctx, lines.join("\n\n"), "np", s);
-  return { total: list.length, changed: changes.length };
+  return { total: list.length, changed: done.length, left: changes.length - done.length };
 }
 
 export async function refreshShipment(env, ctx, id) {

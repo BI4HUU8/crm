@@ -2523,7 +2523,7 @@ function bindExtra() {
       const r = await api("/np/refresh", {method:"POST", body: JSON.stringify({})});
       if (r.error) throw new Error(r.error);
       await load();
-      toast("Статуси посилок оновлено");
+      toast(r.left ? "Оновлено частину посилок, лишилося: " + r.left + ". Натисніть ще раз або зачекайте до 30 хв" : "Статуси посилок оновлено");
     } catch (e) { fail("Не вдалося оновити")(e); b.disabled = false; b.textContent = "Оновити всі"; }
   });
 

@@ -34,7 +34,7 @@ export async function getSettings(env) {
 
 /* Секрети (месенджери, Нова Пошта, Telegram) ніколи не віддаються в браузер — лише ознака, що вони задані (<key>_set).
    Через це XSS у CRM не вкраде токен, а порожнє поле в UI означає «не змінювати». */
-export const SECRET_KEYS = ["ig_token", "ig_app_secret", "viber_token", "viber_ch_token", "np_token", "tg_token", "tgc_token"];
+export const SECRET_KEYS = ["ig_token", "ig_app_secret", "viber_token", "viber_ch_token", "np_token", "tg_token", "tgc_token", "tgc_secret"];
 
 /* Ключі, які веде тільки сервер: через PUT /api/settings їх не можна підмінити */
 export const SERVER_KEYS = [
@@ -45,6 +45,7 @@ export const SERVER_KEYS = [
 
 export function publicSettings(all) {
   const out = { ...all };
+  delete out.ig_verify_token; // лише GET /api/messengers — поле «Verify token» у Налаштуваннях
   for (const k of SECRET_KEYS) {
     if (out[k]) out[k + "_set"] = "1";
     delete out[k];
