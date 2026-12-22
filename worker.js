@@ -27,7 +27,8 @@ function pick(resource, body) {
     if (body[f] === undefined) continue;
     let v = body[f];
     if (v === "" || v === null) {
-      out[f] = null;
+      // Порожнє число у формі — це 0: ці колонки NOT NULL (сума нового замовлення рахується з товарів)
+      out[f] = ["amount", "stock", "min_stock"].includes(f) ? 0 : null;
       continue;
     }
     if (["company_id", "contact_id", "deal_id", "conversation_id"].includes(f)) v = Number(v) || null;
