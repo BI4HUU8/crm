@@ -1,22 +1,41 @@
 /* Звіти та експорт у CSV. Усе рахується SQL-агрегатами на запит; результат не кешується. */
-import { json, bad, getSettings } from "./shared.js";
+import { json, bad, getSettings, timeZone, localStamp, localDay, addDays, dayStartUtc } from "./shared.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const isoDay = (d) => d.toISOString().slice(0, 10);
 
-/* Період: ?from=YYYY-MM-DD&to=YYYY-MM-DD (за замовчуванням — останні 30 днів) */
-export function periodFrom(url) {
-  const to = DATE_RE.test(url.searchParams.get("to") || "") ? url.searchParams.get("to") : isoDay(new Date());
-  const fromDefault = isoDay(new Date(Date.parse(to + "T00:00:00Z") - 29 * 86400000));
-  const from = DATE_RE.test(url.searchParams.get("from") || "") ? url.searchParams.get("from") : fromDefault;
+/* Період: ?from=YYYY-MM-DD&to=YYYY-MM-DD (за замовчуванням — останні 30 днів). Дні — у часовому поясі tz. */
+export function periodFrom(url, tz) {
+  const day = (k) => {
+    const v = url.searchParams.get(k) || "";
+    return DATE_RE.test(v) && !isNaN(Date.parse(v)) ? v : "";
+  };
+  const to = day("to") || localDay(Date.now(), tz);
+  const from = day("from") || addDays(to, -29);
   return { from, to };
 }
+/* Межі періоду в UTC: [початок from, початок дня після to) */
+const utcRange = ({ from, to }, tz) => [dayStartUtc(from, tz), dayStartUtc(addDays(to, 1), tz)];
 
-const IN_RANGE = "created_at >= ?1 AND created_at < date(?2, '+1 day')";
+const IN_RANGE = "created_at >= ?1 AND created_at < ?2";
+
+/* Групи по 15 хвилин UTC → місцеві дні (усі часові пояси кратні 15 хвилинам; SQLite поясів не знає) */
+function groupByDay(slots, tz) {
+  const days = new Map();
+  for (const s of slots) {
+    const day = localDay(s.slot * 900000, tz);
+    const d = days.get(day) || { day, orders: 0, sales: 0 };
+    d.orders += s.orders;
+    d.sales += s.sales;
+    days.set(day, d);
+  }
+  return [...days.values()];
+}
 
 export async function report(env, url) {
-  const { from, to } = periodFrom(url);
-  const q = (sql) => env.DB.prepare(sql).bind(from, to);
+  const tz = timeZone(await getSettings(env));
+  const { from, to } = periodFrom(url, tz);
+  const range = utcRange({ from, to }, tz);
+  const q = (sql) => env.DB.prepare(sql).bind(...range);
 
   const [totals, byDay, top, byPay, byStage, repeat, low, cod] = await env.DB.batch([
     q(
@@ -32,14 +51,14 @@ export async function report(env, url) {
       "COUNT(DISTINCT contact_id) AS customers FROM deals WHERE " + IN_RANGE
     ),
     q(
-      "SELECT substr(created_at,1,10) AS day, COUNT(*) AS orders, " +
+      "SELECT CAST(strftime('%s', created_at) AS INTEGER) / 900 AS slot, COUNT(*) AS orders, " +
       "COALESCE(SUM(CASE WHEN stage <> 'lost' THEN amount END),0) AS sales " +
-      "FROM deals WHERE " + IN_RANGE + " GROUP BY day ORDER BY day"
+      "FROM deals WHERE " + IN_RANGE + " GROUP BY slot ORDER BY slot"
     ),
     q(
       "SELECT COALESCE(di.slug, di.name, '—') AS k, MAX(di.name) AS name, SUM(di.quantity) AS qty, " +
       "SUM(di.quantity * di.unit_price_minor) AS sum_minor FROM deal_items di JOIN deals d ON d.id = di.deal_id " +
-      "WHERE d.created_at >= ?1 AND d.created_at < date(?2, '+1 day') AND d.stage <> 'lost' " +
+      "WHERE d.created_at >= ?1 AND d.created_at < ?2 AND d.stage <> 'lost' " +
       "GROUP BY k ORDER BY sum_minor DESC LIMIT 10"
     ),
     q(
@@ -49,7 +68,7 @@ export async function report(env, url) {
     ),
     q("SELECT stage, COUNT(*) AS orders, COALESCE(SUM(amount),0) AS sum FROM deals WHERE " + IN_RANGE + " GROUP BY stage"),
     q(
-      "SELECT COUNT(DISTINCT d.contact_id) AS repeat_customers FROM deals d WHERE d.created_at >= ?1 AND d.created_at < date(?2, '+1 day') " +
+      "SELECT COUNT(DISTINCT d.contact_id) AS repeat_customers FROM deals d WHERE d.created_at >= ?1 AND d.created_at < ?2 " +
       "AND d.contact_id IS NOT NULL AND EXISTS (SELECT 1 FROM deals p WHERE p.contact_id = d.contact_id AND p.id < d.id)"
     ),
     env.DB.prepare("SELECT slug, name, stock, min_stock FROM products WHERE track = 1 AND stock <= min_stock ORDER BY stock ASC LIMIT 20"),
@@ -68,7 +87,7 @@ export async function report(env, url) {
       avg_check: salesCount ? Math.round(((Number(t.sales) || 0) / salesCount) * 100) / 100 : 0,
       repeat_customers: (repeat.results[0] || {}).repeat_customers || 0,
     },
-    by_day: byDay.results,
+    by_day: groupByDay(byDay.results, tz),
     top_products: top.results,
     by_payment: byPay.results,
     by_stage: byStage.results,
@@ -118,7 +137,7 @@ const EXPORTS = {
       "(SELECT city FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS city, " +
       "(SELECT warehouse FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS warehouse, d.notes " +
       "FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id " +
-      "WHERE d.created_at >= ?1 AND d.created_at < date(?2, '+1 day') ORDER BY d.id DESC LIMIT " + LIMIT,
+      "WHERE d.created_at >= ?1 AND d.created_at < ?2 ORDER BY d.id DESC LIMIT " + LIMIT,
     ranged: true,
   },
   contacts: {
@@ -162,7 +181,7 @@ const EXPORTS = {
     sql: () =>
       "SELECT di.deal_id, d.created_at, di.name, di.slug, di.quantity, di.unit_price_minor / 100.0 AS price, " +
       "di.quantity * di.unit_price_minor / 100.0 AS total FROM deal_items di JOIN deals d ON d.id = di.deal_id " +
-      "WHERE d.created_at >= ?1 AND d.created_at < date(?2, '+1 day') ORDER BY di.id DESC LIMIT " + LIMIT,
+      "WHERE d.created_at >= ?1 AND d.created_at < ?2 ORDER BY di.id DESC LIMIT " + LIMIT,
     ranged: true,
   },
 };
@@ -180,22 +199,30 @@ export async function exportCsv(env, url) {
   const cfg = EXPORTS[resource];
   if (!cfg) return bad("Unknown export", 404);
 
+  const settings = await getSettings(env);
+  const tz = timeZone(settings);
+  const today = localDay(Date.now(), tz);
   let stmt = env.DB.prepare(cfg.sql());
   if (cfg.ranged) {
     const all = url.searchParams.get("all") === "1";
-    const { from, to } = all ? { from: "2000-01-01", to: isoDay(new Date()) } : periodFrom(url);
-    stmt = stmt.bind(from, to);
+    stmt = stmt.bind(...utcRange(all ? { from: "2000-01-01", to: today } : periodFrom(url, tz), tz));
   }
   const { results } = await stmt.all();
   if (resource === "deals") {
-    const labels = stageLabels(await getSettings(env));
+    const labels = stageLabels(settings);
     for (const r of results) r.stage_label = labels[r.stage] || r.stage;
+  }
+  for (const r of results) {
+    for (const k of ["created_at", "updated_at"]) {
+      const ts = r[k] ? Date.parse(String(r[k]).replace(" ", "T").replace(/Z?$/, "Z")) : NaN;
+      if (!isNaN(ts)) r[k] = localStamp(ts, tz);
+    }
   }
   const csv = toCsv(cfg.cols.map((c) => c[1]), cfg.cols.map((c) => c[0]), results);
   return new Response(csv, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
-      "content-disposition": 'attachment; filename="' + cfg.file + "-" + isoDay(new Date()) + '.csv"',
+      "content-disposition": 'attachment; filename="' + cfg.file + "-" + today + '.csv"',
       "cache-control": "no-store",
     },
   });

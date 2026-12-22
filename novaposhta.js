@@ -1,7 +1,7 @@
 /* Нова Пошта: довідники, створення ТТН (відділення / кур'єр, накладений платіж),
    відстеження, друк, автооновлення статусів (cron). Токен НП ніколи не йде в браузер:
    усі запити до api.novaposhta.ua і my.novaposhta.ua робить воркер. */
-import { json, bad, getSettings, saveSettings } from "./shared.js";
+import { json, bad, getSettings, saveSettings, localDay } from "./shared.js";
 import { tgNotify, tgEsc } from "./telegram.js";
 import { setDealStage } from "./stock.js";
 import { sendTtnToClient } from "./messengers.js";
@@ -265,9 +265,8 @@ export async function npCreateTtn(s, body) {
   }
 
   // 3. Накладна
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  const dt = pad(now.getDate()) + "." + pad(now.getMonth() + 1) + "." + now.getFullYear();
+  // Дата відправлення — за Києвом, а не за поясом із налаштувань: Нова Пошта працює за київським часом
+  const dt = localDay(Date.now(), "Europe/Kyiv").split("-").reverse().join(".");
 
   const cost = Math.max(1, Number(body.cost) || 500, codAmount);
   const props = {
@@ -515,8 +514,10 @@ export async function handleNp(request, env, url, parts, ctx) {
 
 export async function handleShipments(request, env, url, parts, ctx, pageParams) {
   if (request.method === "GET") {
-    const { limit, offset } = pageParams(url);
-    const { results } = await env.DB.prepare("SELECT * FROM shipments ORDER BY id DESC LIMIT ? OFFSET ?").bind(limit, offset).all();
+    const { limit, offset, fromDeal, before } = pageParams(url);
+    const { results } = fromDeal
+      ? await env.DB.prepare("SELECT * FROM shipments WHERE deal_id >= ? AND id < ? ORDER BY id DESC LIMIT ? OFFSET ?").bind(fromDeal, before, limit, offset).all()
+      : await env.DB.prepare("SELECT * FROM shipments ORDER BY id DESC LIMIT ? OFFSET ?").bind(limit, offset).all();
     return json(results);
   }
   if (request.method === "POST") return saveShipment(request, env);

@@ -552,7 +552,7 @@ details.st > .body { padding: 0 10px 10px; }
 <script type="module">
 /* AstroCastom · адмін-панель в одному файлі.
  * Дані: base.json (вміст сайту) і components.json (блоки й стилі) поруч із цим файлом.
- * Запис на диск і експорт у exports/ — через сховище: API serve.py, папку проєкту (File System Access) або GitHub.
+ * Збереження — комітами в репозиторій GitHub (токен у localStorage).
  */
 
 /* ================= blocks-css: CSS-рантайм для components.json ================= */
@@ -798,19 +798,17 @@ class BlockStyles {
  * Зміни одразу йдуть у модель; «Зберегти» пише файли в сховище (див. нижче),
  * а без нього — завантажує їх. Незбережене тримається в localStorage як чернетка.
  */
-const API = "/__admin/";
 const DRAFT_KEY = "admin:draft:v1";
 const FILES = { base: "base.json", comp: "components.json" };
 
 /* ================= Сховище: де живуть файли проєкту =================
- * server — serve.py / serve.js (API /__admin/);
- * folder — папка проєкту на диску через File System Access API (Chrome, Edge, Opera): сервер не потрібен;
- * github — репозиторій GitHub через REST API (токен у localStorage): сервер не потрібен.
- * Спільний інтерфейс: status(), read(rel) → Blob|null, put(path, body), putMany([[path, body]]), del(path), clearExports().
- * Шлях put()/del() — як в API сервера: save/base.json, media/<ім'я>, export/<шлях> (частини через encodeURIComponent).
+ * Єдине сховище — репозиторій GitHub через REST API (токен у localStorage), GitHubIO нижче.
+ * Поки GitHub не підключено, адмінка показує файли, викладені поруч із нею (SiteFilesIO), а зміни лишаються чернеткою.
+ * Інтерфейс: status(), read(rel) → Blob|null, put(path, body), putMany([[path, body]]), del(path), clearExports().
+ * Шлях put()/del(): save/base.json, media/<ім'я>, export/<шлях> (частини через encodeURIComponent).
  */
-const STORAGE_KEY = "admin:storage"; // auto | folder | github
-const storageMode = () => localStorage.getItem(STORAGE_KEY) || "auto";
+const STORAGE_KEY = "admin:storage"; // "github" — підключено; старі значення (folder) означають «не підключено»
+const storageMode = () => (localStorage.getItem(STORAGE_KEY) === "github" ? "github" : "");
 const EXPORT_KEEP = new Set(["README.md", ".gitkeep"]);
 const MEDIA_RE = /\.(png|jpe?g|webp|gif|avif|svg)$/i;
 const EXPORT_RE = /\.(css|html|json|js|txt|md|svg|xml|webmanifest|png|jpe?g|webp|gif|avif|ico|woff2?)$/i;
@@ -819,7 +817,7 @@ const encSeg = (p) => p.split("/").map(encodeURIComponent).join("/");
 const bodySize = (b) => (typeof b === "string" ? new TextEncoder().encode(b).length : b.size ?? b.byteLength ?? b.length ?? 0);
 const toBytes = async (b) => (typeof b === "string" ? new TextEncoder().encode(b) : b instanceof Blob ? new Uint8Array(await b.arrayBuffer()) : b instanceof Uint8Array ? b : new Uint8Array(b));
 
-/** Шлях API (save/…, media/…, export/…) → [вид, шлях від кореня проєкту]. Ті самі правила, що й у serve.py. */
+/** Шлях API (save/…, media/…, export/…) → [вид, шлях від кореня проєкту]. */
 function apiPath(path) {
 	const [kind, ...rest] = String(path).split("/");
 	const parts = rest.filter(Boolean).map((p) => decodeURIComponent(p));
@@ -838,153 +836,14 @@ async function uniqueRel(rel, taken) {
 	return out;
 }
 
-/** Мінімальне key-value в IndexedDB: тут живе дескриптор папки проєкту (localStorage його не вміщує). */
-const idbKV = {
-	db: null,
-	open() {
-		return (this.db ??= new Promise((res, rej) => {
-			const r = indexedDB.open("as-admin", 1);
-			r.onupgradeneeded = () => r.result.createObjectStore("kv");
-			r.onsuccess = () => res(r.result);
-			r.onerror = () => rej(r.error);
-		}));
-	},
-	async run(mode, fn) {
-		const db = await this.open();
-		return new Promise((res, rej) => {
-			const q = fn(db.transaction("kv", mode).objectStore("kv"));
-			q.onsuccess = () => res(q.result);
-			q.onerror = () => rej(q.error);
-		});
-	},
-	get: (k) => idbKV.run("readonly", (s) => s.get(k)).catch(() => null),
-	set: (k, v) => idbKV.run("readwrite", (s) => (v == null ? s.delete(k) : s.put(v, k))),
+/* ---------- GitHub не підключено: файли, викладені поруч з адмінкою ---------- */
+const SiteFilesIO = {
+	kind: "site",
+	label: () => "файли сайту",
+	status: async () => null,
 };
 
-/* ---------- 1. Локальний сервер (serve.py / serve.js) ---------- */
-const ServerIO = {
-	kind: "server",
-	label: () => "serve.py",
-	// Локального сервера (serve.py / serve.js) у проєкті більше немає: адмінка живе на Cloudflare Workers як статика.
-	// Режим «auto» = лише читання, без запиту до /__admin/status (він давав 404 у консолі).
-	async status() {
-		return null;
-	},
-	async put(path, body, type = "text/plain; charset=utf-8") {
-		const r = await fetch(API + path, { method: "PUT", headers: { "Content-Type": type }, body });
-		const j = await r.json().catch(() => ({}));
-		if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-		return j;
-	},
-	async del(path) {
-		const r = await fetch(API + path, { method: "DELETE" });
-		const j = await r.json().catch(() => ({}));
-		if (!r.ok && r.status !== 404) throw new Error(j.error || `HTTP ${r.status}`);
-	},
-	async clearExports() {
-		const r = await fetch(API + "export", { method: "DELETE" });
-		const j = await r.json().catch(() => ({}));
-		if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-		return j.removed;
-	},
-};
-
-/* ---------- 2. Папка проєкту на диску (без сервера) ---------- */
-const FolderIO = {
-	kind: "folder",
-	root: null,
-	supported: () => typeof window.showDirectoryPicker === "function",
-	label() { return `папка «${this.root?.name || "?"}»`; },
-	/** Відкрити збережену папку. gesture — виклик із кліку (тоді браузер може спитати дозвіл). */
-	async open(gesture = false) {
-		const h = await idbKV.get("folder");
-		if (!h) return { missing: true };
-		let p = await h.queryPermission({ mode: "readwrite" });
-		if (p !== "granted" && gesture) p = await h.requestPermission({ mode: "readwrite" });
-		if (p !== "granted") return { name: h.name };
-		this.root = h;
-		return true;
-	},
-	/** Вибрати папку проєкту (з кліку). Повертає дескриптор; запам'ятовує його для наступних відкриттів. */
-	async pick() {
-		if (!this.supported()) throw new Error("Цей браузер не вміє працювати з папками на диску: потрібен Chrome, Edge або Opera. Або оберіть GitHub.");
-		const h = await window.showDirectoryPicker({ id: "astrocastom", mode: "readwrite" });
-		if ((await h.requestPermission({ mode: "readwrite" })) !== "granted") throw new Error("Без дозволу на запис папку не підключено");
-		this.root = h;
-		await idbKV.set("folder", h);
-		return h;
-	},
-	async dir(parts, create = false) {
-		let d = this.root;
-		for (const p of parts) d = await d.getDirectoryHandle(p, { create });
-		return d;
-	},
-	async read(rel) {
-		try {
-			const parts = rel.split("/").filter(Boolean);
-			const name = parts.pop();
-			return await (await (await this.dir(parts)).getFileHandle(name)).getFile();
-		} catch (e) {
-			if (e.name === "NotFoundError" || e.name === "TypeMismatchError" || e.name === "TypeError") return null;
-			throw e;
-		}
-	},
-	async write(rel, body) {
-		const parts = rel.split("/");
-		const name = parts.pop();
-		const fh = await (await this.dir(parts, true)).getFileHandle(name, { create: true });
-		const w = await fh.createWritable();
-		await w.write(body);
-		await w.close();
-	},
-	async walk(dir, prefix = "", out = []) {
-		for await (const [name, h] of dir.entries()) {
-			if (name.startsWith(".")) continue;
-			if (h.kind === "directory") await this.walk(h, prefix + name + "/", out);
-			else if (!EXPORT_KEEP.has(name)) {
-				const f = await h.getFile();
-				out.push({ path: prefix + name, size: f.size, mtime: f.lastModified });
-			}
-		}
-		return out;
-	},
-	async status() {
-		const files = {};
-		for (const n of Object.values(FILES)) {
-			const f = await this.read(n);
-			if (f) files[n] = f.lastModified;
-		}
-		let exports = [];
-		try { exports = (await this.walk(await this.dir(["exports"]))).sort((a, b) => a.path.localeCompare(b.path)); } catch {}
-		return { ok: true, server: "folder", write: true, exports, files };
-	},
-	async put(path, body) {
-		let [kind, rel] = apiPath(path);
-		if (kind === "save") JSON.parse(typeof body === "string" ? body : await new Blob([body]).text());
-		if (kind === "media") rel = await uniqueRel(rel, async (r) => !!(await this.read(r)));
-		await this.write(rel, body);
-		return { ok: true, path: rel, size: bodySize(body) };
-	},
-	async del(path) {
-		const parts = apiPath(path)[1].split("/");
-		const name = parts.pop();
-		try {
-			await (await this.dir(parts)).removeEntry(name);
-		} catch (e) {
-			if (e.name !== "NotFoundError") throw e;
-		}
-	},
-	async clearExports() {
-		let d, n = 0;
-		try { d = await this.dir(["exports"]); } catch { return 0; }
-		const names = [];
-		for await (const [name] of d.entries()) if (!EXPORT_KEEP.has(name) && !name.startsWith(".")) names.push(name);
-		for (const name of names) { await d.removeEntry(name, { recursive: true }); n++; }
-		return n;
-	},
-};
-
-/* ---------- 3. GitHub: REST API (Git Data) ----------
+/* ---------- GitHub: REST API (Git Data) ----------
  * Токен живе лише в localStorage цього браузера, у base.json не потрапляє.
  * Налаштування репозиторію зберігаються в base.json (admin.github), а в localStorage лежить їхня копія:
  * вона потрібна ще до того, як прочитано base.json (сховище «GitHub»). */
@@ -1162,27 +1021,17 @@ const GitHubIO = {
 	},
 };
 
-/** Яке сховище використовувати: явний вибір у Налаштуваннях або (auto) serve.py, якщо він запущений. */
-async function pickBackend(gesture = false) {
-	const mode = storageMode();
-	if (mode === "github") {
-		if (!GH.ready()) throw Object.assign(new Error("Сховище — GitHub, але не вказано токен або репозиторій."), { storage: true });
-		return GitHubIO;
-	}
-	if (mode === "folder") {
-		if (!FolderIO.supported()) throw Object.assign(new Error("Сховище — папка на диску, але цей браузер не підтримує доступ до папок (потрібен Chrome, Edge або Opera)."), { storage: true });
-		const r = await FolderIO.open(gesture);
-		if (r === true) return FolderIO;
-		throw Object.assign(new Error(r.missing ? "Папку проєкту ще не обрано." : `Потрібен дозвіл на папку «${r.name}».`), { folder: r });
-	}
-	return ServerIO;
+async function pickBackend() {
+	if (storageMode() !== "github") return SiteFilesIO;
+	if (!GH.ready()) throw new Error("GitHub підключено, але не вказано токен або репозиторій.");
+	return GitHubIO;
 }
 
 const Store = {
 	base: null,
 	comp: null,
-	io: ServerIO, // поточне сховище
-	server: null, // відповідь status() сховища або null (лише читання / завантаження файлів)
+	io: SiteFilesIO, // поточне сховище
+	server: null, // відповідь status() сховища або null (GitHub не підключено)
 	restored: false,
 	dirty: { base: false, comp: false }, // змінено й ще не збережено/не завантажено
 	pending: { base: false, comp: false }, // відрізняється від файлів у сховищі
@@ -1193,12 +1042,12 @@ const Store = {
 	get dirtyAny() { return this.dirty.base || this.dirty.comp; },
 	get canWrite() { return !!this.server?.write; },
 	/** Де зберігаються файли — для підписів в інтерфейсі. */
-	where() { return this.canWrite ? this.io.label() : "без сховища"; },
+	where() { return this.canWrite ? this.io.label() : "GitHub не підключено"; },
 
-	async load(files, gesture = false) {
+	async load(files) {
 		if (files) Object.assign(this, files);
 		else {
-			this.io = await pickBackend(gesture);
+			this.io = await pickBackend();
 			const get = async (n) => {
 				const b = await this.read(n);
 				if (!b) throw new Error(`${n}: файлу немає (${this.io.label()})`);
@@ -1232,7 +1081,7 @@ const Store = {
 		if (!r.ok) throw new Error(`${rel}: HTTP ${r.status}`);
 		return r.blob();
 	},
-	/** object URL картинки зі сховища (папка, GitHub) — для <img>, який не завантажився за відносним шляхом. */
+	/** object URL картинки з GitHub — для <img>, який не завантажився за відносним шляхом. */
 	async blobURL(rel) {
 		if (!this.io.read) return null;
 		if (!this.blobs.has(rel)) this.blobs.set(rel, this.io.read(rel).then((b) => (b ? URL.createObjectURL(b) : null)).catch(() => null));
@@ -1343,7 +1192,7 @@ const Store = {
 	},
 };
 
-/* Картинки media/ зі сховища, якого браузер не бачить за відносним шляхом (GitHub, папка з іншого origin). */
+/* Картинки media/ зі сховища, якого браузер не бачить за відносним шляхом (GitHub). */
 document.addEventListener("error", (e) => {
 	const img = e.target;
 	if (img?.tagName !== "IMG" || img.dataset.fb || !Store.io.read) return;
@@ -1368,29 +1217,23 @@ function fixMediaBg(root) {
 	});
 }
 
-/** Без даних (file://, статичний хостинг без JSON, не налаштоване сховище) — дати вибрати джерело. */
+/** Дані не завантажились (немає JSON поруч, недійсний токен GitHub) — підключити GitHub або вибрати файли. */
 function bootError(err) {
 	return new Promise((resolve) => {
 		const app = document.getElementById("app");
-		const mode = storageMode();
 		const e = (s) => String(s ?? "").replace(/[<&"]/g, (c) => ({ "<": "&lt;", "&": "&amp;", '"': "&quot;" })[c]);
-		const again = err?.folder?.name;
 		app.innerHTML = `<div class="boot-err panel">
-			<h3>${again ? "Підключіть папку проєкту" : "Не вдалося завантажити дані"}</h3>
+			<h3>Не вдалося завантажити дані</h3>
 			<p class="hint" style="margin-bottom:14px">${e(err?.message || err)}</p>
-			${again ? `<p style="margin-bottom:12px">Браузер просить підтвердити доступ до папки після перезапуску.</p><p><button class="btn btn-primary" id="boot-again">Відкрити папку «${e(again)}»</button></p>` : ""}
-			${FolderIO.supported() ? `<p style="margin:${again ? 18 : 0}px 0 8px"><b>Без сервера:</b> оберіть папку проєкту (там, де <span class="tag">base.json</span> і <span class="tag">components.json</span>). Адмінка писатиме файли прямо в неї.</p><p><button class="btn ${again ? "" : "btn-primary"}" id="boot-folder">Обрати папку проєкту…</button></p>` : `<p style="margin-bottom:8px">Цей браузер не дає доступу до папок на диску. Працювати без сервера можна в Chrome / Edge або через GitHub.</p>`}
-			<p style="margin:18px 0 8px"><b>Через GitHub:</b> дані читаються й зберігаються комітами в репозиторій.</p>
+			<p style="margin:0 0 8px"><b>GitHub:</b> дані читаються й зберігаються комітами в репозиторій.</p>
 			<div style="display:grid;gap:8px;max-width:440px">
 				<input class="input mono-input" id="boot-repo" placeholder="власник/репозиторій" value="${e(GH.repo)}">
 				<input class="input mono-input" id="boot-token" type="password" placeholder="Fine-grained токен (Contents: Read and write)" value="${e(GH.auth.token)}">
 				<div class="btn-row"><input class="input mono-input" id="boot-branch" placeholder="гілка: main" value="${e(GH.cfg.branch || "")}" style="max-width:160px"><input class="input mono-input" id="boot-dir" placeholder="тека в репозиторії (порожньо — корінь)" value="${e(GH.cfg.dir || "")}"></div>
-				<div><button class="btn" id="boot-gh">Відкрити з GitHub</button></div>
+				<div><button class="btn btn-primary" id="boot-gh">Відкрити з GitHub</button></div>
 			</div>
-			<p style="margin:18px 0 8px"><b>Із сервером:</b> <span class="tag">python3 serve.py</span> і <span class="tag">http://localhost:4321/admin.html</span>.</p>
 			<p style="margin:18px 0 8px">Або оберіть обидва JSON вручну (зберігатимуться завантаженням):</p>
 			<input type="file" id="boot-files" accept=".json,application/json" multiple>
-			${mode !== "auto" ? `<p style="margin-top:18px"><button class="btn btn-ghost btn-sm" id="boot-auto">Скинути вибір сховища (автоматично)</button></p>` : ""}
 		</div>`;
 		const go = async (fn) => {
 			try {
@@ -1401,12 +1244,6 @@ function bootError(err) {
 			}
 		};
 		const q = (id) => document.getElementById(id);
-		if (q("boot-again")) q("boot-again").onclick = () => go(() => Store.load(null, true));
-		if (q("boot-folder")) q("boot-folder").onclick = () => go(async () => {
-			await FolderIO.pick();
-			localStorage.setItem(STORAGE_KEY, "folder");
-			await Store.load(null, true);
-		});
 		q("boot-gh").onclick = () => go(async () => {
 			Object.assign(GH.cfg, { repo: q("boot-repo").value.trim(), branch: q("boot-branch").value.trim(), dir: q("boot-dir").value.trim() });
 			GH.saveCfg();
@@ -1415,7 +1252,6 @@ function bootError(err) {
 			localStorage.setItem(STORAGE_KEY, "github");
 			await Store.load();
 		});
-		if (q("boot-auto")) q("boot-auto").onclick = () => { localStorage.removeItem(STORAGE_KEY); location.reload(); };
 		q("boot-files").onchange = async (ev) => {
 			const files = {};
 			for (const f of ev.target.files) {
@@ -1426,7 +1262,7 @@ function bootError(err) {
 				} catch {}
 			}
 			if (!files.base || !files.comp) return alert("Потрібні обидва файли: base.json і components.json");
-			Store.io = ServerIO;
+			Store.io = SiteFilesIO;
 			go(() => Store.load(files));
 		};
 	});
@@ -1441,7 +1277,7 @@ try {
 
 /* ================= Адмінка =================
  * Екрани малюються з base.json (D) і components.json (C). Маршрути — через hash (#/content/pages тощо).
- * Поля з bind() пишуть зміни прямо в модель; «Зберегти» (Ctrl+S) записує файли в сховище (serve.py, папка або GitHub).
+ * Поля з bind() пишуть зміни прямо в модель; «Зберегти» (Ctrl+S) записує файли в GitHub.
  */
 const D = Store.base;
 const C = Store.comp;
@@ -2172,8 +2008,8 @@ function onDirty() {
 	if (!el || !btn) return;
 	const files = [Store.dirty.base && "base.json", Store.dirty.comp && "components.json"].filter(Boolean).join(", ");
 	el.className = "save-state" + (Store.dirtyAny ? " dirty" : Store.pendingAny ? " local" : "");
-	el.textContent = Store.dirtyAny ? `Не збережено: ${files}` : Store.pendingAny ? "Файли завантажено — замініть ними файли проєкту" : Store.canWrite ? (Store.io.kind === "github" ? "Усе збережено в GitHub" : "Усе збережено у файли") : "Без змін";
-	el.title = Store.canWrite ? `Сховище: ${Store.where()} — «Зберегти» записує base.json і components.json туди` : "Без сховища «Зберегти» завантажує JSON-файли — замініть ними наявні в теці проєкту (або підключіть папку чи GitHub у Налаштуваннях)";
+	el.textContent = Store.dirtyAny ? `Не збережено: ${files}` : Store.pendingAny ? "Файли завантажено — замініть ними файли проєкту" : Store.canWrite ? "Усе збережено в GitHub" : "Без змін";
+	el.title = Store.canWrite ? `Сховище: ${Store.where()} — «Зберегти» записує base.json і components.json туди` : "Без сховища «Зберегти» завантажує JSON-файли — замініть ними наявні в теці проєкту (або підключіть GitHub у Налаштуваннях)";
 	btn.disabled = !Store.dirtyAny;
 	btn.classList.toggle("btn-primary", Store.dirtyAny);
 	btn.hidden = !Store.canWrite;
@@ -2226,7 +2062,7 @@ async function importJSON() {
 function dashFilesCard() {
 	const row = (name, href, note, dirty) => `<a href="${href}"><span class="mono" style="width:140px">${name}</span><span class="grow muted">${note}</span>${dirty ? '<span class="badge badge-warning">не збережено</span>' : '<span class="badge badge-success">збережено</span>'}</a>`;
 	return `<div class="card">
-		<div class="card-head">Файли застосунку ${Store.canWrite ? `<span class="badge badge-success">${esc(Store.where())}: запис</span>` : '<a class="badge badge-warning" href="#/settings/storage">без сховища: збереження завантаженням</a>'}</div>
+		<div class="card-head">Файли застосунку ${Store.canWrite ? `<span class="badge badge-success">${esc(Store.where())}: запис</span>` : '<a class="badge badge-warning" href="#/settings/storage">GitHub не підключено</a>'}</div>
 		<div class="rows">
 			${row("base.json", "#/content/pages", `${live(D.pages).length} сторінок · ${live(D.products).length} товарів · ${D.media.length} медіа`, Store.dirty.base)}
 			${row("components.json", "#/components", `${C.blocks.length} блоків · ${Object.keys(C.styles).length} стилів`, Store.dirty.comp)}
@@ -3502,7 +3338,7 @@ function viewMedia() {
 	return `<div class="page">
 		<div class="page-head"><h1>Медіатека</h1>
 			<div class="btn-row"><button class="btn" data-act="media-upload">${ic("upload", "i-sm")} Завантажити файли</button></div></div>
-		${Store.canWrite ? "" : `<div class="notice"><div><b>Завантаження файлів потребує сховища</b>Нові зображення записуються в media/ — потрібне serve.py, папки проєкту або GitHub (Налаштування → Сховище і GitHub).</div><a class="btn btn-sm" href="#/settings/storage">Налаштувати</a></div>`}
+		${Store.canWrite ? "" : `<div class="notice"><div><b>Для завантаження файлів підключіть GitHub</b>Нові зображення записуються в media/ репозиторію (Налаштування → Сховище і GitHub).</div><a class="btn btn-sm" href="#/settings/storage">Налаштувати</a></div>`}
 		<div class="toolbar">
 			<div class="input-icon" style="width:300px">${ic("search", "i-sm")}<input class="input input-sm" placeholder="Шукати за іменем файлу…" data-act-input="filter-media"></div>
 			<span class="muted" style="font-size:13px">${D.media.length} ${plural(D.media.length, "файл", "файли", "файлів")} у media/</span>
@@ -3640,7 +3476,7 @@ async function storeImage(f) {
 	return { src: j.path, mime: main.type || f.type, size: main.size, width: keep ? W : w, height: keep ? H : h, original: { width: W, height: H, size: f.size }, ...(Object.keys(sizes).length ? { sizes } : {}) };
 }
 async function uploadMedia() {
-	if (!Store.canWrite) return toast("Завантаження файлів потребує сховища: serve.py, папки проєкту або GitHub (Налаштування → Сховище і GitHub)", true);
+	if (!Store.canWrite) return toast("Для завантаження файлів підключіть GitHub (Налаштування → Сховище і GitHub)", true);
 	const files = await pickFiles("image/*", true);
 	if (!files.length) return;
 	let n = 0;
@@ -3663,7 +3499,7 @@ async function uploadMedia() {
 }
 /** Створити копії 800 / 300 для вже завантажених картинок (без зміни основного файлу). */
 async function buildSizes(list) {
-	if (!Store.canWrite) return toast("Створення розмірів потребує сховища: serve.py, папки проєкту або GitHub (Налаштування → Сховище і GitHub)", true);
+	if (!Store.canWrite) return toast("Для створення розмірів підключіть GitHub (Налаштування → Сховище і GitHub)", true);
 	const todo = list.filter((m) => RASTER.test(m.mime || "") && IMG_SIZES.some(([k, max]) => !m.sizes?.[k] && Math.max(m.width || 0, m.height || 0) > max));
 	if (!todo.length) return toast("Усі розміри вже є");
 	let n = 0;
@@ -3762,7 +3598,7 @@ async function refreshIcons(force = false) {
 	}
 }
 
-/** Видалити медіафайл: з медіатеки, а зі сховищем (serve.py, папка, GitHub) — і з media/. */
+/** Видалити медіафайл: з медіатеки, а з підключеним GitHub — і з media/. */
 async function deleteMedia(id) {
 	const i = D.media.findIndex((x) => x.id === id);
 	if (i < 0) return;
@@ -4508,7 +4344,7 @@ function render() {
 		if (CX) { html = CX.viewComponents(); after = () => CX.mountComponents(p.slice(1)); }
 		else {
 			html = `<div class="empty" style="padding:40px;text-align:center;color:var(--muted)">Завантаження компонентів…</div>`;
-			after = () => loadComponents().then(() => { if (location.hash.startsWith("#/components")) rerender(); }, (e) => { document.getElementById("main").innerHTML = `<div class="empty" style="padding:40px">Не вдалося завантажити compon.js: ${esc(e.message)}. Відкривайте адмінку через сервер (serve.py / serve.js) або підключіть папку проєкту.</div>`; });
+			after = () => loadComponents().then(() => { if (location.hash.startsWith("#/components")) rerender(); }, (e) => { document.getElementById("main").innerHTML = `<div class="empty" style="padding:40px">Не вдалося завантажити compon.js: ${esc(e.message)}. Оновіть сторінку або перевірте підключення GitHub.</div>`; });
 		}
 	}
 	else if (p[0] === "export") { html = viewExport(); title = "Експорт"; }
@@ -5035,8 +4871,8 @@ document.addEventListener("click", (e) => {
 		case "gh-pages":
 			ghEnablePages();
 			break;
-		case "folder-pick":
-			pickFolder();
+		case "gh-connect":
+			connectGitHub();
 			break;
 		case "export-refresh":
 			Store.status().then(() => rerender());
@@ -5207,7 +5043,6 @@ document.addEventListener("input", (e) => {
 	const act = el.dataset?.actInput;
 	if (act === "filter-rows" || act === "filter-status") { S[act === "filter-rows" ? "listQ" : "listStatus"] = el.value; S.page = 1; applyList(); }
 	if (act === "list-sort") { S.listSort = el.value; S.page = 1; rerender(); }
-	if (act === "storage-mode" && el.checked) setStorage(el.value);
 	if (act === "bulk-all") { document.querySelectorAll('tr[data-row]:not([hidden]) [data-act-input="bulk-one"]').forEach((c) => (c.checked = el.checked)); bulkSync(); }
 	if (act === "bulk-one") bulkSync();
 	if (act === "pg-size") { S.pageSize = +el.value; S.page = 1; applyList(); }
@@ -7573,18 +7408,14 @@ async function deployGitHub() {
 /* ---------- Налаштування → Сховище і GitHub ---------- */
 const ghSaved = () => GH.saveCfg();
 function viewStorage() {
-	const mode = storageMode(), c = GH.cfg;
-	const opt = (v, t, d, off) => `<label class="check-row" style="align-items:flex-start;margin-bottom:12px;${off ? "opacity:.55" : ""}"><input type="radio" name="storage" data-act-input="storage-mode" value="${v}" ${mode === v ? "checked" : ""} ${off ? "disabled" : ""} style="margin-top:3px"><div><b style="font-weight:500">${t}</b><div class="hint" style="margin:0">${d}</div></div></label>`;
+	const c = GH.cfg;
 	const gin = (label, key, ph, hint = "") => `<div class="field"><label>${label}</label><input class="input mono-input" placeholder="${esc(ph)}" value="${esc(c[key] || "")}" ${bind(c, key, { after: ghSaved })}>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
 	const gsw = (label, key, hint) => `<div class="field"><div class="check-row">${sw(c[key] !== false, bind(c, key, { after: ghSaved }))} ${label}</div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
 	return `${settingsHead("Сховище і GitHub", "Де адмінка читає й зберігає base.json, components.json, media/ і exports/", false)}
 		<div class="panel"><h3>Сховище даних</h3>
-			<p class="hint" style="margin:0 0 14px">Зараз: <b>${esc(Store.canWrite ? Store.where() : "немає — «Зберегти» завантажує файли")}</b>${Store.ioError ? ` · <span style="color:var(--danger)">${esc(Store.ioError)}</span>` : ""}</p>
-			${opt("auto", "Без сховища (лише читання)", "Типово. Дані читаються з файлів сайту; «Зберегти» прихована, JSON і ZIP скачуються на сторінці «Експорт». Для запису оберіть папку проєкту або GitHub.")}
-			${opt("folder", "Папка проєкту на диску — без сервера", FolderIO.supported() ? `Chrome, Edge, Opera. Файли пишуться прямо в обрану папку; адмінку можна відкрити навіть подвійним клацанням (file://).${FolderIO.root ? ` Підключено: <span class="tag">${esc(FolderIO.root.name)}</span>` : ""}` : "Цей браузер не дає доступу до папок на диску (потрібен Chrome, Edge або Opera).", !FolderIO.supported())}
-			${opt("github", "Репозиторій GitHub — без сервера", "Дані читаються з репозиторію, а «Зберегти», завантаження медіа й експорт стають комітами. Працює в будь-якому браузері й з будь-якого хостингу адмінки. Потрібні токен і репозиторій нижче.")}
-			${FolderIO.supported() ? `<div class="btn-row"><button class="btn btn-sm" data-act="folder-pick">${ic("folder", "i-sm")} ${FolderIO.root ? "Обрати іншу папку…" : "Обрати папку проєкту…"}</button></div>` : ""}
-			<div class="hint">Під час перемикання незбережені зміни лишаються чернеткою. Якщо в новому сховищі ще немає base.json і components.json, адмінка запропонує записати туди поточні дані разом із картинками media/.</div>
+			<p class="hint" style="margin:0 0 14px">Зараз: <b>${esc(Store.canWrite ? Store.where() : "GitHub не підключено — зміни лишаються чернеткою в цьому браузері")}</b>${Store.ioError ? ` · <span style="color:var(--danger)">${esc(Store.ioError)}</span>` : ""}</p>
+			${Store.io.kind === "github" ? "" : `<div class="btn-row"><button class="btn btn-sm btn-primary" data-act="gh-connect">Підключити GitHub</button></div>`}
+			<div class="hint">Дані читаються з репозиторію GitHub, а «Зберегти», завантаження медіа й публікація стають комітами. Працює в будь-якому браузері. ${Store.io.kind === "github" ? "" : "Спершу вкажіть токен і репозиторій нижче, потім натисніть «Підключити GitHub». Незбережені зміни лишаться чернеткою. Якщо в репозиторії ще немає base.json і components.json, адмінка запропонує записати туди поточні дані разом із картинками media/."}</div>
 		</div>
 		<div class="panel"><h3>GitHub</h3>
 			<div class="field"><label>Персональний токен</label><input class="input mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" value="${esc(GH.auth.token)}" ${bind(GH.auth, "token", { store: false })}>
@@ -7594,7 +7425,7 @@ function viewStorage() {
 			<div class="hint" style="margin:-6px 0 14px">Репозиторій, гілки, теки й опції нижче зберігаються в <span class="tag">base.json</span> (розділ <span class="tag">admin.github</span>) під час «Зберегти», тож на іншому комп'ютері чи в іншому браузері достатньо ввести лише токен. На сайт і в експорт вони не потрапляють.</div>
 			<h3 style="margin-top:20px">Дані адмінки</h3>
 			<div class="two-col">${gin("Гілка", "branch", "main")}${gin("Тека в репозиторії", "dir", "корінь")}</div>
-			<div class="hint" style="margin-top:-6px">Де лежать base.json, components.json і media/ — для сховища «GitHub».</div>
+			<div class="hint" style="margin-top:-6px">Де лежать base.json, components.json і media/.</div>
 			<h3 style="margin-top:20px">Публікація сайту</h3>
 			<div class="two-col">${gin("Гілка сайту", "siteBranch", "gh-pages")}${gin("Тека сайту", "siteDir", "корінь", "Для GitHub Pages: корінь або <span class=\"tag\">docs</span>.")}</div>
 			<div class="hint" style="margin:-6px 0 14px">Якщо гілки ще немає в репозиторії сайту, вона створюється порожньою (без історії проєкту) і містить лише сайт.</div>
@@ -7655,7 +7486,7 @@ async function ghEnablePages() {
 	}
 }
 
-/** Файли media/, на які посилаються дані (медіатека, копії, логотип, іконки) — для перенесення в нове сховище. */
+/** Файли media/, на які посилаються дані (медіатека, копії, логотип, іконки) — для першого запису в репозиторій. */
 function mediaFiles() {
 	const out = new Set();
 	const add = (src) => { const r = String(src || "").replace(/^\.?\//, ""); if (/^media\/[^/?#]+$/.test(r)) out.add(r); };
@@ -7664,52 +7495,35 @@ function mediaFiles() {
 	Object.entries(D.site.icons || {}).forEach(([k, v]) => k !== "from" && add(v));
 	return [...out];
 }
-/** Записати поточні дані (base.json, components.json, media/) у нове сховище, якщо там їх немає. */
-async function seedStorage(io, label) {
+/** Записати поточні дані (base.json, components.json, media/) у репозиторій, якщо там їх немає. */
+async function seedGitHub() {
 	const miss = [];
-	for (const n of Object.values(FILES)) if (!(await io.read(n))) miss.push(n);
+	for (const n of Object.values(FILES)) if (!(await GitHubIO.read(n))) miss.push(n);
 	if (!miss.length) return true;
-	if (!confirm(`У ${label} немає ${miss.join(" і ")}.\n\nЗаписати туди поточні дані адмінки разом із картинками media/?`)) return false;
+	if (!confirm(`У ${GH.repo} (${GH.branch}${GH.dir ? " /" + GH.dir : ""}) немає ${miss.join(" і ")}.\n\nЗаписати туди поточні дані адмінки разом із картинками media/?`)) return false;
 	toast("Переношу дані…");
 	const files = Object.keys(FILES).filter((k) => miss.includes(FILES[k])).map((k) => [FILES[k], Store.text(k)]);
 	for (const rel of mediaFiles()) {
-		if (await io.read(rel).catch(() => null)) continue;
+		if (await GitHubIO.read(rel).catch(() => null)) continue;
 		const b = await Store.read(rel).catch(() => null);
 		if (b) files.push([rel, b]);
 	}
-	if (io === GitHubIO) await GH.commit({ branch: GH.branch, prefix: GH.dir, files, message: "Адмінка: перенесено дані сайту" });
-	else for (const [rel, body] of files) await io.write(rel, body);
+	await GH.commit({ branch: GH.branch, prefix: GH.dir, files, message: "Адмінка: перенесено дані сайту" });
 	return true;
 }
-async function setStorage(mode) {
+async function connectGitHub() {
+	if (!GH.ready()) return toast("Спершу вкажіть токен і репозиторій GitHub нижче", true);
 	try {
-		if (mode === "folder") {
-			if (!FolderIO.root && (await FolderIO.open(true)) !== true) await FolderIO.pick();
-			if (!(await seedStorage(FolderIO, `папці «${FolderIO.root.name}»`))) return rerender();
-		}
-		if (mode === "github") {
-			if (!GH.ready()) { toast("Спершу вкажіть токен і репозиторій GitHub нижче", true); return rerender(); }
-			toast("Перевіряю репозиторій…");
-			if (!(await seedStorage(GitHubIO, `${GH.repo} (${GH.branch}${GH.dir ? " /" + GH.dir : ""})`))) return rerender();
-		}
-		if (mode === "auto") localStorage.removeItem(STORAGE_KEY);
-		else localStorage.setItem(STORAGE_KEY, mode);
+		toast("Перевіряю репозиторій…");
+		if (!(await seedGitHub())) return;
+		localStorage.setItem(STORAGE_KEY, "github");
 		location.reload();
 	} catch (e) {
-		if (e.name !== "AbortError") toast(e.message, true);
-		rerender();
-	}
-}
-async function pickFolder() {
-	try {
-		await FolderIO.pick();
-		await setStorage("folder");
-	} catch (e) {
-		if (e.name !== "AbortError") toast(e.message, true);
+		toast(e.message, true);
 	}
 }
 
-/* ---------- ZIP без стиснення (для режиму без сервера) ---------- */
+/* ---------- ZIP без стиснення ---------- */
 const CRC = (() => {
 	const t = new Uint32Array(256);
 	for (let n = 0; n < 256; n++) {

@@ -8,7 +8,7 @@
 
 | Файл | Що це |
 |---|---|
-| `index.html` (~530 КБ) | Уся адмінка: сховища (папка / GitHub), редактори, експорт, SEO/AEO/GEO, медіа. Без залежностей. |
+| `index.html` (~530 КБ) | Уся адмінка: сховище GitHub, редактори, експорт, SEO/AEO/GEO, медіа. Без залежностей. |
 | `base.json` | Дані сайту: `site`, `collections` (схема полів pages/products/product_categories), `blockTypes`, `pages`, `products`, `categories`, `menus`, `media`, `theme`, `revisions`. Тексти сторінок — у `pages[].blocks[].values`. |
 | `components.json` | HTML-шаблони блоків і їхні стилі (токени, шари, медіазапити). |
 | `compon.js` | Скрипт редактора компонентів. |
@@ -19,7 +19,7 @@
 ## Правила роботи з `index.html` (адмінка)
 
 - Поля форм товару беруться зі схеми `base.json → collections[].fields`; `FIELD_KEY` у `index.html` зіставляє слаги схеми з ключами товару (`price_uah → price`, `compare_at_uah → compareAt`).
-- Адмінка пише чернетку в `localStorage`; «Зберегти» (Ctrl+S) — у сховище. Токен GitHub лише в `localStorage`, ніколи в `base.json`/експорт.
+- Адмінка пише чернетку в `localStorage`; «Зберегти» (Ctrl+S) — у GitHub (єдине сховище). Токен GitHub лише в `localStorage`, ніколи в `base.json`/експорт.
 - Після змін в адмінці задеплой і перевіряй на живому сайті https://crm.be4huu.workers.dev/admin/index.html, а не локально; у консолі не має бути помилок.
 - Не додавай у `index.html` сторонні скрипти (бачать токен GitHub).
 - Папки `exports/` і серверів `serve.*` більше немає: сайт скачується кнопкою «Скачати ZIP архів» (Експорт) або публікується кнопкою «Опублікувати» (шапка) на GitHub. Після змін шаблонів нагадай користувачу перепублікувати сайт.

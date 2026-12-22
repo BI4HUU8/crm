@@ -76,6 +76,62 @@ export async function findContactByPhone(env, phone) {
   return await env.DB.prepare("SELECT * FROM contacts WHERE phone_key = ? ORDER BY id ASC LIMIT 1").bind(key).first();
 }
 
+/* ---------- Часовий пояс (налаштування timezone) ----------
+   У базі весь час — UTC. Пояс потрібен для меж днів у звітах, групування по днях і дат у CSV.
+   Те саме для браузера — setTimezone / tzParts в index.html. */
+export const DEFAULT_TZ = "Europe/Kyiv";
+
+export function timeZone(settings) {
+  for (const tz of [settings && settings.timezone, DEFAULT_TZ]) {
+    if (!tz) continue;
+    try { new Intl.DateTimeFormat("en-GB", { timeZone: tz }); return tz; } catch (e) { /* невідомий пояс */ }
+  }
+  return "UTC";
+}
+
+/* Зсув поясу в мс на момент ts. Intl повільний (ліміт CPU на Free — 10 мс), тому зсув рахуємо раз на добу UTC,
+   а точно — лише в добу, коли переводять годинник. */
+const fmtCache = new Map();
+const dayOffsets = new Map();
+function exactOffset(ts, tz) {
+  let fmt = fmtCache.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+    fmtCache.set(tz, fmt);
+  }
+  const p = {};
+  for (const x of fmt.formatToParts(new Date(ts))) p[x.type] = Number(x.value);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ts / 1000) * 1000;
+}
+function offsetAt(ts, tz) {
+  const day = Math.floor(ts / 864e5);
+  const at = (d) => {
+    const key = tz + d;
+    if (!dayOffsets.has(key)) {
+      if (dayOffsets.size > 5000) dayOffsets.clear();
+      dayOffsets.set(key, exactOffset(d * 864e5, tz));
+    }
+    return dayOffsets.get(key);
+  };
+  const a = at(day);
+  return a === at(day + 1) ? a : exactOffset(ts, tz);
+}
+
+/* Місцевий час у поясі tz: «2026-12-22 09:05:00» */
+export const localStamp = (ts, tz) => new Date(ts + offsetAt(ts, tz)).toISOString().slice(0, 19).replace("T", " ");
+export const localDay = (ts, tz) => localStamp(ts, tz).slice(0, 10);
+
+export const addDays = (day, n) => new Date(Date.parse(day + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
+/* Початок місцевого дня day у UTC, у форматі колонок created_at. Зсув уточнюємо двічі — через перехід на літній час. */
+export function dayStartUtc(day, tz) {
+  const wall = Date.parse(day + "T00:00:00Z");
+  const ts = wall - offsetAt(wall - offsetAt(wall, tz), tz);
+  return new Date(ts).toISOString().slice(0, 19).replace("T", " ");
+}
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const money = (n) => {

@@ -1,11 +1,12 @@
 /* Склад і зміна статусу замовлення.
    products.slug ↔ deal_items.slug. Залишки списуються при створенні веб-замовлення
-   (deals.stock_applied = 1), повертаються при статусі «lost» / видаленні замовлення /
+   (deals.stock_applied = 1), повертаються при статусі «lost» / видаленні невиконаного замовлення /
    зменшенні кількості, і списуються знову, якщо замовлення виводять зі статусу «lost».
    Товари з track = 0 не обліковуються. Залишок не може піти в мінус: перед кожним списанням
    check*() перевіряють наявність (відповідь 409 з переліком), а тригер trg_products_no_negative
    у базі відхиляє будь-яке списання нижче нуля (страховка від одночасних замовлень). */
 import { tgNotify, tgEsc } from "./telegram.js";
+import { getSettings } from "./shared.js";
 
 /* Два запити «списати залишки за позиціями замовлення + stock_applied = 1».
    Їх можна покласти в один env.DB.batch разом із вставкою позицій: або все, або нічого. */
@@ -175,10 +176,35 @@ export async function onDealUpdated(env, ctx, pre, row) {
   }
 }
 
-/* Видалення замовлення: залишки повертаємо до того, як каскад прибере позиції */
+/* Виконане замовлення («won» або власний завершальний статус, крім «lost»): товар уже в клієнта */
+async function isSold(env, stage) {
+  if (stage === "won") return true;
+  if (stage === "lost") return false;
+  try {
+    return JSON.parse((await getSettings(env)).stages || "[]").some((s) => s && s.key === stage && s.closed);
+  } catch (e) { return false; }
+}
+
+/* Видалення замовлення: залишки повертаємо до того, як каскад прибере позиції.
+   Проданий товар (виконане замовлення) на склад не повертається. */
 export async function beforeDealDelete(env, dealId) {
-  const deal = await env.DB.prepare("SELECT stock_applied FROM deals WHERE id = ?").bind(dealId).first();
-  if (deal && deal.stock_applied) await restoreDealStock(env, dealId);
+  const deal = await env.DB.prepare("SELECT stage, stock_applied FROM deals WHERE id = ?").bind(dealId).first();
+  if (deal && deal.stock_applied && !(await isSold(env, deal.stage))) await restoreDealStock(env, dealId);
+}
+
+/* Сума замовлення = сума позицій. Виконується в одному batch зі зміною позиції. */
+export const dealAmountStatement = (env, dealId) =>
+  env.DB.prepare(
+    "UPDATE deals SET amount = (SELECT COALESCE(SUM(quantity * unit_price_minor),0) / 100.0 FROM deal_items WHERE deal_id = ?1) WHERE id = ?1"
+  ).bind(dealId);
+
+/* Позиція з CRM: назву й ціну, яких бракує, беремо зі «Складу» */
+export async function fillItemFromProduct(env, data) {
+  if (!data.slug || (data.name && data.unit_price_minor != null)) return;
+  const p = await env.DB.prepare("SELECT name, price_minor FROM products WHERE slug = ?").bind(data.slug).first();
+  if (!p) return;
+  if (!data.name) data.name = p.name;
+  if (data.unit_price_minor == null) data.unit_price_minor = p.price_minor;
 }
 
 /* Зміна статусу з коду (автоматично за статусом ТТН) */

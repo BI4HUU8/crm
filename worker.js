@@ -56,6 +56,7 @@ const STATS_SQL =
   "(SELECT COUNT(*) FROM activities) AS activities, " +
   "(SELECT COUNT(*) FROM deal_items) AS deal_items, " +
   "(SELECT COUNT(*) FROM shipments) AS shipments, " +
+  "(SELECT COUNT(*) FROM products) AS products, " +
   "(SELECT COUNT(*) FROM products WHERE track = 1 AND stock <= min_stock) AS low_stock, " +
   "(SELECT COUNT(*) FROM conversations) AS conversations, " +
   "(SELECT COUNT(*) FROM conversations WHERE unread > 0) AS unread_msgs, " +
@@ -64,12 +65,13 @@ const STATS_SQL =
 
 /* ---------- Пагінація списків ---------- */
 
+/* Скільки записів показувати, вирішує інтерфейс (налаштування list_limit): він гортає сторінками до MAX_LIMIT */
 const DEFAULT_LIMIT = 500;
 const MAX_LIMIT = 1000;
 
 const ORDER_BY = {
-  companies: "name COLLATE NOCASE",
-  products: "name COLLATE NOCASE",
+  companies: "name COLLATE NOCASE, id",
+  products: "name COLLATE NOCASE, id",
   activities: "done ASC, due_date ASC, id DESC",
 };
 const orderBy = (resource) => ORDER_BY[resource] || "id DESC";
@@ -79,7 +81,25 @@ function pageParams(url) {
   const rawOffset = Number(url.searchParams.get("offset"));
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), MAX_LIMIT) : DEFAULT_LIMIT;
   const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
-  return { limit, offset };
+  // from_deal — рядки, що стосуються замовлень з id >= from_deal; before — лише з id < before
+  const fromDeal = Math.floor(Number(url.searchParams.get("from_deal"))) || 0;
+  const before = Math.floor(Number(url.searchParams.get("before"))) || Number.MAX_SAFE_INTEGER;
+  return { limit, offset, fromDeal, before };
+}
+
+/* Умова для from_deal: щоб показані замовлення завжди мали свої позиції й клієнта, навіть якщо ті старіші за ліміт */
+const FROM_DEAL = {
+  deal_items: "deal_id >= ?",
+  contacts: "id IN (SELECT contact_id FROM deals WHERE id >= ?)",
+};
+
+/* Без цих статусів не працюють нові замовлення з сайту, склад і звіти */
+const REQUIRED_STAGES = ["new", "won", "lost"];
+function stagesError(raw) {
+  let list = null;
+  try { list = JSON.parse(raw); } catch (e) { /* нижче */ }
+  if (!Array.isArray(list)) return "Некоректний список статусів";
+  return REQUIRED_STAGES.every((k) => list.some((s) => s && s.key === k)) ? null : "Статуси «Новий», «Виконані» і «Відмовлено» видаляти не можна";
 }
 
 /* Фаза 1: легкий каркас — settings + агрегати. Секрети месенджерів у браузер не йдуть. */
@@ -317,6 +337,10 @@ async function handleApi(request, env, url, ctx) {
         if (SECRET_KEYS.includes(k) && !String(v ?? "").trim()) continue;
         values[k] = v;
       }
+      if (values.stages !== undefined) {
+        const err = stagesError(values.stages);
+        if (err) return bad(err);
+      }
       // Новий токен — старі строк дії та власник каналу вже не про нього
       if (values.ig_token) Object.assign(values, { ig_token_until: "", ig_refresh_at: "" });
       if (values.viber_ch_token) Object.assign(values, { viber_ch_from: "", viber_ch_name: "" });
@@ -336,10 +360,11 @@ async function handleApi(request, env, url, ctx) {
   const id = parts[2] ? Number(parts[2]) : null;
 
   if (method === "GET") {
-    const { limit, offset } = pageParams(url);
+    const { limit, offset, fromDeal, before } = pageParams(url);
+    const related = fromDeal && FROM_DEAL[resource];
     const { results } = await env.DB.prepare(
-      "SELECT * FROM " + resource + " ORDER BY " + orderBy(resource) + " LIMIT ? OFFSET ?"
-    ).bind(limit, offset).all();
+      "SELECT * FROM " + resource + (related ? " WHERE " + related + " AND id < ?" : "") + " ORDER BY " + orderBy(resource) + " LIMIT ? OFFSET ?"
+    ).bind(...(related ? [fromDeal, before] : []), limit, offset).all();
     return json(results);
   }
 
@@ -347,9 +372,11 @@ async function handleApi(request, env, url, ctx) {
     const body = await request.json().catch(() => null);
     if (!body) return bad("Invalid JSON");
     const data = pick(resource, body);
+    if (resource === "deal_items") await stock.fillItemFromProduct(env, data);
     const keys = Object.keys(data);
     if (!keys.length) return bad("No fields provided");
     if (resource === "deal_items") {
+      if (!data.deal_id) return bad("Не вказано замовлення");
       const err = await stock.checkItemCreate(env, data);
       if (err) return bad(err, 409);
     }
@@ -370,7 +397,10 @@ async function handleApi(request, env, url, ctx) {
       }
     } else {
       const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
-      row = await env.DB.prepare(sql).bind(...keys.map((k) => data[k])).first();
+      const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]));
+      row = resource === "deal_items"
+        ? (await env.DB.batch([stmt, stock.dealAmountStatement(env, data.deal_id)]))[0].results[0]
+        : await stmt.first();
     }
 
     // Нове замовлення з CRM — сповіщення в Telegram (на сервері, не залежить від відкритого браузера)
@@ -404,7 +434,12 @@ async function handleApi(request, env, url, ctx) {
       if (err) return bad(err, 409);
     }
     const sql = "UPDATE " + resource + " SET " + keys.map((k) => k + " = ?").join(", ") + " WHERE id = ? RETURNING *";
-    const row = await env.DB.prepare(sql).bind(...keys.map((k) => data[k]), id).first();
+    const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]), id);
+    // Кількість або ціна позиції змінилась — разом із нею міняється й сума замовлення
+    const reprice = pre && resource === "deal_items" && ("quantity" in data || "unit_price_minor" in data);
+    const row = reprice
+      ? (await env.DB.batch([stmt, stock.dealAmountStatement(env, pre.deal_id)]))[0].results[0]
+      : await stmt.first();
     if (!row) return bad("Not found", 404);
     if (pre && resource === "deal_items") await safely("stock", () => stock.onItemUpdated(env, ctx, pre, row));
     if (pre && resource === "deals") await safely("stock", () => stock.onDealUpdated(env, ctx, pre, row));
@@ -417,7 +452,9 @@ async function handleApi(request, env, url, ctx) {
     const pre = resource === "deal_items"
       ? await env.DB.prepare("SELECT * FROM deal_items WHERE id = ?").bind(id).first()
       : null;
-    await env.DB.prepare("DELETE FROM " + resource + " WHERE id = ?").bind(id).run();
+    const del = env.DB.prepare("DELETE FROM " + resource + " WHERE id = ?").bind(id);
+    if (pre) await env.DB.batch([del, stock.dealAmountStatement(env, pre.deal_id)]);
+    else await del.run();
     if (pre) await safely("stock", () => stock.onItemDeleted(env, pre));
     return json({ ok: true });
   }

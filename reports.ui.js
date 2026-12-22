@@ -17,15 +17,14 @@ state.report = { from:"", to:"", data:null, err:"", busy:false, preset:"30d" };
 
 /* ====================== Звіти ====================== */
 function setReportPreset(p) {
-  const now = new Date();
-  let from = ymd(now);
-  if (p === "today") from = ymd(now);
-  else if (p === "7d") from = ymd(new Date(now.getTime() - 6 * 864e5));
-  else if (p === "30d") from = ymd(new Date(now.getTime() - 29 * 864e5));
-  else if (p === "90d") from = ymd(new Date(now.getTime() - 89 * 864e5));
-  else if (p === "month") from = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
-  else if (p === "year") from = ymd(new Date(now.getFullYear(), 0, 1));
-  Object.assign(state.report, { preset: p, from, to: ymd(now), data: null, err: "" });
+  const today = ymd(Date.now()); // у часовому поясі з налаштувань
+  let from = today;
+  if (p === "7d") from = addDays(today, -6);
+  else if (p === "30d") from = addDays(today, -29);
+  else if (p === "90d") from = addDays(today, -89);
+  else if (p === "month") from = today.slice(0, 8) + "01";
+  else if (p === "year") from = today.slice(0, 5) + "01-01";
+  Object.assign(state.report, { preset: p, from, to: today, data: null, err: "" });
 }
 
 async function loadReport() {

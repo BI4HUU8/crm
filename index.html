@@ -126,6 +126,10 @@
   .deal-chat .tpl-row:last-child,.tpl-row.pad{padding-bottom:10px}
   .items-table td,.items-table th{padding:9px 10px}
   .items-total{text-align:right;font-weight:700;padding:10px}
+  .item-add{display:flex;gap:8px;flex-wrap:wrap;padding:10px}
+  .item-add input:first-child{flex:1 1 200px}
+  .item-add input[type=number]{width:96px;flex:none}
+  .setting select{width:auto;max-width:260px}
   .settings{padding:8px 16px 16px}
   .setting{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
   .setting:last-child{border-bottom:0}
@@ -284,6 +288,9 @@ const DEFAULT_STAGES = [
   { key:"lost",      label:"Відмовлено",   menu:true,  closed:true  },
 ];
 
+/* Без них не працюють замовлення з сайту, склад і звіти: назву міняти можна, видаляти — ні (те саме перевіряє сервер) */
+const REQUIRED_STAGES = ["new", "won", "lost"];
+
 const CONTACT_STATUS = ["lead","prospect","customer","churned"];
 const CONTACT_STATUS_LABELS = {lead:"Лід",prospect:"Потенційний",customer:"Клієнт",churned:"Втрачений"};
 const ACTIVITY_TYPES = ["task","call","email","meeting"];
@@ -413,17 +420,35 @@ function viberLink(phone) {
   return d.length >= 11 ? ' <a class="tel" href="viber://chat?number=%2B' + d + '">Viber</a>' : "";
 }
 
+/* Часовий пояс (Налаштування → Загальні): у базі час в UTC, показуємо й рахуємо дні в обраному поясі.
+   Те саме на сервері — timeZone / localStamp у shared.js. */
+const DEFAULT_TZ = "Europe/Kyiv";
+const validTz = (tz) => { try { new Intl.DateTimeFormat("en-GB", {timeZone: tz}); return !!tz; } catch (e) { return false; } };
+let timezone = "UTC", tzFormat = null;
+function setTimezone(tz) {
+  timezone = [tz, DEFAULT_TZ].find(validTz) || "UTC";
+  tzFormat = new Intl.DateTimeFormat("en-GB", {timeZone: timezone, hourCycle:"h23", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit"});
+}
+setTimezone(DEFAULT_TZ);
+function tzParts(ts) {
+  const p = {};
+  for (const x of tzFormat.formatToParts(ts)) p[x.type] = x.value;
+  return p;
+}
+/* День у поясі CRM (YYYY-MM-DD) і зсув дня на n діб */
+const ymd = (ts) => { const p = tzParts(ts); return p.year + "-" + p.month + "-" + p.day; };
+const addDays = (day, n) => new Date(Date.parse(day + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
 function fmtDateTime(v) {
   if (!v) return "";
-  let s = String(v).trim().replace(" ", "T");
-  if (!/[Zz]$|[+-]\d\d:?\d\d$/.test(s)) s += "Z";
-  const d = new Date(s);
-  if (isNaN(d.getTime())) return String(v);
-  const p = (n) => String(n).padStart(2,"0");
-  return p(d.getDate()) + "." + p(d.getMonth()+1) + "." + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  const ts = tsOf(v);
+  if (isNaN(ts)) return String(v);
+  const p = tzParts(ts);
+  return p.day + "." + p.month + "." + p.year + " " + p.hour + ":" + p.minute;
 }
 function fmtDate(v) {
   if (!v) return "";
+  if (/^\d{4}-\d\d-\d\d$/.test(v)) return v.split("-").reverse().join("."); // дата без часу поясу не має
   const s = fmtDateTime(v);
   return s ? s.split(" ")[0] : "";
 }
@@ -442,7 +467,14 @@ function parseStages(raw) {
       menu: !!s.menu,
       closed: !!s.closed,
     }));
-    return out.length ? out : fallback();
+    if (!out.length) return fallback();
+    // Обов'язковий статус видалили раніше — повертаємо
+    const missing = (k) => !out.some(s => s.key === k) && {...DEFAULT_STAGES.find(s => s.key === k)};
+    const first = missing("new"), won = missing("won"), lost = missing("lost");
+    if (first) out.unshift(first);
+    if (lost) out.push(lost);
+    if (won) { out.splice(out.findIndex(s => s.key === "lost"), 0, won); }
+    return out;
   } catch (e) { return fallback(); }
 }
 
@@ -454,6 +486,8 @@ function applySettings(raw) {
     delete_buttons: raw.delete_buttons === undefined ? false : truthy(raw.delete_buttons),
     // За замовчуванням заголовки карточки приховані
     card_headers: raw.card_headers === undefined ? false : truthy(raw.card_headers),
+    // Скільки останніх записів завантажувати: 500 (типово), 1000 … або "all"
+    list_limit: raw.list_limit === "all" ? "all" : String(Number(raw.list_limit) > 0 ? Math.floor(Number(raw.list_limit)) : 500),
     // Самі токени сервер у браузер не віддає — лише ознаку «задано» (np_token_set / tg_token_set)
     np_token: raw.np_token_set ? "1" : "",
     np_sender: raw.np_sender || "{}",
@@ -468,6 +502,7 @@ function applySettings(raw) {
     order_chat_links: raw.order_chat_links === undefined ? true : truthy(raw.order_chat_links),
     x: raw,
   };
+  setTimezone(raw.timezone);
   stages = parseStages(raw.stages);
 }
 
@@ -501,12 +536,51 @@ async function loadShell() {
   state.schemaError = d.schema_error || "";
 }
 
-/* Фаза 2: по одному списку на запит, паралельно. Жоден запит не несе всю базу. */
+/* Фаза 2: списки паралельно, сторінками до 1000 рядків, доки не набереться max.
+   Скільки записів — вирішує налаштування list_limit; товари й компанії (довідники) — завжди всі. */
+const PAGE_SIZE = 1000;
+async function fetchList(resource, max, extra) {
+  const rows = new Map(); // за id: якщо між сторінками з'явився новий запис, рядок не подвоїться
+  for (let offset = 0; offset < max; offset += PAGE_SIZE) {
+    const limit = Math.min(PAGE_SIZE, max - offset);
+    const page = await api("/" + resource + "?limit=" + limit + "&offset=" + offset + (extra || ""));
+    for (const r of page) rows.set(r.id, r);
+    if (page.length < limit) break;
+  }
+  return [...rows.values()];
+}
+const minId = (rows) => rows.reduce((m, r) => Math.min(m, r.id), Infinity);
+
 async function loadLists() {
-  const results = await Promise.all(LIST_RESOURCES.map(r => api("/" + r).catch(() => [])));
-  LIST_RESOURCES.forEach((r, i) => {
-    state.data[r] = Array.isArray(results[i]) ? results[i] : [];
-  });
+  const max = settings.list_limit === "all" ? Infinity : Number(settings.list_limit);
+  const deals = fetchList("deals", max);
+  const fromDeal = deals.then(rows => rows.length ? minId(rows) : 0);
+  // Клієнти й посилки показаних замовлень, навіть якщо самі вони старіші за ліміт
+  const withRelated = async (resource) => {
+    const rows = await fetchList(resource, max);
+    if (rows.length < max) return rows;
+    const from = await fromDeal;
+    return from ? rows.concat(await fetchList(resource, Infinity, "&from_deal=" + from + "&before=" + minId(rows))) : rows;
+  };
+  const jobs = {
+    deals,
+    contacts: withRelated("contacts"),
+    shipments: withRelated("shipments"),
+    activities: fetchList("activities", max),
+    companies: fetchList("companies", Infinity),
+    products: fetchList("products", Infinity),
+    deal_items: fromDeal.then(from => from ? fetchList("deal_items", Infinity, "&from_deal=" + from) : []),
+  };
+  await Promise.all(LIST_RESOURCES.map(async r => { state.data[r] = await jobs[r].catch(() => []); }));
+}
+
+/* Попередження над списком, якщо показано не всі записи */
+function limitNote() {
+  const r = state.tab.indexOf("stage:") === 0 ? "deals" : state.tab;
+  if (!["deals", "contacts", "shipments", "activities"].includes(r) || settings.list_limit === "all") return "";
+  const total = Number(state.stats[r]) || 0, shown = state.data[r].length;
+  if (shown >= total || !shown) return "";
+  return '<div class="banner">Завантажено ' + num(shown) + ' із ' + num(total) + ' записів: старіших немає у списку й пошуку. Змінити: Налаштування → «Скільки записів показувати».</div>';
 }
 
 async function load() {
@@ -627,8 +701,8 @@ function render() {
   renderNav();
   $("#newBtn").style.display = ["settings","shipments","reports","messages"].includes(state.tab) ? "none" : "";
   const v = $("#view");
-  const banner = state.schemaError
-    ? '<div class="banner">⚠️ Міграція бази не завершилась: ' + esc(state.schemaError) + '. Деякі розділи можуть не працювати.</div>' : '';
+  const banner = limitNote() + (state.schemaError
+    ? '<div class="banner">⚠️ Міграція бази не завершилась: ' + esc(state.schemaError) + '. Деякі розділи можуть не працювати.</div>' : '');
   if (state.loading) v.innerHTML = '<div class="panel"><div class="empty">Завантаження…</div></div>';
   else if (state.tab === "dashboard") v.innerHTML = banner + viewDashboard();
   else if (state.tab === "settings") v.innerHTML = banner + viewSettings();
@@ -679,10 +753,10 @@ function stageRow(s) {
   return '<div class="setting">' +
     '<div><div class="setting-t">' + esc(s.label) + '</div>' +
       '<div class="hint">' + (s.menu ? 'Окремий пункт меню' : 'У списку «Замовлення»') +
-      (s.closed ? ' · завершальний' : '') + '</div></div>' +
+      (s.closed ? ' · завершальний' : '') + (REQUIRED_STAGES.includes(s.key) ? ' · не видаляється' : '') + '</div></div>' +
     '<div class="row-actions">' +
       '<button class="btn sm" data-stage-edit="' + esc(s.key) + '">Редагувати</button>' +
-      (stages.length > 1 ? '<button class="btn sm danger" data-stage-del="' + esc(s.key) + '">Видалити</button>' : '') +
+      (!REQUIRED_STAGES.includes(s.key) ? '<button class="btn sm danger" data-stage-del="' + esc(s.key) + '">Видалити</button>' : '') +
     '</div>' +
   '</div>';
 }
@@ -942,6 +1016,19 @@ function setTheme(dark) {
   try { localStorage.setItem("crm_theme", dark ? "dark" : "light"); } catch (e) {}
 }
 
+function timezoneOptions() {
+  let list = [];
+  try { list = Intl.supportedValuesOf("timeZone").map(z => z === "Europe/Kiev" ? "Europe/Kyiv" : z); } catch (e) {}
+  list = [...new Set(list.concat("UTC", timezone))].sort();
+  return list.map(z => '<option value="' + esc(z) + '"' + (z === timezone ? " selected" : "") + '>' + esc(z.replace(/_/g, " ")) + '</option>').join("");
+}
+function limitOptions() {
+  const list = ["500", "1000", "2000", "5000", "10000"];
+  if (settings.list_limit !== "all" && !list.includes(settings.list_limit)) list.push(settings.list_limit);
+  return list.sort((a, b) => a - b).concat("all").map(v =>
+    '<option value="' + v + '"' + (v === settings.list_limit ? " selected" : "") + '>' + (v === "all" ? "Усі" : num(v)) + '</option>').join("");
+}
+
 function viewSettings() {
   const items = [
     ["companies","Компанії","Показувати розділ «Компанії» та колонку «Компанія» в замовленнях"],
@@ -960,6 +1047,14 @@ function viewSettings() {
         '<label class="switch"><input type="checkbox" data-setting="' + k + '" ' + (settings[k]?"checked":"") + '><span class="slider"></span></label>' +
       '</div>').join("") +
       '<div class="setting">' +
+        '<div><div class="setting-t">Часовий пояс</div><div class="hint">Для дат, фільтрів «Сьогодні / 7 днів», звітів і CSV. Зараз у цьому поясі: ' + esc(fmtDateTime(new Date().toISOString())) + '</div></div>' +
+        '<select data-setting-value="timezone" aria-label="Часовий пояс">' + timezoneOptions() + '</select>' +
+      '</div>' +
+      '<div class="setting">' +
+        '<div><div class="setting-t">Скільки записів показувати</div><div class="hint">Останні замовлення, контакти, завдання й посилки. Старіших за це число у списках і пошуку немає, але звіти й CSV їх рахують. Що більше, то довше відкривається CRM</div></div>' +
+        '<select data-setting-value="list_limit" aria-label="Скільки записів показувати">' + limitOptions() + '</select>' +
+      '</div>' +
+      '<div class="setting">' +
         '<div><div class="setting-t">Темна тема</div><div class="hint">Діє лише в цьому браузері</div></div>' +
         '<label class="switch"><input type="checkbox" id="themeSwitch" ' + (isDark() ? "checked" : "") + '><span class="slider"></span></label>' +
       '</div>' +
@@ -973,7 +1068,7 @@ function viewSettings() {
     '<h2>Статуси замовлень</h2>' +
     '<div class="settings">' +
       rows +
-      (state.editingStage ? "" : '<div class="setting"><div class="hint">Додавайте, редагуйте та видаляйте статуси. «Окремий пункт меню» виносить статус в окрему вкладку.</div>' +
+      (state.editingStage ? "" : '<div class="setting"><div class="hint">Додавайте, редагуйте та видаляйте статуси. «Новий», «Виконані» і «Відмовлено» потрібні для роботи CRM — їх можна лише перейменувати. «Окремий пункт меню» виносить статус в окрему вкладку.</div>' +
         '<div class="row-actions"><button class="btn sm primary" data-stage-add="1">+ Додати статус</button></div></div>') +
     '</div>' +
   '</div>';
@@ -1053,6 +1148,15 @@ function bindView() {
     try { await api("/settings", {method:"PUT", body: JSON.stringify({[k]: cb.checked ? "1" : "0"})}); } catch (e) {}
   });
 
+  document.querySelectorAll("[data-setting-value]").forEach(sel => sel.onchange = async () => {
+    sel.disabled = true;
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({[sel.dataset.settingValue]: sel.value})});
+      if (state.report) Object.assign(state.report, {data:null}, state.report.preset === "custom" ? {} : {from:""}); // дні звіту залежать від поясу
+      await load();
+    } catch (e) { alert("Не вдалося зберегти: " + e.message); sel.disabled = false; }
+  });
+
   /* --- Статуси: додати / редагувати / видалити --- */
   document.querySelectorAll("[data-stage-add]").forEach(b => b.onclick = () => { state.editingStage = "__new__"; render(); });
   document.querySelectorAll("[data-stage-edit]").forEach(b => b.onclick = () => { state.editingStage = b.dataset.stageEdit; render(); });
@@ -1075,7 +1179,7 @@ function bindView() {
   });
   document.querySelectorAll("[data-stage-del]").forEach(b => b.onclick = async () => {
     const key = b.dataset.stageDel;
-    if (stages.length <= 1) return;
+    if (REQUIRED_STAGES.includes(key)) return;
     const target = stages.find(s => s.key === key);
     const fallback = stages.find(s => s.key !== key);
     const affected = state.data.deals.filter(d => d.stage === key);
@@ -1417,8 +1521,6 @@ state.conv = { list:[], active:null, msgs:[], loaded:false, draft:"" };
 const COD_RE = /налож|при отриман|післяплат|\bcod\b|cash.?on/i;
 const isCod = (m) => COD_RE.test(String(m || ""));
 const onlyDigits = (s) => String(s ?? "").replace(/\D/g, "");
-const pad2 = (n) => String(n).padStart(2, "0");
-const ymd = (d) => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
 const safeUrl = (u) => /^https?:\/\//i.test(String(u || "")) ? String(u) : "";
 
 function groupBy(arr, fn) {
@@ -1446,12 +1548,11 @@ function inPeriod(v, p) {
   if (p === "all") return true;
   const t = tsOf(v);
   if (isNaN(t)) return false;
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  if (p === "today") return t >= today;
-  if (p === "7d") return t >= today - 6 * 864e5;
-  if (p === "30d") return t >= today - 29 * 864e5;
-  if (p === "month") return t >= new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const day = ymd(t), today = ymd(Date.now());
+  if (p === "today") return day >= today;
+  if (p === "7d") return day >= addDays(today, -6);
+  if (p === "30d") return day >= addDays(today, -29);
+  if (p === "month") return day >= today.slice(0, 8) + "01";
   return true;
 }
 
@@ -1653,7 +1754,7 @@ function viewProducts() {
     csvLink("products") + '</div>';
 
   return '<div class="panel">' + bar +
-    '<div class="np-hint" style="padding:10px 16px 0">Залишок списується, коли приходить замовлення з сайту, і повертається при статусі «Відмовлено» чи видаленні. Збіг — за полем ID. ' +
+    '<div class="np-hint" style="padding:10px 16px 0">Залишок списується, коли приходить замовлення з сайту, і повертається при статусі «Відмовлено» чи видаленні (крім виконаних замовлень: проданий товар не повертається). Збіг — за полем ID. ' +
     'Склад синхронізується з товарами адмінки сайту, коли адмінку відкрито: назва й ціна, змінені тут, переходять в адмінку, залишок — у «В наявності»; ' +
     'нові, видалені й перейменовані (зміна ID) товари власник підтверджує в адмінці: «Товари» → «Синхронізувати з CRM».</div>' +
     '<div class="table-wrap">' +
@@ -2365,6 +2466,39 @@ function bindExtra() {
 let editing = { resource:null, id:null };
 let currentDealId = null;
 
+/* Рядок товару в підказках картки замовлення; за ним же товар і знаходимо */
+const productOption = (p) => (p.name || "Товар") + " · ID " + p.slug;
+
+function bindItemAdd(dealId) {
+  const btn = $("#itemAdd");
+  if (!btn) return;
+  const input = $("#itemProduct"), qty = $("#itemQty"), price = $("#itemPrice"), err = $("#formErr");
+  const find = () => {
+    const v = input.value.trim().toLowerCase();
+    if (!v) return null;
+    const all = state.data.products;
+    const byName = all.filter(p => String(p.name || "").toLowerCase() === v);
+    return all.find(p => productOption(p).toLowerCase() === v || String(p.slug).toLowerCase() === v) || (byName.length === 1 ? byName[0] : null);
+  };
+  input.oninput = () => { const p = find(); if (p) price.value = (Number(p.price_minor) || 0) / 100; };
+  const add = async () => {
+    const p = find();
+    if (!p) { err.textContent = "Оберіть товар зі списку «Складу»."; input.focus(); return; }
+    err.textContent = "";
+    btn.disabled = true;
+    const body = {deal_id: dealId, slug: p.slug, name: p.name || p.slug, quantity: Math.max(1, Math.floor(Number(qty.value)) || 1)};
+    if (price.value !== "") body.unit_price_minor = Math.round(Number(price.value) * 100);
+    try {
+      await api("/deal_items", {method:"POST", body: JSON.stringify(body)});
+      await load();
+      openDealCard(dealId);
+    } catch (e) { err.textContent = e.message; btn.disabled = false; }
+  };
+  btn.onclick = add;
+  // Enter у цих полях додає товар, а не надсилає форму картки
+  for (const el of [input, qty, price]) el.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+}
+
 function openDealCard(id) {
   const deal = state.data.deals.find(d => d.id === id);
   if (!deal) return;
@@ -2401,15 +2535,26 @@ function openDealCard(id) {
     (deal.notes ? '<div class="field"><label>Нотатки</label><div style="white-space:pre-wrap;font-size:14px">' + esc(deal.notes) + '</div></div>' : '') +
     '<div class="deal-card-items">' +
       '<h4>Позиції</h4>' +
-      (items.length ? '<div class="table-wrap"><table class="items-table"><thead><tr><th>Товар</th><th>К-ть</th><th>Ціна</th><th>Сума</th></tr></thead><tbody>' +
+      (items.length ? '<div class="table-wrap"><table class="items-table"><thead><tr><th>Товар</th><th>К-ть</th><th>Ціна</th><th>Сума</th><th></th></tr></thead><tbody>' +
         items.map(item => {
           const quantity = Number(item.quantity) || 0;
           const price = Number(item.unit_price_minor) || 0;
           return '<tr><td>' + esc(item.name || item.slug || "—") + priceWarn(item) + '</td>' +
             '<td><input type="number" class="qty-input" min="1" step="1" data-item="' + item.id + '" value="' + quantity + '"></td>' +
-            '<td>' + num(price / 100) + '</td><td>' + num(quantity * price / 100) + '</td></tr>';
+            '<td>' + num(price / 100) + '</td><td>' + num(quantity * price / 100) + '</td>' +
+            '<td><button type="button" class="btn sm danger" data-item-del="' + item.id + '" title="Прибрати з замовлення" aria-label="Прибрати з замовлення">&times;</button></td></tr>';
         }).join("") + '</tbody></table></div><div class="items-total">Разом: ' + num(totalMinor / 100) + '</div>'
         : '<div class="empty">Немає позицій.</div>') +
+      (state.data.products.length
+        ? '<div class="item-add">' +
+            '<input type="text" id="itemProduct" list="itemProducts" autocomplete="off" placeholder="Додати товар: назва або ID" aria-label="Товар">' +
+            '<datalist id="itemProducts">' + state.data.products.map(p => '<option value="' + esc(productOption(p)) + '">' +
+              num((Number(p.price_minor) || 0) / 100) + ' ₴' + (Number(p.track) === 1 ? ' · залишок ' + (Number(p.stock) || 0) : '') + '</option>').join("") + '</datalist>' +
+            '<input type="number" id="itemQty" min="1" step="1" value="1" aria-label="Кількість" title="Кількість">' +
+            '<input type="number" id="itemPrice" min="0" step="any" placeholder="Ціна, ₴" aria-label="Ціна, ₴" title="Ціна, ₴ (порожньо — зі складу)">' +
+            '<button type="button" class="btn primary" id="itemAdd">Додати</button>' +
+          '</div>'
+        : '<div class="np-hint">Щоб додати товар, спершу створіть його у «Складі».</div>') +
     '</div>';
   const ship = (state.data.shipments || []).find(s => s.deal_id === id);
   $("#fields").insertAdjacentHTML("beforeend",
@@ -2428,15 +2573,27 @@ function openDealCard(id) {
     subject: "Завдання: " + (deal.title || ""),
   });
 
+  bindItemAdd(id);
+  document.querySelectorAll("#fields [data-item-del]").forEach(b => b.onclick = async () => {
+    const item = items.find(i => i.id === Number(b.dataset.itemDel));
+    if (!confirm("Прибрати «" + (item.name || item.slug || "товар") + "» із замовлення?")) return;
+    b.disabled = true;
+    try {
+      await api("/deal_items/" + item.id, {method:"DELETE"});
+      await load();
+      openDealCard(id);
+    } catch (e) { $("#formErr").textContent = e.message; b.disabled = false; }
+  });
+
   document.querySelectorAll("#fields [data-item]").forEach(inp => {
     inp.onchange = async () => {
-      const q = Math.max(1, Number(inp.value) || 1);
+      const q = Math.max(1, Math.floor(Number(inp.value)) || 1);
       inp.value = q;
       try {
         await api("/deal_items/" + inp.dataset.item, {method:"PUT", body: JSON.stringify({quantity: q})});
         await load();
         openDealCard(id);
-      } catch (e) { alert("Не вдалося зберегти кількість: " + e.message); }
+      } catch (e) { inp.value = inp.defaultValue; alert("Не вдалося зберегти кількість: " + e.message); }
     };
   });
 
@@ -2488,7 +2645,9 @@ function openForm(resource, record, defaults) {
         const label = f.src === "contacts" ? [o.first_name, o.last_name].filter(Boolean).join(" ") : o[f.labelKey];
         return '<option value="' + o.id + '" ' + (o.id===val?"selected":"") + '>' + esc(label) + '</option>';
       }).join("");
-      input = '<select name="' + f.k + '"><option value="">—</option>' + opts + '</select>';
+      // Запис старіший за ліміт списку: лишаємо зв'язок, щоб «Зберегти» його не стерло
+      const kept = val && !state.data[f.src].some(o => o.id === val) ? '<option value="' + esc(val) + '" selected>№' + esc(val) + '</option>' : '';
+      input = '<select name="' + f.k + '"><option value="">—</option>' + kept + opts + '</select>';
     } else {
       input = '<input name="' + f.k + '" type="' + (f.type||"text") + '" value="' + esc(val) + '" ' + (f.req?"required":"") + (f.ph && !record ? ' placeholder="' + esc(f.ph) + '"' : '') +
         (f.type === "number" ? ' step="any"' : '') + (f.list ? ' list="' + f.list + '" autocomplete="off"' : '') + '>';
@@ -2519,7 +2678,11 @@ $("#form").onsubmit = async (e) => {
   }
   try {
     if (editing.id) await api("/" + editing.resource + "/" + editing.id, {method:"PUT", body: JSON.stringify(body)});
-    else await api("/" + editing.resource, {method:"POST", body: JSON.stringify(body)});
+    else {
+      const row = await api("/" + editing.resource, {method:"POST", body: JSON.stringify(body)});
+      // Нове замовлення одразу відкриваємо: у картці додають товари
+      if (editing.resource === "deals") { await load(); openDealCard(row.id); return; }
+    }
     closeForm();
     load();
   } catch (err) {
