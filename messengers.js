@@ -454,6 +454,7 @@ export async function handleMessengersApi(request, env, url, parts) {
     if (!sub && method === "DELETE") {
       await env.DB.prepare("DELETE FROM messages WHERE conversation_id=?").bind(id).run();
       await env.DB.prepare("DELETE FROM conversations WHERE id=?").bind(id).run();
+      await env.DB.prepare("UPDATE deals SET conversation_id=NULL WHERE conversation_id=?").bind(id).run();
       return json({ ok: true });
     }
     if (sub === "messages" && method === "POST") {

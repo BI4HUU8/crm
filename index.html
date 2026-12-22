@@ -115,6 +115,13 @@
   .err{color:var(--bad);font-size:13px;margin-top:8px;min-height:18px}
   .deal-card-items{margin-top:18px}
   .deal-card-items h4{margin:0 0 8px;font-size:14px}
+  .deal-chat{margin-top:18px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .deal-chat .dc-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line)}
+  .deal-chat .dc-head h4{margin:0;font-size:14px}
+  .deal-chat .dc-head select{margin-left:auto;max-width:60%}
+  .deal-chat .th-msgs{max-height:300px;min-height:80px}
+  .deal-chat .th-compose{padding:10px 12px}
+  .deal-chat .err{padding:0 12px 8px}
   .items-table td,.items-table th{padding:9px 10px}
   .items-total{text-align:right;font-weight:700;padding:10px}
   .settings{padding:8px 16px 16px}
@@ -335,6 +342,7 @@ const SCHEMA = {
       {k:"contact_id", l:"Повне імя", type:"select", src:"contacts", labelKey:"name"},
       {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
       {k:"notes", l:"Нотатки", type:"textarea"},
+      {k:"conversation_id", type:"hidden"},   // розмова Instagram/Viber (кнопка «+ Замовлення» у «Повідомленнях»)
     ],
   },
   products: {
@@ -580,6 +588,7 @@ async function pollNewOrders() {
     if (msgChanged) {
       if (state.tab === "messages") await refreshMessages();
       else renderNav();
+      if (dealChat.conv && currentDealId && !$("#modal").classList.contains("hidden")) refreshDealChat();
     }
   } catch (e) {}
 }
@@ -1767,7 +1776,7 @@ function paintHead() {
     } catch (e) { err(e.message); mk.disabled = false; }
   };
   const nd = $("#convNewDeal");
-  if (nd) nd.onclick = () => openForm("deals", null, { contact_id: c.contact_id });
+  if (nd) nd.onclick = () => openForm("deals", null, { contact_id: c.contact_id, conversation_id: c.id });
   const del = $("#convDel");
   if (del) del.onclick = async () => {
     if (!confirm("Видалити розмову разом з історією повідомлень?")) return;
@@ -1869,6 +1878,109 @@ async function sendConv() {
     state.conv.draft = "";
     await refreshMessages();
   } catch (e) { $("#convErr").textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+
+/* ---------- Листування в картці замовлення ----------
+   Розмова: deals.conversation_id, а якщо не привʼязано — розмова того самого контакту */
+const dealChat = { conv:null, msgs:[], draft:"" };
+
+function dealConvFor(deal) {
+  const list = state.conv.list || [];
+  return list.find(c => c.id === deal.conversation_id) ||
+    (deal.contact_id ? list.find(c => c.contact_id === deal.contact_id) : null) || null;
+}
+
+async function openDealChat(deal) {
+  const box = $("#dealChatBox");
+  if (!box) return;
+  dealChat.conv = null; dealChat.msgs = []; dealChat.draft = "";
+  if (!state.conv.loaded) { try { await loadConversations(); } catch (e) {} }
+  if (currentDealId !== deal.id) return;   // картку вже закрили або відкрили іншу
+  dealChat.conv = dealConvFor(deal);
+  if (dealChat.conv) {
+    try { dealChat.msgs = (await api("/conversations/" + dealChat.conv.id)).messages || []; } catch (e) {}
+    if (currentDealId !== deal.id) return;
+    const c = state.conv.list.find(x => x.id === dealChat.conv.id);
+    if (c) c.unread = 0;
+    state.stats.unread_msgs = state.conv.list.filter(x => Number(x.unread) > 0).length;
+    renderNav();
+  }
+  paintDealChat(deal);
+}
+
+function paintDealChat(deal) {
+  const box = $("#dealChatBox");
+  if (!box) return;
+  const list = state.conv.list || [];
+  const c = dealChat.conv;
+  if (!c && !list.length) { box.innerHTML = ""; return; }
+  const sel = '<select id="dcLink"><option value="">— розмову не привʼязано —</option>' +
+    list.map(x => '<option value="' + x.id + '"' + (c && x.id === c.id ? " selected" : "") + '>' +
+      esc((CH[x.channel] || [x.channel])[0] + " · " + convName(x)) + '</option>').join("") + '</select>';
+  box.innerHTML = '<div class="deal-chat">' +
+    '<div class="dc-head"><h4>Повідомлення</h4>' +
+      (c ? '<span class="ch-tag ch-' + esc(c.channel) + '">' + esc((CH[c.channel] || [0, c.channel])[1]) + '</span>' : '') + sel + '</div>' +
+    (c ? (c.channel === "viber" && Number(c.subscribed) === 0 ? '<div class="banner" style="margin:10px 12px 0">Клієнт відписався від бота — Viber не дозволяє писати йому.</div>' : '') +
+      '<div class="th-msgs" id="dcMsgs"></div>' +
+      '<div class="th-compose"><textarea id="dcText" rows="2" placeholder="Повідомлення… (Ctrl+Enter — надіслати)"></textarea>' +
+      '<input type="file" id="dcFile" accept="image/*" hidden><button type="button" class="btn" id="dcPhoto">Фото</button>' +
+      '<button type="button" class="btn primary" id="dcSend">Надіслати</button></div>'
+      : '<div class="empty" style="padding:12px">Оберіть розмову, щоб писати клієнту з картки.</div>') +
+    '<div class="err" id="dcErr"></div></div>';
+  paintDealMsgs();
+  $("#dcLink").onchange = async (e) => {
+    const v = e.target.value ? Number(e.target.value) : null;
+    try {
+      await api("/deals/" + deal.id, {method:"PUT", body: JSON.stringify({conversation_id: v})});
+      deal.conversation_id = v;
+      openDealChat(deal);
+    } catch (er) { $("#dcErr").textContent = er.message; }
+  };
+  if (!c) return;
+  const ta = $("#dcText");
+  ta.value = dealChat.draft;
+  ta.oninput = () => { dealChat.draft = ta.value; };
+  ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendDealChat({text: ta.value.trim()}); } };
+  $("#dcSend").onclick = () => sendDealChat({text: ta.value.trim()});
+  $("#dcPhoto").onclick = () => $("#dcFile").click();
+  $("#dcFile").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try { await sendDealChat({photo: await photoBase64(f)}); } catch (er) { $("#dcErr").textContent = er.message; }
+  };
+}
+
+function paintDealMsgs() {
+  const el = $("#dcMsgs");
+  if (!el) return;
+  el.innerHTML = dealChat.msgs.length ? dealChat.msgs.map(bubbleHtml).join("") : '<div class="empty">Повідомлень ще немає.</div>';
+  el.scrollTop = el.scrollHeight;
+}
+
+async function refreshDealChat() {
+  const c = dealChat.conv;
+  if (!c) return;
+  try {
+    const r = await api("/conversations/" + c.id);
+    if (dealChat.conv !== c) return;
+    dealChat.msgs = r.messages || [];
+    paintDealMsgs();
+    await loadConversations();
+    renderNav();
+  } catch (e) {}
+}
+
+async function sendDealChat(body) {
+  const c = dealChat.conv;
+  if (!c || (!body.text && !body.photo)) return;
+  const btn = body.photo ? $("#dcPhoto") : $("#dcSend");
+  btn.disabled = true; $("#dcErr").textContent = "";
+  try {
+    await api("/conversations/" + c.id + "/messages", {method:"POST", body: JSON.stringify(body)});
+    if (body.text) { dealChat.draft = ""; $("#dcText").value = ""; }
+    await refreshDealChat();
+  } catch (e) { $("#dcErr").textContent = e.message; }
   finally { btn.disabled = false; }
 }
 
@@ -2178,6 +2290,8 @@ function openDealCard(id) {
 
   $("#fields").insertAdjacentHTML("beforeend",
     '<button type="button" class="np-wide" id="createTaskBtn">+ Створити завдання</button>');
+  $("#fields").insertAdjacentHTML("beforeend", '<div id="dealChatBox"></div>');
+  openDealChat(deal);
   $("#createTaskBtn").onclick = () => openForm("activities", null, {
     contact_id: deal.contact_id || "",
     deal_id: deal.id,
@@ -2229,6 +2343,7 @@ function openForm(resource, record, defaults) {
     } else {
       val = f.k === "stage" ? (stages[0] ? stages[0].key : "new") : f.k === "type" ? "task" : f.k === "status" ? "lead" : f.k === "track" ? "1" : "";
     }
+    if (f.type === "hidden") return '<input type="hidden" name="' + f.k + '" value="' + esc(val) + '">';
     let input;
     if (f.type === "textarea") {
       input = '<textarea name="' + f.k + '" rows="3">' + esc(val) + '</textarea>';

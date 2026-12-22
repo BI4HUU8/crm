@@ -14,7 +14,7 @@ const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
   contacts: ["first_name", "last_name", "email", "phone", "title", "company_id", "status", "notes",
     "delivery_city", "delivery_warehouse", "delivery_recipient", "delivery_phone"],
-  deals: ["title", "company_id", "contact_id", "amount", "currency", "stage", "close_date", "notes", "payment_method"],
+  deals: ["title", "company_id", "contact_id", "amount", "currency", "stage", "close_date", "notes", "payment_method", "conversation_id"],
   activities: ["type", "subject", "notes", "contact_id", "deal_id", "due_date", "done"],
   deal_items: ["deal_id", "slug", "name", "quantity", "unit_price_minor"],
   products: ["slug", "name", "price_minor", "stock", "min_stock", "track"],
@@ -30,7 +30,7 @@ function pick(resource, body) {
       out[f] = null;
       continue;
     }
-    if (["company_id", "contact_id", "deal_id"].includes(f)) v = Number(v) || null;
+    if (["company_id", "contact_id", "deal_id", "conversation_id"].includes(f)) v = Number(v) || null;
     if (f === "amount") v = Number(v) || 0;
     if (f === "quantity") v = Math.max(1, Number(v) || 1);
     if (f === "unit_price_minor" || (f === "price_minor" && resource === "products")) v = Math.max(0, Math.round(Number(v)) || 0);
