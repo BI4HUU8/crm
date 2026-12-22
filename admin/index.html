@@ -469,6 +469,14 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .save-state.dirty::before { background: var(--warning); }
 .save-state.local::before { background: var(--brand); }
 .btn[disabled] { opacity: 0.5; cursor: default; }
+/* «Зберегти»: коліщатко, поки триває запис (усі кнопки збереження на сторінці), потім коротка галочка */
+#save-btn { min-width: 108px; justify-content: center; }
+.saving [data-act="save"] { pointer-events: none; opacity: 0.8; }
+.saving [data-act="save"] > svg { display: none; }
+.saving [data-act="save"]::before { content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: spin 0.6s linear infinite; }
+#save-btn.saved { opacity: 1; color: var(--success); border-color: var(--success); }
+.saving .save-state::before { background: var(--brand); animation: save-pulse 0.8s ease-in-out infinite alternate; }
+@keyframes save-pulse { to { opacity: 0.25; } }
 .toast.err { background: var(--danger); color: #fff; }
 .rte .rt-toolbar { flex-wrap: wrap; align-items: center; }
 .rte .rte-b { width: 30px; height: 30px; padding: 0; }
@@ -1176,18 +1184,19 @@ const Store = {
 				const bad = (await this.changedOnDisk()).filter((k) => which.includes(k));
 				if (bad.length) throw Object.assign(new Error("конфлікт"), { conflict: bad.map((k) => FILES[k]) });
 			}
+			const snap = Object.fromEntries(which.map((k) => [k, JSON.stringify(this[k])])); // що саме записуємо
 			const list = which.map((k) => ["save/" + FILES[k], this.text(k)]);
 			if (this.io.putMany) await this.io.putMany(list, `Адмінка: ${which.map((k) => FILES[k]).join(", ")}`);
 			else for (const [p, t] of list) await this.put(p, t, "application/json");
 			for (const k of which) {
-				this.saved[k] = JSON.stringify(this[k]);
-				this.dirty[k] = this.pending[k] = false;
+				this.saved[k] = snap[k];
+				this.dirty[k] = this.pending[k] = JSON.stringify(this[k]) !== snap[k]; // правки, зроблені під час запису, лишаються незбереженими
 			}
-			if (this.pendingAny) this.saveDraft();
-			else localStorage.removeItem(DRAFT_KEY);
+			if (!this.pendingAny) localStorage.removeItem(DRAFT_KEY);
 			await this.status();
 			// лише записані файли: інший міг змінитися в сховищі, а в пам'яті він ще старий
 			for (const k of which) if (this.server?.files?.[FILES[k]]) this.disk[FILES[k]] = this.server.files[FILES[k]];
+			if (this.pendingAny) this.saveDraft(); // після оновлення disk: чернетка має посилатися на щойно записану версію
 			return { mode: this.io.kind, saved: which.map((k) => FILES[k]) };
 		}
 		for (const k of which) {
@@ -2044,13 +2053,33 @@ function onDirty() {
 	btn.disabled = !Store.dirtyAny;
 	btn.classList.toggle("btn-primary", Store.dirtyAny);
 	btn.hidden = !Store.canWrite;
-	btn.innerHTML = `${ic("save", "i-sm")} Зберегти`;
+	const ok = S.savedFlash && !Store.dirtyAny && !S.saving;
+	btn.classList.toggle("saved", ok);
+	btn.setAttribute("aria-busy", String(!!S.saving));
+	btn.innerHTML = S.saving ? "Зберігаю…" : ok ? `${ic("check", "i-sm")} Збережено` : `${ic("save", "i-sm")} Зберегти`;
+	if (S.saving) {
+		el.textContent = Store.canWrite ? "Записую в GitHub…" : "Готую файли…";
+		btn.disabled = false; // від повторного натискання захищає .saving
+		btn.classList.add("btn-primary");
+	}
+}
+/** Стан кнопок «Зберегти»: триває запис → (вдалося) галочка на 1,8 с → звичайний вигляд. */
+function setSaving(on, ok = false) {
+	S.saving = on;
+	document.documentElement.classList.toggle("saving", on);
+	clearTimeout(setSaving.t);
+	S.savedFlash = ok;
+	if (ok) setSaving.t = setTimeout(() => { S.savedFlash = false; onDirty(); }, 1800);
+	onDirty();
 }
 async function saveAll({ note = "" } = {}) {
+	while (S.saving) await new Promise((r) => setTimeout(r, 100)); // автосинхронізація з CRM може прийти під час запису
 	if (!Store.dirtyAny) return toast("Немає незбережених змін");
 	const bad = validateSite().filter((x) => x.level === "error");
 	if (bad.length && !confirm(`У вмісті є помилки (${bad.length}):\n\n${bad.slice(0, 6).map((x) => "• " + x.msg).join("\n")}${bad.length > 6 ? "\n…" : ""}\n\nВсе одно зберегти?`)) return;
 	if (Store.dirty.base) snapshotRevisions(note);
+	let ok = false;
+	setSaving(true);
 	try {
 		let r;
 		try {
@@ -2060,12 +2089,14 @@ async function saveAll({ note = "" } = {}) {
 			if (!confirm(`${e.conflict.join(", ")} змінено в сховищі (${Store.where()}) після завантаження адмінки (інша вкладка, редактор, git).\n\nОК — перезаписати вашою версією (чужі зміни зникнуть).\nСкасувати — нічого не писати; чужі зміни підхопить «Відкинути незбережені зміни» в меню «⋯» (ваші правки при цьому зникнуть).`)) return toast("Збереження скасовано: файл на диску новіший", true);
 			r = await Store.save(true);
 		}
+		ok = r.mode !== "download";
 		toast(r.mode !== "download" ? `Збережено (${Store.where()}): ${r.saved.join(", ")}` : `Завантажено ${r.saved.join(", ")} — замініть ними файли проєкту`);
 		if (r.saved.includes("base.json") && !crmAuto.busy) setTimeout(() => crmAutoSync(true), 0); // назви й ціни → CRM
 	} catch (e) {
 		toast("Не вдалося зберегти: " + e.message, true);
+	} finally {
+		setSaving(false, ok);
 	}
-	onDirty();
 	const route = location.hash.replace(/^#/, "") || "/";
 	if (route === "/" || route === "/export") rerender();
 	const rp = document.getElementById("rev-panel");
@@ -4864,7 +4895,7 @@ document.addEventListener("click", (e) => {
 		}
 		case "save":
 			closeDropdown();
-			saveAll();
+			if (!S.saving) saveAll();
 			break;
 		case "discard":
 			closeDropdown();
@@ -5196,7 +5227,7 @@ document.addEventListener("dragend", () => {
 
 document.addEventListener("keydown", (e) => {
 	if (e.key === "Escape") { closeModal(); closeDropdown(); }
-	if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") { e.preventDefault(); saveAll(); }
+	if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") { e.preventDefault(); if (!S.saving) saveAll(); }
 });
 
 /* Конфлікти: чернетку змінила інша вкладка, або файли на диску змінилися поза адмінкою */
