@@ -1,18 +1,16 @@
 /* ============================================================
-   Instagram (Instagram Messaging API / Meta Graph API), Viber Bot API і Telegram Bot API
-   - вебхуки: /webhook/instagram, /webhook/viber, /webhook/telegram (з перевіркою підпису / секрету), приходять через crm-public
+   Instagram (Instagram Messaging API / Meta Graph API) і Telegram Bot API
+   - вебхуки: /webhook/instagram, /webhook/telegram (з перевіркою підпису / секрету), приходять через crm-public
    - кнопки месенджерів після замовлення на сайті: код deals.chat_token приходить у вебхуку й привʼязує розмову до замовлення
    - /webhook/media/<id>.jpeg — фото, які CRM надсилає клієнтам
    - API для інтерфейсу: /api/conversations…, /api/messengers…
    ============================================================ */
 import { json, bad, getSettings, saveSettings, findContactByPhone } from "./shared.js";
 import { tgNotify, tgEsc } from "./telegram.js";
-import { channelConnect } from "./viberchannel.js";
 
 const GRAPH_VERSION = "v23.0"; // версія Graph API; Meta підтримує кожну щонайменше 2 роки
-const VIBER_API = "https://chatapi.viber.com/pa/";
 const TG_API = "https://api.telegram.org/bot";
-const CHANNEL_NAMES = { instagram: "Instagram", viber: "Viber", telegram: "Telegram" };
+const CHANNEL_NAMES = { instagram: "Instagram", telegram: "Telegram" };
 
 export async function listConversations(env) {
   const { results } = await env.DB.prepare(
@@ -90,7 +88,7 @@ async function addMessage(env, conv, { direction, text, attachments, externalId,
   return true;
 }
 
-/* Viber дає номер, коли клієнт натискає «Поділитися номером» — за ним знаходимо контакт */
+/* Telegram дає номер, коли клієнт натискає «Поділитися номером» — за ним знаходимо контакт */
 async function setConversationPhone(env, conv, phone) {
   await env.DB.prepare("UPDATE conversations SET phone=? WHERE id=?").bind(phone, conv.id).run();
   if (conv.contact_id) return;
@@ -100,7 +98,7 @@ async function setConversationPhone(env, conv, phone) {
 
 /* ---------- Автоприв'язка розмови до замовлення з сайту ----------
    crm-public дає кожному замовленню випадковий deals.chat_token і повертає сайту кнопки месенджерів із ним:
-   Telegram ?start=<код>, Viber context=<код>, Instagram ig.me ?ref=<код>. Коли клієнт відкриває чат за кнопкою,
+   Telegram ?start=<код>, Instagram ig.me ?ref=<код>. Коли клієнт відкриває чат за кнопкою,
    месенджер передає код — розмова привʼязується лише до цього замовлення. До контакту її привʼязує підтверджений номер
    (кнопка «Поділитися номером») або менеджер: телефон у замовленні ніхто не перевіряє, і чужий номер інакше
    відкрив би сторонній людині ТТН та листування справжнього клієнта. */
@@ -288,130 +286,6 @@ export async function messengersCron(env, ctx) {
 }
 
 /* ============================================================
-   Viber
-   ============================================================ */
-/* message_token — 64-бітне число, JSON.parse його округлить; переводимо в рядок до розбору */
-const parseViber = (raw) => JSON.parse(String(raw).replace(/"message_token"\s*:\s*(\d+)/g, '"message_token":"$1"'));
-
-async function viberCall(token, method, body) {
-  const res = await fetch(VIBER_API + method, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-viber-auth-token": token || "" },
-    body: JSON.stringify(body || {}),
-  });
-  const data = parseViber(await res.text());
-  if (data.status !== 0) {
-    if (data.status === 6) throw new Error("Клієнт не підписаний на бота (ще не писав або відписався) — Viber не дозволяє йому надсилати.");
-    throw new Error("Viber: " + (data.status_message || "помилка") + " (статус " + data.status + ")");
-  }
-  return data;
-}
-
-const viberSenderName = (s) => String(s.viber_sender_name || s.viber_name || "Магазин").slice(0, 28);
-
-/* Кнопка «Поділитися номером» — поки номер клієнта невідомий */
-const PHONE_KEYBOARD = {
-  Type: "keyboard",
-  DefaultHeight: false,
-  Buttons: [{ ActionType: "share-phone", ActionBody: "phone", Text: "📱 Поділитися номером телефону", BgColor: "#f6821f", TextSize: "regular" }],
-};
-
-function viberTextMessage(s, text, withPhoneButton) {
-  const msg = { sender: { name: viberSenderName(s) }, type: "text", text, min_api_version: 1 };
-  if (withPhoneButton) { msg.keyboard = PHONE_KEYBOARD; msg.min_api_version = 3; }
-  return msg;
-}
-
-async function viberWebhook(request, env, s, ctx) {
-  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
-  const raw = await request.text();
-  if (!(await validSignature(s.viber_token, raw, request.headers.get("x-viber-content-signature")))) {
-    return new Response("Bad signature", { status: 403 });
-  }
-  const ev = parseViber(raw);
-
-  switch (ev.event) {
-    case "webhook":
-      return new Response("OK");
-
-    case "conversation_started": {
-      // Клієнт уперше відкрив чат із ботом. Писати йому ще не можна, але можна повернути привітання
-      const u = ev.user || {};
-      const conv = await upsertConversation(env, "viber", u.id, { name: u.name, avatar: u.avatar });
-      // Відкрив чат за кнопкою після замовлення на сайті: viber://pa?chatURI=…&context=<код>
-      const deal = ev.context ? await linkOrderByToken(env, conv, ev.context) : null;
-      if (deal) {
-        const first = await addLinkNote(env, ctx, s, conv, deal);
-        const text = orderWelcome(s, deal);
-        if (first) await addMessage(env, conv, { direction: "out", text, status: "sent" });
-        return new Response(JSON.stringify(viberTextMessage(s, text, !conv.phone)), { headers: { "content-type": "application/json" } });
-      }
-      if (!s.viber_welcome) return new Response("OK");
-      const welcome = viberTextMessage(s, s.viber_welcome, !conv.phone);
-      // Подія приходить при кожному відкритті чату — в історію пишемо лише перше привітання
-      if (!conv.last_at) await addMessage(env, conv, { direction: "out", text: s.viber_welcome, status: "sent" });
-      return new Response(JSON.stringify(welcome), { headers: { "content-type": "application/json" } });
-    }
-
-    case "subscribed": {
-      const u = ev.user || {};
-      const conv = await upsertConversation(env, "viber", u.id, { name: u.name, avatar: u.avatar });
-      await env.DB.prepare("UPDATE conversations SET subscribed=1 WHERE id=?").bind(conv.id).run();
-      return new Response("OK");
-    }
-
-    case "unsubscribed":
-      await env.DB.prepare("UPDATE conversations SET subscribed=0 WHERE channel='viber' AND external_id=?")
-        .bind(String(ev.user_id || "")).run();
-      return new Response("OK");
-
-    case "message": {
-      const u = ev.sender || {};
-      const m = ev.message || {};
-      const conv = await upsertConversation(env, "viber", u.id, { name: u.name, avatar: u.avatar });
-      await env.DB.prepare("UPDATE conversations SET subscribed=1 WHERE id=?").bind(conv.id).run();
-      let text = m.text || "";
-      const attachments = [];
-      if (m.type === "contact" && m.contact) {
-        const phone = m.contact.phone_number || "";
-        text = "📱 " + phone + (m.contact.name ? " (" + m.contact.name + ")" : "");
-        if (phone) await setConversationPhone(env, conv, phone);
-      } else if (m.media && ["picture", "video", "file"].includes(m.type)) {
-        attachments.push({ type: m.type === "picture" ? "image" : m.type, url: m.media, name: m.file_name || "" });
-      } else if (m.type === "location" && m.location) {
-        text = "📍 https://maps.google.com/?q=" + m.location.lat + "," + m.location.lon;
-      } else if (m.type === "sticker") {
-        text = text || "[стікер]";
-      } else if (m.type === "url") {
-        text = m.media || text;
-      }
-      const added = await addMessage(env, conv, { direction: "in", text, attachments, externalId: ev.message_token });
-      if (added) notifyInbound(env, ctx, s, conv, text, attachments);
-      return new Response("OK");
-    }
-
-    case "delivered":
-    case "seen":
-    case "failed":
-      // Статус доставки нашого повідомлення (не понижуємо «прочитано» до «доставлено»)
-      await env.DB.prepare(
-        "UPDATE messages SET status=? WHERE external_id=? AND direction='out' AND COALESCE(status,'') <> 'seen'"
-      ).bind(ev.event, String(ev.message_token || "")).run();
-      return new Response("OK");
-
-    default:
-      return new Response("OK");
-  }
-}
-
-async function viberSend(s, conv, text, imageUrl) {
-  const msg = viberTextMessage(s, text, !conv.phone);
-  if (imageUrl) Object.assign(msg, { type: "picture", text: "", media: imageUrl });
-  const r = await viberCall(s.viber_token, "send_message", { receiver: conv.external_id, ...msg });
-  return r.message_token || null;
-}
-
-/* ============================================================
    Telegram — бот для листування з клієнтами (окремий від бота сповіщень, токен tgc_token)
    ============================================================ */
 async function tgCall(token, method, body) {
@@ -553,12 +427,9 @@ async function tgFile(s, fileId) {
    ============================================================ */
 export async function handleWebhook(request, env, url, ctx) {
   const [, channel, file] = url.pathname.split("/").filter(Boolean);
-  // Канал Viber подій не надсилає: адреса потрібна лише щоб set_webhook отримав 200
-  if (channel === "viber-channel") return new Response("OK");
   if (channel === "media") return serveMedia(env, file);
   const s = await getSettings(env);
   if (channel === "instagram") return igWebhook(request, env, s, ctx);
-  if (channel === "viber") return viberWebhook(request, env, s, ctx);
   if (channel === "telegram") return tgWebhook(request, env, s, ctx);
   return new Response("Not found", { status: 404 });
 }
@@ -579,7 +450,9 @@ async function serveMedia(env, file) {
   const m = /^([0-9a-f-]{36})\.jpeg$/.exec(file || "");
   const row = m && await env.DB.prepare("SELECT data FROM media WHERE id=?").bind(m[1]).first();
   if (!row) return new Response("Not found", { status: 404 });
-  return new Response(Uint8Array.from(atob(row.data), (c) => c.charCodeAt(0)), {
+  // Вбудоване розкодування: цикл по 600 КБ символів не вкладається в 10 мс процесора на Free
+  const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(row.data) : Uint8Array.from(atob(row.data), (c) => c.charCodeAt(0));
+  return new Response(bytes, {
     headers: { "content-type": "image/jpeg", "x-content-type-options": "nosniff", "cache-control": "public, max-age=86400" },
   });
 }
@@ -600,10 +473,6 @@ async function sendToConversation(env, conv, text, photo) {
     if (!s.ig_token) throw new Error("Не задано токен Instagram");
     if (photo) imageUrl = await savePhoto(env, photo);
     externalId = await igSend(s, conv, text, imageUrl);
-  } else if (conv.channel === "viber") {
-    if (!s.viber_token) throw new Error("Не задано токен Viber");
-    if (photo) imageUrl = await savePhoto(env, photo);
-    externalId = await viberSend(s, conv, text, imageUrl);
   } else if (conv.channel === "telegram") {
     if (!s.tgc_token) throw new Error("Не задано токен бота Telegram для клієнтів");
     if (photo) imageUrl = await savePhoto(env, photo);
@@ -619,18 +488,16 @@ async function sendToConversation(env, conv, text, photo) {
 }
 
 /* Номер ТТН клієнту одразу після створення накладної: Telegram (вимикається: client_ttn_tg = 0),
-   Instagram і Viber (вмикається: client_ttn_other = 1).
+   Instagram (вмикається: client_ttn_other = 1).
    Повертає null (немає кому або вже надсилали), { sent: true, channel } чи { error }. Створення ТТН ніколи не ламає. */
 const DEFAULT_TTN_TEXT = "Ваше замовлення №{order} оформлено до відправки Новою Поштою.\nТТН: {ttn}\nВідстежити: https://novaposhta.ua/tracking/?cargo_number={ttn}";
 
 export async function sendTtnToClient(env, dealId, number) {
   try {
     const s = await getSettings(env);
-    const other = s.client_ttn_other === "1";
     const channels = [
       s.tgc_token && s.client_ttn_tg !== "0" && "telegram",
-      other && s.ig_token && "instagram",
-      other && s.viber_token && "viber",
+      s.ig_token && s.client_ttn_other === "1" && "instagram",
     ].filter(Boolean);
     if (!dealId || !number || !channels.length) return null;
     const deal = await env.DB.prepare("SELECT id, contact_id, conversation_id FROM deals WHERE id=?").bind(dealId).first();
@@ -658,9 +525,7 @@ async function contactFromConversation(env, conv) {
   let contact = conv.phone ? await findContactByPhone(env, conv.phone) : null;
   if (!contact) {
     const parts = String(conv.name || conv.username || "Клієнт").trim().split(/\s+/);
-    const note = conv.channel === "instagram"
-      ? "Instagram" + (conv.username ? ": @" + conv.username : "")
-      : "Viber";
+    const note = (CHANNEL_NAMES[conv.channel] || conv.channel) + (conv.username ? ": @" + conv.username : "");
     contact = await env.DB.prepare(
       "INSERT INTO contacts (first_name,last_name,phone,status,notes) VALUES (?,?,?,?,?) RETURNING *"
     ).bind(parts.shift() || "Клієнт", parts.join(" ") || null, conv.phone || null, "lead", note).first();
@@ -731,7 +596,6 @@ export async function handleMessengersApi(request, env, url, parts) {
     }
     return json({
       instagram_webhook: env.PUBLIC_ORIGIN + "/webhook/instagram",
-      viber_webhook: env.PUBLIC_ORIGIN + "/webhook/viber",
       telegram_webhook: env.PUBLIC_ORIGIN + "/webhook/telegram",
       ig_verify_token: verify,
     });
@@ -760,32 +624,6 @@ export async function handleMessengersApi(request, env, url, parts) {
     if (s.ig_api === "facebook") return json({ ok: false, error: "Токен сторінки Facebook продовжувати не потрібно" });
     try { return json({ ok: true, until: await igRefreshToken(env, s) }); }
     catch (e) { return json({ ok: false, error: e.message }); }
-  }
-
-  if (channel === "viber" && action === "check" && method === "POST") {
-    if (!s.viber_token) return json({ ok: false, error: "Спочатку збережіть токен" });
-    try {
-      const info = await viberCall(s.viber_token, "get_account_info", {});
-      await saveSettings(env, { viber_name: info.name || "", viber_uri: info.uri || "" });
-      return json({ ok: true, name: info.name || "", uri: info.uri || "", webhook: info.webhook || "" });
-    } catch (e) {
-      return json({ ok: false, error: e.message });
-    }
-  }
-
-  if (channel === "viber" && action === "webhook" && method === "POST") {
-    if (!s.viber_token) return json({ ok: false, error: "Спочатку збережіть токен" });
-    try {
-      await viberCall(s.viber_token, "set_webhook", {
-        url: env.PUBLIC_ORIGIN + "/webhook/viber",
-        event_types: ["delivered", "seen", "failed", "subscribed", "unsubscribed", "conversation_started"],
-        send_name: true,
-        send_photo: true,
-      });
-      return json({ ok: true, url: env.PUBLIC_ORIGIN + "/webhook/viber" });
-    } catch (e) {
-      return json({ ok: false, error: e.message });
-    }
   }
 
   if (channel === "telegram" && action === "file" && method === "GET") return tgFile(s, parts[4]);
@@ -819,10 +657,6 @@ export async function handleMessengersApi(request, env, url, parts) {
     } catch (e) {
       return json({ ok: false, error: e.message });
     }
-  }
-
-  if (channel === "viber-channel" && action === "connect" && method === "POST") {
-    return json(await channelConnect(env, env.PUBLIC_ORIGIN + "/webhook/viber-channel"));
   }
 
   return bad("Unknown messenger action", 404);

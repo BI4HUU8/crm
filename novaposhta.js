@@ -193,24 +193,32 @@ export async function refreshShipment(env, ctx, id) {
   return json({ ...updated, _changed: r.changed });
 }
 
-/* ---------- Довідники ---------- */
+/* ---------- Довідники (відкриті: працюють і без токена) ---------- */
 
+/* Населений пункт завжди з областю: однойменних сіл багато. ref — DeliveryCity, саме його Нова Пошта чекає в накладній */
 async function npCities(s, q) {
-  const data = await npCall(needToken(s), "Address", "getCities", { FindByString: q, Limit: 20 });
+  if (q.trim().length < 2) return [];
+  const data = await npCall(s.np_token || "", "Address", "searchSettlements", { CityName: q.trim(), Limit: 20, Page: 1 });
   if (!data.success) throw new Error(npError(data));
-  return (data.data || []).map((c) => ({ ref: c.Ref, name: c.Description || "", area: c.AreaDescription || "" }));
+  const found = (data.data || [])[0];
+  return ((found && found.Addresses) || []).filter((a) => a.DeliveryCity)
+    .map((a) => ({ ref: a.DeliveryCity, name: a.MainDescription || "", label: a.Present || a.MainDescription || "" }));
 }
 
-async function npWarehouses(s, cityRef, q) {
-  const data = await npCall(needToken(s), "Address", "getWarehouses", {
-    CityRef: cityRef, FindByString: q || "", Limit: 50, Page: 1,
-  });
+/* Відділення й поштомати міста за номером або адресою (у Києві їх тисячі, тож усі одразу не показуємо);
+   ref — одне, вже відоме: його обрав покупець на сайті */
+async function npWarehouses(s, { city, q, ref }) {
+  const data = await npCall(s.np_token || "", "Address", "getWarehouses",
+    ref ? { Ref: ref } : { CityRef: city, FindByString: q || "", Limit: 50, Page: 1 });
   if (!data.success) throw new Error(npError(data));
-  return (data.data || []).map((w) => ({ ref: w.Ref, name: w.Description || "", number: w.Number || "" }));
+  return (data.data || []).filter((w) => !w.WarehouseStatus || w.WarehouseStatus === "Working").map((w) => ({
+    ref: w.Ref, name: w.Description || "", number: w.Number || "",
+    postomat: w.CategoryOfWarehouse === "Postomat", max_cost: Number(w.MaxDeclaredCost) || 0,
+  }));
 }
 
 async function npStreets(s, cityRef, q) {
-  const data = await npCall(needToken(s), "Address", "getStreet", { CityRef: cityRef, FindByString: q, Limit: 20, Page: 1 });
+  const data = await npCall(s.np_token || "", "Address", "getStreet", { CityRef: cityRef, FindByString: q, Limit: 20, Page: 1 });
   if (!data.success) throw new Error(npError(data));
   return (data.data || []).map((x) => ({
     ref: x.Ref,
@@ -244,6 +252,18 @@ export const npPhone = (v) => {
 
 /* ---------- Створення накладної ---------- */
 
+/* Поштомат: одне місце, розміри обовʼязкові, без накладеного платежу, доставку оплачує відправник (правила Нової Пошти) */
+const POSTOMAT_CM = [60, 40, 30]; // довжина, ширина, висота
+const POSTOMAT_KG = 20;
+
+export function postomatError(box, weight, cod) {
+  if (box.some((v) => !(v > 0))) return "Для поштомата вкажіть довжину, ширину й висоту посилки";
+  if (box.some((v, i) => v > POSTOMAT_CM[i])) return "Посилка не вміститься в поштомат: найбільше " + POSTOMAT_CM.join(" × ") + " см. Оберіть відділення";
+  if (weight > POSTOMAT_KG) return "У поштомат приймають до " + POSTOMAT_KG + " кг. Оберіть відділення";
+  if (cod) return "У поштомат накладений платіж не приймають: оберіть відділення або домовтеся про передоплату";
+  return null;
+}
+
 export async function npCreateTtn(s, body) {
   const token = s.np_token || "";
   if (!token) return { error: "Не задано API-токен Нової Пошти" };
@@ -267,6 +287,13 @@ export async function npCreateTtn(s, body) {
   } else if (!body.warehouse_ref) {
     return { error: "Оберіть відділення отримувача" };
   }
+
+  const weight = Number(body.weight) || Number(snd.weight) || 0.5;
+  const postomat = !doors && !!body.postomat;
+  // Найбільший розмір — довжина: так само посилку міряє Нова Пошта
+  const box = [body.length, body.width, body.height].map((v) => Math.ceil(Number(v) || 0)).sort((a, b) => b - a);
+  const wrong = postomat && postomatError(box, weight, body.cod);
+  if (wrong) return { error: wrong };
 
   let codAmount = 0;
   if (body.cod) {
@@ -310,13 +337,13 @@ export async function npCreateTtn(s, body) {
 
   const cost = Math.max(1, Number(body.cost) || 500, codAmount);
   const props = {
-    PayerType: snd.payer_type || "Sender",
-    PaymentMethod: snd.payment_method || "Cash",
+    PayerType: postomat ? "Sender" : snd.payer_type || "Sender",
+    PaymentMethod: postomat ? "Cash" : snd.payment_method || "Cash",
     DateTime: dt,
-    CargoType: "Cargo",
-    Weight: String(Number(body.weight) || Number(snd.weight) || 0.5),
-    ServiceType: doors ? "WarehouseDoors" : "WarehouseWarehouse",
-    SeatsAmount: String(Number(body.seats) || Number(snd.seats) || 1),
+    CargoType: postomat ? "Parcel" : "Cargo",
+    Weight: String(weight),
+    ServiceType: doors ? "WarehouseDoors" : postomat ? "WarehousePostomat" : "WarehouseWarehouse",
+    SeatsAmount: String(postomat ? 1 : Number(body.seats) || Number(snd.seats) || 1),
     Description: String(body.description || snd.description || "Товари"),
     Cost: String(cost),
     CitySender: snd.city_ref,
@@ -331,6 +358,12 @@ export async function npCreateTtn(s, body) {
     RecipientsPhone: phone,
   };
   if (!doors) props.NewAddress = "1";
+  if (postomat) {
+    props.OptionsSeat = [{
+      volumetricLength: String(box[0]), volumetricWidth: String(box[1]), volumetricHeight: String(box[2]), weight: String(weight),
+      cost: props.Cost, description: props.Description,
+    }];
+  }
   if (codAmount) {
     // Накладений платіж: гроші за товар отримувач віддає при отриманні, НП переказує їх відправнику
     props.BackwardDeliveryData = [{ PayerType: "Recipient", CargoType: "Money", RedeliveryString: String(codAmount) }];
@@ -486,9 +519,9 @@ export async function handleNp(request, env, url, parts, ctx) {
     }
 
     if (action === "warehouses" && method === "GET") {
-      const cityRef = url.searchParams.get("city") || "";
-      if (!cityRef) return json({ warehouses: [] });
-      return json({ warehouses: await npWarehouses(await getSettings(env), cityRef, url.searchParams.get("q") || "") });
+      const [city, q, ref] = ["city", "q", "ref"].map((k) => url.searchParams.get(k) || "");
+      if (!city && !ref) return json({ warehouses: [] });
+      return json({ warehouses: await npWarehouses(await getSettings(env), { city, q, ref }) });
     }
 
     if (action === "streets" && method === "GET") {

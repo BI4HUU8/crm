@@ -3,7 +3,6 @@
    тож у Налаштуваннях видно, чому сповіщення не прийшло. Помилка Telegram ніколи
    не ламає основну дію (замовлення, повідомлення, оновлення статусів). */
 import { getSettings, saveSettings, sleep, money } from "./shared.js";
-import { channelNotify } from "./viberchannel.js";
 
 const TG = "https://api.telegram.org/bot";
 
@@ -87,11 +86,10 @@ export async function sendTelegram(env, text, kind = "message", settings) {
   return res;
 }
 
-/* Надіслати у фоні: відповідь користувачу не чекає на Telegram. Те саме (без даних клієнта) — у канал Viber */
+/* Надіслати у фоні: відповідь користувачу не чекає на Telegram */
 export function tgNotify(env, ctx, text, kind, settings) {
   const p = sendTelegram(env, text, kind, settings).catch(() => ({ ok: false }));
-  const v = channelNotify(env, text, settings);
-  if (ctx && typeof ctx.waitUntil === "function") { ctx.waitUntil(p); ctx.waitUntil(v); }
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(p);
   return p;
 }
 
@@ -133,11 +131,13 @@ const priceDiffers = (i) => clientPrice(i) > 0 && clientPrice(i) !== (Number(i.u
 
 const clientName = (i) => i.client_name || i.clientName || "";
 
-/* Рядки, які канал Viber пропускає (viberchannel.js), у тексті клієнта відсуваємо пробілом — у канал вони не потраплять */
-const shiftMarks = (t) => String(t).replace(/^(?=🛒|•|💰|📦|⚠️|💬|Замовлення #)/gmu, " ");
-
 export function orderMessage({ contact, deal, items, details }) {
-  const name = [contact && contact.first_name, contact && contact.last_name].filter(Boolean).join(" ") || "—";
+  const saved = [contact && contact.first_name, contact && contact.last_name].filter(Boolean).join(" ");
+  let buyer = {};
+  try { buyer = JSON.parse(deal.delivery || "{}") || {}; } catch (e) { /* замовлення без даних отримувача */ }
+  const name = buyer.name || saved || "—";
+  const phone = buyer.phone || (contact && contact.phone);
+  const email = buyer.email || (contact && contact.email);
   const lines = (items || []).map((i) =>
     "• " + tgEsc(i.name || i.slug || "—") + " × " + (Number(i.quantity) || 0) +
     " — " + money(((Number(i.quantity) || 0) * (Number(i.unit_price_minor) || 0)) / 100) + " ₴" +
@@ -147,11 +147,11 @@ export function orderMessage({ contact, deal, items, details }) {
   const det = String(details || "").replace(/^orderId: .*\n?/m, "").trim();
   return "🛒 <b>Нове замовлення #" + deal.id + "</b>\n" +
     tgEsc(deal.title || "") + "\n\n" +
-    "👤 " + tgEsc(name) + "\n" +
-    (contact && contact.phone ? "📞 " + tgEsc(contact.phone) + "\n" : "") +
-    (contact && contact.email ? "✉️ " + tgEsc(contact.email) + "\n" : "") +
+    "👤 " + tgEsc(name) + (saved && saved.toLowerCase() !== name.toLowerCase() ? " (у контактах: " + tgEsc(saved) + ")" : "") + "\n" +
+    (phone ? "📞 " + tgEsc(phone) + "\n" : "") +
+    (email ? "✉️ " + tgEsc(email) + "\n" : "") +
     (lines.length ? "\n" + lines.join("\n") + "\n" : "") +
-    (det ? "\n" + tgEsc(shiftMarks(det)) + "\n" : "") +
+    (det ? "\n" + tgEsc(det) + "\n" : "") +
     "\n💰 <b>" + money(deal.amount) + " ₴</b>";
 }
 

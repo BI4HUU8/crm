@@ -1,7 +1,7 @@
 import HTML from "./index.html";
 import REPORTS_UI from "./reports.ui.js";
 import SCHEMA_SQL from "./schema.sql";
-import { CORS, json, bad, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS, findContactByPhone, normSku, sameName, money } from "./shared.js";
+import { json, bad, isForeignWrite, PAGE_HEADERS, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS, findContactByPhone, normSku, sameName, money } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
@@ -128,14 +128,26 @@ async function poll(env) {
 
 /* ---------- Замовлення з сайту ---------- */
 
+/* Отримувач і адреса саме цього замовлення → deals.delivery (JSON). Контакт із тим самим телефоном може бути збережений
+   на інше імʼя чи адресу, і публічна форма його не переписує, а посилка має йти тому, хто замовив.
+   Дубль — у crm-public/worker.js: міняючи одне, міняйте й інше */
+const DELIVERY_KEYS = ["method", "type", "city", "region", "cityRef", "branch", "branchRef", "street", "streetRef", "building", "flat", "address"];
+function orderDelivery(buyer, d) {
+  const out = { ...buyer };
+  for (const k of DELIVERY_KEYS) out[k] = String(d[k] ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  return JSON.stringify(Object.fromEntries(Object.entries(out).filter(([, v]) => v)));
+}
+
 async function createOrder(request, env, ctx) {
   const body = await request.json().catch(() => null);
   if (!body || body.website) return bad("Invalid request");
   // Ліміти довжини й кількості — ті самі, що в crm-public (міняючи одне, міняйте й інше)
   const str = (v, max = 500) => (v == null ? "" : String(v).trim().slice(0, max));
-  const name = str(body.name, 120);
-  const phone = str(body.phone, 40);
-  const email = str(body.email, 200) || null;
+  // Однорядкові поля: перенос рядка в імені чи телефоні підробив би рядки сповіщення в Telegram
+  const line = (v, max) => str(v == null ? "" : String(v).replace(/\s+/g, " "), max);
+  const name = line(body.name, 120);
+  const phone = line(body.phone, 40);
+  const email = line(body.email, 200) || null;
   if (!name) return bad("name is required");
   if (phone.replace(/\D/g, "").length < 10) return bad("phone must contain at least 10 digits");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad("Некоректний email");
@@ -164,7 +176,7 @@ async function createOrder(request, env, ctx) {
     const slug = normSku(str(item.crmId || item.sku || item.id || item.slug, 100));
     return {
       slug,
-      name: str(item.title || item.name || item.slug, 300) || null,
+      name: line(item.title || item.name || item.slug, 300) || null,
       quantity: Math.max(1, Math.min(999, Math.floor(Number(item.quantity)) || 1)),
       fullSlug: str(item.fullSlug || item.url, 500) || null,
       // CRM рахує лише в гривнях: ціні з браузера в іншій валюті не довіряємо (як у crm-public)
@@ -217,18 +229,20 @@ async function createOrder(request, env, ctx) {
 
   const d = body.delivery && typeof body.delivery === "object" ? body.delivery : {};
   const pay = body.payment && typeof body.payment === "object" ? body.payment : {};
-  const dCity = str(d.city);
-  const dBranch = str(d.branch);
-  const dAddress = str(d.address);
-  const messenger = str(body.messenger);
-  const messengerContact = str(body.messengerContact);
-  const payMethod = str(pay.method) || null;
+  const dCity = line(d.city);
+  const dBranch = line(d.branch);
+  const dAddress = line(d.address);
+  const savedCity = [dCity, line(d.region)].filter(Boolean).join(", "); // з областю: однойменних сіл багато
+  const messenger = line(body.messenger);
+  const messengerContact = line(body.messengerContact);
+  const payMethod = line(pay.method) || null;
+  const delivery = orderDelivery({ name, phone, email }, d);
 
   const details = [
     orderId && "orderId: " + orderId,
     messenger && "Месенджер: " + messenger + (messengerContact ? " (" + messengerContact + ")" : ""),
-    (str(d.method) || dCity || dBranch || dAddress) &&
-      "Доставка: " + [str(d.method), dCity, str(d.region), dBranch, dAddress].filter(Boolean).join(", "),
+    (line(d.method) || dCity || dBranch || dAddress) &&
+      "Доставка: " + [line(d.method), dCity, line(d.region), dBranch, dAddress].filter(Boolean).join(", "),
     payMethod && "Оплата: " + payMethod,
     // Якщо окремих полів немає, уся інформація лежить у текстовому notes
     !body.delivery && !body.payment && str(body.notes, 2000) && str(body.notes, 2000),
@@ -245,21 +259,21 @@ async function createOrder(request, env, ctx) {
       "delivery_warehouse=COALESCE(NULLIF(delivery_warehouse,''),NULLIF(?,'')), " +
       "delivery_recipient=COALESCE(NULLIF(delivery_recipient,''),?), " +
       "delivery_phone=COALESCE(NULLIF(delivery_phone,''),?) WHERE id=? RETURNING *"
-    ).bind(email, dCity, dBranch, name, phone, contact.id).first();
+    ).bind(email, savedCity, dBranch, name, phone, contact.id).first();
   } else {
     contact = await env.DB.prepare(
       "INSERT INTO contacts (first_name,last_name,email,phone,status,notes,delivery_city,delivery_warehouse,delivery_recipient,delivery_phone) " +
       "VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING *"
     ).bind(firstName, lastName, email, phone, "lead", "Created from web order",
-      dCity || null, dBranch || null, name, phone).first();
+      savedCity || null, dBranch || null, name, phone).first();
   }
 
   const title = items.length === 1 ? items[0].name || items[0].slug : "Web order (" + items.length + " items)";
   let deal;
   try {
     deal = await env.DB.prepare(
-      "INSERT INTO deals (title,contact_id,amount,currency,stage,notes,payment_method,order_id) VALUES (?,?,?,?,?,?,?,?) RETURNING *"
-    ).bind(title, contact.id, amountMinor / 100, currency, "new", "Website order\n" + details, payMethod, orderId || null).first();
+      "INSERT INTO deals (title,contact_id,amount,currency,stage,notes,payment_method,order_id,delivery) VALUES (?,?,?,?,?,?,?,?,?) RETURNING *"
+    ).bind(title, contact.id, amountMinor / 100, currency, "new", "Website order\n" + details, payMethod, orderId || null, delivery).first();
   } catch (e) {
     // Одночасна повторна відправка: унікальний індекс по order_id не дав створити дубль
     if (orderId && /UNIQUE/i.test(String(e.message || e))) {
@@ -346,9 +360,8 @@ async function handleApi(request, env, url, ctx) {
         const err = stagesError(values.stages);
         if (err) return bad(err);
       }
-      // Новий токен — старі строк дії та власник каналу вже не про нього
+      // Новий токен — старі строк дії та назва бота вже не про нього
       if (values.ig_token) Object.assign(values, { ig_token_until: "", ig_refresh_at: "" });
-      if (values.viber_ch_token) Object.assign(values, { viber_ch_from: "", viber_ch_name: "" });
       if (values.tgc_token) Object.assign(values, { tgc_username: "", tgc_name: "" });
       await saveSettings(env, values);
       return json(publicSettings(await getSettings(env)));
@@ -476,10 +489,6 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: CORS });
-    }
-
     // Адмінка сайту: статика з admin/ (binding ASSETS) під префіксом /admin/
     if (url.pathname === "/admin") {
       return Response.redirect(url.origin + "/admin/" + url.search, 301);
@@ -488,11 +497,14 @@ export default {
       const assetUrl = new URL(request.url);
       // "/index.html" ASSETS перенаправив би на "/", а це вже CRM
       assetUrl.pathname = url.pathname.slice("/admin".length).replace(/^\/index\.html$/, "/");
-      return env.ASSETS.fetch(new Request(assetUrl, request));
+      const asset = await env.ASSETS.fetch(new Request(assetUrl, request));
+      const res = new Response(asset.body, asset);
+      for (const [k, v] of Object.entries(PAGE_HEADERS)) res.headers.set(k, v);
+      return res;
     }
 
-    // Вебхуки Instagram / Viber: сервери Meta і Viber звертаються до crm-public, а він передає запит сюди
-    // через service binding (повз Access); справжність перевіряється підписом (HMAC) у messengers.js
+    // Вебхуки Instagram / Telegram: їхні сервери звертаються до crm-public, а він передає запит сюди
+    // через service binding (повз Access); справжність перевіряється підписом або секретом у messengers.js
     if (url.pathname.startsWith("/webhook/")) {
       try {
         await ensureSchema(env, SCHEMA_SQL);
@@ -504,6 +516,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/")) {
+      if (isForeignWrite(request, url)) return bad("Запит не зі сторінки CRM", 403);
       try {
         await ensureSchema(env, SCHEMA_SQL);
         return await handleApi(request, env, url, ctx);
@@ -515,12 +528,12 @@ export default {
     // Інтерфейс «Звітів»: CRM довантажує його при вході в розділ
     if (url.pathname === "/ui/reports.js") {
       return new Response(REPORTS_UI, {
-        headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" },
+        headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
       });
     }
 
     return new Response(HTML, {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...PAGE_HEADERS },
     });
   },
 

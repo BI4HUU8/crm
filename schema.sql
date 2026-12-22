@@ -59,9 +59,9 @@ CREATE TABLE IF NOT EXISTS deals (
   payment_method  TEXT,                        -- «Накладений платіж», «Картка» …
   stock_applied   INTEGER NOT NULL DEFAULT 0,  -- 1 — залишки списані (статус не «Новий» і не «Відмовлено»)
   order_id        TEXT,                        -- orderId із сайту: повторна відправка не створює дубль
-  conversation_id INTEGER,                     -- розмова Instagram/Viber/Telegram, привʼязана до замовлення
+  conversation_id INTEGER,                     -- розмова Instagram/Telegram, привʼязана до замовлення
   chat_token      TEXT,                        -- випадковий код для кнопок месенджерів після замовлення на сайті
-  messenger       TEXT,                        -- що клієнт обрав після покупки: viber / telegram / instagram (пише crm-public)
+  delivery        TEXT,                        -- JSON: отримувач і адреса саме цього замовлення (name, phone, email, type, city, cityRef, branch …)
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS shipments (
   phone         TEXT,
   cost          REAL,
   raw           TEXT,
-  service_type  TEXT,                          -- WarehouseWarehouse / WarehouseDoors
+  service_type  TEXT,                          -- WarehouseWarehouse / WarehousePostomat / WarehouseDoors
   cod_amount    REAL,                          -- сума накладеного платежу
   created_at    TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at    TEXT DEFAULT CURRENT_TIMESTAMP
@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS products (
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Месенджери (Instagram / Viber)
+-- Месенджери (Instagram / Telegram)
 CREATE TABLE IF NOT EXISTS conversations (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   channel      TEXT NOT NULL,
@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at       TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
--- Фото, надіслані клієнтам з CRM (JPEG у base64). Instagram і Viber забирають їх за адресою /webhook/media/<id>.jpeg
+-- Фото, надіслані клієнтам з CRM (JPEG у base64). Instagram і Telegram забирають їх за адресою /webhook/media/<id>.jpeg
 CREATE TABLE IF NOT EXISTS media (
   id          TEXT PRIMARY KEY,
   data        TEXT NOT NULL,

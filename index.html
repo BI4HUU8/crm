@@ -202,7 +202,7 @@
   .np-help[open] summary:before{content:"− "}
   .np-help ol{margin:10px 0 0 18px;padding:0;font-size:14px;color:var(--muted);line-height:1.75}
   .np-help ol b{color:var(--ink)}
-  .np-suggest{margin-top:4px}
+  .np-suggest{margin-top:4px;max-height:264px;overflow-y:auto}
   .np-suggest:empty{display:none}
   .np-sug{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:4px;cursor:pointer;font-size:14px;background:var(--panel)}
   .np-sug:hover{background:var(--accent-soft);border-color:var(--accent)}
@@ -235,7 +235,7 @@
   .conv .cn{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .conv .cl{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ch-tag{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;margin-right:6px;vertical-align:1px;color:#fff}
-  .ch-instagram{background:#c13584}.ch-viber{background:#7360f2}.ch-telegram{background:#229ed9}
+  .ch-instagram{background:#c13584}.ch-telegram{background:#229ed9}
   .msg-thread{display:flex;flex-direction:column;min-width:0}
   .th-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .th-head select{width:auto;max-width:220px}
@@ -389,7 +389,7 @@ const SCHEMA = {
       {k:"contact_id", l:"Повне імя", type:"select", src:"contacts", labelKey:"name"},
       {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
       {k:"notes", l:"Нотатки", type:"textarea"},
-      {k:"conversation_id", type:"hidden"},   // розмова Instagram/Viber (кнопка «+ Замовлення» у «Повідомленнях»)
+      {k:"conversation_id", type:"hidden"},   // розмова Instagram/Telegram (кнопка «+ Замовлення» у «Повідомленнях»)
     ],
   },
   products: {
@@ -425,6 +425,20 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const num = (n) => Number(n||0).toLocaleString("uk-UA",{maximumFractionDigits:2});
 const companyName = (id) => (state.data.companies.find(c => c.id === id) || {}).name || "";
 const contactName = (id) => { const c = state.data.contacts.find(x => x.id === id); return c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : ""; };
+/* Отримувач саме цього замовлення: що покупець увів на сайті (deals.delivery). Контакт із тим самим телефоном може бути
+   збережений на інше імʼя (saved), а його телефон — виправлений пізніше (savedPhone).
+   У замовленнях, створених у CRM, дані беруться з контакта (ordered: false) */
+function dealBuyer(deal, contact) {
+  const c = contact || state.data.contacts.find(x => x.id === deal.contact_id) || {};
+  let d = {};
+  try { d = JSON.parse(deal.delivery || "{}") || {}; } catch (e) {}
+  const known = [c.first_name, c.last_name].filter(Boolean).join(" ");
+  const name = d.name || known, phone = d.phone || c.phone || "";
+  const tail = (p) => onlyDigits(p).slice(-9);
+  return { ...d, name, phone, email: d.email || c.email || "", ordered: !!d.name,
+    saved: known.toLowerCase() === name.toLowerCase() ? "" : known,
+    savedPhone: c.phone && tail(c.phone) !== tail(phone) ? c.phone : "" };
+}
 
 function contactStats(contactId) {
   const closed = closedStageKeys();
@@ -503,12 +517,12 @@ const stageIndex = (v) => { const i = stages.findIndex(s => s.key === v); return
 const menuStageKeys = () => stages.filter(s => s.menu).map(s => s.key);
 const closedStageKeys = () => stages.filter(s => s.closed).map(s => s.key);
 const telHref = (v) => String(v || "").replace(/[^\d+]/g, "");
-/* Відкриває чат із клієнтом у застосунку Viber на цьому пристрої — безкоштовно, без бота.
-   У картці замовлення — лише якщо клієнт обрав Viber після покупки (deals.messenger) */
-function viberLink(phone) {
+/* Дзвінок клієнту через застосунок Viber на цьому пристрої: відкриває набирач із номером.
+   Іншого у Viber CRM не робить: ні бота, ні каналу, ні листування */
+function viberCall(phone) {
   let d = String(phone || "").replace(/\D/g, "");
   if (d.length === 10 && d[0] === "0") d = "38" + d;
-  return d.length >= 11 ? ' <a class="tel" href="viber://chat?number=%2B' + d + '">Viber</a>' : "";
+  return d.length >= 11 ? ' <a class="btn sm" href="viber://keypad?number=%2B' + d + '">Подзвонити у Viber</a>' : "";
 }
 
 /* Часовий пояс (Налаштування → Загальні): у базі час в UTC, показуємо й рахуємо дні в обраному поясі.
@@ -588,9 +602,8 @@ function applySettings(raw) {
     tg_notify_np: raw.tg_notify_np === undefined ? true : truthy(raw.tg_notify_np),
     tg_notify_np_bad: truthy(raw.tg_notify_np_bad ?? raw.tg_notify_np ?? "1"), // доки не чіпали — як «доставлено»
     tg_notify_messages: raw.tg_notify_messages === undefined ? true : truthy(raw.tg_notify_messages),
-    viber_ch_on: raw.viber_ch_on === undefined ? true : truthy(raw.viber_ch_on),
     client_ttn_tg: raw.client_ttn_tg === undefined ? true : truthy(raw.client_ttn_tg),
-    client_ttn_other: truthy(raw.client_ttn_other), // Instagram / Viber: типово вимкнено
+    client_ttn_other: truthy(raw.client_ttn_other), // Instagram: типово вимкнено
     order_chat_links: raw.order_chat_links === undefined ? true : truthy(raw.order_chat_links),
     x: raw,
   };
@@ -768,6 +781,12 @@ function playDrop() {
   } catch (e) {}
 }
 
+/* Поки в розділі щось набирають (залишок на складі, повідомлення), фонове оновлення його не перемальовує: введене зникло б */
+function typingInView() {
+  const el = document.activeElement;
+  return $("#view").contains(el) && el.matches("textarea, input:not([type=checkbox])");
+}
+
 async function pollNewOrders() {
   if (document.hidden) return;
   try {
@@ -779,7 +798,7 @@ async function pollNewOrders() {
     applyStats(d, { alert: true });
     if (state.newOrders > before || (prevShip && Number(d.last_shipment_id) > prevShip) || net.lists.length) {
       await loadLists();
-      render();
+      if (typingInView()) renderNav(); else render();
     }
     const msgChanged = (Number(d.last_msg_id) || 0) !== prevMsg || (Number(d.unread_msgs) || 0) !== prevUnread;
     if (msgChanged) {
@@ -822,6 +841,9 @@ function render() {
   renderNav();
   $("#newBtn").style.display = ["settings","shipments","reports","messages"].includes(state.tab) ? "none" : "";
   const v = $("#view");
+  // «Налаштування» будуємо лише при вході в розділ: перемальовування стерло б набране й ще не збережене
+  if (state.tab === "settings" && v.dataset.tab === "settings") return;
+  v.dataset.tab = state.loading ? "" : state.tab;
   const banner = limitNote() + (state.schemaError
     ? '<div class="banner">⚠️ Міграція бази не завершилась: ' + esc(state.schemaError) + '. Деякі розділи можуть не працювати.</div>' : '');
   if (state.loading) v.innerHTML = '<div class="panel"><div class="empty">Завантаження…</div></div>';
@@ -865,70 +887,57 @@ function npSenderCfg() {
   try { return JSON.parse(settings.np_sender || "{}") || {}; } catch (e) { return {}; }
 }
 
-function npCitySearch(inputEl, listEl, onPick) {
-  let timer = null;
-  inputEl.oninput = () => {
-    clearTimeout(timer);
-    const q = inputEl.value.trim();
-    if (q.length < 2) { listEl.innerHTML = ""; return; }
-    timer = setTimeout(async () => {
-      try {
-        const r = await api("/np/cities?q=" + encodeURIComponent(q));
-        if (r.error) { listEl.innerHTML = '<div class="np-sug muted">' + esc(r.error) + '</div>'; return; }
-        const list = r.cities || [];
-        listEl.innerHTML = list.length
-          ? list.map((c, i) => '<div class="np-sug" data-i="' + i + '">' + esc(c.name) +
-              (c.area ? ' <span class="muted">· ' + esc(c.area) + '</span>' : '') + '</div>').join("")
-          : '<div class="np-sug muted">Нічого не знайдено</div>';
-        listEl.querySelectorAll("[data-i]").forEach(el => el.onclick = () => {
-          const c = list[Number(el.dataset.i)];
-          inputEl.value = c.name;
-          listEl.innerHTML = "";
-          onPick(c);
-        });
-      } catch (e) { listEl.innerHTML = '<div class="np-sug muted">' + esc(e.message) + '</div>'; }
-    }, 350);
+/* Поле з підказками з довідника Нової Пошти. find(q) дає список [{ ref, label }] або рядок-пояснення;
+   pick(x) — обрали зі списку, pick(null) — текст змінили, тож попередній вибір уже не діє. chosen — у полі вже обране раніше */
+function npSuggest(inputEl, listEl, min, find, pick, chosen = false) {
+  let timer = null, seq = 0, picked = chosen;
+  const say = (t) => { listEl.innerHTML = '<div class="np-sug muted">' + esc(t) + '</div>'; };
+  const choose = (x) => { seq++; clearTimeout(timer); picked = true; inputEl.value = x.label; listEl.innerHTML = ""; pick(x); };
+  const show = (list) => {
+    if (!list.length) return say("Нічого не знайдено");
+    listEl.innerHTML = list.map((x, i) => '<div class="np-sug" data-i="' + i + '">' + esc(x.label) + '</div>').join("");
+    listEl.scrollTop = 0;
+    listEl.querySelectorAll("[data-i]").forEach(el => el.onclick = () => choose(list[Number(el.dataset.i)]));
   };
-}
-
-function npStreetSearch(inputEl, listEl) {
-  let timer = null;
-  inputEl.oninput = () => {
-    npRec.street_ref = ""; npRec.street_name = "";
-    clearTimeout(timer);
-    const q = inputEl.value.trim();
-    if (q.length < 2) { listEl.innerHTML = ""; return; }
-    if (!npRec.city_ref) { listEl.innerHTML = '<div class="np-sug muted">Спочатку оберіть місто зі списку</div>'; return; }
-    timer = setTimeout(async () => {
-      try {
-        const r = await api("/np/streets?city=" + encodeURIComponent(npRec.city_ref) + "&q=" + encodeURIComponent(q));
-        if (r.error) { listEl.innerHTML = '<div class="np-sug muted">' + esc(r.error) + '</div>'; return; }
-        const list = r.streets || [];
-        listEl.innerHTML = list.length
-          ? list.map((c, i) => '<div class="np-sug" data-i="' + i + '">' + esc(c.name) + '</div>').join("")
-          : '<div class="np-sug muted">Нічого не знайдено</div>';
-        listEl.querySelectorAll("[data-i]").forEach(el => el.onclick = () => {
-          const c = list[Number(el.dataset.i)];
-          inputEl.value = c.name;
-          npRec.street_ref = c.ref; npRec.street_name = c.name;
-          listEl.innerHTML = "";
-        });
-      } catch (e) { listEl.innerHTML = '<div class="np-sug muted">' + esc(e.message) + '</div>'; }
-    }, 350);
+  const run = async () => {
+    const q = inputEl.value.trim(), my = ++seq;
+    if (q.length < min) { listEl.innerHTML = ""; return; }
+    try {
+      const r = await find(q);
+      if (my !== seq) return; // поки шукали, текст змінили
+      if (typeof r === "string") say(r); else show(r);
+    } catch (e) { if (my === seq) say(e.message); }
   };
+  inputEl.oninput = () => { picked = false; pick(null); clearTimeout(timer); timer = setTimeout(run, 350); };
+  inputEl.onfocus = () => { if (!picked && !listEl.innerHTML) run(); };
+  return { choose, show, say };
 }
+document.addEventListener("pointerdown", (e) => document.querySelectorAll(".np-suggest").forEach(l => {
+  if (!l.parentElement.contains(e.target)) l.innerHTML = "";
+}));
 
-async function loadNpWarehouses(cityRef, selectEl, selectedRef) {
-  if (!selectEl) return;
-  selectEl.innerHTML = '<option value="">Завантаження…</option>';
-  try {
-    const r = await api("/np/warehouses?city=" + encodeURIComponent(cityRef));
-    const list = r.warehouses || [];
-    selectEl.innerHTML = '<option value="">— оберіть відділення —</option>' +
-      list.map(w => '<option value="' + esc(w.ref) + '" ' + (w.ref === selectedRef ? "selected" : "") + '>' + esc(w.name) + '</option>').join("");
-  } catch (e) {
-    selectEl.innerHTML = '<option value="">Помилка: ' + esc(e.message) + '</option>';
-  }
+const npQuery = async (path, key, params) => {
+  const r = await api("/np/" + path + "?" + new URLSearchParams(params));
+  return r.error || (r[key] || []).map(x => ({ ...x, label: x.label || x.name }));
+};
+const NP_NEED_CITY = "Спочатку оберіть місто зі списку";
+const npCityFind = (q) => npQuery("cities", "cities", { q });
+const npBranchFind = (city) => async (q) => city() ? npQuery("warehouses", "warehouses", { city: city(), q }) : NP_NEED_CITY;
+/* Відправник — лише відділення: з поштомата Нова Пошта приймає тільки через свій застосунок */
+const npSenderFind = (city) => async (q) => {
+  const r = await npBranchFind(city)(q);
+  return typeof r === "string" ? r : r.filter(w => !w.postomat);
+};
+const npStreetFind = (city) => async (q) => city() ? npQuery("streets", "streets", { city: city(), q }) : NP_NEED_CITY;
+
+/* Місто за збереженим текстом («Умань», «Іванівка, Березівський р-н, Одеська обл.»). Кілька однойменних — null: хай обере людина.
+   Виняток — єдине місто серед сіл: «Київ» — це м. Київ */
+function npSameCity(list, text) {
+  const t = text.trim().toLowerCase();
+  const only = (f) => { const hit = list.filter(f); return hit.length === 1 ? hit[0] : null; };
+  const is = (s) => s.toLowerCase() === t;
+  return only(c => is(c.label)) || only(c => is(c.label.replace(/^\S+\s/, ""))) || only(c => is(c.name)) ||
+    only(c => is(c.name) && /^м\./.test(c.label)) || (list.length === 1 ? list[0] : null);
 }
 
 /* Згорнута панель налаштувань; відкритий стан тримаємо в state, бо render() перемальовує все */
@@ -952,7 +961,8 @@ function viewNpSender() {
           '<div class="np-suggest" id="npSenderCityList"></div>' +
         '</div>' +
         '<div class="field"><label>Відділення відправника</label>' +
-          '<select id="npSenderWarehouse"><option value="">— спочатку оберіть місто —</option></select>' +
+          '<input type="text" id="npSenderWarehouse" autocomplete="off" placeholder="Номер або адреса" value="' + esc(s.warehouse_name || "") + '">' +
+          '<div class="np-suggest" id="npSenderWarehouseList"></div>' +
         '</div>' +
         '<div class="row">' +
           '<div class="field"><label>Телефон відправника</label><input type="text" id="npSenderPhone" placeholder="380501234567" value="' + esc(s.phone || "") + '"></div>' +
@@ -982,27 +992,19 @@ function viewNpSender() {
 
 function initNpSender() {
   const s = npSenderCfg();
-  const cityInput = $("#npSenderCity");
-  const cityList = $("#npSenderCityList");
-  const whSelect = $("#npSenderWarehouse");
   const draft = {
     city_ref: s.city_ref || "", city_name: s.city_name || "",
     warehouse_ref: s.warehouse_ref || "", warehouse_name: s.warehouse_name || "",
   };
 
-  npCitySearch(cityInput, cityList, (c) => {
-    draft.city_ref = c.ref;
-    draft.city_name = c.name;
-    draft.warehouse_ref = "";
-    draft.warehouse_name = "";
-    loadNpWarehouses(c.ref, whSelect, "");
-  });
-  if (draft.city_ref) loadNpWarehouses(draft.city_ref, whSelect, draft.warehouse_ref);
-
-  whSelect.onchange = () => {
-    draft.warehouse_ref = whSelect.value;
-    draft.warehouse_name = whSelect.options[whSelect.selectedIndex] ? whSelect.options[whSelect.selectedIndex].text : "";
-  };
+  const setBranch = (w) => { draft.warehouse_ref = w ? w.ref : ""; draft.warehouse_name = w ? w.name : ""; };
+  npSuggest($("#npSenderCity"), $("#npSenderCityList"), 2, npCityFind, (c) => {
+    draft.city_ref = c ? c.ref : "";
+    draft.city_name = c ? c.label : "";
+    setBranch(null);
+    $("#npSenderWarehouse").value = "";
+  }, !!draft.city_ref);
+  npSuggest($("#npSenderWarehouse"), $("#npSenderWarehouseList"), 0, npSenderFind(() => draft.city_ref), setBranch, !!draft.warehouse_ref);
 
   $("#npSenderSave").onclick = async () => {
     const next = Object.assign({}, s, draft, {
@@ -1115,15 +1117,24 @@ function limitOptions() {
     '<option value="' + v + '"' + (v === settings.list_limit ? " selected" : "") + '>' + (v === "all" ? "Усі" : num(v)) + '</option>').join("");
 }
 
+function stagesHtml() {
+  return stages.map(s => state.editingStage === s.key ? stageEditRow(s) : stageRow(s)).join("") +
+    (state.editingStage === "__new__" ? stageEditRow({key:"", label:"", menu:false, closed:false}) : "") +
+    (state.editingStage ? "" : '<div class="setting"><div class="hint">Додавайте, редагуйте та видаляйте статуси. «Новий», «Виконані» і «Відмовлено» потрібні для роботи CRM — їх можна лише перейменувати. «Окремий пункт меню» виносить статус в окрему вкладку.</div>' +
+      '<div class="row-actions"><button class="btn sm primary" data-stage-add="1">+ Додати статус</button></div></div>');
+}
+function editStage(key) {
+  state.editingStage = key;
+  const list = $("#stageList");
+  if (list) { list.innerHTML = stagesHtml(); bindStages(); }
+}
+
 function viewSettings() {
   const items = [
     ["companies","Компанії","Показувати розділ «Компанії» та колонку «Компанія» в замовленнях"],
     ["delete_buttons","Кнопка «Видалити»","Показувати кнопку видалення записів у таблицях"],
     ["card_headers","Показувати заголовки карточки","Підписи полів у картці замовлення (popup). Вимкнено — тільки значення"],
   ];
-  const rows = stages.map(s => state.editingStage === s.key ? stageEditRow(s) : stageRow(s)).join("") +
-    (state.editingStage === "__new__" ? stageEditRow({key:"", label:"", menu:false, closed:false}) : "");
-
   return '<div class="panel" style="margin-bottom:18px">' +
     '<h2>Загальні</h2>' +
     '<div class="settings">' +
@@ -1132,7 +1143,7 @@ function viewSettings() {
         '<label class="switch"><input type="checkbox" data-setting="' + k + '" ' + (settings[k]?"checked":"") + '><span class="slider"></span></label>' +
       '</div>').join("") +
       '<div class="setting">' +
-        '<div><div class="setting-t">Часовий пояс</div><div class="hint">Для дат, фільтрів «Сьогодні / 7 днів», звітів і CSV. Зараз у цьому поясі: ' + esc(fmtDateTime(new Date().toISOString())) + '</div></div>' +
+        '<div><div class="setting-t">Часовий пояс</div><div class="hint">Для дат, фільтрів «Сьогодні / 7 днів», звітів і CSV. Зараз у цьому поясі: <span id="tzNow">' + esc(fmtDateTime(new Date().toISOString())) + '</span></div></div>' +
         '<select data-setting-value="timezone" aria-label="Часовий пояс">' + timezoneOptions() + '</select>' +
       '</div>' +
       '<div class="setting">' +
@@ -1151,11 +1162,7 @@ function viewSettings() {
   viewMessengers() +
   '<div class="panel">' +
     '<h2>Статуси замовлень</h2>' +
-    '<div class="settings">' +
-      rows +
-      (state.editingStage ? "" : '<div class="setting"><div class="hint">Додавайте, редагуйте та видаляйте статуси. «Новий», «Виконані» і «Відмовлено» потрібні для роботи CRM — їх можна лише перейменувати. «Окремий пункт меню» виносить статус в окрему вкладку.</div>' +
-        '<div class="row-actions"><button class="btn sm primary" data-stage-add="1">+ Додати статус</button></div></div>') +
-    '</div>' +
+    '<div class="settings" id="stageList">' + stagesHtml() + '</div>' +
   '</div>';
 }
 
@@ -1216,38 +1223,17 @@ function cell(resource, c, r) {
 }
 
 async function saveStages(next) {
-  stages = next;
   await api("/settings", {method:"PUT", body: JSON.stringify({stages: JSON.stringify(next)})});
-  state.editingStage = null;
+  stages = next;
   await load();
+  editStage(null);
 }
 
-function bindView() {
-  bindFilters();
-  bindExtra();
-
-  document.querySelectorAll("[data-setting]").forEach(cb => cb.onchange = async () => {
-    const k = cb.dataset.setting, on = cb.checked;
-    settings[k] = on;
-    render();
-    try { await api("/settings", {method:"PUT", body: JSON.stringify({[k]: on ? "1" : "0"})}); toast("Збережено"); }
-    catch (e) { settings[k] = !on; render(); fail("Налаштування не збережено")(e); }
-  });
-
-  document.querySelectorAll("[data-setting-value]").forEach(sel => sel.onchange = async () => {
-    sel.disabled = true;
-    try {
-      await api("/settings", {method:"PUT", body: JSON.stringify({[sel.dataset.settingValue]: sel.value})});
-      if (state.report) Object.assign(state.report, {data:null}, state.report.preset === "custom" ? {} : {from:""}); // дні звіту залежать від поясу
-      await load();
-      toast("Збережено");
-    } catch (e) { fail("Не вдалося зберегти")(e); sel.disabled = false; }
-  });
-
-  /* --- Статуси: додати / редагувати / видалити --- */
-  document.querySelectorAll("[data-stage-add]").forEach(b => b.onclick = () => { state.editingStage = "__new__"; render(); });
-  document.querySelectorAll("[data-stage-edit]").forEach(b => b.onclick = () => { state.editingStage = b.dataset.stageEdit; render(); });
-  document.querySelectorAll("[data-stage-cancel]").forEach(b => b.onclick = () => { state.editingStage = null; render(); });
+/* Статуси: додати / редагувати / видалити */
+function bindStages() {
+  document.querySelectorAll("[data-stage-add]").forEach(b => b.onclick = () => editStage("__new__"));
+  document.querySelectorAll("[data-stage-edit]").forEach(b => b.onclick = () => editStage(b.dataset.stageEdit));
+  document.querySelectorAll("[data-stage-cancel]").forEach(b => b.onclick = () => editStage(null));
   document.querySelectorAll("[data-stage-save]").forEach(b => b.onclick = async () => {
     const row = document.querySelector("[data-stage-edit-row]");
     if (!row) return;
@@ -1280,6 +1266,34 @@ function bindView() {
       await saveStages(stages.filter(s => s.key !== key));
     } catch (e) { fail("Не вдалося видалити")(e); }
   });
+}
+
+function bindView() {
+  bindFilters();
+  bindExtra();
+
+  document.querySelectorAll("[data-setting]").forEach(cb => cb.onchange = async () => {
+    const k = cb.dataset.setting, on = cb.checked;
+    settings[k] = on;
+    renderNav();
+    try { await api("/settings", {method:"PUT", body: JSON.stringify({[k]: on ? "1" : "0"})}); toast("Збережено"); }
+    catch (e) { settings[k] = !on; cb.checked = !on; renderNav(); fail("Налаштування не збережено")(e); }
+  });
+
+  document.querySelectorAll("[data-setting-value]").forEach(sel => sel.onchange = async () => {
+    sel.disabled = true;
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({[sel.dataset.settingValue]: sel.value})});
+      if (state.report) Object.assign(state.report, {data:null}, state.report.preset === "custom" ? {} : {from:""}); // дні звіту залежать від поясу
+      await load();
+      const now = $("#tzNow");
+      if (now) now.textContent = fmtDateTime(new Date().toISOString());
+      toast("Збережено");
+    } catch (e) { fail("Не вдалося зберегти")(e); }
+    finally { sel.disabled = false; }
+  });
+
+  bindStages();
 
   document.querySelectorAll("td.actions").forEach(td => {
     td.addEventListener("click", (e) => { if (e.target.closest(".menu .btn")) closeMenus(); }, true);
@@ -1357,7 +1371,8 @@ function bindView() {
 
 /* ---------- Нова Пошта: popup посилки ---------- */
 let npCtx = { dealId:null, contactId:null, mode:"create" };
-let npRec = { city_ref:"", city_name:"", warehouse_ref:"", warehouse_name:"", street_ref:"", street_name:"" };
+const NP_REC = { city_ref:"", city_name:"", warehouse_ref:"", warehouse_name:"", postomat:false, max_cost:0, street_ref:"", street_name:"" };
+let npRec = { ...NP_REC };
 
 function renderNpResult(s) {
   if (!s) return;
@@ -1385,22 +1400,27 @@ function openNpModal(dealId) {
   const senderReady = !!(cfg.city_ref && cfg.warehouse_ref && cfg.counterparty_ref && cfg.contact_ref);
 
   npCtx = { dealId, contactId: deal.contact_id, mode: existing ? "existing" : (senderReady ? "create" : "existing") };
-  npRec = { city_ref: "", city_name: "", warehouse_ref: "", warehouse_name: "", street_ref: "", street_name: "" };
+  npRec = { ...NP_REC };
 
-  const fullName = [contact.first_name, contact.last_name].filter(Boolean).join(" ");
-  const recName = String(contact.delivery_recipient || (prev && prev.recipient) || fullName || "").trim();
+  // Спершу дані самого замовлення, і лише коли їх немає — контакта й попередньої посилки
+  const buyer = dealBuyer(deal, contact);
+  const place = [buyer.method, buyer.city, buyer.region, buyer.branch, buyer.address].filter(Boolean).join(", ");
+  const from = place ? { city: [buyer.city, buyer.region].filter(Boolean).join(", "), cityRef: buyer.cityRef, branch: buyer.branch, branchRef: buyer.branchRef, street: buyer.street, streetRef: buyer.streetRef }
+    : { city: contact.delivery_city || (prev && prev.city), branch: contact.delivery_warehouse || (prev && prev.warehouse) };
+  const recName = String(buyer.ordered ? buyer.name : contact.delivery_recipient || (prev && prev.recipient) || buyer.name || "").trim();
   const parts = recName ? recName.split(/\s+/) : [];
   const rFirst = parts.length > 1 ? parts.slice(0, -1).join(" ") : (parts[0] || "");
   const rLast = parts.length > 1 ? parts[parts.length - 1] : "";
-  const knownCity = String(contact.delivery_city || (prev && prev.city) || "").trim();
-  const knownPhone = contact.delivery_phone || contact.phone || (prev && prev.phone) || "";
-  const codDefault = isCod(deal.payment_method) || isCod(deal.notes);
+  const knownPhone = buyer.ordered ? buyer.phone : contact.delivery_phone || contact.phone || (prev && prev.phone) || "";
+  const codDefault = isCod(deal.payment_method || deal.notes);
   const codAmountDefault = Math.round(Number(deal.amount) || 0);
 
-  $("#npTitle").textContent = "Нова Пошта · " + (contactName(deal.contact_id) || deal.title || "замовлення");
+  $("#npTitle").textContent = "Нова Пошта · " + (buyer.name || deal.title || "замовлення");
   $("#npErr").textContent = "";
   $("#npBody").innerHTML =
-    (isRepeat ? '<div class="np-badge">Друга покупка — дані заповнено з контакту</div>' : '') +
+    (buyer.ordered ? '<div class="np-badge">Отримувач — із цього замовлення</div>'
+      : isRepeat ? '<div class="np-badge">Друга покупка — дані заповнено з контакту</div>' : '') +
+    (place ? '<div class="np-hint">Покупець обрав: ' + esc(place) + '</div>' : '') +
     '<div class="np-tabs" style="margin-top:12px">' +
       '<button type="button" data-npmode="create">Створити ТТН</button>' +
       '<button type="button" data-npmode="existing">Додати існуючу</button>' +
@@ -1415,26 +1435,33 @@ function openNpModal(dealId) {
       '</div>' +
       '<div class="field"><label>Телефон</label><input type="text" id="npRecPhone" placeholder="380501234567" value="' + esc(knownPhone) + '"></div>' +
       '<div class="field"><label>Місто отримувача</label>' +
-        '<input type="text" id="npRecCity" autocomplete="off" placeholder="Почніть вводити назву…" value="' + esc(knownCity) + '">' +
+        '<input type="text" id="npRecCity" autocomplete="off" placeholder="Почніть вводити назву…" value="' + esc(from.city || "") + '">' +
         '<div class="np-suggest" id="npRecCityList"></div>' +
       '</div>' +
       '<div class="field"><label>Спосіб доставки</label><select id="npService">' +
         '<option value="WarehouseWarehouse">На відділення / поштомат</option>' +
-        '<option value="WarehouseDoors">Кур&#39;єром на адресу</option></select></div>' +
-      '<div id="npWhBox"><div class="field"><label>Відділення</label><select id="npRecWarehouse"><option value="">— спочатку оберіть місто —</option></select></div></div>' +
+        '<option value="WarehouseDoors"' + (buyer.type === "np_courier" ? " selected" : "") + '>Кур&#39;єром на адресу</option></select></div>' +
+      '<div id="npWhBox"><div class="field"><label>Відділення або поштомат</label>' +
+        '<input type="text" id="npRecWarehouse" autocomplete="off" placeholder="Номер або адреса" value="' + esc(from.branch || "") + '">' +
+        '<div class="np-suggest" id="npRecWarehouseList"></div></div></div>' +
       '<div id="npDoorBox" style="display:none">' +
-        '<div class="field"><label>Вулиця</label><input type="text" id="npStreet" autocomplete="off" placeholder="Почніть вводити назву вулиці…">' +
+        '<div class="field"><label>Вулиця</label><input type="text" id="npStreet" autocomplete="off" placeholder="Почніть вводити назву вулиці…" value="' + esc(from.street || "") + '">' +
           '<div class="np-suggest" id="npStreetList"></div></div>' +
         '<div class="row">' +
-          '<div class="field"><label>Будинок</label><input type="text" id="npBuilding"></div>' +
-          '<div class="field"><label>Квартира</label><input type="text" id="npFlat"></div>' +
+          '<div class="field"><label>Будинок</label><input type="text" id="npBuilding" value="' + esc(buyer.building || "") + '"></div>' +
+          '<div class="field"><label>Квартира</label><input type="text" id="npFlat" value="' + esc(buyer.flat || "") + '"></div>' +
         '</div>' +
       '</div>' +
       '<div class="np-sec">Вантаж</div>' +
       '<div class="row">' +
         '<div class="field"><label>Вага, кг</label><input type="number" step="0.1" min="0.1" id="npWeight" value="' + esc(cfg.weight || "0.5") + '"></div>' +
-        '<div class="field"><label>Місць</label><input type="number" min="1" id="npSeats" value="' + esc(cfg.seats || "1") + '"></div>' +
+        '<div class="field" id="npSeatsBox"><label>Місць</label><input type="number" min="1" id="npSeats" value="' + esc(cfg.seats || "1") + '"></div>' +
       '</div>' +
+      '<div id="npDims" style="display:none"><div class="row">' +
+        '<div class="field"><label>Довжина, см</label><input type="number" min="1" max="60" id="npLength"></div>' +
+        '<div class="field"><label>Ширина, см</label><input type="number" min="1" max="40" id="npWidth"></div>' +
+        '<div class="field"><label>Висота, см</label><input type="number" min="1" max="30" id="npHeight"></div>' +
+      '</div><div class="np-hint" id="npDimsHint"></div></div>' +
       '<div class="row">' +
         '<div class="field"><label>Оціночна вартість, ₴</label><input type="number" min="1" id="npCost" value="' + esc(String(Math.round(Number(deal.amount) || 0) || 500)) + '"></div>' +
         '<div class="field"><label>Опис</label><input type="text" id="npDesc" value="' + esc(cfg.description || "Товари") + '"></div>' +
@@ -1474,42 +1501,74 @@ function openNpModal(dealId) {
   document.querySelectorAll("[data-npmode]").forEach(b => b.onclick = () => setMode(b.dataset.npmode));
   setMode(npCtx.mode);
 
-  $("#npService").onchange = () => {
+  /* Поштомат: одне місце, розміри обовʼязкові, без накладеного платежу. Перевіряє ще й сервер (npCreateTtn) */
+  const syncPostomat = () => {
+    const on = npRec.postomat && $("#npService").value !== "WarehouseDoors";
+    $("#npDims").style.display = on ? "" : "none";
+    $("#npSeatsBox").style.display = on ? "none" : "";
+    $("#npDimsHint").textContent = "Поштомат приймає одне місце до 60 × 40 × 30 см і 20 кг" +
+      (npRec.max_cost ? ", оціночною вартістю до " + num(npRec.max_cost) + " ₴" : "") + ". Доставку оплачує відправник." +
+      ($("#npCod").checked ? " Накладений платіж тут не приймають: оберіть відділення або домовтеся про передоплату й зніміть позначку." : "");
+  };
+  const syncService = () => {
     const doors = $("#npService").value === "WarehouseDoors";
     $("#npWhBox").style.display = doors ? "none" : "";
     $("#npDoorBox").style.display = doors ? "" : "none";
+    syncPostomat();
   };
-  npStreetSearch($("#npStreet"), $("#npStreetList"));
-  $("#npCod").onchange = () => { $("#npCodBox").style.display = $("#npCod").checked ? "" : "none"; };
+  const setBranch = (w) => {
+    Object.assign(npRec, { warehouse_ref: w ? w.ref : "", warehouse_name: w ? w.name : "", postomat: !!(w && w.postomat), max_cost: w ? w.max_cost : 0 });
+    syncPostomat();
+  };
+  const setStreet = (x) => { npRec.street_ref = x ? x.ref : ""; npRec.street_name = x ? x.name || x.label : ""; };
+  const cityOf = () => npRec.city_ref;
+  const city = npSuggest($("#npRecCity"), $("#npRecCityList"), 2, npCityFind, (c) => {
+    npRec.city_ref = c ? c.ref : "";
+    npRec.city_name = c ? c.label : "";
+    // Інше місто — інші відділення й вулиці
+    setBranch(null); setStreet(null);
+    $("#npRecWarehouse").value = ""; $("#npStreet").value = "";
+  });
+  const branch = npSuggest($("#npRecWarehouse"), $("#npRecWarehouseList"), 0, npBranchFind(cityOf), setBranch);
+  const street = npSuggest($("#npStreet"), $("#npStreetList"), 2, npStreetFind(cityOf), setStreet);
+  $("#npService").onchange = syncService;
+  $("#npCod").onchange = () => { $("#npCodBox").style.display = $("#npCod").checked ? "" : "none"; syncPostomat(); };
+  syncService();
+  npPrefill(from, city, branch, street);
+}
 
-  const recCity = $("#npRecCity");
-  if (recCity) {
-    npCitySearch(recCity, $("#npRecCityList"), (c) => {
-      npRec.city_ref = c.ref;
-      npRec.city_name = c.name;
-      npRec.warehouse_ref = "";
-      npRec.warehouse_name = "";
-      npRec.street_ref = ""; npRec.street_name = "";
-      $("#npStreet").value = "";
-      loadNpWarehouses(c.ref, $("#npRecWarehouse"), "");
-    });
-    $("#npRecWarehouse").onchange = () => {
-      const el = $("#npRecWarehouse");
-      npRec.warehouse_ref = el.value;
-      npRec.warehouse_name = el.options[el.selectedIndex] ? el.options[el.selectedIndex].text : "";
-    };
-    if (knownCity) {
-      api("/np/cities?q=" + encodeURIComponent(knownCity)).then(r => {
-        const list = r.cities || [];
-        const hit = list.find(c => c.name.toLowerCase() === knownCity.toLowerCase()) || list[0];
-        if (hit) {
-          npRec.city_ref = hit.ref;
-          npRec.city_name = hit.name;
-          loadNpWarehouses(hit.ref, $("#npRecWarehouse"), "");
-        }
-      }).catch(() => {});
+/* Місто, відділення й вулицю підставляємо самі, лише коли збіг один. Інакше показуємо варіанти: помилка тут — посилка не туди */
+async function npPrefill(from, city, branch, street) {
+  const rec = npRec;
+  const stale = () => rec !== npRec || $("#npModal").classList.contains("hidden"); // вікно закрили або відкрили для іншого замовлення
+  if (!from.city) return;
+  try {
+    let hit = from.cityRef ? { ref: from.cityRef, label: from.city } : null;
+    if (!hit) {
+      const list = await npCityFind(from.city);
+      if (stale() || rec.city_ref) return;
+      if (typeof list === "string") return city.say(list);
+      hit = npSameCity(list, from.city);
+      if (!hit) return city.show(list);
     }
-  }
+    city.choose(hit);
+    $("#npRecWarehouse").value = from.branch || "";
+    $("#npStreet").value = from.street || "";
+    if (from.branch || from.branchRef) {
+      let list = from.branchRef ? await npQuery("warehouses", "warehouses", { ref: from.branchRef }) : [];
+      if (!list.length) list = await npBranchFind(() => rec.city_ref)(from.branch);
+      if (stale() || rec.warehouse_ref || rec.city_ref !== hit.ref) return;
+      if (typeof list === "string") return branch.say(list);
+      const w = list.length === 1 ? list[0] : list.find(x => x.name === from.branch);
+      if (w) branch.choose(w);
+      else if (list.length) branch.show(list);
+    }
+    if (from.street) {
+      const list = from.streetRef ? [{ ref: from.streetRef, label: from.street }] : await npStreetFind(() => rec.city_ref)(from.street);
+      if (stale() || rec.street_ref || rec.city_ref !== hit.ref || typeof list === "string") return;
+      if (list.length === 1) street.choose(list[0]); else if (list.length) street.show(list);
+    }
+  } catch (e) { if (!stale()) city.say(e.message); }
 }
 
 function closeNpModal() { $("#npModal").classList.add("hidden"); }
@@ -1572,8 +1631,12 @@ $("#npCreateBtn").onclick = async () => {
   if (doors) {
     if (!npRec.street_ref) { $("#npErr").textContent = "Оберіть вулицю зі списку"; return; }
     if (!$("#npBuilding").value.trim()) { $("#npErr").textContent = "Вкажіть номер будинку"; return; }
-  } else if (!npRec.warehouse_ref) { $("#npErr").textContent = "Оберіть відділення отримувача"; return; }
+  } else if (!npRec.warehouse_ref) { $("#npErr").textContent = "Оберіть відділення отримувача зі списку"; return; }
   const cod = $("#npCod").checked;
+  const postomat = !doors && npRec.postomat;
+  if (postomat && npRec.max_cost && Number($("#npCost").value) > npRec.max_cost) {
+    $("#npErr").textContent = "Оціночна вартість для цього поштомата — до " + num(npRec.max_cost) + " ₴"; return;
+  }
   if (cod && !(Number($("#npCodAmount").value) >= 1)) { $("#npErr").textContent = "Вкажіть суму накладеного платежу"; return; }
   $("#npErr").textContent = "";
   $("#npCreateBtn").disabled = true;
@@ -1590,6 +1653,10 @@ $("#npCreateBtn").onclick = async () => {
       warehouse_ref: npRec.warehouse_ref,
       warehouse_name: npRec.warehouse_name,
       service: doors ? "WarehouseDoors" : "WarehouseWarehouse",
+      postomat,
+      length: $("#npLength").value,
+      width: $("#npWidth").value,
+      height: $("#npHeight").value,
       street_ref: npRec.street_ref,
       street_name: npRec.street_name,
       building: $("#npBuilding").value.trim(),
@@ -1618,7 +1685,7 @@ $("#npModal").onclick = (e) => { if (e.target.id === "npModal") closeNpModal(); 
 state.f = { deals:{period:"all", ttn:"all", pay:"all", stage:"all"}, ship:{group:"all"}, contacts:{kind:"all"}, prod:{kind:"all"} };
 state.conv = { list:[], active:null, msgs:[], loaded:false, draft:"" };
 
-const COD_RE = /налож|при отриман|післяплат|\bcod\b|cash.?on/i;
+const COD_RE = /налож|накладен[а-яіїє]* плат|при отриман|післяплат|\bcod\b|cash.?on/i;
 const isCod = (m) => COD_RE.test(String(m || ""));
 const onlyDigits = (s) => String(s ?? "").replace(/\D/g, "");
 const safeUrl = (u) => /^https?:\/\//i.test(String(u || "")) ? String(u) : "";
@@ -1673,7 +1740,7 @@ const csvLink = (resource, extra, label) =>
 
 function messagesVisible() {
   const x = settings.x || {};
-  return !!(x.ig_token_set || x.viber_token_set || x.tgc_token_set || Number(state.stats.conversations) > 0);
+  return !!(x.ig_token_set || x.tgc_token_set || Number(state.stats.conversations) > 0);
 }
 
 /* ====================== Замовлення (з фільтрами) ====================== */
@@ -1705,9 +1772,10 @@ function viewDeals(tab) {
     const c = contactsBy.get(d.contact_id) || {};
     const its = itemsBy.get(d.id) || [];
     const ships = shipBy.get(d.id) || [];
-    const text = Object.values(d).concat([c.first_name, c.last_name, c.email, c.phone],
+    const b = dealBuyer(d, c);
+    const text = Object.values({ ...d, delivery: "" }).concat([c.first_name, c.last_name, c.email, c.phone, b.name, b.phone, b.email, b.city, b.region, b.branch, b.address],
       its.map(i => (i.name || "") + " " + (i.slug || "")), ships.map(s => s.number + " " + (s.recipient || ""))).join(" ");
-    const digits = onlyDigits(c.phone) + " " + onlyDigits(c.delivery_phone) + " " + ships.map(s => s.number).join(" ");
+    const digits = onlyDigits(b.phone) + " " + onlyDigits(c.phone) + " " + onlyDigits(c.delivery_phone) + " " + ships.map(s => s.number).join(" ");
     return matchQ(text, digits, q);
   });
 
@@ -1718,6 +1786,7 @@ function viewDeals(tab) {
   const rows = deals.map(d => {
     const items = itemsBy.get(d.id) || [];
     const ship = (shipBy.get(d.id) || [])[0];
+    const buyer = dealBuyer(d, contactsBy.get(d.contact_id));
     const line = (it) => {
       const qty = Number(it.quantity) || 0;
       return '<div class="it"><span>' + esc(it.name || it.slug || "—") + (qty > 1 ? ' <b>× ' + qty + '</b>' : '') + priceWarn(it) + '</span>' +
@@ -1726,7 +1795,7 @@ function viewDeals(tab) {
     return '<tr class="row-deal" data-open="' + d.id + '"' + stageRowStyle(d.stage) + '>' +
       '<td>' + (items.length ? items.slice(0, MAX_ROW_ITEMS).map(line).join("") : esc(d.title || "—")) +
         (items.length > MAX_ROW_ITEMS ? '<div class="it muted">+ ще ' + (items.length - MAX_ROW_ITEMS) + '</div>' : '') + '</td>' +
-      '<td>' + (esc(contactName(d.contact_id)) || dash) + '</td>' +
+      '<td>' + (esc(buyer.name) || dash) + (buyer.saved ? '<div class="it muted">контакт: ' + esc(buyer.saved) + '</div>' : '') + '</td>' +
       (showCompany ? '<td>' + (esc(companyName(d.company_id)) || dash) + '</td>' : '') +
       '<td><b>' + num(d.amount) + '</b></td>' +
       '<td>' + (esc(d.payment_method) || dash) + '</td>' +
@@ -1794,7 +1863,7 @@ function viewShipments() {
   const body = rows.map(s => {
     const deal = state.data.deals.find(d => d.id === s.deal_id);
     return '<tr>' +
-      '<td><b>' + esc(s.number) + '</b>' + (s.service_type === "WarehouseDoors" ? ' <span class="muted">· кур&#39;єр</span>' : '') + '</td>' +
+      '<td><b>' + esc(s.number) + '</b>' + (s.service_type === "WarehouseDoors" ? ' <span class="muted">· кур&#39;єр</span>' : s.service_type === "WarehousePostomat" ? ' <span class="muted">· поштомат</span>' : '') + '</td>' +
       '<td>' + (deal ? esc(deal.title) : '<span class="muted">—</span>') + '</td>' +
       '<td>' + (esc(s.recipient) || '<span class="muted">—</span>') + '</td>' +
       '<td>' + (esc(s.city) || '<span class="muted">—</span>') + '</td>' +
@@ -1889,9 +1958,9 @@ function viewReportsTab() {
   return '<div class="panel"><div class="empty">Завантаження звітів…</div></div>';
 }
 
-/* ====================== Повідомлення (Instagram / Viber) ====================== */
-const CH = { instagram:["IG","Instagram"], viber:["VB","Viber"], telegram:["TG","Telegram"] };
-const MSG_STATUS = { sent:"надіслано", delivered:"доставлено", seen:"прочитано", failed:"помилка доставки" };
+/* ====================== Повідомлення (Instagram / Telegram) ====================== */
+const CH = { instagram:["IG","Instagram"], telegram:["TG","Telegram"] };
+const MSG_STATUS = { sent:"надіслано" };
 const convName = (c) => c.name || (c.username ? "@" + c.username : "Клієнт #" + c.id);
 const activeConv = () => state.conv.list.find(c => c.id === state.conv.active) || null;
 
@@ -1903,7 +1972,7 @@ async function loadConversations() {
 
 function convListHtml() {
   const list = state.conv.list;
-  if (!list.length) return '<div class="empty">' + (state.conv.loaded ? 'Розмов ще немає. Клієнти зʼявляться тут, коли напишуть в Instagram / Viber.' : 'Завантаження…') + '</div>';
+  if (!list.length) return '<div class="empty">' + (state.conv.loaded ? 'Розмов ще немає. Клієнти зʼявляться тут, коли напишуть в Instagram або Telegram.' : 'Завантаження…') + '</div>';
   return list.map(c => '<div class="conv' + (c.id === state.conv.active ? " on" : "") + '" data-conv="' + c.id + '">' +
     '<div class="av">' + esc(convName(c).replace(/^@/, "").slice(0, 1).toUpperCase()) + '</div>' +
     '<div class="cb"><div class="cn"><span class="ch-tag ch-' + esc(c.channel) + '">' + esc((CH[c.channel] || [c.channel])[0]) + '</span>' + esc(convName(c)) + '</div>' +
@@ -2023,7 +2092,7 @@ function paintThread() {
   $("#convFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) sendPhoto(f); };
 }
 
-/* Стискає фото до JPEG ≤ 600 КБ: такий формат приймають і Instagram, і Viber */
+/* Стискає фото до JPEG ≤ 600 КБ: такий формат приймають і Instagram, і Telegram */
 async function photoBase64(file) {
   const img = await createImageBitmap(file).catch(() => { throw new Error("Не вдалося прочитати фото"); });
   for (let side = 1600, q = 0.85; side >= 400; side *= 0.75, q = 0.75) {
@@ -2098,7 +2167,7 @@ async function sendConv() {
 
 /* ---------- Листування в картці замовлення ----------
    Розмова: deals.conversation_id; якщо не привʼязано (замовлення з сайту) — розмова того самого контакту
-   або розмова Viber з тим самим номером (останні 9 цифр, як contacts.phone_key) */
+   або розмова з тим самим номером (останні 9 цифр, як contacts.phone_key) */
 const dealChat = { conv:null, msgs:[], draft:"" };
 const phoneTail = (p) => String(p || "").replace(/\D/g, "").slice(-9);
 
@@ -2128,10 +2197,9 @@ const tplButtons = () => msgTemplates().map((t, i) => '<button type="button" cla
 function fillTemplate(text, deal) {
   if (!deal && /\{(name|order|sum|ttn)\}/.test(text)) throw new Error("До розмови не привʼязано замовлення — нічого підставити в текст.");
   if (!deal) return text;
-  const contact = state.data.contacts.find(c => c.id === deal.contact_id);
   const ship = (state.data.shipments || []).find(s => s.deal_id === deal.id);
   if (/\{ttn\}/.test(text) && !ship) throw new Error("У замовленні ще немає ТТН — спершу створіть накладну.");
-  const name = (contact && contact.first_name) || "";
+  const name = dealBuyer(deal).name.split(" ")[0];
   return (name ? text : text.replace(/,?\s*\{name\}/g, "")).replace(/\{(name|order|sum|ttn)\}/g, (m, k) =>
     k === "name" ? name : k === "order" ? deal.id : k === "sum" ? num(deal.amount) : ship.number);
 }
@@ -2147,19 +2215,6 @@ function insertText(ta, text) {
   ta.value = ta.value.trim() ? ta.value.trimEnd() + "\n" + text : text;
   ta.dispatchEvent(new Event("input"));
   ta.focus();
-}
-
-/* Клієнт обрав Viber (без бота): текст копіюється, менеджер вставляє його у своєму Viber */
-function paintViberTemplates(deal, contact) {
-  const box = $("#dealViberBox");
-  if (!box || deal.messenger !== "viber" || !(contact && contact.phone)) return;
-  box.innerHTML = '<div class="deal-chat"><div class="dc-head"><h4>Готові тексти для Viber</h4>' + viberLink(contact.phone) + '</div>' +
-    '<div class="tpl-row pad">' + tplButtons() + '</div><div class="err" id="dvErr" role="status"></div></div>';
-  bindTemplates(box, deal, $("#dvErr"), async (text) => {
-    try { await navigator.clipboard.writeText(text); }
-    catch (e) { throw new Error("Браузер не дав скопіювати. Текст: " + text); }
-    $("#dvErr").textContent = "✅ Скопійовано — відкрийте «Viber» і вставте текст у чат.";
-  });
 }
 
 async function openDealChat(deal) {
@@ -2266,10 +2321,10 @@ function viewAutomation() {
   const items = [
     ["np_auto_stage", "Автостатус за ТТН", "Статус замовлення змінюється сам: посилка в дорозі → «Відправленні», отримано → «Виконані», відмова → «Відмовлено». Статуси посилок оновлюються кожні 30 хвилин."],
     ["client_ttn_tg", "Автовідправка ТТН клієнту в Telegram", "Щойно створено накладну, клієнт отримує її номер у чаті з ботом — якщо він відкривав цей чат. Одна накладна — одне повідомлення"],
-    ["client_ttn_other", "Автовідправка ТТН клієнту в Instagram і Viber", "Те саме, коли розмова із замовлення йде там. Instagram дозволяє писати лише протягом 24 годин після останнього повідомлення клієнта, Viber — лише через підключеного бота"],
+    ["client_ttn_other", "Автовідправка ТТН клієнту в Instagram", "Те саме, коли розмова із замовлення йде там. Instagram дозволяє писати лише протягом 24 годин після останнього повідомлення клієнта"],
     ["tg_notify_np", "Сповіщення в Telegram: доставка посилок", "Прибуло у відділення, отримано"],
     ["tg_notify_np_bad", "Сповіщення в Telegram: проблеми з посилками", "Відмова, невдала спроба доставки, припинено зберігання"],
-    ["tg_notify_messages", "Сповіщення в Telegram про повідомлення", "Нові повідомлення клієнтів і вибір Viber після покупки («клієнт чекає у Viber»)"],
+    ["tg_notify_messages", "Сповіщення в Telegram про повідомлення", "Нові повідомлення клієнтів"],
   ];
   return '<div class="panel" style="margin-bottom:18px"><h2>Автоматизація та сповіщення</h2><div class="settings">' +
     items.map(([k, t, h]) => '<div class="setting"><div><div class="setting-t">' + t + '</div><div class="hint">' + h + '</div></div>' +
@@ -2351,19 +2406,19 @@ function viewMessengers() {
   const x = settings.x || {};
   const sel = (opts, cur) => opts.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + l + '</option>').join("");
   const igInfo = x.ig_account_name ? "Підключено: " + esc(x.ig_account_name) + (x.ig_token_until ? " · токен діє до " + esc(x.ig_token_until) : "") : (x.ig_token_set ? "Токен збережено — натисніть «Перевірити»." : "Не підключено.");
-  const vbInfo = x.viber_name ? "Підключено: " + esc(x.viber_name) : (x.viber_token_set ? "Токен збережено — натисніть «Перевірити» і «Встановити webhook»." : "Не підключено.");
   const tgcInfo = x.tgc_username ? "Підключено: @" + esc(x.tgc_username) : (x.tgc_token_set ? "Токен збережено — натисніть «Встановити webhook»." : "Не підключено.");
-  return '<div class="panel" style="margin-bottom:18px"><h2>Месенджери: Instagram, Viber і Telegram</h2><div class="settings">' +
+  return '<div class="panel" style="margin-bottom:18px"><h2>Месенджери: Instagram і Telegram</h2><div class="settings">' +
     '<div class="setting" style="display:block"><div class="hint">Повідомлення клієнтів зʼявляються у вкладці «Повідомлення», відповідати можна прямо з CRM. ' +
-      'Meta, Viber і Telegram надсилають події на адреси нижче; справжність кожного запиту перевіряється підписом або секретом. У Cloudflare Access нічого міняти не потрібно.</div></div>' +
+      'Meta і Telegram надсилають події на адреси нижче; справжність кожного запиту перевіряється підписом або секретом. У Cloudflare Access нічого міняти не потрібно.</div></div>' +
 
-    '<div class="setting" style="display:block"><div class="setting-t">Кнопки месенджерів після замовлення на сайті</div>' +
+    '<div class="setting" style="display:block"><div class="setting-t">Кнопки звʼязку після замовлення на сайті</div>' +
       '<div class="hint">Покупець бачить кнопки підключених месенджерів одразу після оформлення замовлення. Коли він відкриває чат за кнопкою, розмова сама привʼязується до замовлення й контакту, і писати можна прямо з картки замовлення. ' +
       'Кнопка зʼявляється для каналу, який підключено нижче: Telegram — після «Встановити webhook», Instagram — після «Перевірити й підписатися» (у Meta for Developers увімкніть для вебхука поле <b>messaging_referral</b>). ' +
-      'Кнопка Viber є завжди: без бота вона лише запамʼятовує вибір клієнта, і в картці замовлення біля телефону зʼявляється «Viber» — чат у вашому застосунку. ' +
+      'Кнопка «Подзвонити у Viber» лише дзвонить на номер нижче: листування у Viber CRM не веде. ' +
       'На сайті кнопки зʼявляться після «Опублікувати» в адмінці.</div>' +
       '<label class="chk" style="margin-top:8px"><input type="checkbox" data-setting="order_chat_links" ' + (settings.order_chat_links ? "checked" : "") + '> Показувати кнопки після замовлення</label>' +
       '<div class="field" style="margin-top:8px"><label>Текст над кнопками</label><input type="text" id="ocText" value="' + esc(x.order_chat_text || "") + '" placeholder="Оберіть, де вам зручно спілкуватися щодо замовлення:"></div>' +
+      '<div class="field"><label>Ваш номер для дзвінка у Viber (порожньо — без кнопки)</label><input type="text" inputmode="tel" id="ocViber" value="' + esc(x.viber_phone || "") + '" placeholder="+380…"></div>' +
       '<div class="field"><label>Перше повідомлення клієнту, коли він відкрив чат за кнопкою ({order} — номер замовлення)</label><textarea id="ocWelcome" rows="2" placeholder="Дякуємо! Замовлення №{order} отримали. Якщо є питання — пишіть сюди, менеджер відповість у цьому чаті.">' + esc(x.order_chat_welcome || "") + '</textarea></div>' +
       '<div class="token-row"><button class="btn primary" id="ocSave">Зберегти</button></div><div class="np-hint" id="ocMsg"></div></div>' +
 
@@ -2394,33 +2449,13 @@ function viewMessengers() {
       '<div class="token-row"><button class="btn primary" id="igSave">Зберегти</button><button class="btn" id="igCheck">Перевірити й підписатися</button><button class="btn" id="igRefresh">Продовжити токен</button></div>' +
       '<div class="np-hint" id="igMsg">' + igInfo + '</div></div>' +
 
-    '<div class="setting" style="display:block"><div class="setting-t">Viber — сповіщення у ваш канал</div>' +
-      '<div class="hint">Як у Telegram: нові замовлення, посилки, залишки й повідомлення приходять у ваш канал Viber. Канал можуть бачити інші, тому імʼя, телефон і адреса клієнта туди не надсилаються.</div>' +
-      '<div class="token-row"><input type="password" id="vcToken" autocomplete="new-password" placeholder="' + (x.viber_ch_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен каналу") + '">' +
-      '<button class="btn primary" id="vcConnect">Підключити</button></div>' +
-      '<label class="chk"><input type="checkbox" data-setting="viber_ch_on" ' + (settings.viber_ch_on ? "checked" : "") + '> Надсилати сповіщення в канал</label>' +
-      '<div class="np-hint" id="vcMsg">' + (x.viber_ch_name ? "Підключено: " + esc(x.viber_ch_name) : "Не підключено.") + '</div>' +
-      '<details class="np-help"><summary>Де взяти токен?</summary><ol>' +
-        '<li>У Viber на телефоні створіть <b>канал</b> (або відкрийте свій, де ви головний адміністратор).</li>' +
-        '<li>Відкрийте <b>інформацію про канал</b> і прогорніть до <b>«Інструменти розробника»</b> (Developer Tools).</li>' +
-        '<li>Скопіюйте токен, вставте вище й натисніть <b>«Підключити»</b> — у канал прийде тестовий допис.</li></ol></details></div>' +
-
-    '<div class="setting" style="display:block"><div class="setting-t">Viber — бот для листування з клієнтами</div>' +
-      '<div class="hint">Потрібен лише якщо відповідати клієнтам прямо з CRM. Боти, створені після 5 лютого 2024, платні (€100 на місяць). ' +
-      'Безкоштовно: якщо клієнт обрав Viber після покупки, кнопка «Viber» біля телефону в замовленні відкриває чат із клієнтом у вашому застосунку. Писати через бота можна, коли клієнт сам йому написав або підписався.</div>' +
-      '<div class="field" style="margin-top:10px"><label>Токен бота</label><input type="password" id="vbToken" autocomplete="new-password" placeholder="' + (x.viber_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен") + '"></div>' +
-      '<div class="row"><div class="field"><label>Імʼя відправника (до 28 символів)</label><input type="text" id="vbName" maxlength="28" value="' + esc(x.viber_sender_name || "") + '" placeholder="Магазин"></div>' +
-      '<div class="field"><label>Callback URL</label><input type="text" readonly class="code-in" id="vbHookUrl" value="…" onfocus="this.select()"></div></div>' +
-      '<div class="field"><label>Привітання при першому відкритті чату (необовʼязково)</label><textarea id="vbWelcome" rows="2">' + esc(x.viber_welcome || "") + '</textarea></div>' +
-      '<div class="token-row"><button class="btn primary" id="vbSave">Зберегти</button><button class="btn" id="vbCheck">Перевірити</button><button class="btn" id="vbHook">Встановити webhook</button></div>' +
-      '<div class="np-hint" id="vbMsg">' + vbInfo + '</div></div>' +
   '</div></div>';
 }
 
 function bindMessengers() {
   if (!$("#igSave")) return;
   api("/messengers").then(r => { 
-    for (const [id, v] of [["#igVerify", r.ig_verify_token], ["#igHookUrl", r.instagram_webhook], ["#vbHookUrl", r.viber_webhook], ["#tgcHookUrl", r.telegram_webhook]]) {
+    for (const [id, v] of [["#igVerify", r.ig_verify_token], ["#igHookUrl", r.instagram_webhook], ["#tgcHookUrl", r.telegram_webhook]]) {
       const el = $(id); if (el) el.value = v || "";
     }
   }).catch(() => {});
@@ -2460,7 +2495,9 @@ function bindMessengers() {
   });
 
   $("#ocSave").onclick = (e) => run(e.target, "#ocMsg", async () => {
-    await put({ order_chat_text: $("#ocText").value.trim(), order_chat_welcome: $("#ocWelcome").value.trim() });
+    const viber = $("#ocViber").value.trim();
+    if (viber && onlyDigits(viber).length < 10) throw new Error("у номері для Viber має бути щонайменше 10 цифр");
+    await put({ order_chat_text: $("#ocText").value.trim(), order_chat_welcome: $("#ocWelcome").value.trim(), viber_phone: viber });
     $("#ocMsg").textContent = "Збережено.";
   });
 
@@ -2485,33 +2522,6 @@ function bindMessengers() {
     $("#tgcMsg").textContent = "✅ Бот @" + r.username + (r.webhook ? " · webhook: " + r.webhook : " · webhook ще не встановлено") + (r.error_hint ? " · ⚠️ остання помилка: " + r.error_hint : "");
   });
 
-  $("#vcConnect").onclick = (e) => run(e.target, "#vcMsg", async () => {
-    const v = $("#vcToken").value.trim();
-    $("#vcMsg").textContent = "Підключаємо…";
-    if (v) { await put({ viber_ch_token: v }); $("#vcToken").value = ""; }
-    const r = await api("/messengers/viber-channel/connect", {method:"POST", body: JSON.stringify({})});
-    if (r.ok) settings.x = await api("/settings");
-    $("#vcMsg").textContent = r.ok ? "✅ Підключено: " + r.name + ". Перевірте тестовий допис у каналі." : (r.error || "Не вдалося підключити");
-  });
-
-  $("#vbSave").onclick = (e) => run(e.target, "#vbMsg", async () => {
-    const obj = { viber_sender_name: $("#vbName").value.trim(), viber_welcome: $("#vbWelcome").value.trim() };
-    if ($("#vbToken").value.trim()) obj.viber_token = $("#vbToken").value.trim();
-    await put(obj);
-    $("#vbToken").value = "";
-    $("#vbMsg").textContent = "Збережено. Натисніть «Перевірити» та «Встановити webhook».";
-  });
-  $("#vbCheck").onclick = (e) => run(e.target, "#vbMsg", async () => {
-    $("#vbMsg").textContent = "Перевіряємо…";
-    const r = await api("/messengers/viber/check", {method:"POST", body: JSON.stringify({})});
-    if (!r.ok) { $("#vbMsg").textContent = r.error || "Не вдалося перевірити"; return; }
-    settings.x = await api("/settings"); renderNav();
-    $("#vbMsg").textContent = "✅ Бот: " + r.name + (r.webhook ? " · webhook: " + r.webhook : " · webhook ще не встановлено");
-  });
-  $("#vbHook").onclick = (e) => run(e.target, "#vbMsg", async () => {
-    const r = await api("/messengers/viber/webhook", {method:"POST", body: JSON.stringify({})});
-    $("#vbMsg").textContent = r.ok ? "✅ Webhook встановлено: " + r.url : (r.error || "Не вдалося встановити webhook");
-  });
 }
 
 /* ====================== Прив'язки подій нових розділів ====================== */
@@ -2610,7 +2620,7 @@ function openDealCard(id) {
   const deal = state.data.deals.find(d => d.id === id);
   if (!deal) return;
   const items = (state.data.deal_items || []).filter(item => item.deal_id === id);
-  const contact = state.data.contacts.find(c => c.id === deal.contact_id);
+  const buyer = dealBuyer(deal);
   const ship0 = (state.data.shipments || []).find(s => s.deal_id === id);
   const totalMinor = items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unit_price_minor) || 0), 0);
   currentDealId = id;
@@ -2619,13 +2629,14 @@ function openDealCard(id) {
   $("#formErr").textContent = "";
   $("#fields").innerHTML =
     '<div class="row">' +
-      '<div class="field"><label>Повне імя</label><div>' + esc(contact ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") : "—") + '</div></div>' +
+      '<div class="field"><label>Повне імя</label><div>' + esc(buyer.name || "—") + (buyer.saved ? '<div class="muted" style="font-size:13px">контакт: ' + esc(buyer.saved) + '</div>' : '') + '</div></div>' +
       '<div class="field"><label>Статус</label><div><span class="pill st"' + stageRowStyle(deal.stage) + '>' + esc(stageLabel(deal.stage)) + '</span></div></div>' +
     '</div>' +
     '<div class="row">' +
-      '<div class="field"><label>Email</label><div>' + esc(contact?.email || "—") + '</div></div>' +
+      '<div class="field"><label>Email</label><div>' + esc(buyer.email || "—") + '</div></div>' +
       '<div class="field"><label>Телефон</label><div>' +
-        (contact?.phone ? '<a class="tel" href="tel:' + esc(telHref(contact.phone)) + '">' + esc(contact.phone) + '</a>' + (deal.messenger === "viber" ? viberLink(contact.phone) : "") : "—") +
+        (buyer.phone ? '<a class="tel" href="tel:' + esc(telHref(buyer.phone)) + '">' + esc(buyer.phone) + '</a>' + viberCall(buyer.phone) : "—") +
+        (buyer.savedPhone ? '<div class="muted" style="font-size:13px">у контакті: <a class="tel" href="tel:' + esc(telHref(buyer.savedPhone)) + '">' + esc(buyer.savedPhone) + '</a></div>' : '') +
       '</div></div>' +
     '</div>' +
     '<div class="row">' +
@@ -2669,8 +2680,7 @@ function openDealCard(id) {
     (ship ? '<span class="np-num">' + esc(ship.number) + '</span>' : '') + '</button>' +
     '<button type="button" class="np-wide" id="createTaskBtn">+ Створити завдання</button></div>');
   $("#npOpenBtn").onclick = () => openNpModal(id);
-  $("#fields").insertAdjacentHTML("beforeend", '<div id="dealViberBox"></div><div id="dealChatBox"></div>');
-  paintViberTemplates(deal, contact);
+  $("#fields").insertAdjacentHTML("beforeend", '<div id="dealChatBox"></div>');
   openDealChat(deal);
   $("#createTaskBtn").onclick = () => openForm("activities", null, {
     contact_id: deal.contact_id || "",
@@ -2781,6 +2791,9 @@ $("#form").onsubmit = async (e) => {
     body.price_minor = Math.round((Number(String(body.price || "0").replace(",", ".")) || 0) * 100);
     delete body.price;
   }
+  const btn = $("#saveBtn");
+  if (btn.disabled) return;
+  btn.disabled = true; // подвійний клік чи Enter удруге не створить другий запис
   try {
     if (editing.id) await api("/" + editing.resource + "/" + editing.id, {method:"PUT", body: JSON.stringify(body)});
     else {
@@ -2792,7 +2805,7 @@ $("#form").onsubmit = async (e) => {
     load();
   } catch (err) {
     $("#formErr").textContent = err.message;
-  }
+  } finally { btn.disabled = false; }
 };
 
 $("#nextStageBtn").onclick = async () => {
@@ -2802,11 +2815,14 @@ $("#nextStageBtn").onclick = async () => {
   if (deal && (key === "lost" || closedStageKeys().includes(deal.stage)) &&
     !await ask("Перевести замовлення №" + deal.id + " зі статусу «" + stageLabel(deal.stage) + "» у «" + stageLabel(key) + "»?" +
       (key === "lost" && deal.stock_applied ? " Товар повернеться на склад." : ""), "Перевести")) return;
+  const btn = $("#nextStageBtn");
+  btn.disabled = true;
   try {
     await api("/deals/" + currentDealId, {method:"PUT", body: JSON.stringify({stage: key})});
     await load();
     openDealCard(currentDealId);
   } catch (e) { $("#formErr").textContent = e.message; }
+  finally { btn.disabled = false; }
 };
 
 $("#cancelBtn").onclick = closeForm;

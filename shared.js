@@ -1,16 +1,30 @@
 /* Спільні помічники для worker.js та інших модулів */
 
-export const CORS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  "access-control-allow-headers": "Content-Type,Accept",
-};
-
+/* CORS тут немає навмисно: API читають лише сторінки самої CRM і /admin/ на цьому ж домені */
 export const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
   });
+
+/* Запит, що міняє дані, прийшов не зі сторінки CRM чи /admin/. Cookie входу Cloudflare Access браузер додає
+   і до запитів із чужих сайтів, тож без цієї перевірки будь-яка відкрита вкладка могла б писати в CRM від імені власника.
+   Origin браузер ставить сам, підробити його сторінка не може; запити без браузера (curl, сервіси) його не мають. */
+export function isForeignWrite(request, url) {
+  if (request.method === "GET" || request.method === "HEAD") return false;
+  const origin = request.headers.get("origin");
+  if (origin) return origin !== url.origin;
+  const site = request.headers.get("sec-fetch-site");
+  return !!site && site !== "same-origin" && site !== "none";
+}
+
+/* Заголовки сторінок CRM і /admin/: не показувати їх у фреймі чужого сайту, не вгадувати тип файла */
+export const PAGE_HEADERS = {
+  "x-frame-options": "SAMEORIGIN",
+  "content-security-policy": "frame-ancestors 'self'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+};
 
 /* Старі артикули «AS-0001» → «1» (опубліковані сторінки сайту ще можуть слати їх) */
 export const normSku = (s) => (s == null ? s : String(s).replace(/^AS-0*(\d+)$/i, "$1"));
@@ -34,12 +48,12 @@ export async function getSettings(env) {
 
 /* Секрети (месенджери, Нова Пошта, Telegram) ніколи не віддаються в браузер — лише ознака, що вони задані (<key>_set).
    Через це XSS у CRM не вкраде токен, а порожнє поле в UI означає «не змінювати». */
-export const SECRET_KEYS = ["ig_token", "ig_app_secret", "viber_token", "viber_ch_token", "np_token", "tg_token", "tgc_token", "tgc_secret"];
+export const SECRET_KEYS = ["ig_token", "ig_app_secret", "np_token", "tg_token", "tgc_token", "tgc_secret"];
 
 /* Ключі, які веде тільки сервер: через PUT /api/settings їх не можна підмінити */
 export const SERVER_KEYS = [
   "schema_version", "tg_last", "ig_verify_token", "ig_account_name", "ig_account_id",
-  "ig_token_until", "ig_refresh_at", "ig_username", "viber_name", "viber_uri", "viber_ch_from", "viber_ch_name",
+  "ig_token_until", "ig_refresh_at", "ig_username",
   "tgc_username", "tgc_name", "tgc_secret",
 ];
 
