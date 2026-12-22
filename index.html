@@ -218,6 +218,8 @@
   .flt{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
   .flt select{width:auto;min-width:130px;padding:6px 9px;font-size:14px;text-transform:none;letter-spacing:0;color:var(--ink)}
   .grow-sp{flex:1}
+  .banner.net{display:flex;align-items:center;justify-content:space-between;gap:12px;width:calc(100% - 40px);max-width:1200px;margin:14px auto 0}
+  .banner.net[hidden]{display:none}
   .banner{background:var(--warn-bg);color:var(--warn-ink);border:1px solid var(--warn-line);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
   input[type=number].stock-in{width:84px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;text-align:center}
   tr.low td{background:var(--low-bg)}
@@ -279,6 +281,7 @@
   </div>
   <nav id="nav"></nav>
 </header>
+<div id="netBanner" class="banner net" role="alert" hidden><span></span><button type="button" class="btn sm"></button></div>
 <main id="view"></main>
 <datalist id="payOpts"><option value="Накладений платіж"><option value="Оплата карткою"><option value="Готівка"></datalist>
 
@@ -609,8 +612,33 @@ function visibleTabs() {
   return t;
 }
 
+/* Збій звʼязку видно в банері над розділом: порожній список чи тиша не мають виглядати як «нових замовлень немає» */
+const LIST_NAMES = {companies:"компанії", contacts:"контакти", deals:"замовлення", activities:"завдання", deal_items:"позиції замовлень", shipments:"посилки", products:"склад"};
+const net = { down:"", expired:false, lists:[] };
+function setNet(change) {
+  Object.assign(net, change);
+  const text = net.down || (net.lists.length ? "Не вдалося завантажити: " + net.lists.map(r => LIST_NAMES[r]).join(", ") + ". Дані на екрані можуть бути неповні." : "");
+  const el = $("#netBanner");
+  el.hidden = !text;
+  el.querySelector("span").textContent = text;
+  el.querySelector("button").textContent = net.expired ? "Увійти знову" : "Повторити";
+}
+$("#netBanner button").onclick = () => net.expired ? location.reload() : load().catch(fail("Не вдалося завантажити"));
+
 async function api(path, opts) {
-  const res = await fetch("/api" + path, Object.assign({headers:{"content-type":"application/json"}}, opts));
+  let res;
+  try {
+    // redirect: manual — коли вхід Cloudflare Access закінчився, замість даних приходить перенаправлення на сторінку входу
+    res = await fetch("/api" + path, Object.assign({headers:{"content-type":"application/json"}, redirect:"manual"}, opts));
+  } catch (e) {
+    setNet({down:"Немає звʼязку з CRM: нові замовлення й повідомлення зараз не надходять.", expired:false});
+    throw new Error("немає звʼязку з CRM");
+  }
+  if (res.type === "opaqueredirect") {
+    setNet({down:"Вхід у CRM закінчився: нові замовлення й повідомлення не надходять, зміни не зберігаються.", expired:true});
+    throw new Error("вхід у CRM закінчився");
+  }
+  if (net.down) setNet({down:"", expired:false});
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || res.statusText);
   return body;
@@ -659,7 +687,10 @@ async function loadLists() {
     products: fetchList("products", Infinity),
     deal_items: fromDeal.then(from => from ? fetchList("deal_items", Infinity, "&from_deal=" + from) : []),
   };
-  await Promise.all(LIST_RESOURCES.map(async r => { state.data[r] = await jobs[r].catch(() => []); }));
+  // Не завантажилось — лишаємо попередні дані й кажемо про це в банері
+  const failed = [];
+  await Promise.all(LIST_RESOURCES.map(r => jobs[r].then(rows => { state.data[r] = rows; }, () => { failed.push(r); })));
+  setNet({lists: failed});
 }
 
 /* Попередження над списком, якщо показано не всі записи */
@@ -746,7 +777,7 @@ async function pollNewOrders() {
     const d = await api("/poll");
     const before = state.newOrders;
     applyStats(d, { alert: true });
-    if (state.newOrders > before || (prevShip && Number(d.last_shipment_id) > prevShip)) {
+    if (state.newOrders > before || (prevShip && Number(d.last_shipment_id) > prevShip) || net.lists.length) {
       await loadLists();
       render();
     }
@@ -756,7 +787,9 @@ async function pollNewOrders() {
       else renderNav();
       if (dealChat.conv && currentDealId && !$("#modal").classList.contains("hidden")) refreshDealChat();
     }
-  } catch (e) {}
+  } catch (e) {
+    if (!net.down) setNet({down:"Не вдалося перевірити нові замовлення: " + e.message, expired:false});
+  }
 }
 
 function startPolling() {
@@ -1792,8 +1825,10 @@ function viewShipments() {
 function priceWarn(it) {
   const c = it ? Number(it.client_price_minor) || 0 : 0;
   const u = it ? Number(it.unit_price_minor) || 0 : 0;
-  if (!c || c === u) return "";
-  return '<span class="price-warn" title="Сайт надіслав ' + num(c / 100) + ' ₴, у базі ' + num(u / 100) + ' ₴. Врахована ціна з бази. Можливо, ціна на сайті не оновилась.">⚠ ціна на сайті ' + num(c / 100) + '</span>';
+  const name = it && it.client_name
+    ? '<span class="price-warn" style="white-space:normal" title="Врахована назва зі «Складу». Можливо, назва на сайті не оновилась.">⚠ назва на сайті: ' + esc(it.client_name) + '</span>' : "";
+  if (!c || c === u) return name;
+  return name + '<span class="price-warn" title="Сайт надіслав ' + num(c / 100) + ' ₴, у базі ' + num(u / 100) + ' ₴. Врахована ціна з бази. Можливо, ціна на сайті не оновилась.">⚠ ціна на сайті ' + num(c / 100) + '</span>';
 }
 const isLow = (p) => Number(p.track) === 1 && Number(p.stock) <= Number(p.min_stock);
 
@@ -1822,7 +1857,7 @@ function viewProducts() {
     csvLink("products") + '</div>';
 
   return '<div class="panel">' + bar +
-    '<div class="np-hint" style="padding:10px 16px 0">Залишок списується, коли приходить замовлення з сайту, і повертається при статусі «Відмовлено» чи видаленні (крім виконаних замовлень: проданий товар не повертається). Збіг — за полем ID. ' +
+    '<div class="np-hint" style="padding:10px 16px 0">Залишок списується, коли замовлення виходить зі статусу «Новий», і повертається при поверненні в «Новий», статусі «Відмовлено» чи видаленні (крім виконаних замовлень: проданий товар не повертається). Збіг — за полем ID. ' +
     'Склад синхронізується з товарами адмінки сайту, коли адмінку відкрито: назва й ціна, змінені тут, переходять в адмінку, залишок — у «В наявності»; ' +
     'нові, видалені й перейменовані (зміна ID) товари власник підтверджує в адмінці: «Товари» → «Синхронізувати з CRM».</div>' +
     '<div class="table-wrap">' +
@@ -2763,6 +2798,10 @@ $("#form").onsubmit = async (e) => {
 $("#nextStageBtn").onclick = async () => {
   const key = $("#nextStageBtn").dataset.nextStage;
   if (!key || !currentDealId) return;
+  const deal = state.data.deals.find(d => d.id === currentDealId);
+  if (deal && (key === "lost" || closedStageKeys().includes(deal.stage)) &&
+    !await ask("Перевести замовлення №" + deal.id + " зі статусу «" + stageLabel(deal.stage) + "» у «" + stageLabel(key) + "»?" +
+      (key === "lost" && deal.stock_applied ? " Товар повернеться на склад." : ""), "Перевести")) return;
   try {
     await api("/deals/" + currentDealId, {method:"PUT", body: JSON.stringify({stage: key})});
     await load();

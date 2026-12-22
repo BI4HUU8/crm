@@ -35,7 +35,7 @@ const needToken = (s) => {
 const TRANSIT = new Set(["4", "41", "5", "6", "7", "8", "101", "104", "112"]); // посилка в дорозі / у відділенні
 const DELIVERED = new Set(["9", "10", "11"]);                                  // отримано
 const REFUSED = new Set(["102", "103"]);                                       // відмова
-const FINAL = ["2", "9", "10", "11", "102", "103", "105"];                     // далі не опитуємо
+const FINAL = ["2", "9", "10", "11", "102", "103", "105"];                     // далі не опитуємо (крім COD_WAIT)
 // Про ці статуси пишемо в Telegram: доставка (tg_notify_np) і проблеми (tg_notify_np_bad)
 const NOTIFY_OK = new Set(["7", "8", "9", "10", "11"]);
 const NOTIFY_BAD = new Set(["102", "103", "105", "111"]);
@@ -99,9 +99,11 @@ export async function npTrackOne(token, number) {
   return docs[0] || null;
 }
 
+/* Накладений платіж: посилку вже отримано (9, 10), але гроші ще не видано (11) — опитуємо далі, після всіх інших */
+const COD_WAIT = "(cod_amount > 0 AND status_code IN ('9','10'))";
 const ACTIVE_SQL =
-  "SELECT * FROM shipments WHERE (status_code IS NULL OR status_code NOT IN (" + FINAL.map((c) => "'" + c + "'").join(",") + ")) " +
-  "AND created_at >= datetime('now','-60 days') ORDER BY COALESCE(updated_at, created_at) ASC LIMIT 100";
+  "SELECT * FROM shipments WHERE (status_code IS NULL OR status_code NOT IN (" + FINAL.map((c) => "'" + c + "'").join(",") + ") OR " + COD_WAIT + ") " +
+  "AND created_at >= datetime('now','-60 days') ORDER BY COALESCE(" + COD_WAIT + ",0) ASC, COALESCE(updated_at, created_at) ASC LIMIT 100";
 
 /* Оновлює статуси посилок: пише в БД лише те, що змінилось; рухає замовлення по статусах;
    одним повідомленням у Telegram повідомляє про важливі зміни. */

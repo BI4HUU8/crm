@@ -1,20 +1,24 @@
 /* Склад і зміна статусу замовлення.
-   products.slug ↔ deal_items.slug. Залишки списуються при створенні веб-замовлення
-   (deals.stock_applied = 1), повертаються при статусі «lost» / видаленні невиконаного замовлення /
-   зменшенні кількості, і списуються знову, якщо замовлення виводять зі статусу «lost».
+   products.slug ↔ deal_items.slug. Нове замовлення (статус «new») склад не чіпає: залишки списуються,
+   коли його переводять у будь-який інший статус, крім «lost» (deals.stock_applied = 1). Повертаються при
+   поверненні в «new», статусі «lost», видаленні невиконаного замовлення і зменшенні кількості.
    Товари з track = 0 не обліковуються. Залишок не може піти в мінус: перед кожним списанням
    check*() перевіряють наявність (відповідь 409 з переліком), а тригер trg_products_no_negative
    у базі відхиляє будь-яке списання нижче нуля (страховка від одночасних замовлень). */
 import { tgNotify, tgEsc } from "./telegram.js";
 import { getSettings } from "./shared.js";
 
-/* Два запити «списати залишки за позиціями замовлення + stock_applied = 1».
-   Їх можна покласти в один env.DB.batch разом із вставкою позицій: або все, або нічого. */
+/* У цих статусах товар замовлення списано зі складу */
+const holdsStock = (stage) => stage !== "new" && stage !== "lost";
+
+/* Два запити «списати залишки за позиціями замовлення + stock_applied = 1» для одного env.DB.batch
+   зі зміною статусу: або все, або нічого. Умова на stock_applied не дає списати двічі. */
 export function applyStockStatements(env, dealId) {
   return [
     env.DB.prepare(
       "UPDATE products SET stock = stock - (SELECT COALESCE(SUM(di.quantity),0) FROM deal_items di WHERE di.deal_id = ?1 AND di.slug = products.slug) " +
-      "WHERE track = 1 AND slug IN (SELECT slug FROM deal_items WHERE deal_id = ?1 AND slug IS NOT NULL)"
+      "WHERE track = 1 AND slug IN (SELECT slug FROM deal_items WHERE deal_id = ?1 AND slug IS NOT NULL) " +
+      "AND EXISTS (SELECT 1 FROM deals WHERE id = ?1 AND stock_applied = 0)"
     ).bind(dealId),
     env.DB.prepare("UPDATE deals SET stock_applied = 1 WHERE id = ?").bind(dealId),
   ];
@@ -26,14 +30,26 @@ export async function applyDealStock(env, dealId) {
 }
 
 /* Повернути залишки за всіма позиціями замовлення */
-export async function restoreDealStock(env, dealId) {
-  await env.DB.batch([
+function restoreStockStatements(env, dealId) {
+  return [
     env.DB.prepare(
       "UPDATE products SET stock = stock + (SELECT COALESCE(SUM(di.quantity),0) FROM deal_items di WHERE di.deal_id = ?1 AND di.slug = products.slug) " +
-      "WHERE track = 1 AND slug IN (SELECT slug FROM deal_items WHERE deal_id = ?1 AND slug IS NOT NULL)"
+      "WHERE track = 1 AND slug IN (SELECT slug FROM deal_items WHERE deal_id = ?1 AND slug IS NOT NULL) " +
+      "AND EXISTS (SELECT 1 FROM deals WHERE id = ?1 AND stock_applied = 1)"
     ).bind(dealId),
     env.DB.prepare("UPDATE deals SET stock_applied = 0 WHERE id = ?").bind(dealId),
-  ]);
+  ];
+}
+
+export async function restoreDealStock(env, dealId) {
+  await env.DB.batch(restoreStockStatements(env, dealId));
+}
+
+/* Що зробити зі складом, коли замовлення pre переходить у статус stage ([] — нічого) */
+export function stageStockStatements(env, pre, stage) {
+  if (!stage || stage === pre.stage) return [];
+  if (holdsStock(stage)) return pre.stock_applied ? [] : applyStockStatements(env, pre.id);
+  return pre.stock_applied ? restoreStockStatements(env, pre.id) : [];
 }
 
 /* ---------- Заборона мінусових залишків ---------- */
@@ -102,9 +118,9 @@ export async function checkItemUpdate(env, pre, data) {
   return verdict(env, need);
 }
 
-/* Перед PUT /api/deals/:id: вихід зі «Відмовлено» списує все замовлення знову */
+/* Перед PUT /api/deals/:id: вихід із «Новий» або «Відмовлено» списує все замовлення */
 export async function checkDealUpdate(env, pre, data) {
-  if (!data.stage || pre.stage !== "lost" || data.stage === "lost" || pre.stock_applied) return null;
+  if (!data.stage || data.stage === pre.stage || !holdsStock(data.stage) || pre.stock_applied) return null;
   return verdict(env, await dealNeed(env, pre.id));
 }
 
@@ -155,7 +171,8 @@ export async function onItemCreated(env, ctx, row) {
   const deal = await env.DB.prepare("SELECT id, stage, stock_applied FROM deals WHERE id = ?").bind(row.deal_id).first();
   if (!deal) return;
   if (deal.stock_applied) await adjust(env, row.slug, Number(row.quantity) || 0);
-  else if (deal.stage !== "lost") await applyDealStock(env, deal.id);
+  else if (holdsStock(deal.stage)) await applyDealStock(env, deal.id);
+  else return; // нове замовлення склад не чіпає
   await notifyLowStock(env, ctx, [row.slug]);
 }
 
@@ -165,15 +182,11 @@ export async function onItemDeleted(env, pre) {
   if (deal && deal.stock_applied) await adjust(env, pre.slug, -(Number(pre.quantity) || 0));
 }
 
-/* Статус замовлення змінився: «lost» повертає залишки, вихід із «lost» списує знову */
-export async function onDealUpdated(env, ctx, pre, row) {
-  if (pre.stage === row.stage) return;
-  if (row.stage === "lost" && row.stock_applied) await restoreDealStock(env, row.id);
-  else if (pre.stage === "lost" && row.stage !== "lost" && !row.stock_applied) {
-    await applyDealStock(env, row.id);
-    const { results } = await env.DB.prepare("SELECT slug FROM deal_items WHERE deal_id = ?").bind(row.id).all();
-    await notifyLowStock(env, ctx, results.map((r) => r.slug));
-  }
+/* Товари замовлення щойно списано — сповістити, якщо якийсь закінчується */
+export async function notifyDealLowStock(env, ctx, deal) {
+  if (!deal || !deal.stock_applied) return;
+  const { results } = await env.DB.prepare("SELECT slug FROM deal_items WHERE deal_id = ?").bind(deal.id).all();
+  await notifyLowStock(env, ctx, results.map((r) => r.slug));
 }
 
 /* Виконане замовлення («won» або власний завершальний статус, крім «lost»): товар уже в клієнта */
@@ -211,9 +224,18 @@ export async function fillItemFromProduct(env, data) {
 export async function setDealStage(env, ctx, dealId, stage) {
   const pre = await env.DB.prepare("SELECT * FROM deals WHERE id = ?").bind(dealId).first();
   if (!pre || pre.stage === stage) return pre;
-  const row = await env.DB.prepare("UPDATE deals SET stage = ? WHERE id = ? RETURNING *").bind(stage, dealId).first();
-  await onDealUpdated(env, ctx, pre, row);
-  return row;
+  const move = env.DB.prepare("UPDATE deals SET stage = ? WHERE id = ? RETURNING *").bind(stage, dealId);
+  const moves = stageStockStatements(env, pre, stage);
+  try {
+    const row = (await env.DB.batch([...moves, move]))[moves.length].results[0];
+    if (moves.length) await notifyDealLowStock(env, ctx, row);
+    return row;
+  } catch (e) {
+    if (!isStockError(e)) throw e;
+    // Посилка вже поїхала, тож статус міняємо, хоча за обліком товару не вистачає
+    tgNotify(env, ctx, "⚠️ <b>Замовлення #" + dealId + "</b>: за обліком товару не вистачає, залишок не списано. Перевірте «Склад».", "stock");
+    return await move.first();
+  }
 }
 
 /* Створити товари з тих slug, що вже є в замовленнях (без обліку: track = 0) */

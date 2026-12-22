@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS deals (
   close_date      TEXT,
   notes           TEXT,
   payment_method  TEXT,                        -- «Накладений платіж», «Картка» …
-  stock_applied   INTEGER NOT NULL DEFAULT 0,  -- 1 — залишки за цим замовленням уже списані
+  stock_applied   INTEGER NOT NULL DEFAULT 0,  -- 1 — залишки списані (статус не «Новий» і не «Відмовлено»)
   order_id        TEXT,                        -- orderId із сайту: повторна відправка не створює дубль
   conversation_id INTEGER,                     -- розмова Instagram/Viber/Telegram, привʼязана до замовлення
   chat_token      TEXT,                        -- випадковий код для кнопок месенджерів після замовлення на сайті
@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS deal_items (
   crm_id            TEXT,                        -- crm-public: ідентифікатор товару із сайту (= slug)
   full_slug         TEXT,                        -- crm-public: посилання на товар
   client_price_minor INTEGER,                    -- ціна, яку надіслав сайт (копійки); відрізняється від unit_price_minor — сайт не оновив ціну
+  client_name       TEXT,                        -- назва на сайті, якщо вона інша, ніж у «Складі»
   created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

@@ -6777,6 +6777,7 @@ function siteRuntime() {
 				};
 			});
 			payload.orderId = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
+			payload.checkPrices = true; // ціна на складі інша — сервер відповість 409 price_changed, а не створить замовлення
 			payload.createdAt = new Date().toISOString();
 			payload.locale = document.documentElement.lang || "";
 			payload.itemsCount = c.reduce((n, x) => n + x.qty, 0);
@@ -6794,6 +6795,15 @@ function siteRuntime() {
 					body: JSON.stringify(payload),
 				});
 				const j = await r.json().catch(() => ({}));
+				// Ціна змінилася: показуємо в кошику нову, клієнт перевіряє суму й надсилає ще раз
+				if (r.status === 409 && Array.isArray(j.price_changed)) {
+					const now = load();
+					j.price_changed.forEach((p) => {
+						const x = c[p.index] && now.find((y) => y.slug === c[p.index].slug);
+						if (x) { x.price = p.unitPriceMinor; x.currency = "UAH"; }
+					});
+					save(now);
+				}
 				// Відмова з поясненням (бракує товару, його немає в каталозі, забагато запитів) — показуємо причину від сервера
 				if (r.status >= 400 && r.status < 500 && j.error) { st.textContent = j.error; return; }
 				if (r.status === 409) { st.textContent = L.priceChanged; return; }
@@ -7530,7 +7540,9 @@ function deployCard() {
 		<div><a class="btn btn-sm" href="#/settings/storage">${ic("github", "i-sm")} Налаштувати GitHub</a></div></div></div>`;
 	return `<div class="card" style="margin-top:16px"><div class="card-head">Публікація на GitHub <span class="badge badge-success">${esc(ghTarget())}</span></div>
 		<div class="card-body" style="display:grid;gap:10px">
-			<div class="hint" style="margin:0">Збирає файли, позначені вище, і пушить їх одним комітом у <span class="tag">${esc(GH.siteRepo)}</span>, гілка <span class="tag">${esc(GH.siteBranch)}</span>, тека <span class="tag">/${esc(GH.siteDir)}</span>. Незмінені файли повторно не завантажуються. ${GH.cfg.mirror !== false ? "Файли цієї теки, яких немає в експорті, видаляються (перед цим адмінка покаже список)." : "Старі файли не видаляються."}${S.exportFileLinks ? " <b>Вимкніть «Посилання з index.html в кінці»</b>: на хостингу потрібні звичайні адреси." : ""}</div>
+			<div class="hint" style="margin:0">Збирає файли, позначені вище, і пушить їх одним комітом у <span class="tag">${esc(GH.siteRepo)}</span>, гілка <span class="tag">${esc(GH.siteBranch)}</span>, тека <span class="tag">/${esc(GH.siteDir)}</span>. Незмінені файли повторно не завантажуються.${S.exportFileLinks ? " <b>Вимкніть «Посилання з index.html в кінці»</b>: на хостингу потрібні звичайні адреси." : ""}</div>
+			<div><div class="check-row">${sw(GH.cfg.mirror !== false, bind(GH.cfg, "mirror", { after: () => { GH.saveCfg(); rerender(); } }))} Видаляти файли, яких немає в експорті</div>
+				<div class="hint">Щоб на сайті не лишалося видалених сторінок і товарів. Зачіпає лише теку сайту; README.md, CNAME, LICENSE, .github/ і файли адмінки не чіпаються. Перед видаленням адмінка покаже список. Сторінки й картинки, не позначені вище, теж вважаються зайвими.</div></div>
 			${ghClash() ? `<div class="notice"><div><b>Сайт і дані адмінки в одній теці гілки «${esc(GH.branch)}»</b>Публікація перезаписала б index.html адмінки (і могла б стерти файли проєкту). Вкажіть для сайту окрему гілку (gh-pages) або теку (docs).</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${last ? `<div class="hint" style="margin:0">Остання публікація: ${fmtLong(last.at)} · <a href="${esc(last.url)}" target="_blank" rel="noopener">${esc(String(last.sha).slice(0, 7))}</a> · ${esc(last.target)}${last.pages ? ` · сайт: <a href="${esc(last.pages)}" target="_blank" rel="noopener">${esc(last.pages)}</a>` : ""}</div>` : ""}
 			<div class="btn-row"><button class="btn btn-primary" data-act="gh-deploy" ${S.deploying ? "disabled" : ""}>${ic("github", "i-sm")} ${S.deploying ? "Публікую…" : "Опублікувати на GitHub"}</button><a class="btn btn-ghost btn-sm" href="#/settings/storage">Налаштування</a><span class="hint" id="gh-progress" style="margin:0"></span></div>
@@ -7631,7 +7643,6 @@ function viewStorage() {
 			<h3 style="margin-top:20px">Публікація сайту</h3>
 			<div class="two-col">${gin("Гілка сайту", "siteBranch", "gh-pages")}${gin("Тека сайту", "siteDir", "корінь", "Для GitHub Pages: корінь або <span class=\"tag\">docs</span>.")}</div>
 			<div class="hint" style="margin:-6px 0 14px">Якщо гілки ще немає в репозиторії сайту, вона створюється порожньою (без історії проєкту) і містить лише сайт.</div>
-			${gsw("Видаляти файли, яких немає в експорті", "mirror", "Щоб на сайті не лишалося видалених сторінок. Зачіпає лише теку сайту; README.md, CNAME, LICENSE, .github/ і файли адмінки не чіпаються. Перед видаленням адмінка покаже список.")}
 			${gsw("Додавати .nojekyll", "nojekyll", "Вимикає обробку Jekyll на GitHub Pages: сайт віддається як є.")}
 			${gin("Повідомлення коміту", "message", "Публікація сайту з адмінки · дата")}
 			${ghClash() ? `<div class="notice"><div><b>Сайт і дані адмінки в одній теці однієї гілки</b>Вкажіть для сайту окрему гілку (gh-pages) або теку (docs), інакше публікація з видаленням стерла б файли проєкту.</div></div>` : ""}

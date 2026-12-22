@@ -1,7 +1,7 @@
 import HTML from "./index.html";
 import REPORTS_UI from "./reports.ui.js";
 import SCHEMA_SQL from "./schema.sql";
-import { CORS, json, bad, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS, findContactByPhone, normSku } from "./shared.js";
+import { CORS, json, bad, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS, findContactByPhone, normSku, sameName, money } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
@@ -191,13 +191,25 @@ async function createOrder(request, env, ctx) {
   for (const i of items) {
     const p = bySlug.get(i.slug);
     i.unitPriceMinor = Math.max(0, p.price_minor || 0);
-    if (p.name) i.name = i.name || p.name;
+    // Назва — зі «Складу»; якщо на сайті інша, зберігаємо її поруч для звірки
+    i.clientName = p.name && i.name && !sameName(i.name, p.name) ? i.name : null;
+    i.name = p.name || i.name;
   }
 
   // Склад: не приймаємо замовлення, якщо товару з обліком не вистачає
   const short = await stock.shortages(env, stock.needFromItems(items));
   if (short.length) {
     return json({ error: stock.shortageText(short), out_of_stock: short.map((p) => ({ slug: p.slug, available: Math.max(0, p.stock) })) }, 409);
+  }
+
+  // Кошик просить звірити ціни (checkPrices): клієнт має побачити нову ціну до замовлення (як у crm-public)
+  const changed = body.checkPrices ? items.filter((i) => i.clientPriceMinor > 0 && i.clientPriceMinor !== i.unitPriceMinor) : [];
+  if (changed.length) {
+    return json({
+      error: "Ціна змінилася: " + changed.map((i) => (i.name || i.slug) + " — " + money(i.unitPriceMinor / 100) + " грн").join("; ") +
+        ". Перевірте суму й надішліть замовлення ще раз.",
+      price_changed: changed.map((i) => ({ index: items.indexOf(i), crmId: i.slug, unitPriceMinor: i.unitPriceMinor })),
+    }, 409);
   }
 
   const amountMinor = items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0);
@@ -257,23 +269,18 @@ async function createOrder(request, env, ctx) {
     throw e;
   }
 
-  // Позиції + списання залишків одним пакетом (як у crm-public): або все, або нічого.
-  // Якщо одночасне замовлення встигло забрати товар, тригер trg_products_no_negative відхилить
-  // пакет — тоді угоду прибираємо і відповідаємо 409.
+  // Склад тут не чіпаємо: товар списується, коли замовлення виходить зі статусу «Новий» (stock.js).
   try {
     await env.DB.batch([
       ...items.map((item) =>
-        env.DB.prepare("INSERT INTO deal_items (deal_id,slug,name,quantity,unit_price_minor,crm_id,full_slug,client_price_minor) VALUES (?,?,?,?,?,?,?,?)")
-          .bind(deal.id, item.slug, item.name, item.quantity, item.unitPriceMinor, item.slug, item.fullSlug, item.clientPriceMinor > 0 ? item.clientPriceMinor : null)
+        env.DB.prepare("INSERT INTO deal_items (deal_id,slug,name,quantity,unit_price_minor,crm_id,full_slug,client_price_minor,client_name) VALUES (?,?,?,?,?,?,?,?,?)")
+          .bind(deal.id, item.slug, item.name, item.quantity, item.unitPriceMinor, item.slug, item.fullSlug, item.clientPriceMinor > 0 ? item.clientPriceMinor : null, item.clientName)
       ),
-      ...stock.applyStockStatements(env, deal.id),
     ]);
   } catch (e) {
     await env.DB.prepare("DELETE FROM deals WHERE id = ?").bind(deal.id).run().catch(() => {});
-    if (stock.isStockError(e)) return bad(stock.STOCK_ERROR, 409);
     throw e;
   }
-  ctx && ctx.waitUntil && ctx.waitUntil(stock.notifyLowStock(env, ctx, items.map((i) => i.slug)).catch(() => {}));
 
   // Завдання при створенні замовлення НЕ створюється — додається вручну кнопкою «+ Створити завдання»
   const payload = { contact, deal, items: items.map((i) => ({ ...i, unit_price_minor: i.unitPriceMinor })), details };
@@ -435,12 +442,17 @@ async function handleApi(request, env, url, ctx) {
     const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]), id);
     // Кількість або ціна позиції змінилась — разом із нею міняється й сума замовлення
     const reprice = pre && resource === "deal_items" && ("quantity" in data || "unit_price_minor" in data);
+    // Зміна статусу і склад — одним пакетом: не вистачило товару (одночасне замовлення) — статус теж не міняється
+    const moves = pre && resource === "deals" ? stock.stageStockStatements(env, pre, data.stage) : [];
+    const stockFail = (e) => { if (stock.isStockError(e)) return false; throw e; };
     const row = reprice
       ? (await env.DB.batch([stmt, stock.dealAmountStatement(env, pre.deal_id)]))[0].results[0]
+      : moves.length ? await env.DB.batch([...moves, stmt]).then((r) => r[moves.length].results[0], stockFail)
       : await stmt.first();
+    if (row === false) return bad(stock.STOCK_ERROR, 409);
     if (!row) return bad("Not found", 404);
     if (pre && resource === "deal_items") await safely("stock", () => stock.onItemUpdated(env, ctx, pre, row));
-    if (pre && resource === "deals") await safely("stock", () => stock.onDealUpdated(env, ctx, pre, row));
+    if (moves.length) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
     return json(row);
   }
 

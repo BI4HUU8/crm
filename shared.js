@@ -15,6 +15,9 @@ export const json = (data, status = 200) =>
 /* Старі артикули «AS-0001» → «1» (опубліковані сторінки сайту ще можуть слати їх) */
 export const normSku = (s) => (s == null ? s : String(s).replace(/^AS-0*(\d+)$/i, "$1"));
 
+/* Назва товару на сайті й у «Складі» — та сама, якщо відрізняються лише пробіли */
+export const sameName = (a, b) => String(a).replace(/\s+/g, " ").trim() === String(b).replace(/\s+/g, " ").trim();
+
 export const bad = (message, status = 400) => json({ error: message }, status);
 
 /* Усі налаштування, разом із секретами — тільки для використання всередині воркера */

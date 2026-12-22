@@ -3,7 +3,7 @@
    settings.schema_version; якщо версія актуальна — більше нічого не виконується (1 рядок читання). */
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -25,6 +25,7 @@ const ADDED_COLUMNS = {
     ["crm_id", "TEXT"],
     ["full_slug", "TEXT"],
     ["client_price_minor", "INTEGER"],
+    ["client_name", "TEXT"],
   ],
   shipments: [
     ["service_type", "TEXT"],
@@ -62,6 +63,13 @@ const LEGACY_SKU_RENAME = [
   "UPDATE products SET slug = CAST(SUBSTR(slug, 4) AS INTEGER) WHERE slug " + LEGACY.replace("%c", "slug"),
   "UPDATE deal_items SET slug = CAST(SUBSTR(slug, 4) AS INTEGER) WHERE slug " + LEGACY.replace("%c", "slug"),
   "UPDATE deal_items SET crm_id = CAST(SUBSTR(crm_id, 4) AS INTEGER) WHERE crm_id " + LEGACY.replace("%c", "crm_id"),
+];
+
+/* v13: нові замовлення більше не тримають товар — повертаємо на склад те, що вони вже списали */
+const NEW_STAGE_RESTORE = [
+  "UPDATE products SET stock = stock + (SELECT COALESCE(SUM(di.quantity),0) FROM deal_items di JOIN deals d ON d.id = di.deal_id " +
+    "WHERE d.stage = 'new' AND d.stock_applied = 1 AND di.slug = products.slug) WHERE track = 1",
+  "UPDATE deals SET stock_applied = 0 WHERE stage = 'new' AND stock_applied = 1",
 ];
 
 let ready = null;
@@ -113,6 +121,7 @@ async function run(env, sql) {
   await env.DB.batch(rest.map((s) => env.DB.prepare(s)));
   await env.DB.prepare(BACKFILL_PHONE_KEY).run();
   await env.DB.batch(LEGACY_SKU_RENAME.map((s) => env.DB.prepare(s)));
+  if (current < 13) await env.DB.batch(NEW_STAGE_RESTORE.map((s) => env.DB.prepare(s)));
 
   await env.DB.prepare(
     "INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"

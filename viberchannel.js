@@ -22,10 +22,12 @@ async function call(token, method, body) {
 
 /* Лише дозволені рядки: заголовок, товари, сума, статус посилки, залишки */
 export function channelText(html) {
-  return String(html).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
-    .split("\n")
-    .filter((l) => /^(🛒|•|💰|📦|⚠️|💬|Замовлення #)/u.test(l))
-    .map((l) => l.replace(/^📦 .*? — /u, "📦 ").replace(/^💬 (\S+).*$/u, "💬 $1: нове повідомлення в CRM"))
+  const lines = String(html).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").split("\n");
+  // Повідомлення клієнта: лише з якого месенджера, без жодного рядка його тексту
+  if (/^💬/u.test(lines[0])) return lines[0].replace(/^💬 (\S+).*$/u, "💬 $1: нове повідомлення в CRM");
+  return lines
+    .filter((l) => /^(🛒|•|💰|📦|⚠️|Замовлення #)/u.test(l))
+    .map((l) => l.replace(/^(📦|⚠️) .*? — /u, "$1 ")) // без номера ТТН
     .join("\n").slice(0, 7000);
 }
 
