@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS deals (
   order_id        TEXT,                        -- orderId із сайту: повторна відправка не створює дубль
   conversation_id INTEGER,                     -- розмова Instagram/Viber/Telegram, привʼязана до замовлення
   chat_token      TEXT,                        -- випадковий код для кнопок месенджерів після замовлення на сайті
+  messenger       TEXT,                        -- що клієнт обрав після покупки: viber / telegram / instagram (пише crm-public)
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

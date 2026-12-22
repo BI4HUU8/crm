@@ -403,7 +403,8 @@ const stageIndex = (v) => { const i = stages.findIndex(s => s.key === v); return
 const menuStageKeys = () => stages.filter(s => s.menu).map(s => s.key);
 const closedStageKeys = () => stages.filter(s => s.closed).map(s => s.key);
 const telHref = (v) => String(v || "").replace(/[^\d+]/g, "");
-/* Відкриває чат із клієнтом у застосунку Viber на цьому пристрої — безкоштовно, без бота */
+/* Відкриває чат із клієнтом у застосунку Viber на цьому пристрої — безкоштовно, без бота.
+   У картці замовлення — лише якщо клієнт обрав Viber після покупки (deals.messenger) */
 function viberLink(phone) {
   let d = String(phone || "").replace(/\D/g, "");
   if (d.length === 10 && d[0] === "0") d = "38" + d;
@@ -2094,10 +2095,11 @@ function viewMessengers() {
 
     '<div class="setting" style="display:block"><div class="setting-t">Кнопки месенджерів після замовлення на сайті</div>' +
       '<div class="hint">Покупець бачить кнопки підключених месенджерів одразу після оформлення замовлення. Коли він відкриває чат за кнопкою, розмова сама привʼязується до замовлення й контакту, і писати можна прямо з картки замовлення. ' +
-      'Кнопка зʼявляється для каналу, який підключено нижче: Telegram — після «Встановити webhook», Viber — після «Перевірити», Instagram — після «Перевірити й підписатися» (у Meta for Developers увімкніть для вебхука поле <b>messaging_referral</b>). ' +
+      'Кнопка зʼявляється для каналу, який підключено нижче: Telegram — після «Встановити webhook», Instagram — після «Перевірити й підписатися» (у Meta for Developers увімкніть для вебхука поле <b>messaging_referral</b>). ' +
+      'Кнопка Viber є завжди: без бота вона лише запамʼятовує вибір клієнта, і в картці замовлення біля телефону зʼявляється «Viber» — чат у вашому застосунку. ' +
       'На сайті кнопки зʼявляться після «Опублікувати» в адмінці.</div>' +
       '<label class="chk" style="margin-top:8px"><input type="checkbox" data-setting="order_chat_links" ' + (settings.order_chat_links ? "checked" : "") + '> Показувати кнопки після замовлення</label>' +
-      '<div class="field" style="margin-top:8px"><label>Текст над кнопками</label><input type="text" id="ocText" value="' + esc(x.order_chat_text || "") + '" placeholder="Напишіть нам у месенджер — там швидко відповімо на питання щодо замовлення:"></div>' +
+      '<div class="field" style="margin-top:8px"><label>Текст над кнопками</label><input type="text" id="ocText" value="' + esc(x.order_chat_text || "") + '" placeholder="Оберіть, де вам зручно спілкуватися щодо замовлення:"></div>' +
       '<div class="field"><label>Перше повідомлення клієнту, коли він відкрив чат за кнопкою ({order} — номер замовлення)</label><textarea id="ocWelcome" rows="2" placeholder="Дякуємо! Замовлення №{order} отримали. Якщо є питання — пишіть сюди, менеджер відповість у цьому чаті.">' + esc(x.order_chat_welcome || "") + '</textarea></div>' +
       '<div class="token-row"><button class="btn primary" id="ocSave">Зберегти</button></div><div class="np-hint" id="ocMsg"></div></div>' +
 
@@ -2134,7 +2136,7 @@ function viewMessengers() {
 
     '<div class="setting" style="display:block"><div class="setting-t">Viber — бот для листування з клієнтами</div>' +
       '<div class="hint">Потрібен лише якщо відповідати клієнтам прямо з CRM. Боти, створені після 5 лютого 2024, платні (€100 на місяць). ' +
-      'Безкоштовно: кнопка «Viber» біля телефону в замовленні відкриває чат із клієнтом у вашому застосунку. Писати через бота можна, коли клієнт сам йому написав або підписався.</div>' +
+      'Безкоштовно: якщо клієнт обрав Viber після покупки, кнопка «Viber» біля телефону в замовленні відкриває чат із клієнтом у вашому застосунку. Писати через бота можна, коли клієнт сам йому написав або підписався.</div>' +
       '<div class="field" style="margin-top:10px"><label>Токен бота</label><input type="password" id="vbToken" autocomplete="new-password" placeholder="' + (x.viber_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен") + '"></div>' +
       '<div class="row"><div class="field"><label>Імʼя відправника (до 28 символів)</label><input type="text" id="vbName" maxlength="28" value="' + esc(x.viber_sender_name || "") + '" placeholder="Магазин"></div>' +
       '<div class="field"><label>Callback URL</label><input type="text" readonly class="code-in" id="vbHookUrl" value="…" onfocus="this.select()"></div></div>' +
@@ -2309,7 +2311,7 @@ function openDealCard(id) {
     '<div class="row">' +
       '<div class="field"><label>Email</label><div>' + esc(contact?.email || "—") + '</div></div>' +
       '<div class="field"><label>Телефон</label><div>' +
-        (contact?.phone ? '<a class="tel" href="tel:' + esc(telHref(contact.phone)) + '">' + esc(contact.phone) + '</a>' + viberLink(contact.phone) : "—") +
+        (contact?.phone ? '<a class="tel" href="tel:' + esc(telHref(contact.phone)) + '">' + esc(contact.phone) + '</a>' + (deal.messenger === "viber" ? viberLink(contact.phone) : "") : "—") +
       '</div></div>' +
     '</div>' +
     '<div class="row">' +
