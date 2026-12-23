@@ -240,16 +240,16 @@ const TESTS = [
 		return t;
 	},
 	async function спільнаCRM(br) {
-		const G = world(), d = structuredClone(B), [p1, p2] = d.products.filter((p) => !p.deleted);
+		const G = world(), d = structuredClone(B), [p1, p2, p3] = d.products.filter((p) => !p.deleted);
 		d.site.crmUrl = "https://admin.test";
-		for (const p of [p1, p2]) { delete p.crmLinked; delete p.crmSeen; delete p.crmPending; p.currency = "UAH"; }
-		Object.assign(p1, { crmId: "1", title: "Плед" }); Object.assign(p2, { crmId: "b-2", title: "Подушка" });
-		d.products = [p1, p2];
+		for (const p of [p1, p2, p3]) { delete p.crmLinked; delete p.crmSeen; delete p.crmPending; p.currency = "UAH"; }
+		Object.assign(p1, { crmId: "1", title: "Плед" }); Object.assign(p2, { crmId: "b-2", title: "Подушка" }); Object.assign(p3, { crmId: "3", title: "Фара", price: 250 });
+		d.products = [p1, p2, p3];
 		G.create("me/site-b", { "base.json": JSON.stringify(d), "components.json": comp });
-		G.crm = [{ slug: "1", name: "Бампер з магазину А", price_minor: 550000, stock: 1, min_stock: 0, track: 1 }];
+		G.crm = [{ slug: "1", name: "Бампер з магазину А", price_minor: 550000, stock: 1, min_stock: 0, track: 1 }, { slug: "3", name: "Фара", price_minor: 270000, stock: 1, min_stock: 0, track: 1 }];
 		const t = await tab(br, G, { ...TOKEN, "admin:sites": LIST.replace('"name":"Магазин А"', '"name":"Магазин А","crm":"https://admin.test"') }, `index.html?site=${BKEY}`);
 		await t.on(BKEY, "READY.crmAutoSync(true)");
-		ok("CRM: товар іншого сайту з тим самим ID мовчки не перезаписано", G.crmGot.length && !G.crmGot.some((x) => x.slug === "1") && G.crmGot.some((x) => x.slug === "b-2"), G.crmGot);
+		ok("CRM: товар з тим самим ID, але іншою назвою чи ціною (стара копія сайту) мовчки не перезаписано", G.crmGot.length && !G.crmGot.some((x) => x.slug === "1" || x.slug === "3") && G.crmGot.some((x) => x.slug === "b-2"), G.crmGot);
 		await t.run(`(location.hash = "#/settings/crm", 1)`);
 		ok("CRM: у налаштуваннях видно, що її вже використовує інший сайт", (await t.run(`document.querySelector("#main .notice").textContent`, `document.querySelector("#main .notice")`)).includes("«Магазин А»"));
 		return t;

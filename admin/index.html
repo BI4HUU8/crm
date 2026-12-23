@@ -3140,8 +3140,9 @@ async function crmAutoSync(force = false) {
 		const rows = await CRM.fetchAll();
 		const clean = !Store.dirtyAny;
 		const plan = crmPlan(rows);
-		// Товар ще не звʼязаний, а його ID у CRM уже має інший товар (наприклад, з іншого сайту): мовчки його назву й ціну не перезаписуємо
-		const taken = new Set(plan.send.filter(({ p, row }) => row && !p.crmLinked && (row.name || "") !== crmBase(p).name));
+		// Товар ще не звʼязаний, а в CRM під його ID уже є інша назва чи ціна (інший сайт на тій самій CRM, стара копія сайту):
+		// мовчки їх не перезаписуємо — власник побачить різницю у вікні «Синхронізувати з CRM»
+		const taken = new Set(plan.send.filter(({ p, row }) => row && !p.crmLinked && ((row.name || "") !== crmBase(p).name || row.price_minor !== crmBase(p).price_minor)));
 		plan.send = plan.send.filter((x) => !taken.has(x));
 		let stock = 0, changed = false, conflicts = [], pulled = 0;
 		// назва / ціна, змінені лише в CRM → адмінка (правок адмінки не перетирає: тоді значення не збігається з crmSeen)
@@ -3171,7 +3172,7 @@ async function crmAutoSync(force = false) {
 			if (clean) await saveAll({ note: REV_AUTO });
 		}
 		if (stock || pulled) toast(`${[stock ? `наявність: ${stock}` : "", pulled ? `назва чи ціна: ${pulled}` : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())} — оновлено з CRM. ${clean ? "Збережено" : "Натисніть «Зберегти»"} і опублікуйте сайт, щоб це з'явилось у магазині`);
-		const note = [plan.orphans.length ? `у CRM є нових товарів: ${plan.orphans.length}` : "", plan.gone.length ? `зникли з CRM: ${plan.gone.length}` : "", taken.size ? `ID уже має інший товар CRM: ${taken.size}` : ""].filter(Boolean).join(", ");
+		const note = [plan.orphans.length ? `у CRM є нових товарів: ${plan.orphans.length}` : "", plan.gone.length ? `зникли з CRM: ${plan.gone.length}` : "", taken.size ? `у CRM під тим самим ID інша назва чи ціна: ${taken.size}` : ""].filter(Boolean).join(", ");
 		if (!note) crmAuto.noted = "";
 		else if (note !== crmAuto.noted && !stock && !pulled) { crmAuto.noted = note; toast(`Склад CRM і товари адмінки розходяться (${note}). Відкрийте «Товари» → «Синхронізувати з CRM»`, true); }
 		if (conflicts.length) toast(`Залишок у CRM змінився під час синхронізації: ${conflicts.map((c) => c.slug).join(", ")}. Перевірте кількість у товарі`, true);
@@ -5997,7 +5998,7 @@ function viewSiteAdd() {
 async function siteAction(fn) {
 	if (S.siteBusy) return;
 	S.siteBusy = true;
-	const show = (html) => { const el = document.getElementById("site-msg"); if (el) el.innerHTML = html; };
+	const show = (html) => { const el = document.getElementById("site-msg"); if (el) { el.innerHTML = html; el.scrollIntoView({ block: "nearest" }); } };
 	const btn = document.getElementById("site-go");
 	let url = "";
 	btn.disabled = true;
