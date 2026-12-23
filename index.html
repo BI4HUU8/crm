@@ -128,6 +128,7 @@
   .modal[open]{display:flex}
   .modal::backdrop{background:none}
   .sheet{position:relative;background:var(--panel);border-radius:14px;width:100%;max-width:560px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.2)}
+  .sheet:focus{outline:none}
   .sheet h3{margin:0 0 16px;font-size:18px;padding-right:36px}
   .sheet.detail{padding:16px;font-size:16px}
   .sheet.detail h3{display:none}
@@ -290,7 +291,7 @@
 <datalist id="payOpts"><option value="Накладений платіж"><option value="Оплата карткою"><option value="Готівка"></datalist>
 
 <dialog class="modal" id="modal" aria-labelledby="formTitle">
-  <form class="sheet" id="form">
+  <form class="sheet" id="form" tabindex="-1" autofocus>
     <button type="button" class="close-x" id="closeX" aria-label="Закрити">&times;</button>
     <h3 id="formTitle">Новий</h3>
     <div id="fields"></div>
@@ -305,7 +306,7 @@
 
 <!-- Нова Пошта: створення / відстеження посилки -->
 <dialog class="modal" id="npModal" aria-labelledby="npTitle">
-  <div class="sheet" id="npSheet">
+  <div class="sheet" id="npSheet" tabindex="-1" autofocus>
     <button type="button" class="close-x" id="npClose" aria-label="Закрити">&times;</button>
     <h3 id="npTitle">Нова Пошта</h3>
     <div id="npBody"></div>
@@ -509,8 +510,9 @@ function bindWindow(win) {
   const leave = async () => {
     if (![...typed].some(el => win.contains(el) && unsaved(el)) || await ask("Закрити без збереження? Введене зникне.", "Закрити")) win.close();
   };
-  // «cancel» шле й вибір файлу; якщо скасувати його браузер не дозволяє, вікно закриється й без питання
-  win.oncancel = (e) => { if (e.target === win && e.cancelable) { e.preventDefault(); leave(); } };
+  // Esc ловимо самі: скасувати закриття браузер дає лише раз, і наступне Esc поспіль стерло б набране без питання
+  win.onkeydown = (e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); leave(); } };
+  win.oncancel = (e) => { if (e.target === win && e.cancelable) { e.preventDefault(); leave(); } }; // жест «назад»; «cancel» шле й вибір файлу
   win.onpointerdown = (e) => { pressed = e.target; };
   win.onclick = (e) => { if (e.target === win && pressed === win) leave(); }; // не тоді, коли текст виділяли й відпустили повз вікно
   win.onclose = () => {
