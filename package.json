@@ -5,5 +5,8 @@
   },
   "devDependencies": {
     "wrangler": "^4.169.0"
+  },
+  "dependencies": {
+    "jose": "^6.3.1"
   }
 }

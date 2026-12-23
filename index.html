@@ -684,6 +684,11 @@ async function api(path, opts) {
   }
   if (net.down) setNet({down:"", expired:false});
   const body = await res.json().catch(() => ({}));
+  // Відмова access.js: повторний вхід оновлює токен Cloudflare Access
+  if (body.error === "unauthorized") {
+    setNet({down:"CRM не підтвердила вхід: дані не завантажуються, зміни не зберігаються.", expired:true});
+    throw new Error("вхід у CRM не підтверджено");
+  }
   if (!res.ok) throw new Error(body.error || res.statusText);
   return body;
 }

@@ -10,7 +10,7 @@ import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers
 import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
 import { handleCatalog } from "./catalog.js";
-import { whoIs } from "./access.js";
+import { guard } from "./access.js";
 import { actorEnv, note, diff, writeAudit, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
 import { eraseContact } from "./privacy.js";
 
@@ -111,7 +111,7 @@ async function shell(env) {
     getSettings(env),
     env.DB.prepare(STATS_SQL).first().catch((e) => { statsError = String((e && e.message) || e); return {}; }),
   ]);
-  return { settings: publicSettings(settings), stats: stats || {}, schema_error: schemaError() || statsError, user: env.ACCESS_AUD ? env.audit.actor : "" };
+  return { settings: publicSettings(settings), stats: stats || {}, schema_error: schemaError() || statsError, user: env.audit.actor };
 }
 
 /* Поллінг: три індексні читання (MAX(id) і частковий індекс непрочитаних) — майже нуль рядків */
@@ -360,14 +360,15 @@ async function crmHeaders() {
   return pageHeaders;
 }
 
+/* Єдині адреси без входу. Вебхуки Instagram / Telegram: їхні сервери звертаються до crm-public, а він передає запит сюди
+   через service binding (повз Access); справжність перевіряється підписом або секретом у messengers.js */
+const OPEN = ["/webhook/instagram", "/webhook/telegram", "/webhook/media/"];
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const api = url.pathname.startsWith("/api/");
 
-    // Вебхуки Instagram / Telegram: їхні сервери звертаються до crm-public, а він передає запит сюди
-    // через service binding (повз Access); справжність перевіряється підписом або секретом у messengers.js
-    if (url.pathname.startsWith("/webhook/")) {
+    if (OPEN.some((prefix) => url.pathname.startsWith(prefix))) {
       try {
         await ensureSchema(env, SCHEMA_SQL);
         return await handleWebhook(request, env, url, ctx);
@@ -377,13 +378,10 @@ export default {
       }
     }
 
-    // Решта — лише для тих, хто увійшов через Cloudflare Access
-    const who = await whoIs(request, env);
-    if (who && who.error) {
-      return api ? bad(who.error, who.status)
-        : new Response(who.error, { status: who.status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
-    }
-    env = actorEnv(env, who ? who.name : "невідомо", request.headers.get("cf-connecting-ip"));
+    // Решта, разом зі статикою /admin/, — лише для тих, хто увійшов через Cloudflare Access
+    const who = await guard(request, env);
+    if (who.denied) return who.denied;
+    env = actorEnv(env, who.name, request.headers.get("cf-connecting-ip"));
 
     // Адмінка сайту: статика з admin/ (binding ASSETS) під префіксом /admin/
     if (url.pathname === "/admin") {
@@ -399,7 +397,7 @@ export default {
       return res;
     }
 
-    if (api) {
+    if (url.pathname.startsWith("/api/")) {
       if (isForeignWrite(request, url)) return bad("Запит не зі сторінки CRM", 403);
       try {
         await ensureSchema(env, SCHEMA_SQL);
@@ -418,7 +416,7 @@ export default {
       });
     }
 
-    if (who) ctx.waitUntil(ensureSchema(env, SCHEMA_SQL).then(() => logSession(env, who.since)).catch((e) => console.error("audit:", e && e.message)));
+    ctx.waitUntil(ensureSchema(env, SCHEMA_SQL).then(() => logSession(env, who.since)).catch((e) => console.error("audit:", e && e.message)));
     return new Response(HTML, { headers: await crmHeaders() });
   },
 
