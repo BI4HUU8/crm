@@ -104,11 +104,17 @@ const csvCell = (v) => {
   if (typeof v === "number") s = Number.isInteger(v) ? String(v) : String(v).replace(".", ",");
   else {
     s = String(v);
-    // захист від виконання формул у Excel / Google Sheets
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    // захист від виконання формул у Excel / Google Sheets; телефон із csvPhone — не формула
+    if (/^[=+\-@\t\r]/.test(s) && !/^\+380 \d\d \d{3} \d\d \d\d$/.test(s)) s = "'" + s;
   }
   return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };
+
+/* Телефон — «+380 67 123 45 67»: з пробілами таблиця бачить текст, а не число й не формулу. Інші номери — як є, через csvCell */
+function csvPhone(v) {
+  const m = /^(?:38)?0(\d{2})(\d{3})(\d{2})(\d{2})$/.exec(String(v ?? "").replace(/\D/g, ""));
+  return m ? "+380 " + m.slice(1).join(" ") : v;
+}
 
 export function toCsv(headers, keys, rows) {
   const lines = [headers.map(csvCell).join(";")];
@@ -129,7 +135,7 @@ const EXPORTS = {
     ],
     sql: () =>
       "SELECT d.id, d.created_at, TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, c.phone, c.email, " +
-      "d.stage, d.amount, d.currency, d.payment_method, " +
+      "d.stage, d.amount, d.currency, d.payment_method, d.delivery, " +
       "(SELECT group_concat(COALESCE(name, slug, '—') || ' ×' || quantity, '; ') FROM deal_items WHERE deal_id = d.id) AS items, " +
       "(SELECT number FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS ttn, " +
       "(SELECT status FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS ttn_status, " +
@@ -193,6 +199,19 @@ const EXPORTS = {
   },
 };
 
+/* Отримувач і адреса — як у CRM (dealBuyer в index.html): спершу дані самого замовлення, потім контакт.
+   Місто й відділення — з посилки, а доки її немає — ті, що покупець обрав на сайті */
+function fillBuyer(r) {
+  let d = {};
+  try { d = JSON.parse(r.delivery || "{}") || {}; } catch (e) { /* лишаються дані контакта */ }
+  r.client = d.name || r.client;
+  r.phone = d.phone || r.phone;
+  r.email = d.email || r.email;
+  if (r.city || r.warehouse) return;
+  r.city = [d.city, d.region].filter(Boolean).join(", ");
+  r.warehouse = d.branch || d.address;
+}
+
 function stageLabels(settings) {
   const map = { new: "Новий", contacted: "Обговорення", qualified: "Пакування", proposal: "Відправленні", won: "Виконані", lost: "Відмовлено" };
   try {
@@ -217,9 +236,13 @@ export async function exportCsv(env, url) {
   const { results } = await stmt.all();
   if (resource === "deals") {
     const labels = stageLabels(settings);
-    for (const r of results) r.stage_label = labels[r.stage] || r.stage;
+    for (const r of results) {
+      r.stage_label = labels[r.stage] || r.stage;
+      fillBuyer(r);
+    }
   }
   for (const r of results) {
+    if (r.phone) r.phone = csvPhone(r.phone);
     for (const k of ["created_at", "updated_at"]) {
       const ts = r[k] ? Date.parse(String(r[k]).replace(" ", "T").replace(/Z?$/, "Z")) : NaN;
       if (!isNaN(ts)) r[k] = localStamp(ts, tz);
