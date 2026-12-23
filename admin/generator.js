@@ -107,6 +107,17 @@ export const SITE_TEXTS = [
 ];
 const TEXT = Object.fromEntries(SITE_TEXTS.flatMap(([, list]) => list.map(([k, v]) => [k, v])));
 
+/** Поля блоків, які перекривають написи сайту: поле блоку → ключ напису. */
+const CART_TEXTS = {
+	empty_text: "cartEmpty", each_label: "cartEach", remove_label: "cartRemove", total_label: "cartTotal", form_heading: "contactHeading",
+	name_label: "nameLabel", phone_label: "phoneLabel", email_label: "emailLabel", optional_label: "optional", consent_text: "consentLabel", consent_link_label: "privacyLink",
+	submit_label: "orderSubmit", success_message: "orderDone", reference_label: "orderNumber", error_message: "orderError", price_changed_message: "priceChanged",
+};
+const FOOTER_TEXTS = { light_label: "themeLight", dark_label: "themeDark", system_label: "themeAuto" };
+const CONSENT_TEXTS = { text: "cookieText", policyLabel: "cookieMore", decline: "cookieDecline", accept: "cookieAccept", settingsLabel: "cookieSettings" };
+/** Тип блоку → [його поля, де саме діє (порожньо — усюди)]. */
+const BLOCK_TEXTS = { shop_cart: [CART_TEXTS], site_footer: [FOOTER_TEXTS], shop_product_detail: [{ button_label: "addToCart", unavailable_label: "outOfStock" }, "на сторінці товару"] };
+
 /* ---------- Поля товару на сайті ----------
  * Яке поле показати покупцю, каже схема base.json → collections (products) → fields[].site = { label, place, role }:
  * place — "specs" (рядок характеристик), "list" (окремий список, пункт на рядок), "" (не показувати);
@@ -165,7 +176,9 @@ function splitLD(v = "") {
 	}
 	return [v, v];
 }
-const SERVICE_PAGES = new Set(["footer", "product-template"]); // службові: підвал і шаблон сторінки товару
+export const SERVICE_PAGES = new Set(["footer", "product-template"]); // службові: підвал і шаблон сторінки товару
+/** Чи відкриває пункт меню нову вкладку: так, як обрано в меню; не обрано — лише адреси інших сайтів. */
+export const newTab = (i) => (i.target == null ? /^https?:/i.test(i.url) : i.target === "_blank");
 const pubOf = (arr) => live(arr || []).filter((x) => x.status === "published");
 export const safeSlug = (s) => String(s ?? "").trim().replace(/[\\/?#%"<>|*:]+/g, "-").replace(/^\.+/, "") || "page";
 export const has = (v) => v != null && String(v).trim() !== "";
@@ -948,7 +961,6 @@ export const splitList = (s) => String(s ?? "").split(/[,;\n]+/).map((x) => x.tr
 const idOnly = (s) => String(s ?? "").replace(/[^\w-]/g, "");
 /** Стан товару в даних → [schema.org, фід Google, ключ напису]. */
 const CONDITIONS = { "Нове": ["NewCondition", "new", "condNew"], "Б/в": ["UsedCondition", "used", "condUsed"], "Відновлене": ["RefurbishedCondition", "refurbished", "condRefurbished"] };
-const prodAlt = (p) => (has(p.imageAlt) ? p.imageAlt : p.title);
 
 const fillTpl = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? "").replace(/\s+/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
 const DESC_KEYS = /^(subheadline|lead|description|subtitle|intro|body|pt|text|content|answer)$/;
@@ -1167,7 +1179,7 @@ export function createGenerator(data, theme) {
 		const d = decodeSafe(path);
 		const hit = (arr, slug, sub) => {
 			const it = live(arr).find((x) => x.slug === slug);
-			return it ? (it.status === "published" ? true : `${sub} не опублікований`) : `${sub} не знайдено`;
+			return it ? (it.status !== "published" ? `${sub} не опублікований` : it.active === false ? `${sub} приховано з магазину` : true) : `${sub} не знайдено`;
 		};
 		const P = paths();
 		if (d.startsWith(P.category + "/")) return hit(D.categories, d.slice(P.category.length + 1), "категорію");
@@ -1178,6 +1190,10 @@ export function createGenerator(data, theme) {
 	/** Категорія товару — явне поле category (id категорії); видалена або відсутня → null. */
 	const catOf = (prod) => (prod?.category ? live(D.categories).find((c) => c.id === prod.category) || null : null);
 	const mediaOf = (src) => (src ? D.media.find((x) => x.src === src) : null);
+	/** Alt картинки: з медіатеки, а без нього — fallback (назва картки, підпис блоку). Підпис: свій у блоці, а без нього — з медіатеки. */
+	const altOf = (v, fallback) => { const a = mediaOf(imgSrc(v))?.alt; return has(a) ? a : fallback || ""; };
+	const captionOf = (v, own) => (has(own) ? own : mediaOf(imgSrc(v))?.caption || "");
+	const prodAlt = (p) => (has(p.imageAlt) ? p.imageAlt : altOf(p.image, p.title));
 	/** Варіант картинки потрібного розміру: { src, width, height } (або сам файл, якщо варіанта немає). */
 	function sizedImg(src, size) {
 		const m = mediaOf(src);
@@ -1338,7 +1354,7 @@ export function createGenerator(data, theme) {
 		return c ? all.filter((p) => catOf(p)?.id === c.id) : all;
 	}
 	const findProduct = (slug) => {
-		const all = pubOf(D.products);
+		const all = shopProducts();
 		const norm = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 		return all.find((p) => p.slug === slug) || all.find((p) => norm(p.title) === norm(slug) || slugify(p.title) === slugify(slug));
 	};
@@ -1361,7 +1377,7 @@ export function createGenerator(data, theme) {
 			link(a[0], v.primary_cta_label, v.primary_cta_url);
 			link(a[1], v.secondary_cta_label, v.secondary_cta_url);
 			const fig = q(f, "figure.hero-media");
-			if (fig) image(q(fig, "img"), v.image, v.image_caption || "") ? put(q(fig, "figcaption"), v.image_caption) : fig.remove();
+			if (fig) image(q(fig, "img"), v.image, altOf(v.image, captionOf(v.image, v.image_caption))) ? put(q(fig, "figcaption"), captionOf(v.image, v.image_caption)) : fig.remove();
 		},
 		marketing_logos(f, v) {
 			put(q(f, "h2.eyebrow"), v.headline);
@@ -1370,7 +1386,7 @@ export function createGenerator(data, theme) {
 			q(f, ".marquee")?.setAttribute("style", `--logo-count: ${logos.length}`);
 			for (const ul of qa(f, ".marquee-group"))
 				list(ul, logos, (li, l) => {
-					if (imgSrc(l.logo)) li.innerHTML = imgTag(l.logo, l.name || "");
+					if (imgSrc(l.logo)) li.innerHTML = imgTag(l.logo, altOf(l.logo, l.name));
 					else li.textContent = l.name;
 				});
 		},
@@ -1409,7 +1425,7 @@ export function createGenerator(data, theme) {
 			const fig = q(f, ".split > figure");
 			const split = q(f, ".split");
 			if (fig) {
-				if (image(q(fig, "img"), v.image, v.image_caption || "")) put(q(fig, "figcaption"), v.image_caption);
+				if (image(q(fig, "img"), v.image, altOf(v.image, captionOf(v.image, v.image_caption)))) put(q(fig, "figcaption"), captionOf(v.image, v.image_caption));
 				else { fig.remove(); split?.classList.add("split--solo"); }
 			}
 			if (v.image_first) split?.classList.add("split--flip");
@@ -1442,7 +1458,7 @@ export function createGenerator(data, theme) {
 				put(q(li, ".title"), it.title);
 				put(q(li, ".text"), it.description, true);
 				const m = q(li, ".bento-media");
-				if (m && !image(q(m, "img"), it.image, it.title || "")) m.remove();
+				if (m && !image(q(m, "img"), it.image, altOf(it.image, it.title))) m.remove();
 			});
 		},
 		marketing_cards(f, v) {
@@ -1450,7 +1466,7 @@ export function createGenerator(data, theme) {
 			head(q(f, ".heading"), v.headline, v.subheadline);
 			list(q(f, "ul.grid"), v.cards, (li, c) => {
 				const m = q(li, ".media");
-				if (m && !image(q(m, "img"), c.image, c.title || "")) m.remove();
+				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title))) m.remove();
 				put(q(li, ".pad > .eyebrow"), c.label);
 				const t = q(li, ".title");
 				const a = q(t, "a");
@@ -1543,7 +1559,7 @@ export function createGenerator(data, theme) {
 				const photo = imgSrc(m.photo) && withPhoto;
 				const li = (photo ? withPhoto : noPhoto || withPhoto)?.cloneNode(true);
 				if (!li) continue;
-				if (photo) image(q(li, "img"), m.photo, m.name || "");
+				if (photo) image(q(li, "img"), m.photo, altOf(m.photo, m.name));
 				else {
 					const md = q(li, ".media");
 					if (md && !q(md, ".avatar")) { md.className = "ratio-4x5 media media--initials"; md.innerHTML = '<span class="dot avatar dot--xl"></span>'; md.setAttribute("aria-hidden", "true"); }
@@ -1563,10 +1579,11 @@ export function createGenerator(data, theme) {
 			const ul = q(f, "ul.grid");
 			ul?.setAttribute("style", `--cols: ${v.columns || 3}`);
 			list(ul, (v.images || []).filter((x) => imgSrc(x.image)), (li, it) => {
-				image(q(li, "img"), it.image, it.caption || "");
+				const text = captionOf(it.image, it.caption);
+				image(q(li, "img"), it.image, altOf(it.image, text));
 				let cap = q(li, "figcaption");
-				if (!cap && has(it.caption)) cap = q(li, "figure")?.appendChild(mk(li, "figcaption", "chip"));
-				put(cap, it.caption);
+				if (!cap && has(text)) cap = q(li, "figure")?.appendChild(mk(li, "figcaption", "chip"));
+				put(cap, text);
 			});
 		},
 		marketing_video(f, v) {
@@ -1610,7 +1627,7 @@ export function createGenerator(data, theme) {
 			list(ul, cats, (li, c) => {
 				q(li, "a.tile")?.setAttribute("href", itemPath("product_categories", c));
 				const m = q(li, ".media");
-				if (m && !image(q(m, "img"), c.image, c.title, "sm")) m.innerHTML = `<span class="shop-category__placeholder">${esc(initials(c.title))}</span>`;
+				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title), "sm")) m.innerHTML = `<span class="shop-category__placeholder">${esc(initials(c.title))}</span>`;
 				put(q(li, ".title"), c.title);
 			});
 		},
@@ -1625,7 +1642,7 @@ export function createGenerator(data, theme) {
 				const url = itemPath("products", p);
 				const a = q(li, "a.media");
 				a?.setAttribute("href", url);
-				if (a && !image(q(a, "img"), p.image, p.title, "sm")) a.innerHTML = `<span class="product-card__placeholder">${H("noPhoto")}</span>`;
+				if (a && !image(q(a, "img"), p.image, prodAlt(p), "sm")) a.innerHTML = `<span class="product-card__placeholder">${H("noPhoto")}</span>`;
 				const ta = q(li, ".title a");
 				if (ta) { ta.textContent = p.title; ta.setAttribute("href", url); }
 				const pr = q(li, ".price");
@@ -1719,9 +1736,9 @@ export function createGenerator(data, theme) {
 			const pics = [imgSrc(p.image), ...(v.show_gallery === false ? [] : (p.gallery || []).map(imgSrc))].filter(Boolean);
 			// слайдер: головне фото 800×800, мініатюри 300×300; повний розмір (до 3000) — лише у повноекранному перегляді
 			const main = pics[0]
-				? `<figure class="media ratio-1 product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="${H("openPhoto")}">${imgTag(pics[0], prodAlt(p), " data-gallery-main", "md", true)}</a></figure>`
+				? `<figure class="media ratio-1 product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="${H("openPhoto")}">${imgTag(pics[0], imgSrc(p.image) ? prodAlt(p) : altOf(pics[0], p.title), " data-gallery-main", "md", true)}</a></figure>`
 				: `<div class="media ratio-1 product-main"><span class="product-card__placeholder" style="height:100%">${H("noPhoto")}</span></div>`;
-			const thumbs = pics.length > 1 ? `<ul class="grid product-thumbs" role="list">${pics.map((src, i) => `<li><button type="button" class="media ratio-1" data-gallery-thumb data-i="${i}" data-md="${esc(sizedImg(src, "md").src)}" data-full="${esc(src)}" aria-label="${H("photoWord")} ${i + 1}"${i ? "" : ' aria-current="true"'}>${imgTag(src, `${p.title}, ${T("photoWord").toLowerCase()} ${i + 1}`, "", "sm")}</button></li>`).join("")}</ul>` : "";
+			const thumbs = pics.length > 1 ? `<ul class="grid product-thumbs" role="list">${pics.map((src, i) => `<li><button type="button" class="media ratio-1" data-gallery-thumb data-i="${i}" data-md="${esc(sizedImg(src, "md").src)}" data-full="${esc(src)}" aria-label="${H("photoWord")} ${i + 1}"${i ? "" : ' aria-current="true"'}>${imgTag(src, !i && has(p.imageAlt) && imgSrc(p.image) ? p.imageAlt : altOf(src, `${p.title}, ${T("photoWord").toLowerCase()} ${i + 1}`), "", "sm")}</button></li>`).join("")}</ul>` : "";
 			const desc = v.show_description !== false && has(p.description) ? `<div class="prose">${richText(p.description)}</div>` : "";
 			const specs = specsOf(p);
 			const faq = prodFaq(p);
@@ -1737,34 +1754,35 @@ ${breadcrumbNav(crumbsFor("product", p))}${has(v.back_label) ? `<p class="produc
 ${has(v.payment_note) ? `<p class="meta">${brText(v.payment_note)}</p>` : ""}${desc}${extra}</div></div>${faqHtml}</section>`;
 		},
 		shop_cart(v, ctx) {
-			const L = (k, t) => esc(has(v[k]) ? v[k] : T(t)); // своє в блоці «Кошик», інакше — напис сайту
-			return `<section class="wrap sec shop-cart" data-cart data-api="${esc(D.site.orderApiUrl || "")}" data-np="${esc(npUrl())}" data-order-fields="${D.site.checkout?.separateFields === false ? "0" : "1"}" data-each="${L("each_label", "cartEach")}" data-remove="${L("remove_label", "cartRemove")}" data-success="${L("success_message", "orderDone")}" data-ref="${L("reference_label", "orderNumber")}" data-error="${L("error_message", "orderError")}" data-price-changed="${L("price_changed_message", "priceChanged")}">
+			const L = (k) => esc(has(v[k]) ? v[k] : T(CART_TEXTS[k])); // своє в блоці «Кошик», інакше — напис сайту
+			return `<section class="wrap sec shop-cart" data-cart data-api="${esc(D.site.orderApiUrl || "")}" data-np="${esc(npUrl())}" data-order-fields="${D.site.checkout?.separateFields === false ? "0" : "1"}" data-each="${L("each_label")}" data-remove="${L("remove_label")}" data-success="${L("success_message")}" data-ref="${L("reference_label")}" data-error="${L("error_message")}" data-price-changed="${L("price_changed_message")}">
 <h1 class="display d3">${esc(ctx.page?.title || T("cart"))}</h1>
-<div class="shop-cart__empty" data-cart-empty><p>${L("empty_text", "cartEmpty")} ${has(v.empty_link_label) ? `<a href="${esc(v.empty_link_url || "/")}">${esc(v.empty_link_label)}</a>` : ""}</p></div>
+<div class="shop-cart__empty" data-cart-empty><p>${L("empty_text")} ${has(v.empty_link_label) ? `<a href="${esc(v.empty_link_url || "/")}">${esc(v.empty_link_label)}</a>` : ""}</p></div>
 <p class="lead" data-cart-done tabindex="-1" role="status" hidden></p>
 <div data-cart-full hidden>
 <div class="shop-cart__lines" data-cart-lines></div>
-<p class="shop-cart__total"><span>${L("total_label", "cartTotal")}</span> <b data-cart-total></b></p>
+<p class="shop-cart__total"><span>${L("total_label")}</span> <b data-cart-total></b></p>
 ${has(v.payment_note) ? `<p class="shop-cart__payment-note">${brText(v.payment_note)}</p>` : ""}
 <form class="shop-cart__form" data-cart-form>
-<h2>${L("form_heading", "contactHeading")}</h2>
-<label>${L("name_label", "nameLabel")}<input name="name" required autocomplete="name"></label>
-<label>${L("phone_label", "phoneLabel")}<input name="phone" type="tel" required minlength="10" autocomplete="tel" placeholder="${H("phoneExample")}"></label>
-<label><span>${L("email_label", "emailLabel")} <span class="shop-cart__optional">${L("optional_label", "optional")}</span></span><input name="email" type="email" autocomplete="email"></label>
+<h2>${L("form_heading")}</h2>
+<label>${L("name_label")}<input name="name" required autocomplete="name"></label>
+<label>${L("phone_label")}<input name="phone" type="tel" required minlength="10" autocomplete="tel" placeholder="${H("phoneExample")}"></label>
+<label><span>${L("email_label")} <span class="shop-cart__optional">${L("optional_label")}</span></span><input name="email" type="email" autocomplete="email"></label>
 ${checkoutHTML()}<div class="shop-cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
 ${/* TODO: повернути перед запуском — Turnstile тимчасово вимкнено
 	has(D.site.turnstileSiteKey) ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(D.site.turnstileSiteKey.trim())}" data-size="flexible" data-language="${esc(siteLang())}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer><\/script>` : "" */ ""}
-<label class="shop-cart__consent"><input type="checkbox" name="consent" value="1" required><span>${L("consent_text", "consentLabel")}${privacyUrl() ? ` <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">${L("consent_link_label", "privacyLink")}</a>` : ""}</span></label>
-<button class="btn btn--lg" type="submit">${L("submit_label", "orderSubmit")}</button>
+<label class="shop-cart__consent"><input type="checkbox" name="consent" value="1" required><span>${L("consent_text")}${privacyUrl() ? ` <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">${L("consent_link_label")}</a>` : ""}</span></label>
+<button class="btn btn--lg" type="submit">${L("submit_label")}</button>
 <p class="shop-cart__status" data-cart-status role="status"></p>
 </form></div></section>`;
 		},
 	};
 
+	const anchorAttr = (v) => (has(v.anchor_id) ? ` id="${esc(v.anchor_id.trim())}"` : "");
 	/** HTML одного блоку сторінки з підставленими полями. */
 	function renderBlock(b, ctx) {
 		const v = b?.values || {};
-		if (CUSTOM[b?._type]) return CUSTOM[b._type](v, ctx, b) || "";
+		if (CUSTOM[b?._type]) return (CUSTOM[b._type](v, ctx, b) || "").replace(/^<\w+/, (tag) => tag + anchorAttr(v));
 		const f = FILL[b?._type] && frag(TYPE2COMP[b._type]);
 		if (!f) return "";
 		FILL[b._type](f, v, ctx, b);
@@ -1791,6 +1809,10 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 
 	/* ---------- шапка, підвал, сторінка ---------- */
 	const menuItems = (name) => (D.menus.find((m) => m.name === name)?.items || []).filter((i) => has(i.label)).map((i) => ({ ...i, children: (i.children || []).filter((c) => has(c.label)) }));
+	/** Меню-колонки підвалу: усі, крім шапки, у порядку списку меню. */
+	const footerMenus = () => D.menus.filter((m) => m.name !== "primary" && menuItems(m.name).length);
+	/** Посилання меню. «Відкривати в новій вкладці», доки не чіпали, — так для адрес інших сайтів (newTab). */
+	const menuLink = (i, cls = "") => `<a${cls || i.classes ? ` class="${esc([cls, i.classes].filter(Boolean).join(" "))}"` : ""} href="${esc(i.url)}"${has(i.title) ? ` title="${esc(i.title)}"` : ""}${newTab(i) ? ' target="_blank" rel="noopener"' : ""}>${esc(i.label)}</a>`;
 	const socials = () => Object.entries(D.site.social || {}).filter(([, u]) => has(u)).map(([k, u]) => ({ k, u: u.trim(), label: SOCIAL[k] || k }));
 
 	function topbar() {
@@ -1819,15 +1841,14 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 	function siteHeader(ctx) {
 		const style = { solid: "header--solid", minimal: "header--minimal", dark: "header--night" }[D.theme?.headerStyle] || "";
 		const items = menuItems("primary");
-		const a = (i, cls = "") => `<a href="${esc(i.url)}"${cls || i.classes ? ` class="${esc([cls, i.classes].filter(Boolean).join(" "))}"` : ""}${/^https?:/.test(i.url) ? ' target="_blank" rel="noopener"' : ""}>${esc(i.label)}</a>`;
 		const logo = D.site.logo ? logoImg("nav__logo-img") : esc(D.site.title);
 		const cart = ctx.hasCart ? `<a class="nav__cart" href="${esc(cartURL())}" aria-label="${H("cart")}">${icon("cart")}<span class="nav__cart-count" data-cart-count hidden>0</span></a>` : "";
 		const btn = items.length ? `<button class="nav__menu-btn" type="button" aria-expanded="false" aria-controls="nav-panel" aria-label="${H("menu")}"><span class="nav__menu-open">${icon("menu")}</span><span class="nav__menu-close">${icon("close")}</span></button>` : "";
 		return `${topbar()}<header class="site-header ${style}"><nav class="nav" aria-label="${H("mainMenu")}">
 <a class="nav__logo" href="/">${logo}</a>
-<div class="nav__links">${items.map((i) => i.children.length ? `<div class="nav__item nav__item--sub">${a(i)}<div class="nav__sub">${i.children.map((c) => a(c)).join("")}</div></div>` : a(i)).join("")}</div>
+<div class="nav__links">${items.map((i) => i.children.length ? `<div class="nav__item nav__item--sub">${menuLink(i)}<div class="nav__sub">${i.children.map((c) => menuLink(c)).join("")}</div></div>` : menuLink(i)).join("")}</div>
 <div class="nav__actions">${cart}${btn}</div>
-${items.length ? `<div class="nav__panel" id="nav-panel" hidden>${items.map((i) => a(i) + (i.children.length ? `<div class="nav__panel-sub">${i.children.map((c) => a(c)).join("")}</div>` : "")).join("")}</div>` : ""}
+${items.length ? `<div class="nav__panel" id="nav-panel" hidden>${items.map((i) => menuLink(i) + (i.children.length ? `<div class="nav__panel-sub">${i.children.map((c) => menuLink(c)).join("")}</div>` : "")).join("")}</div>` : ""}
 </nav></header>`;
 	}
 
@@ -1836,18 +1857,29 @@ ${items.length ? `<div class="nav__panel" id="nav-panel" hidden>${items.map((i) 
 		const fv = fp?.blocks?.find((b) => b._type === "site_footer")?.values || {};
 		const style = { simple: "footer--simple", panel: "footer--night" }[D.theme?.footerStyle] || "";
 		const extra = renderBlocks((fp?.blocks || []).filter((b) => b._type !== "site_footer"), ctx);
-		const cols = ["footer_product", "footer_company", "footer_support"].map((n) => D.menus.find((m) => m.name === n)).filter((m) => m && menuItems(m.name).length);
 		const logo = D.site.logo ? logoImg("footer__logo-img") : esc(D.site.title);
 		const tagline = has(fv.tagline) ? fv.tagline : D.site.tagline;
 		const soc = socials();
 		const copy = String(has(fv.copyright) ? fv.copyright : "© {year} {site}").replace(/\{year\}/g, new Date().getFullYear()).replace(/\{site\}/g, D.site.title || "");
-		const switcher = fv.show_theme_switcher === false ? "" : `<div class="theme-switcher" role="group" aria-label="${H("themeSwitch")}">${[["light", fv.light_label || T("themeLight")], ["dark", fv.dark_label || T("themeDark")], ["system", fv.system_label || T("themeAuto")]].map(([k, l]) => `<button type="button" class="theme-btn" data-theme-set="${k}" aria-pressed="${k === "system"}">${esc(l)}</button>`).join("")}</div>`;
+		const switcher = fv.show_theme_switcher === false ? "" : `<div class="theme-switcher" role="group" aria-label="${H("themeSwitch")}">${Object.entries(FOOTER_TEXTS).map(([f, t]) => [f.replace("_label", ""), fv[f] || T(t)]).map(([k, l]) => `<button type="button" class="theme-btn" data-theme-set="${k}" aria-pressed="${k === "system"}">${esc(l)}</button>`).join("")}</div>`;
 		const title = String(D.site.title || "");
-		return `<footer class="site-footer ${style}">${extra ? `<div class="footer__blocks">${extra}</div>` : ""}<div class="wrap">
+		return `<footer class="site-footer ${style}"${anchorAttr(fv)}>${extra ? `<div class="footer__blocks">${extra}</div>` : ""}<div class="wrap">
 <div class="footer__grid"><div class="footer__brand"><a class="footer__logo" href="/">${logo}</a>${has(tagline) ? `<p class="footer__tagline">${brText(tagline)}</p>` : ""}${soc.length ? `<div class="footer__social">${soc.map((s) => `<a href="${esc(s.u)}" aria-label="${esc(s.label)}" target="_blank" rel="noopener">${icon(s.k)}</a>`).join("")}</div>` : ""}</div>
-${cols.map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2><ul class="footer__links" role="list">${menuItems(m.name).map((i) => `<li><a class="footer__link" href="${esc(i.url)}">${esc(i.label)}</a>${i.children.length ? `<ul class="footer__sub" role="list">${i.children.map((c) => `<li><a class="footer__link" href="${esc(c.url)}">${esc(c.label)}</a></li>`).join("")}</ul>` : ""}</li>`).join("")}</ul></div>`).join("\n")}</div>
+${footerMenus().map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2><ul class="footer__links" role="list">${menuItems(m.name).map((i) => `<li>${menuLink(i, "footer__link")}${i.children.length ? `<ul class="footer__sub" role="list">${i.children.map((c) => `<li>${menuLink(c, "footer__link")}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul></div>`).join("\n")}</div>
 <div class="footer__legal"><p>${esc(copy)}</p>${consentOn() ? `<button type="button" class="footer__cookie" data-consent="open">${esc(has(D.site.consent?.settingsLabel) ? D.site.consent.settingsLabel : T("cookieSettings"))}</button>` : ""}${switcher}${fv.show_powered_by ? `<p class="footer__powered">${H("poweredBy")}</p>` : ""}</div>
 </div>${fv.show_wordmark !== false && title ? `<div class="footer__wordmark" aria-hidden="true" style="--wordmark-length: ${Math.max(3, [...title].length)}">${esc(title)}</div>` : ""}</footer>`;
+	}
+
+	/** Написи сайту, замість яких покупець бачить інший текст: ключ → [{ text, title, where, page }]; page — сторінка з блоком, null — банер cookie. */
+	function textOverrides() {
+		const out = {};
+		const add = (map, vals, o) => { for (const [f, key] of Object.entries(map)) if (has(vals?.[f])) (out[key] ??= []).push({ text: String(vals[f]).trim(), ...o }); };
+		for (const page of pubOf(D.pages)) for (const b of page.blocks || []) {
+			const [map, where = ""] = BLOCK_TEXTS[b._type] || [];
+			if (map) add(map, b.values, { page, title: page.title, where });
+		}
+		if (consentOn()) add(CONSENT_TEXTS, D.site.consent, { page: null, title: "Банер cookie", where: "" });
+		return out;
 	}
 
 	/** Абсолютна адреса файлу чи сторінки сайту: з URL сайту, а без нього — відносна для цієї сторінки. */
@@ -1877,7 +1909,7 @@ ${cols.map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2><ul clas
 		if (has(canonical)) out.push(`<link rel="canonical" href="${esc(canonical)}">`);
 		if (seo.dir != null && !seo.noindex) out.push(...hreflangLinks(seo.dir));
 		const img = absURL(seo.image || D.site.seo?.image, ctx);
-		const ogTitle = seo.title || title;
+		const ogTitle = seo.title || title, imgAlt = img ? seo.imageAlt || altOf(seo.image || D.site.seo?.image, ogTitle) : "";
 		const desc = has(description) ? excerpt(description, 200) : "";
 		const og = [
 			["og:type", seo.type || "website"],
@@ -1887,7 +1919,7 @@ ${cols.map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2><ul clas
 			["og:description", desc],
 			["og:url", canonical],
 			["og:image", img],
-			["og:image:alt", img ? seo.imageAlt || ogTitle : ""],
+			["og:image:alt", imgAlt],
 			...(seo.og || []),
 		];
 		for (const [k, v] of og) if (has(v)) out.push(`<meta property="${k}" content="${esc(v)}">`);
@@ -1895,7 +1927,7 @@ ${cols.map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2><ul clas
 		if (m?.width && m?.height) out.push(`<meta property="og:image:width" content="${m.width}">`, `<meta property="og:image:height" content="${m.height}">`);
 		out.push(`<meta name="twitter:card" content="${img ? "summary_large_image" : "summary"}">`);
 		const tw = has(S.twitterSite) ? "@" + String(S.twitterSite).trim().replace(/^@/, "") : "";
-		for (const [k, v] of [["twitter:site", tw], ["twitter:title", ogTitle], ["twitter:description", desc], ["twitter:image", img], ["twitter:image:alt", img ? seo.imageAlt || ogTitle : ""]]) if (has(v)) out.push(`<meta name="${k}" content="${esc(v)}">`);
+		for (const [k, v] of [["twitter:site", tw], ["twitter:title", ogTitle], ["twitter:description", desc], ["twitter:image", img], ["twitter:image:alt", imgAlt]]) if (has(v)) out.push(`<meta name="${k}" content="${esc(v)}">`);
 		return out.join("\n");
 	}
 
@@ -2298,12 +2330,12 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 			for (const p of products) {
 				const dir = productDir(p);
 				const ctx = ctxFor(dir, { product: p });
-				emit(dir, seoTitle("products", p), renderBlocks(blocks, ctx), ctx, seoDesc("products", p), { noindex: p.seo?.noindex, lastmod: p.updated, images: [p.image, ...(p.gallery || [])].map(imgSrc), ld: { kind: "product", item: p, product: p, crumbs: crumbsFor("product", p), faq: [...pageFaq(blocks), ...prodFaq(p)] }, seo: { type: "product", title: p.seo?.title || p.title, canonical: p.seo?.canonical, image: p.seo?.image || p.image || p.gallery?.[0], imageAlt: prodAlt(p), og: ogExtra(p) } });
+				emit(dir, seoTitle("products", p), renderBlocks(blocks, ctx), ctx, seoDesc("products", p), { noindex: p.seo?.noindex, lastmod: p.updated, images: [p.image, ...(p.gallery || [])].map(imgSrc), ld: { kind: "product", item: p, product: p, crumbs: crumbsFor("product", p), faq: [...pageFaq(blocks), ...prodFaq(p)] }, seo: { type: "product", title: p.seo?.title || p.title, canonical: p.seo?.canonical, image: p.seo?.image || p.image || p.gallery?.[0], imageAlt: p.seo?.image || !p.image ? "" : prodAlt(p), og: ogExtra(p) } });
 			}
 			for (const c of pubOf(D.categories)) {
 				const dir = categoryDir(c);
 				const ctx = ctxFor(dir);
-				emit(dir, seoTitle("product_categories", c), header(c.title, c.description, T("catalog"), breadcrumbNav(crumbsFor("category", c))) + renderBlock({ _type: "shop_products", values: { _products: shopProducts(c.slug), _empty: T("emptyCategory") } }, ctx), ctx, seoDesc("product_categories", c), { noindex: c.seo?.noindex, lastmod: c.updated, images: [c.image], ld: { kind: "category", item: c, crumbs: crumbsFor("category", c), list: shopProducts(c.slug) }, seo: { title: c.seo?.title || c.title, canonical: c.seo?.canonical, image: c.seo?.image || c.image, imageAlt: c.title, og: [["og:updated_time", c.updated]] } });
+				emit(dir, seoTitle("product_categories", c), header(c.title, c.description, T("catalog"), breadcrumbNav(crumbsFor("category", c))) + renderBlock({ _type: "shop_products", values: { _products: shopProducts(c.slug), _empty: T("emptyCategory") } }, ctx), ctx, seoDesc("product_categories", c), { noindex: c.seo?.noindex, lastmod: c.updated, images: [c.image], ld: { kind: "category", item: c, crumbs: crumbsFor("category", c), list: shopProducts(c.slug) }, seo: { title: c.seo?.title || c.title, canonical: c.seo?.canonical, image: c.seo?.image || c.image, og: [["og:updated_time", c.updated]] } });
 			}
 			if (!taken.has(shopDir())) {
 				const ctx = ctxFor(shopDir());
@@ -2333,7 +2365,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 	return {
 		buildSite, indexNowUrls, llmsTxt, redirectList, indexable,
 		resetTheme,
-		checkLink, privacyUrl, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, iconSource,
+		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, iconSource,
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,
 		npUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, shopProducts, renderBlocks,
 		siteText: T, money, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,

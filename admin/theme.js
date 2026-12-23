@@ -119,6 +119,17 @@ export default function initTheme(ctx) {
 			<input class="input input-sm mono-input" style="margin-top:10px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(D.theme[ck])}" ${bind(D.theme, ck, { after })}><div class="hint">Перекриває вибір вище.</div></div>`;
 	}
 
+	/** Вміст міні-надменю; порожні поля на сайті не показуються. */
+	function topbarFields(t) {
+		const inp = (key, label, ph) => `<div class="field"><label>${label}</label><input class="input input-sm" value="${esc(t[key])}" placeholder="${esc(ph)}" ${bind(t, key)}></div>`;
+		return `<div class="two-col" style="margin-top:14px">
+			${inp("topbarText", "Текст", "Пн–Сб 9:00–18:00")}${inp("topbarPhone", "Телефон", "+380 50 123 45 67")}
+			${inp("topbarEmail", "Пошта", "shop@example.com")}${inp("topbarAddress", "Адреса", "Київ, вул. Хрещатик, 1")}</div>
+			<div class="field"><label>Посилання</label><textarea class="textarea" rows="3" placeholder="Доставка | /dostavka" ${bind(t, "topbarLinks")}>${esc(t.topbarLinks)}</textarea><div class="hint">По одному на рядок: назва | адреса.</div></div>
+			<div class="field"><label>Вигляд</label><select class="select select-sm" style="max-width:220px" ${bind(t, "topbarStyle")}>${[["sunken", "Світла смуга"], ["plain", "Прозора"], ["night", "Темна"], ["brand", "Колір кнопок"]].map(([v, l]) => `<option value="${v}" ${(t.topbarStyle || "sunken") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+			<div class="check-row">${sw(t.topbarSocial !== false, bind(t, "topbarSocial"))} <span>Іконки соцмереж (Налаштування → Соціальні посилання)</span></div>`;
+	}
+
 	function viewTheme() {
 		const t = D.theme, palette = currentPalette()?.id;
 		const headers = [["glass", "Скляна плаваюча капсула (стандарт)", "Напівпрозора, прилипає зверху з відступом", ""], ["solid", "Суцільна смуга на всю ширину", "Біла смуга від краю до краю, з тінню", "full"], ["minimal", "Мінімальний, напівпрозорий з розмиттям", "Смуга на всю ширину, фон 50% прозорості з розмиттям, прилипає зверху", "full"], ["dark", "Темна капсула", "Капсула кольору темних панелей", "dark"]];
@@ -152,8 +163,8 @@ export default function initTheme(ctx) {
 					<h2 class="section-title">Шапка і підвал</h2>
 					<p class="hint" style="margin:-6px 0 12px">Превю показують вашу назву, логотип, меню й налаштування підвалу з поточними кольорами та шрифтами. Клацніть варіант, щоб обрати.</p>
 					<div class="btn-row" style="margin-bottom:14px;gap:2px"><button class="btn btn-sm ${S.themeDevice === "desktop" ? "" : "btn-ghost"}" data-act="device" data-v="desktop">${ic("monitor", "i-sm")} Комп'ютер</button><button class="btn btn-sm ${S.themeDevice === "mobile" ? "" : "btn-ghost"}" data-act="device" data-v="mobile">${ic("phone", "i-sm")} Телефон</button></div>
-					<div class="panel"><h3>Міні-надменю</h3><div class="check-row">${sw(t.topbarEnabled, bind(t, "topbarEnabled"))} <span>Показувати міні-надменю над шапкою</span></div>
-						<div class="hint">Тонка смуга з графіком роботи, телефоном, поштою, адресою, посиланнями й соцмережами. Прокручується разом зі сторінкою; на телефоні лишаються текст, телефон та іконки.</div></div>
+					<div class="panel"><h3>Міні-надменю</h3><div class="check-row">${sw(t.topbarEnabled, bind(t, "topbarEnabled", { after: () => rerender() }))} <span>Показувати міні-надменю над шапкою</span></div>
+						<div class="hint">Тонка смуга з графіком роботи, телефоном, поштою, адресою, посиланнями й соцмережами. Прокручується разом зі сторінкою; на телефоні лишаються текст, телефон та іконки.</div>${t.topbarEnabled ? topbarFields(t) : ""}</div>
 					<h3 style="font-size:14px;margin:0 0 10px">Шапка</h3>
 					<div class="choice-grid">${headers.map(([id, ti, d, cls]) => `<button class="choice ${S.header === id ? "active" : ""}" data-act="choice" data-group="header" data-id="${id}"><b>${ti}${S.header === id ? ' <span class="badge badge-info">обрано</span>' : ""}</b><small>${d}</small><div class="mock ${cls} ${S.themeDevice === "mobile" ? "m" : ""}"><i>${S.themeDevice === "mobile" ? "<s></s>" : ""}</i></div></button>`).join("")}</div>
 					<h3 style="font-size:14px;margin:18px 0 10px">Підвал</h3>

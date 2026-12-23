@@ -14,7 +14,7 @@ export default function initSettings(ctx) {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP,
-		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, condOf, npUrl, crmUrl, crmAuth, crmModeText, dataKey,
+		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, crmUrl, crmAuth, crmModeText, dataKey,
 	} = ctx;
 
 	const SETTINGS = [
@@ -144,11 +144,13 @@ export default function initSettings(ctx) {
 				<div class="btn-row"><button class="btn btn-sm" data-act="indexnow-ping">${ic("upload", "i-sm")} Надіслати всі адреси (${indexNowUrls().length})</button></div></div>`; },
 
 		texts: () => {
-			const X = (D.site.texts ??= {});
-			const field = ([k, def, hint]) => { const long = def.length > 44; return `<div class="field" data-text="${esc((def + " " + (X[k] ?? "") + " " + (hint || "")).toLowerCase())}" style="margin-bottom:14px${long ? ";grid-column:1/-1" : ""}"><label>${esc(k === "priceFormat" ? "Вигляд ціни" : def)}</label><input class="input input-sm" placeholder="${esc(def)}" value="${esc(X[k])}" ${bind(X, k)}>${hint ? `<div class="hint">${esc(hint)}</div>` : ""}</div>`; };
+			const X = (D.site.texts ??= {}), over = textOverrides();
+			// напис, замість якого покупець бачить текст із блоку: де саме і що там
+			const instead = (k) => (over[k] || []).map((o) => `<div class="hint" style="color:var(--warning)" data-over="${esc(k)}">${ic("info", "i-sm")} ${o.where ? `Не діє ${esc(o.where)}: там` : "Не діє: на сайті"} «${esc(o.text)}» — змінюється в <a href="${o.page ? `#/content/pages/${esc(o.page.id)}` : "#/settings/analytics"}" style="text-decoration:underline">«${esc(o.title)}»</a></div>`).join("");
+			const field = ([k, def, hint]) => { const long = def.length > 44; return `<div class="field" data-text="${esc((def + " " + (X[k] ?? "") + " " + (hint || "")).toLowerCase())}" style="margin-bottom:14px${long ? ";grid-column:1/-1" : ""}"><label>${esc(k === "priceFormat" ? "Вигляд ціни" : def)}</label><input class="input input-sm" placeholder="${esc(def)}" value="${esc(X[k])}" ${bind(X, k)}>${hint ? `<div class="hint">${esc(hint)}</div>` : ""}${instead(k)}</div>`; };
 			return `${settingsHead("Написи сайту", "Усе, що сайт каже сам: кнопки, кошик, підписи полів, повідомлення. Тексти сторінок — у самих сторінках")}
 			<div class="input-icon" style="margin-bottom:8px">${ic("search", "i-sm")}<input class="input" placeholder="Шукати напис…" data-act-input="filter-texts"></div>
-			<div class="hint" style="margin:0 0 16px">Над полем — типовий напис, у полі — ваш. Порожнє поле — типовий. Слова у фігурних дужках, як <span class="tag">{price}</span>, сайт підставляє сам. Напис, заданий у самому блоці сторінки, у підвалі чи в банері cookie, має перевагу.</div>
+			<div class="hint" style="margin:0 0 16px">Над полем — типовий напис, у полі — ваш. Порожнє поле — типовий. Слова у фігурних дужках, як <span class="tag">{price}</span>, сайт підставляє сам. Напис, заданий у самому блоці сторінки, у підвалі чи в банері cookie, має перевагу — під таким полем є позначка. Щоб діяв напис звідси, очистіть поле в блоці.</div>
 			${SITE_TEXTS.map(([g, list]) => `<div class="panel" data-texts><h3>${esc(g)}</h3><div class="two-col">${list.map(field).join("")}</div></div>`).join("")}
 			<button class="btn btn-sm" data-act="run" ${pick(() => { if (!confirm("Повернути всі написи до типових? Ваші зміни в цьому розділі зникнуть.")) return CANCEL; for (const [, list] of SITE_TEXTS) for (const [k, v] of list) X[k] = v; })}>${ic("undo", "i-sm")} Повернути всі типові</button>`; },
 
@@ -298,7 +300,7 @@ export default function initSettings(ctx) {
 		const tone = (n) => (n >= 80 ? "badge-success" : n >= 50 ? "badge-warning" : "badge-danger");
 		const order = { error: 0, warn: 1, ok: 2 };
 		return `${settingsHead("SEO-аудит", "Перевірка згенерованого сайту: заголовки, опису, розмітка, локація й AI-готовність", false)}
-			<div class="btn-row" style="margin-bottom:16px"><button class="btn btn-sm" data-act="run" ${pick(() => {})}>${ic("refresh", "i-sm")} Перевірити знову</button></div>
+			<div class="btn-row" style="margin-bottom:16px"><button class="btn btn-sm" data-act="run" ${pick(() => { rerender(); return CANCEL; })}>${ic("refresh", "i-sm")} Перевірити знову</button></div>
 			<div class="two-col" style="grid-template-columns:repeat(3,1fr);margin-bottom:18px">${areas.map((a) => `<div class="panel" style="margin:0;text-align:center"><div class="faint" style="font-size:12.5px">${a.k}</div><div style="font-size:30px;font-weight:600;margin:6px 0"><span class="badge ${tone(a.score)}" style="font-size:22px;padding:4px 14px">${a.score}%</span></div><div class="faint" style="font-size:12px">виконано ${a.ok} з ${a.l.length}</div></div>`).join("")}</div>
 			${areas.map((a) => `<div class="card" style="margin-bottom:16px"><div class="card-head">${AREA_NAME[a.k]}</div>
 				${[...a.l].sort((x, y) => order[x.level] - order[y.level]).map((x) => x.level === "ok" ? `<div class="issue" style="cursor:default">${ic("checkCircle", "i-sm")}<span class="muted">${esc(x.msg)}</span></div>` : `<a class="issue ${x.level}" href="${esc(x.href || "#")}">${ic(x.level === "error" ? "alert" : "info", "i-sm")}<span>${esc(x.msg)}</span></a>`).join("")}</div>`).join("")}`;
