@@ -22,12 +22,14 @@
 
 - Залежність лише в один бік: адмінка імпортує генератор. З генератора не звертайся до `Store`, `S`, `toast`, `localStorage` адмінки; потрібне значення передай через `data`, `theme` або `options`.
 - `data` і `theme` генератор тільки читає (тест подає їх замороженими).
+- Текст для покупця не зашивай: додай ключ у `SITE_TEXTS` і бери його через `T("ключ")` (у HTML — `H("ключ")`), у `RUNTIME` — мітками `"@@ключ@@"`, `@@html:ключ@@`, `@@path:shop@@`, які замінює `fillRuntime`. Новий ключ допиши й у `base.json → site.texts` (адмінка дописує сама, але лише під час свого збереження).
+- Характеристики товару — зі схеми (`siteFields()`, `specsOf`, `byRole`), а не за назвою поля; адреси — `shopURL()`, `cartURL()`, `itemPath()`, `productDir()`, а не `/shop/…`.
 - `RUNTIME` і `consentRuntime` потрапляють на сторінки через `toString()`: правка тексту функції, навіть відступу в `consentRuntime`, міняє сайт.
-- Після зміни: `node tests/generator.mjs` (з теки `crm`) — порівнює зібраний сайт із кодом останнього коміту файл у файл.
+- Після зміни: `node tests/generator.mjs` (з теки `crm`) — порівнює зібраний сайт із кодом останнього коміту файл у файл і шукає зашите; `node tests/settings.mjs` — екрани адмінки, які це редагують.
 
 ## Правила роботи з `index.html` (адмінка)
 
-- Поля форм товару беруться зі схеми `base.json → collections[].fields`; `FIELD_KEY` у `index.html` зіставляє слаги схеми з ключами товару (`price_uah → price`, `compare_at_uah → compareAt`).
+- Поля форм товару беруться зі схеми `base.json → collections[].fields`; `FIELD_KEY` у `index.html` зіставляє слаги схеми з ключами товару (`price_uah → price`, `compare_at_uah → compareAt`). Поле з `site: { label, place, role }` — характеристика для покупця, її складає власник у «Полях товару»; CSV і YML беруть ті самі поля (`attrFields()`).
 - Адмінка пише чернетку в `localStorage`; «Зберегти» (Ctrl+S) — у GitHub (єдине сховище). Чернетка пам'ятає версію файлу (`from`, git sha); якщо в GitHub уже інша — під час завантаження `askStaleDraft` питає, що взяти. Токен GitHub лише в `localStorage`, ніколи в `base.json`/експорт.
 - Після змін в адмінці задеплой і перевіряй на живому сайті https://crm.be4huu.workers.dev/admin/index.html, а не локально; у консолі не має бути помилок.
 - Не додавай у `index.html` сторонні скрипти (бачать токен GitHub).

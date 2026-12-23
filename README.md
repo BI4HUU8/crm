@@ -18,7 +18,9 @@
 | `stock.js` | Склад: списання, повернення залишків, перехід статусів |
 | `catalog.js` | `GET`/`POST /api/catalog`: склад для адмінки сайту (`/admin/`) — назва, ціна, залишок (compare-and-set) |
 | `admin/` | Адмінка сайту-магазину й генератор сайту (`admin/generator.js`), віддається на `/admin/` (Workers assets, `.assetsignore`) |
-| `tests/generator.mjs` | Чи збирає генератор той самий сайт, що й раніше, файл у файл: `node tests/generator.mjs [коміт]` |
+| `tests/generator.mjs` | Чи збирає генератор той самий сайт, що й раніше, файл у файл: `node tests/generator.mjs [коміт]`; чи не зашито в ньому щось від одного магазину |
+| `tests/settings.mjs` | Екрани адмінки «Написи сайту», «Поля товару», «Адреси каталогу й кошика» і сайт без «URL сайту» |
+| `tests/chrome.mjs` | Спільне для тестів: справжня сторінка в Google Chrome без сервера й мережі |
 | `reports.ui.js` | Інтерфейс «Звітів»: віддається на `/ui/reports.js`, CRM довантажує його при вході в розділ |
 | `reports.js` | Звіти та експорт у CSV |
 | `telegram.js` | Сповіщення в Telegram + журнал спроб |
