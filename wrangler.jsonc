@@ -35,6 +35,13 @@
     }
   ],
 
+  // Ліміти за хвилину з однієї IP (limits.js). namespace_id — свій на весь акаунт; 1001–1003 зайняті в crm-public
+  "ratelimits": [
+    { "name": "API_LIMIT", "namespace_id": "2001", "simple": { "limit": 60, "period": 60 } },
+    { "name": "AUTH_FAIL_LIMIT", "namespace_id": "2002", "simple": { "limit": 10, "period": 60 } },
+    { "name": "WEBHOOK_LIMIT", "namespace_id": "2003", "simple": { "limit": 120, "period": 60 } }
+  ],
+
   // Cron: автооновлення статусів посилок Нової Пошти кожні 30 хв (Free: до 5 cron-тригерів на акаунт)
   "triggers": { "crons": ["*/30 * * * *"] },
 

@@ -104,6 +104,26 @@ test("чужий сайт не пише в CRM навіть зі справжн�
 	assert.equal(res.status, 403);
 });
 
+test("ліміти: понад норму — 429 з Retry-After, кожен окремо", async () => {
+	const env = setup({ API_LIMIT: limiter(3), AUTH_FAIL_LIMIT: limiter(2), WEBHOOK_LIMIT: limiter(4) }), jwt = await token();
+	const codes = async (count, path, ...rest) => {
+		const out = [];
+		for (let i = 0; i < count; i++) {
+			const res = await get(env, path.replace("#", i), ...rest);
+			if (res.status === 429) assert.equal(res.headers.get("retry-after"), "60");
+			out.push(res.status);
+		}
+		return out;
+	};
+	assert.deepEqual(await codes(4, "/api/poll", jwt), [200, 200, 200, 429]);
+	assert.deepEqual(await codes(1, "/api/shell", jwt), [200]); // інша адреса — свій лічильник
+	assert.deepEqual(await codes(3, "/api/x#", null), [403, 403, 429]); // адреси різні, лічильник відмов спільний
+	assert.deepEqual(await codes(1, "/api/shell", jwt), [200]); // хто увійшов, того чужі відмови не зачіпають
+	assert.deepEqual(await codes(5, "/webhook/media/00000000-0000-4000-8000-00000000000#.jpeg", null), [404, 404, 404, 404, 429]);
+	assert.deepEqual(await codes(1, "/webhook/telegram", null, { method: "POST", body: "{}" }), [403]); // фото не зʼїдають ліміт подій
+	assert.deepEqual([...env.API_LIMIT.keys.keys()], ["192.0.2.1|/api/poll", "192.0.2.1|/api/shell"]);
+});
+
 test("вебхуки — без входу, але з власною перевіркою", async () => {
 	const env = setup();
 	assert.equal((await get(env, "/webhook/telegram", null, { method: "POST", body: "{}" })).status, 403);

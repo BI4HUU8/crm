@@ -12,6 +12,7 @@ import * as stock from "./stock.js";
 import { handleCatalog } from "./catalog.js";
 import { placeOrder, saveMessage } from "./weborders.js";
 import { guard } from "./access.js";
+import { overLimit } from "./limits.js";
 import { actorEnv, note, diff, writeAudit, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
 import { eraseContact } from "./privacy.js";
 
@@ -402,7 +403,12 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    if (OPEN.some((prefix) => url.pathname.startsWith(prefix))) {
+    const open = OPEN.find((prefix) => url.pathname.startsWith(prefix));
+    if (open) {
+      // Ліміт щедрий і окремий від /api/: на 429 Telegram і Meta надсилають подію ще раз, а повтор не дублюється.
+      // Рахуємо за каналом, а не за повною адресою: інакше перебір /webhook/media/<uuid> ніколи б у нього не вперся
+      const over = await overLimit(env.WEBHOOK_LIMIT, request, open);
+      if (over) return over;
       try {
         await ensureSchema(env, SCHEMA_SQL);
         return await handleWebhook(request, env, url, ctx);
@@ -414,7 +420,10 @@ export default {
 
     // Решта, разом зі статикою /admin/, — лише для тих, хто увійшов через Cloudflare Access
     const who = await guard(request, env);
-    if (who.denied) return who.denied;
+    if (who.denied) {
+      // Спільний лічильник на всі адреси; несправне налаштування (503) не ховаємо за 429
+      return who.denied.status === 403 && await overLimit(env.AUTH_FAIL_LIMIT, request, "auth") || who.denied;
+    }
     env = actorEnv(env, who.name, request.headers.get("cf-connecting-ip"));
 
     // Адмінка сайту: статика з admin/ (binding ASSETS) під префіксом /admin/
@@ -433,6 +442,8 @@ export default {
 
     if (url.pathname.startsWith("/api/")) {
       if (isForeignWrite(request, url)) return bad("Запит не зі сторінки CRM", 403);
+      const over = await overLimit(env.API_LIMIT, request, url.pathname);
+      if (over) return over;
       try {
         await ensureSchema(env, SCHEMA_SQL);
         const res = await handleApi(request, env, url, ctx);
