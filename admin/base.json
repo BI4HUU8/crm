@@ -4417,7 +4417,7 @@
   "fontSizeNav": 15.5,
   "fontWeightNav": "",
   "navUppercase": true,
-  "headerStyle": "glass",
+  "headerStyle": "minimal",
   "topbarEnabled": false,
   "topbarStyle": "sunken",
   "topbarText": "",
