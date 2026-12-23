@@ -2474,7 +2474,7 @@ const FIELD_HINTS = {
 		description: "Текст на сторінці товару. Перший абзац стає метаописом для Google, якщо SEO-опис порожній.",
 		image: "Головне фото: у каталозі, кошику, на сторінці товару й у прев'ю для соцмереж.",
 		gallery: "Ще до 12 фото — гортаються на сторінці товару під головним.",
-		image_alt: "Короткий опис фото для незрячих і Google Картинок. Порожній — береться назва товару.",
+		image_alt: "Короткий опис фото для незрячих і Google Картинок. Порожній — береться опис фото з «Медіа», а без нього назва товару.",
 		active: "Вимкніть, щоб сховати товар з каталогу, не видаляючи його.",
 		no_postomat: "Увімкніть для товарів понад 60 × 40 × 30 см або 20 кг: кошик не запропонує з ними доставку в поштомат.",
 		category: "Розділ каталогу: товар з'явиться на сторінці категорії та в хлібних крихтах.",
@@ -3900,7 +3900,7 @@ function rerender() {
  * інакше вікно зникає, а подальші літери йдуть у нікуди. Будь-який render() тим часом робить його зайвим. */
 let soonTimer = 0, pointerHeld = false;
 document.addEventListener("pointerdown", () => { pointerHeld = true; }, true);
-for (const ev of ["pointerup", "pointercancel", "dragend"]) document.addEventListener(ev, () => { pointerHeld = false; }, true);
+for (const ev of ["pointerup", "pointercancel", "drop", "dragend"]) document.addEventListener(ev, () => { pointerHeld = false; }, true);
 const TYPING = 'input:not([type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable="true"]';
 const userBusy = () => pointerHeld || !!dragSI || !!dragRow || !!document.getElementById("overlay")
 	|| !!document.querySelector("#dropdown:not([data-shell])") || !!document.activeElement?.matches(TYPING);
@@ -4635,7 +4635,7 @@ document.addEventListener("dragstart", (e) => {
 	e.dataTransfer.setData("text/plain", w.dataset.si);
 	setTimeout(() => w.classList.add("mi-drag"));
 });
-document.addEventListener("dragover", (e) => {
+for (const ev of ["dragenter", "dragover"]) document.addEventListener(ev, (e) => { // dragenter — щоб діяло й відпускання одразу над рядком
 	const w = dropSI(e);
 	if (!w) return;
 	e.preventDefault();

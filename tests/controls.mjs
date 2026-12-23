@@ -28,7 +28,9 @@ const scenario = async (A) => {
 		const fire = (t, type, Ev = DragEvent) => t.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, clientY: y, clientX: r.left + 5, dataTransfer: dt }));
 		fire(el.querySelector(".grip"), "pointerdown", PointerEvent);
 		if (!el.draggable) return false;
-		fire(el, "dragstart"); fire(to, "dragover"); fire(to, "drop");
+		fire(el, "dragstart");
+		if (fire(to, "dragenter")) return false; // браузер кине сюди, лише коли рядок сам це дозволив
+		fire(to, "drop");
 		if (el.isConnected) fire(el, "dragend");
 		document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
 		return true;
