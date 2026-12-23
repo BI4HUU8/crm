@@ -1,7 +1,8 @@
 /*
  * Правки в адмінці не псуються й не губляться: редактор тексту, перемалювання й збереження з фону, публікація, дата «Оновлено».
+ * Також: дія з фото — один коміт, пошук товарів за номерами й категорією, бічна панель на телефоні, превʼю Google у темній темі.
  *
- *   node tests/editing.mjs
+ *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
  * Справжня адмінка з робочої теки в Google Chrome, GitHub і склад CRM — підробка в памʼяті (github.mjs): у мережу нічого не йде.
  * Текст набирається справжніми клавішами, бо розмітку створює сам браузер.
@@ -24,7 +25,7 @@ const data = () => {
 	return d;
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
-const TAIL = `globalThis.READY = { D, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender };`;
+const TAIL = `globalThis.READY = { D, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons };`;
 
 const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
@@ -198,12 +199,86 @@ const TESTS = [
 		ok("дата: у sitemap — теж", map.includes(at(now, "products", 0).slice(0, 10)), map.slice(0, 400));
 		return t;
 	},
+	async function фотоОднимКомітом(br) {
+		const t = await admin(br, { hash: "#/media" });
+		const media = () => t.G.files("me/crm").filter((f) => /\/(photo|other|third)/.test(f)).map((f) => f.replace("admin/media/", "")).join(" ");
+		/** Скільки комітів у гілку даних зробила дія. */
+		const commits = async (expr) => { t.G.log.length = 0; await t.run(`(async () => { await (${expr}); return 1; })()`); return t.G.log.filter((x) => x === "PATCH /repos/me/crm/git/refs/heads/main").length; };
+		await t.run(`(async () => {
+			const png = async (name, w, h) => {
+				const c = Object.assign(document.createElement("canvas"), { width: w, height: h }), x = c.getContext("2d");
+				for (let i = 0; i < 400; i++) { x.fillStyle = "hsl(" + i * 37 % 360 + " 70% 50%)"; x.fillRect(i * 97 % w, i * 61 % h, 90, 70); }
+				return new File([await new Promise((r) => c.toBlob(r, "image/png"))], name, { type: "image/png" });
+			};
+			window.PNG = png;
+			HTMLInputElement.prototype.click = function () { const d = new DataTransfer(); FILES_IN.forEach((f) => d.items.add(f)); this.files = d.files; this.onchange(); };
+			window.FILES_IN = [await png("photo.png", 1200, 900)];
+			return 1;
+		})()`);
+		const one = await commits("READY.uploadMedia()");
+		ok("фото: одне фото з копіями — один коміт", one === 1 && media() === "photo-300.webp photo-800.webp photo.png", [one, media()]);
+		const rec = await t.run("READY.D.media[0]");
+		ok("фото: у медіатеці — адреси всіх трьох файлів", rec.src === "media/photo.png" && rec.sizes.md.src === "media/photo-800.webp" && rec.sizes.sm.src === "media/photo-300.webp" && rec.sizes.md.width === 800, rec);
+		await t.run(`(async () => { window.FILES_IN = [await PNG("photo.png", 1200, 900), await PNG("other.png", 200, 200), new File(["x"], "third.exe", { type: "image/x-bad" })]; return 1; })()`);
+		const many = await commits("READY.uploadMedia()");
+		ok("фото: кілька фото — один коміт, однакова назва нічого не перезаписує, поганий файл не заважає решті", many === 1 && /photo-2\.png/.test(media()) && /photo-300-2\.webp/.test(media()) && /other\./.test(media()) && !/third/.test(media()), [many, media()]);
+		const list = await t.run("READY.D.media.slice(0, 3).map((m) => [m.src, m.sizes?.sm?.src])");
+		ok("фото: записи вказують на свої файли", list[1][0] === "media/photo-2.png" && list[1][1] === "media/photo-300-2.webp" && list[2][0] === "media/photo.png" && list[2][1] === "media/photo-300.webp", list);
+		await t.run(`(READY.D.media.slice(0, 3).forEach((m, i) => (m.id = "m" + i)), 1)`); // годинник і random зафіксовано — id інакше однакові
+		const sizes = await commits(`(delete READY.D.media[2].sizes, READY.buildSizes([READY.D.media[2]]))`);
+		ok("фото: створити розміри — один коміт", sizes === 1 && (await t.run("Object.keys(READY.D.media[2].sizes).join()")) === "md,sm", sizes);
+		const gone = await commits("READY.deleteMedia(READY.D.media[1].id)");
+		ok("фото: видалення з копіями — один коміт", gone === 1 && !/photo-2|photo-(800|300)-2/.test(media()), [gone, media()]);
+		await t.run(`(READY.D.site.favicon = "media/photo.png", delete READY.D.site.icons, 1)`);
+		const icons = await commits("READY.refreshIcons()");
+		ok("фото: усі іконки сайту — один коміт", icons === 1 && t.G.files("me/crm").filter((f) => /photo-icon-\d+\.png/.test(f)).length === 4, icons);
+		await t.run(`(window.fetch0 = window.fetch, window.fetch = (u, o) => String(u).includes("git/blobs") ? Promise.reject(new Error("немає мережі")) : fetch0(u, o), window.FILES_IN = [FILES_IN[1]], 1)`);
+		const n = await t.run("READY.D.media.length"), fail = await commits("READY.uploadMedia()");
+		ok("фото: не записалося — у медіатеці порожнього запису немає", fail === 0 && (await t.run("READY.D.media.length")) === n, fail);
+		return t;
+	},
+	async function пошукТоварів(br) {
+		const t = await admin(br);
+		const cat = base.categories.find((c) => !c.deleted).id;
+		await t.run(`(Object.assign(READY.D.products[0], { sku: "AB-77", oem: "32010-4BR1D, 90915 YZZD4", category: "${cat}" }), Object.assign(READY.D.products[1], { sku: "", oem: "", category: null }), location.hash = "#/content/products", 1)`);
+		await t.run("1", `document.querySelector('[data-act-input="filter-cat"]')`);
+		const find = (act, v) => t.run(`(() => { const el = document.querySelector('[data-act-input="${act}"]'); el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event("input", { bubbles: true })); return [...document.querySelectorAll("tr[data-row]:not([hidden])")].map((r) => r.querySelector(".title-cell").textContent.trim().slice(-1)).join(""); })()`);
+		const got = {};
+		for (const q of ["ab-77", "AB77", "320104br1d", "32010-4BR", "90915yzzd4", "товар 2", "товар", "zzz", ""]) got[q] = await find("filter-rows", q);
+		ok("пошук: артикул і OEM, з дефісами й без, назва — як і була", JSON.stringify(got) === JSON.stringify({ "ab-77": "1", "AB77": "1", "320104br1d": "1", "32010-4BR": "1", "90915yzzd4": "1", "товар 2": "2", "товар": "12", "zzz": "", "": "12" }), got);
+		const cats = [await find("filter-cat", cat), await find("filter-cat", "-"), await find("filter-cat", "")];
+		ok("пошук: фільтр за категорією й «Без категорії»", cats.join("|") === "1|2|12", cats);
+		await find("filter-cat", cat);
+		ok("пошук: разом із текстом, вибір переживає перемалювання", (await find("filter-rows", "товар 2")) === "" && (await t.run(`(READY.rerender(), document.querySelector('[data-act-input="filter-cat"]').value)`)) === cat);
+		return t;
+	},
+	async function телефонІТемнаТема(br) {
+		const t = await admin(br, { hash: `#/content/products/${product}` });
+		const shown = (sel) => t.run(`!!document.querySelector(${JSON.stringify(sel)})?.offsetParent || getComputedStyle(document.querySelector(${JSON.stringify(sel)})).position === "fixed" && getComputedStyle(document.querySelector(${JSON.stringify(sel)})).display !== "none"`);
+		ok("панель: на компʼютері кнопки «Сховати» немає", !(await shown(".nav-hide")) && (await shown(".sidebar")));
+		await t.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
+		await t.run(`(document.getElementById("nav-btn").click(), 1)`);
+		const open = [await shown(".sidebar"), await shown(".nav-hide"), await t.run(`document.getElementById("nav-btn").getAttribute("aria-expanded")`)];
+		await t.run(`(document.querySelector(".nav-hide").click(), 1)`);
+		const shut = [await shown(".sidebar"), await t.run(`document.getElementById("nav-btn").getAttribute("aria-expanded") + document.activeElement.id`)];
+		ok("панель: на телефоні кнопка біля логотипа її ховає", open.join() === "true,true,true" && shut.join() === "false,falsenav-btn", [open, shut]);
+		const contrast = await t.run(`["", "dark"].map((c) => {
+			document.documentElement.className = c;
+			const lum = (s) => { const [r, g, b] = s.match(/[0-9.]+/g).map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+			const a = lum(getComputedStyle(document.querySelector("#serp .serp-box").children[1]).color), b = lum(getComputedStyle(document.body).backgroundColor);
+			return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+		})`);
+		ok("превʼю Google: назву видно в обох темах (контраст ≥ 4,5)", contrast.every((c) => c >= 4.5), contrast);
+		return t;
+	},
 ];
 const G_same = (t) => t.G.text("me/shop", "index.html") === "старий сайт";
 
+const only = process.argv.slice(2), run = TESTS.filter((x) => !only.length || only.some((o) => x.name.includes(o)));
+if (!run.length) { console.log(`Немає такого тесту. Є: ${TESTS.map((x) => x.name).join(", ")}`); process.exit(1); }
 const br = await chrome();
 try {
-	for (const test of TESTS) { // по черзі: клавіші йдуть у видиму вкладку
+	for (const test of run) { // по черзі: клавіші йдуть у видиму вкладку
 		try {
 			const t = await test(br);
 			for (const e of t.errors) ok(`${test.name}: помилка на сторінці`, false, e);
