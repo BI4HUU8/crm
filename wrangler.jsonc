@@ -3,7 +3,8 @@
   "main": "worker.js",
   "compatibility_date": "2026-06-08",
   "workers_dev": true,
-  "preview_urls": true,
+  // Адреси окремих версій вимкнено: застосунок Access «crm» покриває лише основну адресу
+  "preview_urls": false,
 
   // index.html, schema.sql і *.ui.js (код для браузера) імпортуються у worker.js як текстові модулі
   "rules": [{ "type": "Text", "globs": ["**/*.html", "**/*.sql", "**/*.ui.js"] }],
