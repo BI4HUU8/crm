@@ -145,7 +145,7 @@ const scenario = async (A) => {
 	ok("без URL сайту: аудит бачить сторінки", !A.settings().seoAudit().some((x) => /Не вдалося зібрати/.test(x.msg)));
 	return out;
 };
-const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, validateSite, settings: () => ST, paths, ensureSeoSchema, SITE_TEXTS, productsCSV, productsYML, parseCSV, parseYML,
+const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, validateSite, settings: () => ST, paths, ensureSeoSchema, SITE_TEXTS, ...(await loadProductsIO()),
 	saved: await fetch("base.json").then((r) => r.json()).then((d) => ({ texts: JSON.stringify(d.site.texts), collections: JSON.stringify(d.collections) })) };`;
 
 const br = await chrome();

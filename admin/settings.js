@@ -7,12 +7,13 @@ import {
 	DELIVERY_TYPES, ICON_SIZES, PRODUCT_FIELDS, SITE_TEXTS, cleanLD, defaultRobots, deliveryType, esc, fullPaths,
 	has, imgSrc, lines, live, pageFaq, plain, prodFaq, slugify, splitList,
 } from "./generator.js";
+import { csvCols } from "./products-io.js";
 
 export default function initSettings(ctx) {
 	const {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
-		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, csvCols,
+		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP,
 		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, condOf, npUrl, crmUrl, crmAuth, crmModeText, dataKey,
 	} = ctx;
 
@@ -48,7 +49,7 @@ export default function initSettings(ctx) {
 	function fieldSlug(label) {
 		const base = slugify(label).replace(/-/g, "_").slice(0, 40);
 		if (!base) return "";
-		const taken = new Set([...COL.products.fields.flatMap((f) => [f.slug, fkey("products", f)]), ...Object.keys(newItem("products")), ...Object.keys(REV_LABEL), ...PRODUCT_FIELDS.map((f) => f.slug), ...REV_SKIP, ...REV_KEEP, ...csvCols().map(([k]) => k)].map((x) => x.toLowerCase()));
+		const taken = new Set([...COL.products.fields.flatMap((f) => [f.slug, fkey("products", f)]), ...Object.keys(newItem("products")), ...Object.keys(REV_LABEL), ...PRODUCT_FIELDS.map((f) => f.slug), ...REV_SKIP, ...REV_KEEP, ...csvCols([]).map(([k]) => k)].map((x) => x.toLowerCase()));
 		let s = base, n = 2;
 		while (taken.has(s) || s in {}) s = `${base}_${n++}`;
 		return s;

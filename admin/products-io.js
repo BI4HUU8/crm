@@ -1,0 +1,259 @@
+/*
+ * products-io.js — імпорт і експорт товарів: CSV і YML. Підвантажується з index.html (loadProductsIO) при першому імпорті чи експорті.
+ * CSV — роздільник «;», UTF-8 з BOM (відкривається в Excel); YML — Yandex Market Language (Rozetka, Prom, Hotline).
+ * Імпорт зіставляє товари за id, потім за артикулом, потім за slug; порожні комірки не чіпають наявні поля.
+ * Файл може бути чужий: id — лише безпечні символи (SAFE_ID), адреси фото — лише http(s) і media/.
+ * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadProductsIO.
+ */
+import { PRODUCT_FIELDS, decodeSafe, encodePath, esc, has, htmlToText, imgSrc, lines, live, nowISO, paras, safeSlug, slugify } from "./generator.js";
+
+const SAFE_ID = /^(?!new$)[\w-]{1,64}$/; // id потрапляє в адреси й атрибути адмінки; «new» — адреса створення запису
+/** Колонки CSV: [назва, значення(товар)]. attrs — характеристики зі схеми; самі назви потрібні й settings.js: полем товару вони бути не можуть. */
+export const csvCols = (attrs, catOf) => [
+	["id", (p) => p.id], ["slug", (p) => p.slug], ["title", (p) => p.title], ["status", (p) => p.status], ["sku", (p) => p.sku],
+	["price", (p) => p.price], ["compareAt", (p) => p.compareAt], ["currency", (p) => p.currency], ["inStock", (p) => (p.inStock === false ? 0 : 1)], ["active", (p) => (p.active === false ? 0 : 1)], ["noPostomat", (p) => (p.noPostomat ? 1 : 0)],
+	["category", (p) => catOf(p)?.title || ""], ["categorySlug", (p) => catOf(p)?.slug || ""], ...attrs.map((f) => [f.slug, (p) => p[f.slug]]),
+	["description", (p) => p.description], ["image", (p) => imgSrc(p.image)], ["gallery", (p) => (p.gallery || []).map(imgSrc).filter(Boolean).join(" | ")], ["imageAlt", (p) => p.imageAlt],
+	["crmId", (p) => p.crmId], ["seoTitle", (p) => p.seo?.title], ["seoDescription", (p) => p.seo?.description],
+];
+const csvCell = (v) => { const t = v == null ? "" : String(v); return /[";\n\r]/.test(t) || /^\s|\s$/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+const xmlEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+const cdata = (s) => `<![CDATA[${String(s ?? "").replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
+const num = (v) => { if (!has(v)) return null; const n = Number(String(v).replace(/\s/g, "").replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
+const yes = (v) => !/^(0|ні|no|false|немає|нет|out)$/i.test(String(v).trim());
+
+export default function initProductsIO(ctx) {
+	const {
+		D, Store, ic, uid, toast, modal, closeModal, rerender, downloadFile, attrFields, fieldLabel, newItem, uniqueSlug,
+		catOf, siteBase, pageURL, itemPath, productDir,
+	} = ctx;
+	let pending = null; // план імпорту, показаний у вікні
+
+	const exportList = () => live(D.products);
+	function productsCSV(list = exportList()) {
+		const cols = csvCols(attrFields(), catOf);
+		return "\uFEFF" + [cols.map(([k]) => k).join(";"), ...list.map((p) => cols.map(([, f]) => csvCell(f(p))).join(";"))].join("\r\n") + "\r\n";
+	}
+	function productsYML(list = exportList()) {
+		const base = siteBase();
+		const abs = (u) => (!u ? "" : /^(?:https?:)?\/\//i.test(u) ? u : base ? base + "/" + encodePath(String(u).replace(/^\/+/, "")) : u);
+		const cats = live(D.categories);
+		const catId = new Map(cats.map((c, i) => [c.id, i + 1]));
+		const curs = [...new Set(list.map((p) => p.currency || "UAH"))];
+		const d = new Date(), pad = (n) => String(n).padStart(2, "0");
+		const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+		const param = (n, v) => (has(v) ? `<param name="${xmlEsc(n)}">${xmlEsc(v)}</param>` : "");
+		const offers = list.map((p) => {
+			const pics = [p.image, ...(p.gallery || [])].map(imgSrc).filter(Boolean).map(abs).slice(0, 15);
+			const desc = paras(p.description).map((x) => `<p>${xmlEsc(x).replace(/\n/g, "<br>")}</p>`).join("");
+			return `<offer id="${xmlEsc(p.id)}" available="${p.inStock === false ? "false" : "true"}">
+<url>${xmlEsc(base ? pageURL(productDir(p)) : itemPath("products", p) + "/")}</url>
+<price>${xmlEsc(p.price ?? "")}</price>${Number(p.compareAt) > Number(p.price) ? `<oldprice>${xmlEsc(p.compareAt)}</oldprice>` : ""}
+<currencyId>${xmlEsc(p.currency || "UAH")}</currencyId>${catId.has(p.category) ? `<categoryId>${catId.get(p.category)}</categoryId>` : ""}
+${pics.map((u) => `<picture>${xmlEsc(u)}</picture>`).join("")}
+<name>${xmlEsc(p.title)}</name>${has(p.brand) ? `<vendor>${xmlEsc(p.brand)}</vendor>` : ""}${has(p.sku) ? `<vendorCode>${xmlEsc(p.sku)}</vendorCode>` : ""}
+<description>${cdata(desc || xmlEsc(p.title))}</description>
+${attrFields().filter((f) => f.slug !== "brand").map((f) => param(fieldLabel(f), f.type === "text" ? lines(p[f.slug]).join("; ") : p[f.slug])).join("")}${p.active === false ? '<param name="Показувати в магазині">ні</param>' : ""}
+</offer>`;
+		});
+		return `<?xml version="1.0" encoding="UTF-8"?>
+<yml_catalog date="${date}">
+<shop>
+<name>${xmlEsc(D.site.title)}</name>
+<company>${xmlEsc(D.site.business?.legalName || D.site.business?.name || D.site.title)}</company>
+<url>${xmlEsc(base || "")}</url>
+<currencies>${curs.map((c) => `<currency id="${xmlEsc(c)}" rate="${c === "UAH" ? 1 : "CB"}"/>`).join("")}</currencies>
+<categories>
+${cats.map((c) => `<category id="${catId.get(c.id)}">${xmlEsc(c.title)}</category>`).join("\n")}
+</categories>
+<offers>
+${offers.join("\n")}
+</offers>
+</shop>
+</yml_catalog>
+`;
+	}
+	function exportProducts(kind) {
+		const list = exportList();
+		if (!list.length) return toast("Немає товарів для експорту", true);
+		const day = new Date().toISOString().slice(0, 10);
+		if (kind === "yml") downloadFile(`products-${day}.yml`, productsYML(list), "application/xml");
+		else downloadFile(`products-${day}.csv`, productsCSV(list), "text/csv;charset=utf-8");
+		toast(`Експортовано товарів: ${list.length}`);
+	}
+
+	/** Назви характеристик у чужому файлі → поле товару: за типовим підписом (файл міг бути збережений до перейменування), нинішнім і за ключем. */
+	const attrNames = () => Object.fromEntries([...PRODUCT_FIELDS.filter((d) => attrFields().some((f) => f.slug === d.slug)), ...attrFields()].flatMap((f) => [f.label, f.site.label, f.slug].filter(has).map((x) => [x.trim().toLowerCase(), f.slug])));
+
+	/** CSV за RFC 4180; роздільник (; , або табуляція) визначається за першим рядком. */
+	function parseCSV(text) {
+		text = text.replace(/^\uFEFF/, "");
+		const first = text.slice(0, text.search(/\r?\n|$/));
+		const delim = [";", ",", "\t"].map((d) => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+		const rows = [];
+		let row = [], cell = "", q = false;
+		for (let i = 0; i < text.length; i++) {
+			const c = text[i];
+			if (q) {
+				if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+				else cell += c;
+			} else if (c === '"' && cell === "") q = true;
+			else if (c === delim) { row.push(cell); cell = ""; }
+			else if (c === "\n" || c === "\r") {
+				if (c === "\r" && text[i + 1] === "\n") i++;
+				row.push(cell); cell = "";
+				if (row.some((x) => x !== "")) rows.push(row);
+				row = [];
+			} else cell += c;
+		}
+		row.push(cell);
+		if (row.some((x) => x !== "")) rows.push(row);
+		if (!rows.length) return [];
+		const ALIAS = { ...attrNames(), назва: "title", name: "title", артикул: "sku", ціна: "price", "стара ціна": "compareAt", oldprice: "compareAt", валюта: "currency", категорія: "category", опис: "description", фото: "image", picture: "image", vendor: "brand", vendorcode: "sku", наявність: "inStock", available: "inStock" };
+		const known = new Map(csvCols(attrFields(), catOf).map(([k]) => [k.toLowerCase(), k]));
+		const head = rows[0].map((h) => { const k = h.trim().toLowerCase(); return known.get(k) || ALIAS[k] || h.trim(); });
+		return rows.slice(1).map((r) => {
+			const o = {};
+			head.forEach((h, i) => { if (h && r[i] !== undefined) o[h] = r[i].trim(); });
+			return o;
+		});
+	}
+	function parseYML(text) {
+		const doc = new DOMParser().parseFromString(text, "application/xml");
+		if (doc.querySelector("parsererror")) throw new Error("файл не схожий на XML");
+		const cats = new Map([...doc.querySelectorAll("categories > category")].map((c) => [c.getAttribute("id"), c.textContent.trim()]));
+		const txt = (el, sel) => el.querySelector(sel)?.textContent.trim() ?? undefined;
+		const PARAM = { ...attrNames(), "oem-номер": "oem", "показувати в магазині": "active" };
+		const multi = new Set(attrFields().filter((f) => f.type === "text").map((f) => f.slug));
+		return [...doc.querySelectorAll("offers > offer")].map((o) => {
+			const r = { id: o.getAttribute("id") || undefined, title: txt(o, "name") ?? txt(o, "model"), price: txt(o, "price"), compareAt: txt(o, "oldprice"), currency: txt(o, "currencyId"), sku: txt(o, "vendorCode"), brand: txt(o, "vendor") };
+			const av = o.getAttribute("available");
+			if (av != null) r.inStock = av !== "false" ? "1" : "0";
+			const cid = txt(o, "categoryId");
+			if (cid && cats.has(cid)) r.category = cats.get(cid);
+			const pics = [...o.querySelectorAll("picture")].map((x) => x.textContent.trim()).filter(Boolean);
+			if (pics.length) { r.image = pics[0]; r.gallery = pics.slice(1).join(" | "); }
+			const d = o.querySelector("description");
+			if (d) r.description = htmlToText(d.textContent);
+			const url = txt(o, "url");
+			if (url) r.slug = decodeSafe(url.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop() || "");
+			for (const p of o.querySelectorAll("param")) {
+				const k = PARAM[(p.getAttribute("name") || "").trim().toLowerCase()];
+				if (!k) continue;
+				r[k] = k === "active" ? (/^(ні|no|0|false)$/i.test(p.textContent.trim()) ? "0" : "1") : multi.has(k) ? p.textContent.split(/;\s*/).join("\n") : p.textContent.trim();
+			}
+			for (const k of Object.keys(r)) if (r[k] === undefined) delete r[k];
+			return r;
+		});
+	}
+
+	/** План імпорту: що оновити, що створити, які рядки пропустити. */
+	function planImport(records) {
+		const all = D.products;
+		const byId = new Map(all.map((p) => [p.id, p])), bySku = new Map(), bySlug = new Map();
+		for (const p of all) { if (has(p.sku)) bySku.set(String(p.sku).trim().toLowerCase(), p); if (has(p.slug)) bySlug.set(String(p.slug).toLowerCase(), p); }
+		const plan = { update: [], create: [], skip: [], newCats: new Set() };
+		const catKey = (s) => String(s || "").trim().toLowerCase();
+		const catFind = (r) => live(D.categories).find((c) => (has(r.categorySlug) && c.slug.toLowerCase() === catKey(r.categorySlug)) || (has(r.category) && (catKey(c.title) === catKey(r.category) || c.slug.toLowerCase() === catKey(r.category))));
+		records.forEach((r, i) => {
+			const line = i + 2;
+			const target = (r.id && byId.get(r.id)) || (has(r.sku) && bySku.get(String(r.sku).trim().toLowerCase())) || (has(r.slug) && bySlug.get(String(r.slug).toLowerCase())) || null;
+			const price = num(r.price), old = num(r.compareAt);
+			if (Number.isNaN(price) || Number.isNaN(old)) return plan.skip.push(`рядок ${line}: ціна «${r.price ?? r.compareAt}» — не число`);
+			if (!target && !has(r.title)) return plan.skip.push(`рядок ${line}: немає назви`);
+			if (!target && price == null) return plan.skip.push(`рядок ${line}: «${r.title}» — немає ціни`);
+			if ((has(r.category) || has(r.categorySlug)) && !catFind(r)) plan.newCats.add(r.category || r.categorySlug);
+			(target ? plan.update : plan.create).push({ r, target, catFind });
+		});
+		return plan;
+	}
+	function applyImport(plan, { create = true, draft = false, makeCats = true } = {}) {
+		const now = nowISO();
+		const catBy = (name) => {
+			const k = String(name || "").trim().toLowerCase();
+			let c = live(D.categories).find((x) => x.title.toLowerCase() === k || x.slug.toLowerCase() === k);
+			if (!c && makeCats && k) {
+				c = { id: uid(), slug: uniqueSlug(D.categories, slugify(name) || uid().toLowerCase()), title: String(name).trim(), status: "published", description: "", image: null, created: now, updated: now, published: now, deleted: null };
+				D.categories.push(c);
+			}
+			return c;
+		};
+		/** Свої адреси (https://сайт/media/x.webp) → шлях медіатеки media/x.webp, щоб працювали копії 800 / 300. */
+		const base = siteBase();
+		const localPic = (u) => {
+			u = String(u || "").trim();
+			if (base && u.toLowerCase().startsWith(base.toLowerCase() + "/media/")) u = u.slice(base.length + 1);
+			else if (/^\/media\//.test(u)) u = u.slice(1);
+			if (/^[a-z][a-z\d+.-]*:/i.test(u) && !/^https?:/i.test(u)) return ""; // javascript:, data: тощо
+			if (/^media\//.test(u)) u = decodeSafe(u);
+			return u;
+		};
+		const fill = (p, r) => { // лише заповнені комірки: порожня нічого не стирає
+			for (const k of ["title", "sku", "imageAlt", "crmId", ...attrFields().map((f) => f.slug)]) if (has(r[k])) p[k] = r[k].replace(/\r/g, "");
+			if (has(r.description)) p.description = r.description.replace(/\r/g, "");
+			if (has(r.price)) p.price = num(r.price);
+			if (has(r.compareAt)) p.compareAt = num(r.compareAt) || null; // 0 — прибрати стару ціну
+			if (has(r.currency)) p.currency = String(r.currency).trim().toUpperCase().replace(/^(UAH|ГРН|₴)$/, "UAH").replace(/^RUR$/, "RUB");
+			if (has(r.inStock)) p.inStock = yes(r.inStock);
+			if (has(r.active)) p.active = yes(r.active);
+			if (has(r.noPostomat) && yes(r.noPostomat) !== !!p.noPostomat) p.noPostomat = yes(r.noPostomat);
+			if (has(r.status) && ["published", "draft"].includes(r.status)) p.status = r.status;
+			if (has(r.image)) p.image = localPic(r.image) || p.image;
+			if (has(r.gallery)) p.gallery = r.gallery.split(/\s*\|\s*|\n/).map(localPic).filter(Boolean).slice(0, 12);
+			if (has(r.category) || has(r.categorySlug)) p.category = (r.categorySlug && live(D.categories).find((c) => c.slug.toLowerCase() === String(r.categorySlug).toLowerCase())) ?.id || catBy(r.category || r.categorySlug)?.id || p.category || null;
+			if (has(r.seoTitle) || has(r.seoDescription)) { p.seo ??= {}; if (has(r.seoTitle)) p.seo.title = r.seoTitle; if (has(r.seoDescription)) p.seo.description = r.seoDescription; }
+			if (has(r.slug) && p.slug !== r.slug && !D.products.some((x) => x !== p && !x.deleted && x.slug.toLowerCase() === String(r.slug).toLowerCase())) p.slug = safeSlug(r.slug);
+		};
+		let up = 0, cr = 0;
+		for (const { r, target } of plan.update) { fill(target, r); if (target.deleted && has(r.title)) target.deleted = null; target.updated = now; up++; }
+		if (create) for (const { r } of plan.create) {
+			const p = { ...newItem("products"), id: SAFE_ID.test(r.id || "") && !D.products.some((x) => x.id === r.id) ? r.id : uid(), status: draft ? "draft" : "published", created: now, updated: now, published: null, deleted: null };
+			delete p.isNew;
+			fill(p, r);
+			if (draft) p.status = "draft";
+			p.slug = uniqueSlug(D.products, has(r.slug) ? safeSlug(r.slug) : slugify(p.title) || uid().toLowerCase());
+			if (p.status === "published") p.published = now;
+			D.products.push(p);
+			cr++;
+		}
+		if (up || cr) Store.touch("base");
+		return { up, cr };
+	}
+	/** Прочитати файл і показати план; записує applyPlanned — кнопка «Імпортувати» у вікні. */
+	async function openImport(f) {
+		let records;
+		try {
+			const text = await f.text();
+			records = /^\s*(?:\uFEFF)?\s*</.test(text) ? parseYML(text) : parseCSV(text);
+		} catch (e) {
+			return toast(`${f.name}: ${e.message}`, true);
+		}
+		if (!records.length) return toast(`${f.name}: товарів не знайдено`, true);
+		const plan = pending = planImport(records);
+		modal(`<div class="modal">
+			<div class="modal-head"><h3>Імпорт товарів</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div>
+			<div class="modal-body">
+				<p class="muted" style="margin-top:0">${esc(f.name)} · рядків: ${records.length}</p>
+				<dl class="dl"><dt>Оновити</dt><dd><b>${plan.update.length}</b> ${plan.update.length ? `<span class="faint">(${esc(plan.update.slice(0, 3).map((x) => x.target.title).join(", "))}${plan.update.length > 3 ? "…" : ""})</span>` : ""}</dd>
+					<dt>Створити</dt><dd><b>${plan.create.length}</b></dd>
+					${plan.newCats.size ? `<dt>Нові категорії</dt><dd>${[...plan.newCats].map((c) => `<span class="tag">${esc(c)}</span>`).join(" ")}</dd>` : ""}
+					${plan.skip.length ? `<dt>Пропущено</dt><dd><b>${plan.skip.length}</b><div class="hint err">${plan.skip.slice(0, 6).map(esc).join("<br>")}${plan.skip.length > 6 ? "<br>…" : ""}</div></dd>` : ""}</dl>
+				<label class="check-row" style="margin-top:12px"><input type="checkbox" class="checkbox" id="imp-create" ${plan.create.length ? "checked" : "disabled"}> Створювати нові товари</label>
+				<label class="check-row"><input type="checkbox" class="checkbox" id="imp-draft"> Нові товари — як чернетки</label>
+				<label class="check-row"><input type="checkbox" class="checkbox" id="imp-cats" ${plan.newCats.size ? "checked" : "disabled"}> Створювати відсутні категорії</label>
+				<div class="hint">Збіг шукається за id, артикулом і slug. Порожні комірки не змінюють наявні поля; щоб прибрати стару ціну, впишіть 0. До «Зберегти» все можна скасувати через ⋯ → «Відкинути незбережені зміни»; після збереження попередні версії лишаються в ревізіях.</div>
+			</div>
+			<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="import-apply" ${plan.update.length + plan.create.length ? "" : "disabled"}>Імпортувати</button></div></div>`);
+	}
+	function applyPlanned() {
+		if (!pending) return;
+		const on = (id) => document.getElementById(id)?.checked;
+		const r = applyImport(pending, { create: on("imp-create"), draft: on("imp-draft"), makeCats: on("imp-cats") });
+		pending = null;
+		closeModal();
+		rerender();
+		toast(`Імпорт: оновлено ${r.up}, створено ${r.cr}. Натисніть «Зберегти»`);
+	}
+
+	return { productsCSV, productsYML, exportProducts, parseCSV, parseYML, planImport, applyImport, openImport, applyPlanned };
+}
