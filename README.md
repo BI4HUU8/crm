@@ -24,6 +24,7 @@
 | `tests/settings.mjs` | Екрани адмінки «Написи сайту», «Поля товару», «Адреси каталогу й кошика» і сайт без «URL сайту» |
 | `tests/sites.mjs` | Кілька сайтів в адмінці: перемикач, окремі чернетки, «Новий сайт», захист від запису в чужий сайт (GitHub підроблено в памʼяті) |
 | `tests/access.mjs` | Вхід у CRM: `node --test tests/access.mjs` (після `npm install`) |
+| `tests/media.mjs` | Адреси фото для клієнтів не вгадати: `node --test tests/media.mjs` |
 | `tests/orders.mjs` | Методи `Orders`: `node --test tests/orders.mjs` |
 | `tests/worker-env.mjs` | Спільне для тестів воркерів: справжній код у Node, база в памʼяті, без сервера й мережі |
 | `tests/chrome.mjs` | Спільне для тестів: справжня сторінка в Google Chrome без сервера й мережі |
