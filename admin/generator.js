@@ -1059,7 +1059,8 @@ const SITE_HEADERS = `# Створено адмінкою: Cloudflare Workers/Pa
 /media/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 `;
-const SITE_IGNORE = "README.md\nwrangler.jsonc\n.nojekyll\n";
+/* Чого Cloudflare не має віддавати з репозиторію сайту. .git — обовʼязково: щойно там є wrangler.jsonc, сам він теку не відкидає */
+const SITE_IGNORE = ".git\nREADME.md\nwrangler.jsonc\n.nojekyll\n";
 
 /** Один <h1> на сторінку. Текстові блоки дають лише <h2>: якщо перший з них — назва сторінки, він і стає <h1>;
  * інакше назву додаємо прихованою (для пошуку й читачів екрана), вигляд сторінки не міняється. */
