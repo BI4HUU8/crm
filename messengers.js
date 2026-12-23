@@ -7,6 +7,7 @@
    ============================================================ */
 import { json, bad, getSettings, saveSettings, findContactByPhone } from "./shared.js";
 import { tgNotify, tgEsc } from "./telegram.js";
+import { note } from "./audit.js";
 
 const GRAPH_VERSION = "v23.0"; // версія Graph API; Meta підтримує кожну щонайменше 2 роки
 const TG_API = "https://api.telegram.org/bot";
@@ -559,6 +560,7 @@ export async function handleMessengersApi(request, env, url, parts) {
     if (!sub && (method === "PUT" || method === "PATCH")) {
       const body = await readBody(request);
       const contactId = Number(body.contact_id) || null;
+      note(env, { changes: { contact_id: [conv.contact_id, contactId] }, skip: contactId === conv.contact_id });
       return json(await env.DB.prepare("UPDATE conversations SET contact_id=? WHERE id=? RETURNING *").bind(contactId, id).first());
     }
     if (!sub && method === "DELETE") {
@@ -574,10 +576,12 @@ export async function handleMessengersApi(request, env, url, parts) {
       if (!text && !body.photo) return bad("Порожнє повідомлення");
       try { await sendToConversation(env, conv, body.photo ? "" : text, body.photo); }
       catch (e) { return bad(e.message, 502); }
+      note(env, { action: "send" });
       return json({ ok: true }, 201);
     }
     if (sub === "contact" && method === "POST") {
       const contact = await contactFromConversation(env, conv);
+      note(env, { action: "update", changes: { contact_id: [conv.contact_id, contact.id] } });
       return json({ contact, conversation: await getConversation(env, id) }, 201);
     }
     return bad("Method not allowed", 405);
@@ -587,6 +591,7 @@ export async function handleMessengersApi(request, env, url, parts) {
   const s = await getSettings(env);
   const channel = parts[2];
   const action = parts[3];
+  note(env, { action: "update", changes: { [action]: null } }); // «check», «webhook», «refresh»: дія з каналом
 
   if (!channel && method === "GET") {
     let verify = s.ig_verify_token;

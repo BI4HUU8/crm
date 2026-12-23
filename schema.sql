@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS deals (
   conversation_id INTEGER,                     -- розмова Instagram/Telegram, привʼязана до замовлення
   chat_token      TEXT,                        -- випадковий код для кнопок месенджерів після замовлення на сайті
   delivery        TEXT,                        -- JSON: отримувач і адреса саме цього замовлення (name, phone, email, type, city, cityRef, branch …)
+  consent_at      TEXT,                        -- коли покупець погодився на обробку персональних даних (замовлення з сайту)
+  consent_text    TEXT,                        -- на що саме погодився: текст біля галочки й адреса політики
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -159,6 +161,18 @@ CREATE TABLE IF NOT EXISTS media (
   created_at  TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Журнал дій: хто, коли і що змінив у CRM (audit.js). Лише додавання — див. тригери trg_audit_*
+CREATE TABLE IF NOT EXISTS audit_log (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  actor       TEXT NOT NULL,                   -- email із Cloudflare Access, «Сайт» або «Система»
+  action      TEXT NOT NULL,                   -- create, update, delete, erase, export, send, import, sync, login
+  entity      TEXT NOT NULL,                   -- розділ: deals, contacts, settings …
+  entity_id   TEXT,
+  changes     TEXT,                            -- JSON {"поле": ["було", "стало"]}; персональні поля й секрети — {"поле": null}
+  ip          TEXT
+);
+
 -- ---------- Індекси ----------
 CREATE INDEX IF NOT EXISTS idx_contacts_company     ON contacts(company_id);
 CREATE INDEX IF NOT EXISTS idx_contacts_phone_key   ON contacts(phone_key);
@@ -182,6 +196,9 @@ CREATE INDEX IF NOT EXISTS idx_conv_unread          ON conversations(unread) WHE
 CREATE INDEX IF NOT EXISTS messages_conv            ON messages(conversation_id, id);
 -- Повторна доставка вебхука не створює дубль (NULL-и індекс не обмежує)
 CREATE UNIQUE INDEX IF NOT EXISTS messages_ext      ON messages(conversation_id, external_id);
+
+CREATE INDEX IF NOT EXISTS idx_audit_created        ON audit_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_entity         ON audit_log(entity, entity_id);
 
 -- Дублі старих індексів (є в уже створених базах)
 DROP INDEX IF EXISTS idx_deal_items_deal;
@@ -212,4 +229,16 @@ CREATE TRIGGER IF NOT EXISTS trg_products_no_negative BEFORE UPDATE OF stock ON 
 WHEN NEW.track = 1 AND NEW.stock < 0 AND NEW.stock < OLD.stock
 BEGIN
   SELECT RAISE(ABORT, 'Недостатньо товару на складі');
+END;
+
+-- Журнал дій: записи не правлять, а видалити можна лише старіші за рік (їх прибирає cron)
+CREATE TRIGGER IF NOT EXISTS trg_audit_no_update BEFORE UPDATE ON audit_log
+BEGIN
+  SELECT RAISE(ABORT, 'Журнал дій не редагують');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_audit_no_delete BEFORE DELETE ON audit_log
+WHEN OLD.created_at >= datetime('now', '-365 days')
+BEGIN
+  SELECT RAISE(ABORT, 'Записи журналу дій зберігаються рік');
 END;

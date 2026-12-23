@@ -4,6 +4,7 @@
 import { json, bad, getSettings, saveSettings, localDay } from "./shared.js";
 import { tgNotify, tgEsc } from "./telegram.js";
 import { setDealStage, stageStockStatements } from "./stock.js";
+import { note, writeAudit } from "./audit.js";
 import { sendTtnToClient } from "./messengers.js";
 
 const NP_URL = "https://api.novaposhta.ua/v2.0/json/";
@@ -101,9 +102,11 @@ export async function npTrackOne(token, number) {
 
 /* Накладений платіж: посилку вже отримано (9, 10), але гроші ще не видано (11) — опитуємо далі, після всіх інших */
 const COD_WAIT = "(cod_amount > 0 AND status_code IN ('9','10'))";
-const ACTIVE_SQL =
-  "SELECT * FROM shipments WHERE (status_code IS NULL OR status_code NOT IN (" + FINAL.map((c) => "'" + c + "'").join(",") + ") OR " + COD_WAIT + ") " +
-  "AND created_at >= datetime('now','-60 days') ORDER BY COALESCE(" + COD_WAIT + ",0) ASC, COALESCE(updated_at, created_at) ASC LIMIT 100";
+/* Посилки, які ще оновлює cron */
+export const ACTIVE_SHIPMENT =
+  "(status_code IS NULL OR status_code NOT IN (" + FINAL.map((c) => "'" + c + "'").join(",") + ") OR " + COD_WAIT + ") " +
+  "AND created_at >= datetime('now','-60 days')";
+const ACTIVE_SQL = "SELECT * FROM shipments WHERE " + ACTIVE_SHIPMENT + " ORDER BY COALESCE(" + COD_WAIT + ",0) ASC, COALESCE(updated_at, created_at) ASC LIMIT 100";
 
 /* D1 Free дозволяє 50 запитів на один запуск воркера. На зміну статусів замовлень відводимо 30:
    решта — схема, налаштування, вибірки, запис посилок, Telegram і messengersCron. */
@@ -155,6 +158,7 @@ export async function refreshShipments(env, ctx, rows) {
   const notifyBad = (s.tg_notify_np_bad ?? s.tg_notify_np) !== "0"; // доки не чіпали — як «доставка»
   const lines = [];
   const done = [];
+  const stages = []; // для журналу дій: статуси замовлень, які змінилися самі
   let spent = 0;
   for (const { row, t, codeChanged } of changes) {
     const deal = deals.get(row.deal_id) || null;
@@ -166,6 +170,7 @@ export async function refreshShipments(env, ctx, rows) {
       try {
         const moved = await setDealStage(env, ctx, deal.id, target);
         if (moved) deals.set(deal.id, moved);
+        if (moved && moved.stage !== deal.stage) stages.push({ action: "update", entity: "deals", id: deal.id, changes: { stage: [deal.stage, moved.stage], number: [null, row.number] } });
       } catch (e) {
         if (rows) throw e; // «Оновити статус» однієї посилки: помилку бачить користувач
         console.error("np stage #" + deal.id + ":", e && e.message);
@@ -181,6 +186,7 @@ export async function refreshShipments(env, ctx, rows) {
     }
   }
   if (done.length) await env.DB.prepare(SAVE_SQL).bind(JSON.stringify(done)).run();
+  await writeAudit(env, stages);
   if (lines.length) tgNotify(env, ctx, lines.join("\n\n"), "np", s);
   return { total: list.length, changed: done.length, left: changes.length - done.length };
 }
@@ -466,6 +472,7 @@ async function saveShipment(request, env) {
   // Лише нова для замовлення посилка, ще не отримана й без відмови
   const fresh = !(known && known.deal_id) && !(tracked && FINAL.includes(String(tracked.status_code)));
   const client = fresh ? await sendTtnToClient(env, row.deal_id, row.number) : null;
+  note(env, { id: row.id, changes: { number: [null, row.number], deal_id: [null, row.deal_id] } });
   return json({ shipment: row, tracked, error: trackError, client }, 201);
 }
 
@@ -538,6 +545,7 @@ export async function handleNp(request, env, url, parts, ctx) {
       try { merged = JSON.parse(s.np_sender || "{}"); } catch (e) { merged = {}; }
       Object.assign(merged, found);
       await saveSettings(env, { np_sender: JSON.stringify(merged) });
+      note(env, { action: "update", entity: "settings", id: null, changes: { np_sender: null } });
       return json({ ok: true, sender: merged });
     }
 
@@ -560,6 +568,7 @@ export async function handleNp(request, env, url, parts, ctx) {
         cod_amount: created.cod_amount,
         tracked,
       });
+      note(env, { action: "create", entity: "shipments", id: row.id, changes: { number: [null, row.number], deal_id: [null, row.deal_id] } });
       return json({ shipment: row, created, client: await sendTtnToClient(env, row.deal_id, row.number) }, 201);
     }
 
@@ -597,11 +606,13 @@ export async function handleShipments(request, env, url, parts, ctx, pageParams)
   const shipId = parts[2] ? Number(parts[2]) : null;
   if (!shipId) return bad("Missing id");
   if (request.method === "PUT" || request.method === "PATCH") {
+    note(env, { skip: true }); // лише питає статус у Новій Пошті; зміну статусу замовлення записує refreshShipments
     try { return await refreshShipment(env, ctx, shipId); }
     catch (e) { return bad(String(e.message || e), 502); }
   }
   if (request.method === "DELETE") {
-    await env.DB.prepare("DELETE FROM shipments WHERE id = ?").bind(shipId).run();
+    const row = await env.DB.prepare("DELETE FROM shipments WHERE id = ? RETURNING number, deal_id").bind(shipId).first();
+    note(env, row ? { changes: { number: [row.number, null], deal_id: [row.deal_id, null] } } : { skip: true });
     return json({ ok: true });
   }
   return bad("Method not allowed", 405);

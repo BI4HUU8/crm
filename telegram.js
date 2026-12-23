@@ -125,11 +125,9 @@ export async function tgChats(env) {
 
 /* ---------- Тексти сповіщень ---------- */
 
-/* Ціна, яку надіслав сайт (з БД — client_price_minor, зі свіжого замовлення — clientPriceMinor) */
-const clientPrice = (i) => Number(i.client_price_minor ?? i.clientPriceMinor) || 0;
+/* Ціна, яку надіслав сайт */
+const clientPrice = (i) => Number(i.client_price_minor) || 0;
 const priceDiffers = (i) => clientPrice(i) > 0 && clientPrice(i) !== (Number(i.unit_price_minor) || 0);
-
-const clientName = (i) => i.client_name || i.clientName || "";
 
 export function orderMessage({ contact, deal, items, details }) {
   const saved = [contact && contact.first_name, contact && contact.last_name].filter(Boolean).join(" ");
@@ -142,7 +140,7 @@ export function orderMessage({ contact, deal, items, details }) {
     "• " + tgEsc(i.name || i.slug || "—") + " × " + (Number(i.quantity) || 0) +
     " — " + money(((Number(i.quantity) || 0) * (Number(i.unit_price_minor) || 0)) / 100) + " ₴" +
     (priceDiffers(i) ? "\n   ⚠️ ціна на сайті " + money(clientPrice(i) / 100) + " ₴, у базі " + money((Number(i.unit_price_minor) || 0) / 100) + " ₴ — можливо, сайт не оновився" : "") +
-    (clientName(i) ? "\n   ⚠️ на сайті інша назва: " + tgEsc(clientName(i)) : "")
+    (i.client_name ? "\n   ⚠️ на сайті інша назва: " + tgEsc(i.client_name) : "")
   );
   const det = String(details || "").replace(/^orderId: .*\n?/m, "").trim();
   return "🛒 <b>Нове замовлення #" + deal.id + "</b>\n" +

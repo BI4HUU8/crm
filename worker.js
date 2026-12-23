@@ -1,7 +1,8 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import HTML from "./index.html";
 import REPORTS_UI from "./reports.ui.js";
 import SCHEMA_SQL from "./schema.sql";
-import { json, bad, isForeignWrite, PAGE_HEADERS, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS, findContactByPhone, normSku, sameName, money } from "./shared.js";
+import { json, bad, isForeignWrite, PAGE_HEADERS, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
@@ -9,6 +10,9 @@ import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers
 import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
 import { handleCatalog } from "./catalog.js";
+import { whoIs } from "./access.js";
+import { actorEnv, note, diff, writeAudit, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
+import { eraseContact } from "./privacy.js";
 
 const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
@@ -107,7 +111,7 @@ async function shell(env) {
     getSettings(env),
     env.DB.prepare(STATS_SQL).first().catch((e) => { statsError = String((e && e.message) || e); return {}; }),
   ]);
-  return { settings: publicSettings(settings), stats: stats || {}, schema_error: schemaError() || statsError };
+  return { settings: publicSettings(settings), stats: stats || {}, schema_error: schemaError() || statsError, user: env.ACCESS_AUD ? env.audit.actor : "" };
 }
 
 /* Поллінг: три індексні читання (MAX(id) і частковий індекс непрочитаних) — майже нуль рядків */
@@ -126,184 +130,6 @@ async function poll(env) {
   };
 }
 
-/* ---------- Замовлення з сайту ---------- */
-
-/* Отримувач і адреса саме цього замовлення → deals.delivery (JSON). Контакт із тим самим телефоном може бути збережений
-   на інше імʼя чи адресу, і публічна форма його не переписує, а посилка має йти тому, хто замовив.
-   Дубль — у crm-public/worker.js: міняючи одне, міняйте й інше */
-const DELIVERY_KEYS = ["method", "type", "city", "region", "cityRef", "branch", "branchRef", "street", "streetRef", "building", "flat", "address"];
-function orderDelivery(buyer, d) {
-  const out = { ...buyer };
-  for (const k of DELIVERY_KEYS) out[k] = String(d[k] ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-  return JSON.stringify(Object.fromEntries(Object.entries(out).filter(([, v]) => v)));
-}
-
-async function createOrder(request, env, ctx) {
-  const body = await request.json().catch(() => null);
-  if (!body || body.website) return bad("Invalid request");
-  // Ліміти довжини й кількості — ті самі, що в crm-public (міняючи одне, міняйте й інше)
-  const str = (v, max = 500) => (v == null ? "" : String(v).trim().slice(0, max));
-  // Однорядкові поля: перенос рядка в імені чи телефоні підробив би рядки сповіщення в Telegram
-  const line = (v, max) => str(v == null ? "" : String(v).replace(/\s+/g, " "), max);
-  const name = line(body.name, 120);
-  const phone = line(body.phone, 40);
-  const email = line(body.email, 200) || null;
-  if (!name) return bad("name is required");
-  if (phone.replace(/\D/g, "").length < 10) return bad("phone must contain at least 10 digits");
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad("Некоректний email");
-  if (!Array.isArray(body.items) || !body.items.length) return bad("items are required");
-  if (body.items.length > 50) return bad("too many items");
-  if (body.items.some((i) => !i || typeof i !== "object")) return bad("Некоректна позиція");
-
-  const s = await getSettings(env);
-
-  // Ідемпотентність: повторна відправка того самого orderId не створює дубль.
-  const orderId = str(body.orderId, 64);
-  const duplicate = async () => {
-    const dup = await env.DB.prepare("SELECT id FROM deals WHERE order_id = ?").bind(orderId).first();
-    return dup ? json({ reference: String(dup.id), id: dup.id, duplicate: true }, 200) : null;
-  };
-  if (orderId) {
-    const dup = await duplicate();
-    if (dup) return dup;
-  }
-
-  const parts = name.split(/\s+/);
-  const firstName = parts.shift() || "Customer";
-  const lastName = parts.join(" ") || null;
-
-  const items = body.items.map((item) => {
-    const slug = normSku(str(item.crmId || item.sku || item.id || item.slug, 100));
-    return {
-      slug,
-      name: line(item.title || item.name || item.slug, 300) || null,
-      quantity: Math.max(1, Math.min(999, Math.floor(Number(item.quantity)) || 1)),
-      fullSlug: str(item.fullSlug || item.url, 500) || null,
-      // CRM рахує лише в гривнях: ціні з браузера в іншій валюті не довіряємо (як у crm-public)
-      clientPriceMinor: (str(item.currency, 3) || "UAH").toUpperCase() === "UAH"
-        ? Math.max(0, Math.round(Number(item.unitPriceMinor)) || 0) : 0,
-      unitPriceMinor: 0,
-    };
-  });
-  if (items.some((i) => !i.slug)) return bad("Позиція без ідентифікатора");
-
-  // Ціна — лише зі «Складу», як у crm-public: ціні з браузера не довіряємо, невідомі товари не приймаємо.
-  const slugs = [...new Set(items.map((i) => i.slug))];
-  const { results: catalog } = await env.DB.prepare(
-    "SELECT slug, name, price_minor FROM products WHERE slug IN (" + slugs.map(() => "?").join(",") + ")"
-  ).bind(...slugs).all();
-  const bySlug = new Map(catalog.map((p) => [p.slug, p]));
-  const unknown = items.filter((i) => !bySlug.has(i.slug));
-  if (unknown.length) {
-    return json({
-      error: "Товару вже немає в каталозі: " + [...new Set(unknown.map((i) => i.name || i.slug))].join("; ") + ". Приберіть з кошика або зв'яжіться з нами.",
-      unknown_items: unknown.map((i) => i.slug),
-    }, 409);
-  }
-  for (const i of items) {
-    const p = bySlug.get(i.slug);
-    i.unitPriceMinor = Math.max(0, p.price_minor || 0);
-    // Назва — зі «Складу»; якщо на сайті інша, зберігаємо її поруч для звірки
-    i.clientName = p.name && i.name && !sameName(i.name, p.name) ? i.name : null;
-    i.name = p.name || i.name;
-  }
-
-  // Склад: не приймаємо замовлення, якщо товару з обліком не вистачає
-  const short = await stock.shortages(env, stock.needFromItems(items));
-  if (short.length) {
-    return json({ error: stock.shortageText(short), out_of_stock: short.map((p) => ({ slug: p.slug, available: Math.max(0, p.stock) })) }, 409);
-  }
-
-  // Кошик просить звірити ціни (checkPrices): клієнт має побачити нову ціну до замовлення (як у crm-public)
-  const changed = body.checkPrices ? items.filter((i) => i.clientPriceMinor > 0 && i.clientPriceMinor !== i.unitPriceMinor) : [];
-  if (changed.length) {
-    return json({
-      error: "Ціна змінилася: " + changed.map((i) => (i.name || i.slug) + " — " + money(i.unitPriceMinor / 100) + " грн").join("; ") +
-        ". Перевірте суму й надішліть замовлення ще раз.",
-      price_changed: changed.map((i) => ({ index: items.indexOf(i), crmId: i.slug, unitPriceMinor: i.unitPriceMinor })),
-    }, 409);
-  }
-
-  const amountMinor = items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0);
-  const currency = "UAH";
-
-  const d = body.delivery && typeof body.delivery === "object" ? body.delivery : {};
-  const pay = body.payment && typeof body.payment === "object" ? body.payment : {};
-  const dCity = line(d.city);
-  const dBranch = line(d.branch);
-  const dAddress = line(d.address);
-  const savedCity = [dCity, line(d.region)].filter(Boolean).join(", "); // з областю: однойменних сіл багато
-  const messenger = line(body.messenger);
-  const messengerContact = line(body.messengerContact);
-  const payMethod = line(pay.method) || null;
-  const delivery = orderDelivery({ name, phone, email }, d);
-
-  const details = [
-    orderId && "orderId: " + orderId,
-    messenger && "Месенджер: " + messenger + (messengerContact ? " (" + messengerContact + ")" : ""),
-    (line(d.method) || dCity || dBranch || dAddress) &&
-      "Доставка: " + [line(d.method), dCity, line(d.region), dBranch, dAddress].filter(Boolean).join(", "),
-    payMethod && "Оплата: " + payMethod,
-    // Якщо окремих полів немає, уся інформація лежить у текстовому notes
-    !body.delivery && !body.payment && str(body.notes, 2000) && str(body.notes, 2000),
-    str(body.source) && "Джерело: " + str(body.source),
-  ].filter(Boolean).join("\n");
-
-  // Контакт з тим самим телефоном (у будь-якому форматі) використовуємо повторно — друга покупка
-  let contact = await findContactByPhone(env, phone);
-  if (contact) {
-    // Як у crm-public: наявні дані контакта не перезаписуємо, лише заповнюємо порожні поля
-    contact = await env.DB.prepare(
-      "UPDATE contacts SET email=COALESCE(NULLIF(email,''),?), " +
-      "delivery_city=COALESCE(NULLIF(delivery_city,''),NULLIF(?,'')), " +
-      "delivery_warehouse=COALESCE(NULLIF(delivery_warehouse,''),NULLIF(?,'')), " +
-      "delivery_recipient=COALESCE(NULLIF(delivery_recipient,''),?), " +
-      "delivery_phone=COALESCE(NULLIF(delivery_phone,''),?) WHERE id=? RETURNING *"
-    ).bind(email, savedCity, dBranch, name, phone, contact.id).first();
-  } else {
-    contact = await env.DB.prepare(
-      "INSERT INTO contacts (first_name,last_name,email,phone,status,notes,delivery_city,delivery_warehouse,delivery_recipient,delivery_phone) " +
-      "VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING *"
-    ).bind(firstName, lastName, email, phone, "lead", "Created from web order",
-      savedCity || null, dBranch || null, name, phone).first();
-  }
-
-  const title = items.length === 1 ? items[0].name || items[0].slug : "Web order (" + items.length + " items)";
-  let deal;
-  try {
-    deal = await env.DB.prepare(
-      "INSERT INTO deals (title,contact_id,amount,currency,stage,notes,payment_method,order_id,delivery) VALUES (?,?,?,?,?,?,?,?,?) RETURNING *"
-    ).bind(title, contact.id, amountMinor / 100, currency, "new", "Website order\n" + details, payMethod, orderId || null, delivery).first();
-  } catch (e) {
-    // Одночасна повторна відправка: унікальний індекс по order_id не дав створити дубль
-    if (orderId && /UNIQUE/i.test(String(e.message || e))) {
-      const dup = await duplicate();
-      if (dup) return dup;
-    }
-    throw e;
-  }
-
-  // Склад тут не чіпаємо: товар списується, коли замовлення виходить зі статусу «Новий» (stock.js).
-  try {
-    await env.DB.batch([
-      ...items.map((item) =>
-        env.DB.prepare("INSERT INTO deal_items (deal_id,slug,name,quantity,unit_price_minor,crm_id,full_slug,client_price_minor,client_name) VALUES (?,?,?,?,?,?,?,?,?)")
-          .bind(deal.id, item.slug, item.name, item.quantity, item.unitPriceMinor, item.slug, item.fullSlug, item.clientPriceMinor > 0 ? item.clientPriceMinor : null, item.clientName)
-      ),
-    ]);
-  } catch (e) {
-    await env.DB.prepare("DELETE FROM deals WHERE id = ?").bind(deal.id).run().catch(() => {});
-    throw e;
-  }
-
-  // Завдання при створенні замовлення НЕ створюється — додається вручну кнопкою «+ Створити завдання»
-  const payload = { contact, deal, items: items.map((i) => ({ ...i, unit_price_minor: i.unitPriceMinor })), details };
-  tgNotify(env, ctx, orderMessage(payload), "order", s);
-
-  // Фронтенд бере номер з reference / orderNumber / number / id
-  return json({ reference: String(deal.id), id: deal.id, contact, deal, items }, 201);
-}
-
 /* ---------- Маршрутизація ---------- */
 
 const safely = async (label, fn) => {
@@ -315,12 +141,12 @@ async function handleApi(request, env, url, ctx) {
   const resource = parts[1];
   const method = request.method;
 
-  if (resource === "orders" && method === "POST") return createOrder(request, env, ctx);
   if (resource === "catalog") return handleCatalog(request, env, url); // склад для адмінки сайту (/admin/)
   if (resource === "shell") return json(await shell(env));
   if (resource === "poll") return json(await poll(env));
   if (resource === "reports" && method === "GET") return handleReports(env, url);
   if (resource === "export" && method === "GET") return exportCsv(env, url);
+  if (resource === "audit" && method === "GET") return listAudit(env, url);
 
   /* ---- Telegram ---- */
   if (resource === "telegram") {
@@ -363,6 +189,9 @@ async function handleApi(request, env, url, ctx) {
       // Новий токен — старі строк дії та назва бота вже не про нього
       if (values.ig_token) Object.assign(values, { ig_token_until: "", ig_refresh_at: "" });
       if (values.tgc_token) Object.assign(values, { tgc_username: "", tgc_name: "" });
+      const before = await getSettings(env);
+      const changed = Object.keys(values).filter((k) => (before[k] ?? "") !== String(values[k]));
+      note(env, { skip: !changed.length, changes: Object.fromEntries(changed.map((k) => [k, null])) });
       await saveSettings(env, values);
       return json(publicSettings(await getSettings(env)));
     }
@@ -370,12 +199,19 @@ async function handleApi(request, env, url, ctx) {
   }
 
   if (resource === "products" && parts[2] === "import" && method === "POST") {
-    return json({ ok: true, added: await stock.importProductsFromOrders(env) });
+    const added = await stock.importProductsFromOrders(env);
+    note(env, { action: "import", id: null, changes: { added: [null, added] }, skip: !added });
+    return json({ ok: true, added });
   }
 
   if (!RESOURCES[resource]) return bad("Unknown resource", 404);
 
   const id = parts[2] ? Number(parts[2]) : null;
+
+  if (resource === "contacts" && parts[3] === "erase" && method === "POST") {
+    note(env, { action: "erase" });
+    return eraseContact(env, id);
+  }
 
   if (method === "GET") {
     const { limit, offset, fromDeal, before } = pageParams(url);
@@ -431,6 +267,7 @@ async function handleApi(request, env, url, ctx) {
     }
     if (resource === "deal_items" && row) await safely("stock", () => stock.onItemCreated(env, ctx, row));
 
+    note(env, { id: row.id, changes: diff(resource, RESOURCES[resource], {}, row) });
     return json(row, 201);
   }
 
@@ -442,21 +279,17 @@ async function handleApi(request, env, url, ctx) {
     const keys = Object.keys(data);
     if (!keys.length) return bad("No fields provided");
     if (resource === "products" && "slug" in data && !data.slug) return bad("Вкажіть ID товару");
-    const pre = resource === "deal_items" || resource === "deals"
-      ? await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first()
-      : null;
-    if (pre) {
-      const err = resource === "deal_items"
-        ? await stock.checkItemUpdate(env, pre, data)
-        : await stock.checkDealUpdate(env, pre, data);
-      if (err) return bad(err, 409);
-    }
+    const pre = await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first();
+    if (!pre) return bad("Not found", 404);
+    const err = resource === "deal_items" ? await stock.checkItemUpdate(env, pre, data)
+      : resource === "deals" ? await stock.checkDealUpdate(env, pre, data) : null;
+    if (err) return bad(err, 409);
     const sql = "UPDATE " + resource + " SET " + keys.map((k) => k + " = ?").join(", ") + " WHERE id = ? RETURNING *";
     const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]), id);
     // Кількість або ціна позиції змінилась — разом із нею міняється й сума замовлення
-    const reprice = pre && resource === "deal_items" && ("quantity" in data || "unit_price_minor" in data);
+    const reprice = resource === "deal_items" && ("quantity" in data || "unit_price_minor" in data);
     // Зміна статусу і склад — одним пакетом: не вистачило товару (одночасне замовлення) — статус теж не міняється
-    const moves = pre && resource === "deals" ? stock.stageStockStatements(env, pre, data.stage) : [];
+    const moves = resource === "deals" ? stock.stageStockStatements(env, pre, data.stage) : [];
     const stockFail = (e) => { if (stock.isStockError(e)) return false; throw e; };
     const row = reprice
       ? (await env.DB.batch([stmt, stock.dealAmountStatement(env, pre.deal_id)]))[0].results[0]
@@ -464,30 +297,90 @@ async function handleApi(request, env, url, ctx) {
       : await stmt.first();
     if (row === false) return bad(stock.STOCK_ERROR, 409);
     if (!row) return bad("Not found", 404);
-    if (pre && resource === "deal_items") await safely("stock", () => stock.onItemUpdated(env, ctx, pre, row));
+    if (resource === "deal_items") await safely("stock", () => stock.onItemUpdated(env, ctx, pre, row));
     if (moves.length) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
+    const changes = diff(resource, keys, pre, row);
+    note(env, { changes, skip: !Object.keys(changes).length });
     return json(row);
   }
 
   if (method === "DELETE") {
     if (!id) return bad("Missing id");
+    const pre = await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first();
+    if (!pre) { note(env, { skip: true }); return json({ ok: true }); } // уже видалено
     if (resource === "deals") await safely("stock", () => stock.beforeDealDelete(env, id));
-    const pre = resource === "deal_items"
-      ? await env.DB.prepare("SELECT * FROM deal_items WHERE id = ?").bind(id).first()
-      : null;
     const del = env.DB.prepare("DELETE FROM " + resource + " WHERE id = ?").bind(id);
-    if (pre) await env.DB.batch([del, stock.dealAmountStatement(env, pre.deal_id)]);
-    else await del.run();
-    if (pre) await safely("stock", () => stock.onItemDeleted(env, pre));
+    if (resource === "deal_items") {
+      await env.DB.batch([del, stock.dealAmountStatement(env, pre.deal_id)]);
+      await safely("stock", () => stock.onItemDeleted(env, pre));
+    } else await del.run();
+    note(env, { changes: diff(resource, RESOURCES[resource], pre, {}) });
     return json({ ok: true });
   }
 
   return bad("Method not allowed", 405);
 }
 
+/* Замовлення з сайту приймає crm-public (та сама база) і кличе цей метод через service binding CRM_ORDERS:
+   сповіщення й журнал дій ведемо тут, щоб не тримати їх у двох воркерах. З інтернету метод не викликати. */
+export class Orders extends WorkerEntrypoint {
+  async created(id) {
+    const env = actorEnv(this.env, "Сайт");
+    await ensureSchema(env, SCHEMA_SQL);
+    const [deals, contacts, items] = (await env.DB.batch([
+      env.DB.prepare("SELECT * FROM deals WHERE id = ?").bind(id),
+      env.DB.prepare("SELECT * FROM contacts WHERE id = (SELECT contact_id FROM deals WHERE id = ?)").bind(id),
+      env.DB.prepare("SELECT * FROM deal_items WHERE deal_id = ?").bind(id),
+    ])).map((r) => r.results);
+    const deal = deals[0];
+    if (!deal) return;
+    const details = String(deal.notes || "").replace(/^Website order\n?/, "");
+    await Promise.all([
+      writeAudit(env, [{ action: "create", entity: "deals", id, changes: diff("deals", RESOURCES.deals, {}, deal) }]),
+      sendTelegram(env, orderMessage({ contact: contacts[0], deal, items, details }), "order"),
+    ]);
+  }
+}
+
+/* Сторінка CRM виконує лише власні скрипти (за хешем) і файли з цього домену: вставлений у дані клієнта
+   <script> чи onclick браузер не запустить. Тому обробники подій — тільки в коді, не атрибутами в розмітці */
+let pageHeaders = null;
+async function crmHeaders() {
+  if (!pageHeaders) {
+    const hashes = await Promise.all([...HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(async ([, code]) => {
+      const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+      return "'sha256-" + btoa(String.fromCharCode(...new Uint8Array(sum))) + "'";
+    }));
+    pageHeaders = {
+      "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...PAGE_HEADERS,
+      "content-security-policy": "default-src 'self'; script-src 'self' " + hashes.join(" ") + "; style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' https: data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+    };
+  }
+  return pageHeaders;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const api = url.pathname.startsWith("/api/");
+
+    // Вебхуки Instagram / Telegram: їхні сервери звертаються до crm-public, а він передає запит сюди
+    // через service binding (повз Access); справжність перевіряється підписом або секретом у messengers.js
+    if (url.pathname.startsWith("/webhook/")) {
+      try {
+        await ensureSchema(env, SCHEMA_SQL);
+        return await handleWebhook(request, env, url, ctx);
+      } catch (err) {
+        console.error("webhook:", err && err.message);
+        return new Response("Error", { status: 500 });
+      }
+    }
+
+    // Решта — лише для тих, хто увійшов через Cloudflare Access
+    const who = await whoIs(request, env);
+    if (who && who.error) who.name = "вхід не підтверджено"; // поки лише спостерігаємо: блокування — після перевірки наживо
+    env = actorEnv(env, who ? who.name : "невідомо", request.headers.get("cf-connecting-ip"));
 
     // Адмінка сайту: статика з admin/ (binding ASSETS) під префіксом /admin/
     if (url.pathname === "/admin") {
@@ -503,23 +396,13 @@ export default {
       return res;
     }
 
-    // Вебхуки Instagram / Telegram: їхні сервери звертаються до crm-public, а він передає запит сюди
-    // через service binding (повз Access); справжність перевіряється підписом або секретом у messengers.js
-    if (url.pathname.startsWith("/webhook/")) {
-      try {
-        await ensureSchema(env, SCHEMA_SQL);
-        return await handleWebhook(request, env, url, ctx);
-      } catch (err) {
-        console.error("webhook:", err && err.message);
-        return new Response("Error", { status: 500 });
-      }
-    }
-
-    if (url.pathname.startsWith("/api/")) {
+    if (api) {
       if (isForeignWrite(request, url)) return bad("Запит не зі сторінки CRM", 403);
       try {
         await ensureSchema(env, SCHEMA_SQL);
-        return await handleApi(request, env, url, ctx);
+        const res = await handleApi(request, env, url, ctx);
+        ctx.waitUntil(logRequest(env, request, url, res));
+        return res;
       } catch (err) {
         return json({ error: String(err.message || err) }, 500);
       }
@@ -532,13 +415,13 @@ export default {
       });
     }
 
-    return new Response(HTML, {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...PAGE_HEADERS },
-    });
+    if (who) ctx.waitUntil(ensureSchema(env, SCHEMA_SQL).then(() => logSession(env, who.since)).catch((e) => console.error("audit:", e && e.message)));
+    return new Response(HTML, { headers: await crmHeaders() });
   },
 
   /* Cron (wrangler.jsonc → triggers.crons): автооновлення статусів ТТН */
   async scheduled(event, env, ctx) {
+    env = actorEnv(env, "Система");
     ctx.waitUntil((async () => {
       try {
         await ensureSchema(env, SCHEMA_SQL);
@@ -547,6 +430,7 @@ export default {
         console.error("cron:", err && err.message);
       }
       try { await messengersCron(env, ctx); } catch (err) { console.error("cron messengers:", err && err.message); }
+      try { await purgeAudit(env); } catch (err) { console.error("cron audit:", err && err.message); }
     })());
   },
 };

@@ -184,6 +184,13 @@ const EXPORTS = {
       "WHERE d.created_at >= ?1 AND d.created_at < ?2 ORDER BY di.id DESC LIMIT " + LIMIT,
     ranged: true,
   },
+  audit_log: {
+    file: "audit",
+    cols: [
+      ["id", "№"], ["created_at", "Час"], ["actor", "Хто"], ["ip", "IP"], ["action", "Дія"], ["entity", "Розділ"], ["entity_id", "Запис"], ["changes", "Зміни"],
+    ],
+    sql: () => "SELECT id, created_at, actor, ip, action, entity, entity_id, changes FROM audit_log ORDER BY id DESC LIMIT " + LIMIT,
+  },
 };
 
 function stageLabels(settings) {

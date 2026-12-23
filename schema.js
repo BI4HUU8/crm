@@ -3,7 +3,7 @@
    settings.schema_version; якщо версія актуальна — більше нічого не виконується (1 рядок читання). */
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -19,6 +19,8 @@ const ADDED_COLUMNS = {
     ["conversation_id", "INTEGER"],
     ["chat_token", "TEXT"],
     ["delivery", "TEXT"],
+    ["consent_at", "TEXT"],
+    ["consent_text", "TEXT"],
   ],
   // Пише crm-public (замовлення з сайту): ідентифікатор і посилання на товар
   deal_items: [

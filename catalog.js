@@ -4,6 +4,7 @@
    тому окремий токен не потрібен — захищає Access, як і решту /api/*.
    ============================================================ */
 import { json, bad } from "./shared.js";
+import { note } from "./audit.js";
 
 const MAX = 200;
 const COLS = "slug, name, price_minor, stock, min_stock, track";
@@ -114,6 +115,9 @@ async function catalogPost(request, env) {
     if (changed.has(i.slug)) out.updated.push(i.slug);
     else if (!conflict) out.unchanged.push(i.slug);
   }
+  const changes = {};
+  for (const k of ["added", "updated"]) if (out[k].length) changes[k] = [null, out[k].join(", ")];
+  note(env, { action: "sync", entity: "products", changes, skip: !added.size && !changed.size });
   return json(out);
 }
 

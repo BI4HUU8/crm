@@ -18,7 +18,13 @@
 
   // Публічна адреса для вебхуків: crm-public передає /webhook/* сюди через service binding,
   // тож CRM лишається повністю за Cloudflare Access
-  "vars": { "PUBLIC_ORIGIN": "https://crm-public.be4huu.workers.dev" },
+  // ACCESS_*: CRM сама звіряє підпис входу Cloudflare Access (access.js). AUD — «Application Audience (AUD) Tag»
+  // застосунку в Zero Trust → Access; якщо застосунок створити заново, AUD зміниться і CRM нікого не пустить, доки не оновити його тут
+  "vars": {
+    "PUBLIC_ORIGIN": "https://crm-public.be4huu.workers.dev",
+    "ACCESS_TEAM_DOMAIN": "https://be4huu.cloudflareaccess.com",
+    "ACCESS_AUD": "037ee3f61803faccc13a133e16c522726b38e646a7262dbc6aa56b8ffe1aa551"
+  },
 
   "d1_databases": [
     {
