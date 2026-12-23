@@ -5,7 +5,7 @@
  */
 export default function initComponents(ctx) {
 	const { $, h, bs, C, D, S, esc, ic, toast, touchComp, uniq, blockByName, sortedBlocks, pagesUsing,
-		renderFrame, themeCSS, themeDecls, pageHTML, siteHeader, siteFooter, SITE_CSS, resetPHI } = ctx;
+		renderFrame, themeCSS, themeDecls, pageHTML, mediaBase, siteHeader, siteFooter, SITE_CSS, resetPHI } = ctx;
 
 	/* ---------- редактор правил (дерево з components.json) ---------- */
 	const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -309,7 +309,7 @@ export default function initComponents(ctx) {
 		$("#cx-open").onclick = () => {
 			if (!cxLast) return toast("Тут немає превʼю", true);
 			const css = bs.exportCSS(uniq(cxLast.styles)) + (cxLast.css ? "\n" + cxLast.css : "") + (S.cxTheme ? "\n" + themeCSS(true) : "");
-			const html = pageHTML({ title: cxLast.title, body: cxLast.html, inlineCSS: css, base: location.href, scheme: S.cxScheme, bare: cxLast.bare });
+			const html = pageHTML({ title: cxLast.title, body: cxLast.html, inlineCSS: css, base: mediaBase() || location.href, scheme: S.cxScheme, bare: cxLast.bare });
 			window.open(URL.createObjectURL(new Blob([html], { type: "text/html" })), "_blank");
 		};
 	}

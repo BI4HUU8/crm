@@ -12,6 +12,7 @@
 | `generator.js` | Генератор: `generateSite(data, theme)` → `[[шлях, вміст], …]`. `data` = `base.json`, `theme` = `components.json`. Шаблони магазину, SEO, JSON-LD, `robots.txt`, фід. |
 | `blocks-css.js` | Стилі `components.json` ↔ CSS; спільний для адмінки й генератора. |
 | `base.json` | Дані сайту: `site`, `collections` (схема полів pages/products/product_categories), `blockTypes`, `pages`, `products`, `categories`, `menus`, `media`, `theme`, `revisions`. Тексти сторінок — у `pages[].blocks[].values`. |
+| `starter.json` | Вміст нового сайту (кнопка «Новий сайт»): `{{site}}`, `{{tagline}}`, `{{now}}` підставляє `starterFiles`. Без `blockTypes` і `site.texts` — їх адмінка бере з `base.json` поруч і `SITE_TEXTS`. Нічого від конкретного магазину. |
 | `components.json` | HTML-шаблони блоків і їхні стилі (токени, шари, медіазапити). |
 | `compon.js` | Скрипт редактора компонентів. |
 | `media/` | Картинки (WebP-копії 3000/800/300). Наявні файли не перезаписуються. |
@@ -30,6 +31,7 @@
 ## Правила роботи з `index.html` (адмінка)
 
 - Поля форм товару беруться зі схеми `base.json → collections[].fields`; `FIELD_KEY` у `index.html` зіставляє слаги схеми з ключами товару (`price_uah → price`, `compare_at_uah → compareAt`). Поле з `site: { label, place, role }` — характеристика для покупця, її складає власник у «Полях товару»; CSV і YML беруть ті самі поля (`attrFields()`).
+- Сайтів кілька (`Sites`): ключ сайту — місце його даних (`dataKey`), він в адресі `?site=…`. Усе, що браузер памʼятає про сайт, — лише через `Sites.at("…")`, а не під спільним ключем; картинки `media/` чужого для цієї теки сайту — через `Store.mediaBase`. Після зміни: `node tests/sites.mjs`.
 - Адмінка пише чернетку в `localStorage`; «Зберегти» (Ctrl+S) — у GitHub (єдине сховище). Чернетка пам'ятає версію файлу (`from`, git sha); якщо в GitHub уже інша — під час завантаження `askStaleDraft` питає, що взяти. Токен GitHub лише в `localStorage`, ніколи в `base.json`/експорт.
 - Після змін в адмінці задеплой і перевіряй на живому сайті https://crm.be4huu.workers.dev/admin/index.html, а не локально; у консолі не має бути помилок.
 - Не додавай у `index.html` сторонні скрипти (бачать токен GitHub).

@@ -49,35 +49,58 @@ export async function chrome() {
 	return { send, on, close };
 }
 
-/** Відкрити сторінку, файли якої дає files(шлях), і виконати expr. Помилки сторінки — у errors. */
-export async function inPage(br, files, path, expr) {
-	const { browserContextId } = await br.send("Target.createBrowserContext"); // чистий localStorage
+/** Вкладка з чистим localStorage (або з памʼяттю вкладки same — як сусідня вкладка того самого браузера). files(шлях) дає файли адмінки;
+ * net(запит) — відповіді решти адрес: { status, body } або null (404). open(шлях) — перейти, run(вираз) — виконати, коли сторінка готова. */
+export async function newTab(br, files, { net = () => null, same } = {}) {
+	const browserContextId = same?.browserContextId || (await br.send("Target.createBrowserContext")).browserContextId;
 	const { targetId } = await br.send("Target.createTarget", { url: "about:blank", browserContextId });
 	const { sessionId } = await br.send("Target.attachToTarget", { targetId, flatten: true });
 	const send = (m, p) => br.send(m, p, sessionId);
 	const errors = [];
-	br.on.set(sessionId, ({ method, params }) => {
+	br.on.set(sessionId, async ({ method, params }) => {
 		if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails.exception?.description || params.exceptionDetails.text);
+		if (method === "Page.javascriptDialogOpening") send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
 		if (method !== "Fetch.requestPaused") return;
 		const u = new URL(params.request.url), f = decodeURIComponent(u.pathname.slice(1));
-		const body = u.origin === ORIGIN ? files(f) : null;
-		send("Fetch.fulfillRequest", { requestId: params.requestId, responseCode: body == null ? 404 : 200, responseHeaders: [{ name: "content-type", value: (MIME[extname(f)] || "text/plain") + "; charset=utf-8" }], body: Buffer.from(body ?? "").toString("base64") }).catch(() => {});
+		let status = 200, body = null, type = MIME[extname(f)] || "text/plain";
+		if (u.origin === ORIGIN) body = files(f);
+		if (body != null) { /* файл адмінки */ }
+		else if (params.request.method === "OPTIONS") body = ""; // CORS: дозвіл на запит із токеном
+		else { const r = await net({ url: u, method: params.request.method, body: params.request.postData }); if (r) { status = r.status || 200; type = r.type || "application/json"; body = r.body; } }
+		send("Fetch.fulfillRequest", { requestId: params.requestId, responseCode: body == null ? 404 : status, responseHeaders: [{ name: "content-type", value: type + "; charset=utf-8" }, { name: "access-control-allow-origin", value: "*" }, { name: "access-control-allow-headers", value: "*, Authorization" }, { name: "access-control-allow-methods", value: "*" }], body: Buffer.from(body ?? "").toString("base64") }).catch(() => {});
 	});
 	await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
 	await send("Runtime.enable");
 	await send("Page.enable");
 	await send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const R = Date, now = R.parse("${NOW}"); Date = class extends R { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } }; Math.random = () => 0.5; }` });
-	await send("Page.navigate", { url: `${ORIGIN}/${path}` });
-	const until = Date.now() + 20000;
-	let r;
-	do {
-		await new Promise((ok) => setTimeout(ok, 100));
-		r = await send("Runtime.evaluate", { expression: `(async () => typeof READY === "undefined" ? null : JSON.stringify(await (${expr})))()`, awaitPromise: true, returnByValue: true }).catch((e) => ({ exceptionDetails: { text: e.message } }));
-	} while (!r.result?.value && !r.exceptionDetails && Date.now() < until);
-	await br.send("Target.disposeBrowserContext", { browserContextId });
-	br.on.delete(sessionId);
-	if (r.exceptionDetails || !r.result?.value) throw new Error("Сайт не зібрано: " + (r.exceptionDetails?.exception?.description || r.exceptionDetails?.text || "сторінка не відповіла") + "\n" + errors.join("\n"));
-	return { value: JSON.parse(r.result.value), errors };
+	/** Чекає, доки умова ready стане правдою (навіть якщо сторінка тим часом переходить на іншу адресу), і виконує вираз. */
+	const run = async (expr, ready = 'typeof READY !== "undefined"') => {
+		const until = Date.now() + 20000;
+		let r;
+		do {
+			await new Promise((ok) => setTimeout(ok, 100));
+			r = await send("Runtime.evaluate", { expression: `(async () => !(${ready}) ? null : JSON.stringify({ v: await (${expr}) }))()`, awaitPromise: true, returnByValue: true }).catch((e) => ({ exceptionDetails: { text: e.message } }));
+		} while (!r.result?.value && (!r.exceptionDetails || /context was destroyed|navigated/i.test(r.exceptionDetails.text)) && Date.now() < until);
+		if (r.exceptionDetails || !r.result?.value) throw new Error((r.exceptionDetails?.exception?.description || r.exceptionDetails?.text || "сторінка не відповіла") + "\n" + errors.join("\n"));
+		return JSON.parse(r.result.value).v;
+	};
+	return {
+		browserContextId, errors, run, send,
+		open: (path) => send("Page.navigate", { url: `${ORIGIN}/${path}` }),
+		close: async () => { await (same ? br.send("Target.closeTarget", { targetId }) : br.send("Target.disposeBrowserContext", { browserContextId })); br.on.delete(sessionId); },
+	};
+}
+/** Відкрити сторінку в чистій вкладці й виконати expr. Помилки сторінки — у errors. */
+export async function inPage(br, files, path, expr) {
+	const tab = await newTab(br, files);
+	await tab.open(path);
+	try {
+		return { value: await tab.run(expr), errors: tab.errors };
+	} catch (e) {
+		throw new Error("Сайт не зібрано: " + e.message);
+	} finally {
+		await tab.close();
+	}
 }
 
 /** Файли справжньої адмінки: index.html як є, лише в кінці його модуля — рядок tail, якому видно все всередині. */

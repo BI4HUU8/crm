@@ -103,6 +103,20 @@ svg.i-lg { width: 20px; height: 20px; }
 .sidebar { grid-row: 1 / 3; border-inline-end: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .brand { height: var(--header-h); display: flex; align-items: center; gap: 10px; padding: 0 18px; font-weight: 600; font-size: 15px; border-bottom: 1px solid var(--border); }
 .brand img { height: 22px; width: auto; border-radius: 3px; }
+.site-switch { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 7px 18px; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text); text-align: start; }
+.site-switch:hover { background: var(--bg-hover); }
+.site-switch svg { color: var(--text-2); flex: none; }
+.site-switch .grow { flex: 1; min-width: 0; }
+.site-switch b, .site-switch small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-switch b { font-size: 13.5px; font-weight: 600; }
+.site-switch small { font-size: 11.5px; color: var(--text-2); }
+.app.collapsed .site-switch { justify-content: center; padding-inline: 0; }
+.app.collapsed .site-switch .grow, .app.collapsed .site-switch .chev { display: none; }
+.dropdown small { margin-inline-start: auto; padding-inline-start: 14px; color: var(--text-2); font-size: 11.5px; white-space: nowrap; }
+.site-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.site-row:last-child { border-bottom: 0; }
+.site-row .grow { flex: 1; min-width: 0; }
+.site-row .hint { margin: 2px 0 0; overflow-wrap: anywhere; }
 .nav { flex: 1; overflow-y: auto; padding: 12px 12px; }
 .nav-group { font-size: 13px; color: var(--text-2); padding: 14px 10px 6px; }
 .nav-item { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--radius); color: var(--text); font-size: 13.5px; margin-bottom: 1px; width: 100%; border: 0; background: none; text-align: start; }
@@ -454,6 +468,8 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 @media (max-width: 760px) {
 	.app { grid-template-columns: minmax(0, 1fr); }
 	.sidebar { display: none; }
+	.site-row { flex-wrap: wrap; }
+	.site-row .grow { flex-basis: 100%; }
 	.app.nav-open .sidebar { display: flex; position: fixed; inset: var(--header-h) 0 0 0; z-index: 40; overflow: auto; }
 	.app.nav-open .sidebar .brand a[href="#/"], .sidebar-foot { display: none; }
 	.dash-col { display: none; }
@@ -606,7 +622,6 @@ import {
  * Зміни одразу йдуть у модель; «Зберегти» пише файли в сховище (див. нижче),
  * а без нього — завантажує їх. Незбережене тримається в localStorage як чернетка.
  */
-const DRAFT_KEY = "admin:draft:v1";
 const FILES = { base: "base.json", comp: "components.json" };
 
 /* ================= Сховище: де живуть файли проєкту =================
@@ -615,8 +630,6 @@ const FILES = { base: "base.json", comp: "components.json" };
  * Інтерфейс: status(), read(rel) → Blob|null, put(path, body), putMany([[path, body]]), del(path), clearExports().
  * Шлях put()/del(): save/base.json, media/<ім'я>, export/<шлях> (частини через encodeURIComponent).
  */
-const STORAGE_KEY = "admin:storage"; // "github" — підключено; старі значення (folder) означають «не підключено»
-const storageMode = () => (localStorage.getItem(STORAGE_KEY) === "github" ? "github" : "");
 const EXPORT_KEEP = new Set(["README.md", ".gitkeep"]);
 const MEDIA_RE = /\.(png|jpe?g|webp|gif|avif|svg)$/i;
 const EXPORT_RE = /\.(css|html|json|js|txt|md|svg|xml|webmanifest|png|jpe?g|webp|gif|avif|ico|woff2?)$/i;
@@ -653,6 +666,82 @@ async function uniqueRel(rel, taken) {
 	return out;
 }
 
+/* ================= Сайти =================
+ * Адмінка одна, сайтів багато: у кожного своє місце в GitHub, де лежать його base.json, components.json і media/.
+ * Це місце і є ключем сайту: «власник/репозиторій[/тека][@гілка]» (placeKey). Він стоїть в адресі адмінки (?site=…), тож кожна вкладка
+ * тримається свого сайту, навіть коли в іншій відкрили інший. Усе, що браузер памʼятає про сайт, лежить під його ключем
+ * (Sites.at): чернетка, остання публікація, токен складу. Тому дані одного сайту не можуть накластися на інший.
+ * Список сайтів — лише в цьому браузері: { last, list: [{ name, url, crm, github }] }. Токен GitHub — один на всі сайти. */
+const SITES_KEY = "admin:sites";
+const GH_CFG = "admin:github"; // репозиторій, який вписали, але ще не підключили (а до 23.12.2026 — єдиний сайт)
+const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
+const readJSON = (key) => { try { return JSON.parse(localStorage.getItem(key) || "null") || {}; } catch { return {}; } };
+const normRepo = (v) => String(v || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$|\/$/g, "");
+function placeKey(repo, branch, dir) {
+	repo = normRepo(repo).toLowerCase(); // GitHub не розрізняє великих і малих літер у назвах, а в гілках і теках — розрізняє
+	branch = String(branch || "").trim();
+	return repo && joinPath(repo, String(dir || "").trim()) + (branch && branch !== "main" ? "@" + branch : "");
+}
+/** Де лежать дані сайту й куди він публікується: cfg — його налаштування GitHub. */
+const dataKey = (cfg) => placeKey(cfg.repo, cfg.branch, cfg.dir);
+const pubKey = (cfg) => placeKey(cfg.siteRepo || cfg.repo, String(cfg.siteBranch || "").trim() || "gh-pages", cfg.siteDir);
+/** Ключ → { repo, dir, branch }; {} — це не ключ. */
+function parseKey(key) {
+	const m = /^([\w.-]+\/[\w.-]+)(?:\/([^@]+))?(?:@(.+))?$/.exec(String(key || "").trim());
+	return m ? { repo: m[1], dir: m[2] || "", branch: m[3] || "main" } : {};
+}
+const Sites = {
+	key: "", // сайт цієї вкладки; "" — GitHub не підключено
+	unknown: "", // ?site=…, якого немає в списку
+	home: "", // сайт, дані якого викладено поруч з адмінкою: лише його media/ браузер бачить за відносним шляхом
+	get list() { const l = readJSON(SITES_KEY).list; return Array.isArray(l) ? l.filter((s) => s?.github && dataKey(s.github)) : []; },
+	find: (key) => Sites.list.find((s) => dataKey(s.github) === key),
+	get current() { return this.find(this.key); },
+	write(list, last = readJSON(SITES_KEY).last) { localStorage.setItem(SITES_KEY, JSON.stringify({ last, list })); },
+	/** Ключ localStorage для даних сайту: draft, last, checked, crm-token. */
+	at: (what, key = Sites.key) => `admin:site:${key || "local"}:${what}`,
+	href: (key) => `${location.pathname}?site=${encodeURIComponent(key).replace(/%2F/g, "/").replace(/%40/g, "@")}`,
+	name: (s) => s.name || normRepo(s.github.repo),
+	hasDraft: (key) => localStorage.getItem(Sites.at("draft", key)) !== null,
+	/** Додати сайт або оновити відоме про нього. */
+	put(patch, key = this.key) {
+		const list = this.list, i = list.findIndex((s) => dataKey(s.github) === key);
+		if (i < 0) list.push({ name: "", ...patch }); else Object.assign(list[i], patch);
+		this.write(list);
+	},
+	/** Прибрати зі списку разом з усім, що про нього памʼятає браузер. Репозиторії не чіпає. */
+	remove(key) {
+		this.write(this.list.filter((s) => dataKey(s.github) !== key));
+		for (const k of Object.keys(localStorage)) if (k.startsWith(this.at("", key))) localStorage.removeItem(k);
+	},
+	/** Сайт відкрито: закріпити його за вкладкою (оновлення сторінки його не змінить) і запамʼятати для наступної. */
+	opened() {
+		history.replaceState(null, "", this.href(this.key) + location.hash);
+		this.write(this.list, this.key);
+	},
+};
+/** До кількох сайтів усе лежало під спільними ключами: віддаємо це сайту, який був підключений.
+ * Робиться при кожному запуску: чернетку під старим ключем ще може записати вкладка, відкрита зі старою версією адмінки. */
+function migrateStorage() {
+	const cfg = readJSON(GH_CFG), key = localStorage.getItem("admin:storage") === "github" ? dataKey(cfg) : "";
+	if (key && localStorage.getItem(SITES_KEY) === null) Sites.write([{ name: "", github: cfg }], key);
+	for (const [from, what] of [["admin:draft:v1", "draft"], ["admin:github:last", "last"], ["admin:github:checked", "checked"], ["admin:crm:token", "crm-token"]]) {
+		const v = localStorage.getItem(from), to = Sites.at(what, key);
+		if (v === null) continue;
+		const newer = localStorage.getItem(to) === null || (what === "draft" && (readJSON(from).ts || 0) > (readJSON(to).ts || 0));
+		localStorage.removeItem(from); // спершу звільнити місце: дві копії чернетки можуть не вміститися
+		if (newer) try { localStorage.setItem(to, v); } catch { localStorage.setItem(from, v); }
+	}
+}
+{
+	migrateStorage();
+	const want = new URLSearchParams(location.search).get("site"), last = readJSON(SITES_KEY).last;
+	const key = want ? dataKey(parseKey(want)) : last;
+	if (Sites.find(key)) Sites.key = key;
+	else if (want) Sites.unknown = want;
+	else Sites.key = Sites.list.length ? dataKey(Sites.list[0].github) : "";
+}
+
 /* ---------- GitHub не підключено: файли, викладені поруч з адмінкою ---------- */
 const SiteFilesIO = {
 	kind: "site",
@@ -662,29 +751,27 @@ const SiteFilesIO = {
 
 /* ---------- GitHub: REST API (Git Data) ----------
  * Токен живе лише в localStorage цього браузера, у base.json не потрапляє.
- * Налаштування репозиторію зберігаються в base.json (admin.github), а в localStorage лежить їхня копія:
- * вона потрібна ще до того, як прочитано base.json (сховище «GitHub»). */
+ * Налаштування репозиторію зберігаються в base.json (admin.github), а в списку сайтів лежить їхня копія:
+ * вона потрібна ще до того, як прочитано base.json. */
 const GH_TOKEN = "admin:github:token";
-const GH_CFG = "admin:github";
 const GH = {
-	cfg: (() => { try { return JSON.parse(localStorage.getItem(GH_CFG) || "{}") || {}; } catch { return {}; } })(),
+	cfg: Sites.current?.github || (Sites.unknown ? parseKey(Sites.unknown) : readJSON(GH_CFG)),
 	auth: {
 		get token() { return localStorage.getItem(GH_TOKEN) || ""; },
 		set token(v) { v = String(v || "").trim(); v ? localStorage.setItem(GH_TOKEN, v) : localStorage.removeItem(GH_TOKEN); },
 	},
-	saveCfg() { localStorage.setItem(GH_CFG, JSON.stringify(GH.cfg)); },
-	normRepo(v) { return String(v || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$|\/$/g, ""); },
-	get repo() { return this.normRepo(this.cfg.repo); },
+	saveCfg() { if (Sites.key) Sites.put({ github: GH.cfg }); else localStorage.setItem(GH_CFG, JSON.stringify(GH.cfg)); },
+	get repo() { return normRepo(this.cfg.repo); },
 	/** Репозиторій для публікації сайту; порожній — той самий, що й для даних адмінки. */
-	get siteRepo() { return this.normRepo(this.cfg.siteRepo) || this.repo; },
+	get siteRepo() { return normRepo(this.cfg.siteRepo) || this.repo; },
 	get sameRepo() { return this.siteRepo === this.repo; },
 	get branch() { return String(this.cfg.branch || "").trim() || "main"; },
 	get dir() { return joinPath(String(this.cfg.dir || "").trim()); },
 	get siteBranch() { return String(this.cfg.siteBranch || "").trim() || "gh-pages"; },
 	get siteDir() { return joinPath(String(this.cfg.siteDir || "").trim()); },
-	ready() { return !!this.auth.token && /^[\w.-]+\/[\w.-]+$/.test(this.repo) && /^[\w.-]+\/[\w.-]+$/.test(this.siteRepo); },
+	ready() { return !!this.auth.token && REPO_RE.test(this.repo) && REPO_RE.test(this.siteRepo); },
 	async api(path, o = {}) {
-		if (!this.ready()) throw new Error("GitHub не налаштовано: вкажіть токен і репозиторій у Налаштування → Сховище і GitHub");
+		if (!this.auth.token) throw new Error("GitHub не налаштовано: вкажіть токен у Налаштування → Сховище і GitHub");
 		const r = await fetch("https://api.github.com" + path.replace("{repo}", "repos/" + (o.repo || this.repo)), {
 			method: o.method || "GET",
 			cache: "no-store",
@@ -866,7 +953,8 @@ const GitHubIO = {
 };
 
 async function pickBackend() {
-	if (storageMode() !== "github") return SiteFilesIO;
+	if (Sites.unknown) throw new Error(`Сайту «${Sites.unknown}» немає в списку цього браузера. Перевірте репозиторій і відкрийте його.`);
+	if (!Sites.key) return SiteFilesIO;
 	if (!GH.ready()) throw new Error("GitHub підключено, але не вказано токен або репозиторій.");
 	return GitHubIO;
 }
@@ -889,7 +977,7 @@ const Store = {
 	where() { return this.canWrite ? this.io.label() : "GitHub не підключено"; },
 
 	async load(files) {
-		if (files) Object.assign(this, files);
+		if (files) { Sites.key = ""; Object.assign(this, files); } // файли з диска — не дані сайту: чернетка окрема
 		else {
 			this.io = await pickBackend();
 			const get = async (n) => {
@@ -897,7 +985,7 @@ const Store = {
 				if (!b) throw new Error(`${n}: файлу немає (${this.io.label()})`);
 				return JSON.parse(await b.text());
 			};
-			[this.base, this.comp] = await Promise.all([get(FILES.base), get(FILES.comp)]);
+			[this.base, this.comp, Sites.home] = await Promise.all([get(FILES.base), get(FILES.comp), Sites.key ? homeSite() : ""]);
 		}
 		if (!this.comp?.styles || !this.comp?.blocks) throw new Error("components.json: немає styles або blocks");
 		if (!this.base?.site || !this.base?.pages) throw new Error("base.json: немає site або pages");
@@ -925,7 +1013,12 @@ const Store = {
 		if (!r.ok) throw new Error(`${rel}: HTTP ${r.status}`);
 		return r.blob();
 	},
-	/** object URL картинки з GitHub — для <img>, який не завантажився за відносним шляхом. */
+	/** Адреса теки з media/ цього сайту; "" — поруч з адмінкою. Публічний репозиторій віддає файли звідси, приватний — через API (mediaFallback). */
+	get mediaBase() {
+		if (!this.io.read || Sites.key === Sites.home) return "";
+		return `https://raw.githubusercontent.com/${GH.repo}/${encSeg(GH.branch)}/${GH.dir ? encSeg(GH.dir) + "/" : ""}`;
+	},
+	/** object URL картинки з GitHub — для <img>, який не завантажився за звичайною адресою. */
 	async blobURL(rel) {
 		if (!this.io.read) return null;
 		if (!this.blobs.has(rel)) this.blobs.set(rel, this.io.read(rel).then((b) => (b ? URL.createObjectURL(b) : null)).catch(() => null));
@@ -939,10 +1032,13 @@ const Store = {
 	},
 	/** false — не вмістилася: попереджаємо один раз, а закриття вкладки перепитує браузер (beforeunload). */
 	saveDraft() {
+		clearTimeout(this._t);
+		this._t = 0;
+		if (!this.pendingAny) { localStorage.removeItem(Sites.at("draft")); return true; } // встигли зберегти раніше
 		const d = { ts: Date.now(), from: {} }; // from — версія файлу в сховищі, з якої зроблено чернетку
 		for (const k of Object.keys(FILES)) if (this.pending[k]) { d[k] = this[k]; d.from[k] = this.disk[FILES[k]] || ""; }
 		try {
-			localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+			localStorage.setItem(Sites.at("draft"), JSON.stringify(d));
 			this.draftLost = false;
 		} catch (e) {
 			console.warn("Чернетку не вдалося зберегти в браузері", e);
@@ -953,11 +1049,7 @@ const Store = {
 	},
 	/** Повернути незбережене з минулого сеансу. Якщо файл у сховищі відтоді змінився (або версія чернетки невідома), вибирає людина. */
 	async restoreDraft() {
-		let d = null;
-		try {
-			d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
-		} catch {}
-		if (!d) return;
+		const d = readJSON(Sites.at("draft"));
 		const changed = Object.keys(FILES).filter((k) => d[k] && JSON.stringify(d[k]) !== this.saved[k]);
 		const stale = changed.filter((k) => this.disk[FILES[k]] && d.from?.[k] !== this.disk[FILES[k]]);
 		const useStale = stale.length ? (await askStaleDraft(d, stale)) === "draft" : false;
@@ -967,7 +1059,7 @@ const Store = {
 			this.dirty[k] = this.pending[k] = true;
 			this.restored = true;
 		}
-		if (!this.restored) localStorage.removeItem(DRAFT_KEY);
+		if (!this.restored) this.dropDraft();
 		else if (stale.length) this.saveDraft(); // вибір зроблено — більше не питати про цю саму версію
 	},
 	/** Підмінити дані (імпорт) і перезапустити адмінку з ними як із чернеткою. */
@@ -977,8 +1069,13 @@ const Store = {
 		this.saveDraft();
 		location.reload();
 	},
+	dropDraft() {
+		clearTimeout(this._t);
+		this._t = 0;
+		localStorage.removeItem(Sites.at("draft"));
+	},
 	discard() {
-		localStorage.removeItem(DRAFT_KEY);
+		this.dropDraft();
 		location.reload();
 	},
 	put(path, body, type = "text/plain; charset=utf-8") {
@@ -1033,7 +1130,7 @@ const Store = {
 				this.saved[k] = snap[k];
 				this.dirty[k] = this.pending[k] = JSON.stringify(this[k]) !== snap[k]; // правки, зроблені під час запису, лишаються незбереженими
 			}
-			if (!this.pendingAny) localStorage.removeItem(DRAFT_KEY);
+			if (!this.pendingAny) this.dropDraft();
 			await this.status(true);
 			// лише записані файли: інший міг змінитися в сховищі, а в пам'яті він ще старий
 			for (const k of which) if (this.server?.files?.[FILES[k]]) this.disk[FILES[k]] = this.server.files[FILES[k]];
@@ -1048,28 +1145,59 @@ const Store = {
 	},
 };
 
-/* Картинки media/ зі сховища, якого браузер не бачить за відносним шляхом (GitHub). */
-document.addEventListener("error", (e) => {
-	const img = e.target;
+/** Який сайт викладено поруч з адмінкою (його base.json і media/ — у цій самій теці). Дізнаємося раз на браузер. */
+async function homeSite() {
+	let key = localStorage.getItem("admin:home");
+	if (key === null) try {
+		const r = await fetch(FILES.base);
+		key = r.ok ? dataKey((await r.json()).admin?.github || {}) : "";
+		localStorage.setItem("admin:home", key);
+	} catch { key = ""; }
+	return key;
+}
+
+/* ---------- Картинки media/ в адмінці ----------
+ * Дані посилаються на них відносно («media/x.webp»), а поруч з адмінкою лежать картинки лише одного сайту (Sites.home).
+ * Для решти міняємо адресу ще до показу, інакше файл із такою самою назвою підставився б від чужого сайту. */
+const mediaRel = (src) => { const m = /^\.?\/?(media\/[^/?#]+)(?:[?#]|$)/.exec(src || ""); return m ? decodeSafe(m[1]) : ""; };
+/** Картинка не завантажилась: беремо через API (приватний репозиторій, ще не викладене фото); немає й там — демо-фото блоків, що лежать поруч з адмінкою. */
+async function mediaFallback(img) {
 	if (img?.tagName !== "IMG" || img.dataset.fb || !Store.io.read) return;
-	let rel = (img.getAttribute("src") || "").replace(/^\.?\//, "").split(/[?#]/)[0];
-	if (!/^media\/[^/]+$/.test(rel)) return;
-	rel = decodeSafe(rel);
+	const rel = img.dataset.media || mediaRel(img.getAttribute("src"));
+	if (!rel) return;
 	img.dataset.fb = "1";
-	Store.blobURL(rel).then((u) => u && (img.src = u));
-}, true);
+	const u = (await Store.blobURL(rel)) || (Store.mediaBase && new URL(encSeg(rel), location.href).href);
+	if (!u) return;
+	img.removeAttribute("srcset");
+	img.src = u;
+}
+document.addEventListener("error", (e) => mediaFallback(e.target), true);
+new MutationObserver((list) => {
+	if (!Store.mediaBase) return;
+	for (const { target, addedNodes, attributeName } of list) {
+		const roots = attributeName ? [target] : [...addedNodes].filter((n) => n.nodeType === 1);
+		for (const root of roots) for (const el of [root, ...(attributeName ? [] : root.querySelectorAll('img[src*="media/"], a[href*="media/"]'))]) {
+			const attr = el.tagName === "IMG" ? "src" : el.tagName === "A" ? "href" : "";
+			const rel = attr && mediaRel(el.getAttribute(attr));
+			if (!rel) continue;
+			delete el.dataset.fb;
+			el.dataset.media = rel;
+			el[attr] = Store.mediaBase + encSeg(rel);
+		}
+	}
+}).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
 
 /** Те саме для превʼю через background-image (медіатека, вибір картинки): подія error для них не спрацьовує. */
 function fixMediaBg(root) {
 	if (!Store.io.read) return;
 	root.querySelectorAll('[style*="media/"]').forEach((el) => {
-		const m = /url\(['"]?\.?\/?(media\/[^'")?#\/]+)/.exec(el.getAttribute("style") || "");
-		if (!m) return;
-		let rel = m[1];
-		rel = decodeSafe(rel);
+		const rel = mediaRel(/url\(['"]?([^'")]+)/.exec(el.getAttribute("style") || "")?.[1]);
+		if (!rel) return;
+		const set = (u) => (el.style.backgroundImage = `url("${u}")`);
 		const probe = new Image();
-		probe.onerror = () => Store.blobURL(rel).then((u) => u && (el.style.backgroundImage = `url("${u}")`));
-		probe.src = m[1];
+		probe.onerror = () => Store.blobURL(rel).then((u) => u && set(u));
+		probe.src = Store.mediaBase + encSeg(rel);
+		if (Store.mediaBase) set(probe.src);
 	});
 }
 
@@ -1103,9 +1231,11 @@ function bootError(err) {
 	return new Promise((resolve) => {
 		const app = document.getElementById("app");
 		const e = (s) => String(s ?? "").replace(/[<&"]/g, (c) => ({ "<": "&lt;", "&": "&amp;", '"': "&quot;" })[c]);
+		const others = Sites.list.filter((s) => dataKey(s.github) !== Sites.key);
 		app.innerHTML = `<div class="boot-err panel">
 			<h3>Не вдалося завантажити дані</h3>
 			<p class="hint" style="margin-bottom:14px">${e(err?.message || err)}</p>
+			${others.length ? `<p style="margin:0 0 14px"><b>Інші сайти:</b> ${others.map((s) => `<a href="${e(Sites.href(dataKey(s.github)))}">${e(Sites.name(s))}</a>`).join(" · ")}</p>` : ""}
 			<p style="margin:0 0 8px"><b>GitHub:</b> дані читаються й зберігаються комітами в репозиторій.</p>
 			<div style="display:grid;gap:8px;max-width:440px">
 				<input class="input mono-input" id="boot-repo" placeholder="власник/репозиторій" value="${e(GH.repo)}">
@@ -1126,12 +1256,13 @@ function bootError(err) {
 		};
 		const q = (id) => document.getElementById(id);
 		q("boot-gh").onclick = () => go(async () => {
-			Object.assign(GH.cfg, { repo: q("boot-repo").value.trim(), branch: q("boot-branch").value.trim(), dir: q("boot-dir").value.trim() });
-			GH.saveCfg();
+			const cfg = { repo: normRepo(q("boot-repo").value), branch: q("boot-branch").value.trim(), dir: q("boot-dir").value.trim() };
 			GH.auth.token = q("boot-token").value;
-			if (!GH.ready()) throw new Error("Вкажіть репозиторій у вигляді власник/назва і токен");
-			localStorage.setItem(STORAGE_KEY, "github");
-			await Store.load();
+			if (!GH.auth.token || !REPO_RE.test(cfg.repo)) throw new Error("Вкажіть репозиторій у вигляді власник/назва і токен");
+			const was = [Sites.key, Sites.unknown, GH.cfg];
+			[Sites.key, Sites.unknown] = [dataKey(cfg), ""];
+			GH.cfg = Sites.current?.github || cfg;
+			try { await Store.load(); } catch (err2) { [Sites.key, Sites.unknown, GH.cfg] = was; throw err2; }
 		});
 		q("boot-files").onchange = async (ev) => {
 			const files = {};
@@ -1173,14 +1304,17 @@ const {
  * Не потрапляють ні в експорт, ні в parts/site.json. Токен GitHub сюди не пишеться ніколи — він лише в localStorage. */
 const AD = (D.admin && typeof D.admin === "object" ? D.admin : (D.admin = {}));
 {
-	// base.json — спільне джерело (інший браузер, інший комп'ютер); localStorage — копія й міграція старих налаштувань.
-	// У режимі «GitHub» repo/branch/dir з localStorage важливіші: саме за ними щойно прочитано base.json.
+	// base.json — спільне джерело (інший браузер, інший комп'ютер); у списку сайтів — копія, потрібна до його читання.
+	// Де лежать дані, вирішує список: саме звідти щойно прочитано base.json. Якщо base.json називає інше місце, його скопійовано
+	// з іншого сайту — тоді й публікувати за його налаштуваннями не можна: вони ведуть у чужий магазин.
 	const ls = GH.cfg, saved = AD.github && typeof AD.github === "object" ? AD.github : {};
-	const cfg = { ...ls, ...Object.fromEntries(Object.entries(saved).filter(([, v]) => v !== "" && v != null)) };
-	if (storageMode() === "github") for (const k of ["repo", "branch", "dir"]) if (ls[k]) cfg[k] = ls[k];
+	Sites.copiedFrom = Sites.key && saved.repo && dataKey(saved) !== Sites.key ? dataKey(saved) : "";
+	const cfg = { ...ls, ...(Sites.copiedFrom ? {} : Object.fromEntries(Object.entries(saved).filter(([, v]) => v !== "" && v != null))) };
+	if (Sites.key) for (const k of ["repo", "branch", "dir"]) if (ls[k]) cfg[k] = ls[k];
 	delete cfg.token;
 	AD.github = GH.cfg = cfg;
 	GH.saveCfg();
+	if (Sites.key) Sites.opened();
 	if (AD.mediaResize === undefined && localStorage.getItem("as-media-resize") === "0") AD.mediaResize = false;
 }
 const app = document.getElementById("app");
@@ -1431,11 +1565,10 @@ const usdRate = () => { const r = Number(String(D.site.usdRate ?? "").replace(",
 /** Множник валюти товару до гривні; 0 — перевести не можна (не UAH і курсу немає). */
 const uahFactor = (p) => { const c = p.currency || "UAH"; return c === "UAH" || c === "USD" ? 1 : 0; }; // без конвертації: число ціни лишається як є
 const CRM_LOCK_MSG = "Зміна розірве зв'язок із замовленнями і складом CRM";
-const CRM_TOKEN = "admin:crm:token";
-/** Токен синхронізації складу: лише в localStorage цього браузера, у base.json / експорт / ревізії не потрапляє. */
+/** Токен синхронізації складу, свій у кожного сайту: лише в localStorage цього браузера, у base.json / експорт / ревізії не потрапляє. */
 const crmAuth = {
-	get token() { return localStorage.getItem(CRM_TOKEN) || ""; },
-	set token(v) { v = String(v || "").trim(); v ? localStorage.setItem(CRM_TOKEN, v) : localStorage.removeItem(CRM_TOKEN); CRM.reset(); },
+	get token() { return localStorage.getItem(Sites.at("crm-token")) || ""; },
+	set token(v) { v = String(v || "").trim(); v ? localStorage.setItem(Sites.at("crm-token"), v) : localStorage.removeItem(Sites.at("crm-token")); CRM.reset(); },
 };
 const CRM = {
 	cache: new Map(), // slug → рядок products із CRM (пам'ять сесії)
@@ -1800,6 +1933,7 @@ function shell() {
 	<div class="app ${S.collapsed ? "collapsed" : ""}">
 		<aside class="sidebar" aria-label="Навігація адмін-панелі">
 			<div class="brand"><a href="#/">Admin</a><a href="https://crm.be4huu.workers.dev/" style="opacity:.7">CRM</a></div>
+			<button class="site-switch" data-act="sites-menu" title="Сайти: перемкнути або створити новий">${ic("globe")}<span class="grow"><b id="site-name">${esc(D.site.title || "Без назви")}</b><small>${esc(Sites.key ? GH.repo : "GitHub не підключено")}</small></span>${ic("chevD", "i-sm chev")}</button>
 			<nav class="nav">
 				${navItem("/", "dashboard", "Панель керування", "/$")}
 				<div class="nav-group">Вміст</div>
@@ -1830,7 +1964,7 @@ function shell() {
 			<button class="btn btn-sm" data-act="save" id="save-btn" title="Зберегти (Ctrl+S)">${ic("save", "i-sm")} Зберегти</button>
 			<button class="btn btn-sm" data-act="gh-deploy" id="deploy-btn" title="Опублікувати весь сайт на GitHub">${deployLabel()}</button>
 			<span class="grow"></span>
-			<a class="btn btn-ghost btn-sm" href="${esc(D.site.url)}" target="_blank" rel="noopener">${ic("external", "i-sm")}<span class="wide"> Живий сайт</span></a>
+			${D.site.url ? `<a class="btn btn-ghost btn-sm" href="${esc(D.site.url)}" target="_blank" rel="noopener">${ic("external", "i-sm")}<span class="wide"> Живий сайт</span></a>` : ""}
 			<button class="btn btn-ghost btn-sm btn-icon" data-act="dark" title="${S.dark ? "Увімкнути світлий режим" : "Увімкнути темний режим"}">${ic(S.dark ? "sun" : "moon")}</button>
 			<button class="btn btn-ghost btn-sm btn-icon" data-act="user-menu" title="Меню">${ic("more")}</button>
 		</header>
@@ -2013,6 +2147,7 @@ async function saveAll({ note = "" } = {}) {
 		}
 		ok = r.mode !== "download";
 		toast(r.mode !== "download" ? `Збережено (${Store.where()}): ${r.saved.join(", ")}` : `Завантажено ${r.saved.join(", ")} — замініть ними файли проєкту`);
+		if (ok) siteSeen();
 		if (r.saved.includes("base.json") && !crmAuto.busy) setTimeout(() => crmAutoSync(true), 0); // назви й ціни → CRM
 	} catch (e) {
 		toast("Не вдалося зберегти: " + e.message, true);
@@ -2054,7 +2189,7 @@ async function dashLoad(force = false) {
 	if (dash.busy || (!force && Date.now() - dash.at < 60000)) return;
 	dash.busy = true;
 	const crm = async () => {
-		if (CRM.mode() !== "access") { dash.crmErr = "Відкрийте адмінку в CRM, щоб бачити замовлення"; return; }
+		if (CRM.mode() !== "access") { dash.crmErr = crmUrl() ? "Відкрийте адмінку в CRM, щоб бачити замовлення" : "CRM до цього сайту не підключено"; return; }
 		const get = async (path) => {
 			const r = await fetch("/api/" + path, { cache: "no-store", redirect: "manual" });
 			if (!r.ok) throw new Error(r.type === "opaqueredirect" ? "сесія входу закінчилась, перезавантажте сторінку" : `HTTP ${r.status}`);
@@ -2086,7 +2221,7 @@ async function dashLoad(force = false) {
 	if ((location.hash || "#/") === "#/") rerender();
 }
 function dashStateCard() {
-	const checked = localStorage.getItem(GH_CHECKED) || "";
+	const checked = localStorage.getItem(Sites.at("checked")) || "";
 	const pub = Math.max(Date.parse(dash.site) || 0, Date.parse(checked) || 0);
 	const fresh = pub && pub >= (Date.parse(dash.saved) || 0);
 	const when = pub ? `Остання публікація: ${fmtLong(new Date(pub).toISOString())}` : "Сайт ще не публікували";
@@ -3005,6 +3140,9 @@ async function crmAutoSync(force = false) {
 		const rows = await CRM.fetchAll();
 		const clean = !Store.dirtyAny;
 		const plan = crmPlan(rows);
+		// Товар ще не звʼязаний, а його ID у CRM уже має інший товар (наприклад, з іншого сайту): мовчки його назву й ціну не перезаписуємо
+		const taken = new Set(plan.send.filter(({ p, row }) => row && !p.crmLinked && (row.name || "") !== crmBase(p).name));
+		plan.send = plan.send.filter((x) => !taken.has(x));
 		let stock = 0, changed = false, conflicts = [], pulled = 0;
 		// назва / ціна, змінені лише в CRM → адмінка (правок адмінки не перетирає: тоді значення не збігається з crmSeen)
 		for (const x of plan.send) if (crmPull(x)) { pulled++; changed = true; }
@@ -3033,7 +3171,7 @@ async function crmAutoSync(force = false) {
 			if (clean) await saveAll({ note: REV_AUTO });
 		}
 		if (stock || pulled) toast(`${[stock ? `наявність: ${stock}` : "", pulled ? `назва чи ціна: ${pulled}` : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())} — оновлено з CRM. ${clean ? "Збережено" : "Натисніть «Зберегти»"} і опублікуйте сайт, щоб це з'явилось у магазині`);
-		const note = [plan.orphans.length ? `у CRM є нових товарів: ${plan.orphans.length}` : "", plan.gone.length ? `зникли з CRM: ${plan.gone.length}` : ""].filter(Boolean).join(", ");
+		const note = [plan.orphans.length ? `у CRM є нових товарів: ${plan.orphans.length}` : "", plan.gone.length ? `зникли з CRM: ${plan.gone.length}` : "", taken.size ? `ID уже має інший товар CRM: ${taken.size}` : ""].filter(Boolean).join(", ");
 		if (!note) crmAuto.noted = "";
 		else if (note !== crmAuto.noted && !stock && !pulled) { crmAuto.noted = note; toast(`Склад CRM і товари адмінки розходяться (${note}). Відкрийте «Товари» → «Синхронізувати з CRM»`, true); }
 		if (conflicts.length) toast(`Залишок у CRM змінився під час синхронізації: ${conflicts.map((c) => c.slug).join(", ")}. Перевірте кількість у товарі`, true);
@@ -4264,6 +4402,7 @@ function viewSettingsPage(id) {
 			<div class="panel">${[["facebook", "Facebook"], ["instagram", "Instagram"], ["youtube", "YouTube"], ["x", "X (Twitter)"], ["linkedin", "LinkedIn"], ["github", "GitHub"], ["telegram", "Telegram"], ["tiktok", "TikTok"]].map(([k, l]) => `<div class="field"><label>${l}</label><input class="input mono-input" value="${esc(D.site.social[k] || "")}" placeholder="https://" ${bind(D.site.social, k)}></div>`).join("")}</div>`,
 		crm: () => `${settingsHead("CRM і замовлення", "Адреса CRM і API, куди кошик надсилає замовлення")}
 			<div class="panel"><div class="field"><label>Адреса CRM</label><input class="input mono-input" placeholder="https://crm.example.com" value="${esc(D.site.crmUrl)}" ${bind(D.site, "crmUrl")}><div class="hint">Відкривається за пунктом «CRM» у меню зліва. Замовлення приходять туди, а не в адмінку.${D.site.crmUrl ? "" : " Порожньо — береться адреса з API замовлень."}</div></div>
+			${(() => { const same = crmUrl() && Sites.list.find((s) => dataKey(s.github) !== Sites.key && s.crm === crmUrl()); return same ? `<div class="notice"><div><b>Цю саму CRM використовує «${esc(Sites.name(same))}»</b>Склад і замовлення в CRM спільні, без поділу на сайти. «ID товару в CRM» у різних сайтів не мають збігатися, інакше один сайт перезапише назву й ціну товару іншого.</div></div>` : ""; })()}
 			<div class="field" style="margin:0"><label>Адреса API замовлень</label><input class="input mono-input" value="${esc(D.site.orderApiUrl)}" ${bind(D.site, "orderApiUrl")}><div class="hint">Повна URL-адреса, на яку кошик надсилає замовлення (POST).</div></div>
 			
 			<div class="field" style="margin:16px 0 0"><label>Turnstile: site key</label><input class="input mono-input" placeholder="0x4AAAAAAA…" value="${esc(D.site.turnstileSiteKey || "")}" ${bind(D.site, "turnstileSiteKey")}><div class="hint">Захист кошика від ботів (Cloudflare Turnstile). Публічний ключ віджета; секрет — <span class="tag">wrangler secret put TURNSTILE_SECRET</span> у crm-public. Порожньо — без перевірки.</div></div></div>
@@ -4351,7 +4490,8 @@ function dropdown(anchor, items) {
 	const el = document.createElement("div");
 	el.className = "dropdown";
 	el.id = "dropdown";
-	el.innerHTML = items.map((i) => (i === "-" ? "<hr>" : i.href ? `<a href="${i.href}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}</a>` : `<button data-act="${i.act || "toast"}" data-msg="${esc(i.msg || i.label)}" ${i.data || ""} class="${i.danger ? "danger" : ""}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}</button>`)).join("");
+	if (!anchor.closest("#main")) el.dataset.shell = "1";
+	el.innerHTML = items.map((i) => (i === "-" ? "<hr>" : i.href ? `<a href="${esc(i.href)}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}${i.hint ? ` <small>${esc(i.hint)}</small>` : ""}</a>` : `<button data-act="${i.act || "toast"}" data-msg="${esc(i.msg || i.label)}" ${i.data || ""} class="${i.danger ? "danger" : ""}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}</button>`)).join("");
 	document.body.appendChild(el);
 	const w = el.offsetWidth;
 	el.style.top = `${Math.min(r.bottom + 4, innerHeight - el.offsetHeight - 8)}px`;
@@ -4388,7 +4528,7 @@ function render() {
 	const path = location.hash.replace(/^#/, "") || "/";
 	const p = path.split("/").filter(Boolean).map(decodeSafe);
 	closeModal();
-	closeDropdown();
+	if (path !== S.crmPath || !document.getElementById("dropdown")?.dataset.shell) closeDropdown(); // меню шапки й сайтів не зникає, коли екран сам перемалювався
 	BIND = [];
 	if (!(p[0] === "content" && p[2] === "new")) S.draft = null;
 	if (path !== S.crmPath) { S.crm = null; S.crmPath = path; } // панель «Склад (CRM)» перечитує залишок при кожному відкритті
@@ -4398,6 +4538,7 @@ function render() {
 	else if (p[0] === "content" && p[2]) { html = viewEditor(p[1], p[2]); title = `Редагування: ${COL[p[1]]?.singular || ""}`; }
 	else if (p[0] === "content") { if (S.pageSlug !== p[1]) { S.pageSlug = p[1]; S.page = 1; S.listQ = S.listStatus = S.listSort = ""; } html = viewList(p[1]); title = COL[p[1]]?.label || title; after = applyList; }
 	else if (p[0] === "media") { html = viewMedia(); title = "Медіа"; }
+	else if (p[0] === "sites") { html = p[1] === "new" ? viewSiteNew() : p[1] === "add" ? viewSiteAdd() : viewSites(); title = p[1] === "new" ? "Новий сайт" : "Сайти"; }
 	else if (p[0] === "menus" && p[1]) { html = viewMenu(p[1]); title = "Редагувати меню"; }
 	else if (p[0] === "menus") { html = viewMenus(); title = "Меню & Футер"; }
 	else if (p[0] === "theme") { html = viewTheme(); title = "Тема сайту"; after = navSample; }
@@ -4462,6 +4603,21 @@ document.addEventListener("click", (e) => {
 		case "dark-from-menu":
 			closeDropdown();
 			document.querySelector('[data-act="dark"]').click();
+			break;
+		case "sites-menu":
+			dropdown(el, [...Sites.list.map((s) => {
+				const key = dataKey(s.github), on = key === Sites.key;
+				return { label: Sites.name(s), icon: on ? "check" : "globe", href: Sites.href(key), hint: (on ? Store.dirtyAny : Sites.hasDraft(key)) ? "не збережено" : "" };
+			}), ...(Sites.list.length ? ["-"] : []), { label: "Новий сайт", icon: "plus", href: "#/sites/new" }, { label: "Керувати сайтами", icon: "settings", href: "#/sites" }]);
+			break;
+		case "site-create":
+			createSite();
+			break;
+		case "site-add":
+			addSite();
+			break;
+		case "site-remove":
+			removeSite(el.dataset.key);
 			break;
 		case "dash-more":
 			dropdown(el, [{ label: "Товар", icon: "tag", href: "#/content/products/new" }, { label: "Меню", icon: "menu", href: "#/menus" }]);
@@ -4673,7 +4829,7 @@ document.addEventListener("click", (e) => {
 			deleteMedia(el.dataset.id);
 			break;
 		case "copy-url": {
-			const u = new URL(el.dataset.src, location.href).href;
+			const u = new URL(el.dataset.src, Store.mediaBase || location.href).href;
 			(navigator.clipboard?.writeText(u) || Promise.reject()).then(() => toast("URL скопійовано"), () => prompt("Скопіюйте URL:", u));
 			break;
 		}
@@ -5245,7 +5401,7 @@ function warnConflict(msg) {
 	toast(msg, true);
 }
 window.addEventListener("storage", (e) => {
-	if (e.key === DRAFT_KEY && e.newValue) warnConflict("Чернетку змінено в іншій вкладці адмінки. Збереження звідси може затерти ті зміни: перезавантажте сторінку.");
+	if (e.key === Sites.at("draft") && e.newValue) warnConflict("Чернетку змінено в іншій вкладці адмінки. Збереження звідси може затерти ті зміни: перезавантажте сторінку.");
 });
 window.addEventListener("focus", async () => {
 	if (!Store.canWrite || S.saving) return;
@@ -5273,8 +5429,9 @@ function renderFrame(frame, html, styleNames, { scheme = "light", theme = true, 
 	const doc = win.document;
 	if (doc.compatMode !== "CSS1Compat") {
 		doc.open();
-		doc.write('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
+		doc.write(`<!doctype html><html><head><meta charset="utf-8">${Store.mediaBase ? `<base href="${esc(Store.mediaBase)}">` : ""}</head><body></body></html>`);
 		doc.close();
+		doc.addEventListener("error", (e) => mediaFallback(e.target), true);
 		doc.addEventListener("click", (e) => {
 			const a = e.target.closest?.("a[href]");
 			if (a && !a.getAttribute("href").startsWith("#")) e.preventDefault();
@@ -5332,7 +5489,7 @@ function loadComponents() {
 	});
 	return cxLoading ??= load().then((m) => (CX = m.default({
 		$, h, bs, C, D, S, esc, ic, toast, touchComp, uniq, blockByName, sortedBlocks, pagesUsing,
-		renderFrame, themeCSS, themeDecls, pageHTML, siteHeader, siteFooter, SITE_CSS,
+		renderFrame, themeCSS, themeDecls, pageHTML, mediaBase: () => Store.mediaBase, siteHeader, siteFooter, SITE_CSS,
 		resetPHI: resetTheme,
 	}))).catch((e) => { cxLoading = null; throw e; });
 }
@@ -5539,13 +5696,20 @@ async function clearExports() {
 /* ---------- Публікація сайту на GitHub ----------
  * Ті самі файли, що й експорт, одним комітом у гілку/теку з налаштувань (типово gh-pages, корінь).
  * Незмінені файли (той самий git sha) не завантажуються; з mirror видаляються файли, яких більше немає в експорті. */
-const DEPLOY_KEEP = /^(\.github\/|\.gitignore$|\.gitattributes$|CNAME$|README\.md$|LICENSE)/;
-const GH_LAST = "admin:github:last";
-const GH_CHECKED = "admin:github:checked"; // коли публікація востаннє завершилась успішно в цьому браузері
-const ghLast = () => { try { return JSON.parse(localStorage.getItem(GH_LAST) || "null"); } catch { return null; } };
+const DEPLOY_KEEP = /^(\.github\/|\.gitignore$|\.gitattributes$|CNAME$|README\.md$|LICENSE|wrangler\.(jsonc?|toml)$)/;
+/** Остання публікація з цього браузера; Sites.at("checked") — коли вона востаннє завершилась успішно (навіть «без змін»). */
+const ghLast = () => { const l = readJSON(Sites.at("last")); return l.sha ? l : null; };
 const ghTarget = () => `${GH.siteRepo} → ${GH.siteBranch}${GH.siteDir ? " /" + GH.siteDir : " (корінь)"}`;
 /** Сайт і дані адмінки в одній теці однієї гілки одного репозиторію: mirror стер би файли проєкту. */
-const ghClash = () => GH.sameRepo && GH.siteBranch === GH.branch && GH.siteDir === GH.dir;
+const ghClash = () => pubKey(GH.cfg) === dataKey(GH.cfg);
+/** Чи перетинаються два місця в GitHub: та сама тека або одна всередині іншої. */
+function overlap(k1, k2) {
+	const a = parseKey(k1), b = parseKey(k2), x = a.dir ? a.dir + "/" : "", y = b.dir ? b.dir + "/" : "";
+	return a.repo === b.repo && a.branch === b.branch && (x.startsWith(y) || y.startsWith(x));
+}
+/** Інший сайт зі списку, який публікується або тримає дані там, куди публікується цей: публікація зачепила б його файли. */
+const siteClash = (cfg = GH.cfg, key = Sites.key) => Sites.list.find((s) => dataKey(s.github) !== key && [pubKey(s.github), dataKey(s.github)].some((k) => overlap(k, pubKey(cfg))));
+const clashText = (s) => `Туди ж записує свої файли сайт «${Sites.name(s)}»: публікація затерла б їх. Вкажіть для цього сайту інший репозиторій, гілку або теку`;
 
 function deployCard() {
 	const last = ghLast();
@@ -5558,6 +5722,7 @@ function deployCard() {
 			<div><div class="check-row">${sw(GH.cfg.mirror !== false, bind(GH.cfg, "mirror", { after: () => { GH.saveCfg(); rerender(); } }))} Видаляти файли, яких немає в експорті</div>
 				<div class="hint">Щоб на сайті не лишалося видалених сторінок і товарів. Зачіпає лише теку сайту; README.md, CNAME, LICENSE, .github/ і файли адмінки не чіпаються. Перед видаленням адмінка покаже список. Сторінки й картинки, не позначені вище, теж вважаються зайвими.</div></div>
 			${ghClash() ? `<div class="notice"><div><b>Сайт і дані адмінки в одній теці гілки «${esc(GH.branch)}»</b>Публікація перезаписала б index.html адмінки (і могла б стерти файли проєкту). Вкажіть для сайту окрему гілку (gh-pages) або теку (docs).</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
+			${siteClash() ? `<div class="notice"><div><b>Місце публікації зайняте</b>${esc(clashText(siteClash()))}.</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${last ? `<div class="hint" style="margin:0">Остання публікація: ${fmtLong(last.at)} · <a href="${esc(last.url)}" target="_blank" rel="noopener">${esc(String(last.sha).slice(0, 7))}</a> · ${esc(last.target)}${last.pages ? ` · сайт: <a href="${esc(last.pages)}" target="_blank" rel="noopener">${esc(last.pages)}</a>` : ""}</div>` : ""}
 			<div class="btn-row"><button class="btn btn-primary" data-act="gh-deploy" ${S.deploying ? "disabled" : ""}>${ic("github", "i-sm")} ${S.deploying ? "Публікую…" : "Опублікувати на GitHub"}</button><a class="btn btn-ghost btn-sm" href="#/settings/storage">Налаштування</a><span class="hint" id="gh-progress" style="margin:0"></span></div>
 		</div></div>`;
@@ -5584,6 +5749,8 @@ async function deployGitHub() {
 	if (!GH.ready()) { location.hash = "#/settings/storage"; return toast("Спершу вкажіть токен і репозиторій GitHub", true); }
 	const mirror = GH.cfg.mirror !== false;
 	if (ghClash()) return toast("Сайт і адмінка в одній теці однієї гілки: index.html сайту перезаписав би адмінку — вкажіть для сайту окрему гілку або теку", true);
+	const other = siteClash();
+	if (other) return toast(clashText(other), true);
 	if (!exportErrorsOk()) return;
 	if (S.exportFileLinks && !confirm("Увімкнено «Посилання з index.html в кінці» — це режим для відкриття з диска. На GitHub Pages краще звичайні адреси.\n\nОпублікувати все одно?")) return;
 	const log = [];
@@ -5624,7 +5791,7 @@ async function deployGitHub() {
 			r.deleted.slice(0, 200).forEach((p) => log.push(`  ✗ ${p}`));
 			let pages = "";
 			try { pages = (await GH.api("/{repo}/pages", { repo: GH.siteRepo })).html_url || ""; } catch {}
-			localStorage.setItem(GH_LAST, JSON.stringify({ sha: r.commit, url: r.url, at: nowISO(), target: ghTarget(), pages }));
+			localStorage.setItem(Sites.at("last"), JSON.stringify({ sha: r.commit, url: r.url, at: nowISO(), target: ghTarget(), pages }));
 			toast(lost ? `Сайт опубліковано, але без фото: ${lost}. Які саме — в «Експорті»` : "Сайт опубліковано на GitHub", !!lost);
 			ok = true;
 		}
@@ -5632,7 +5799,7 @@ async function deployGitHub() {
 		log.push(`✗ ${e.message}`);
 		toast("Публікація не вдалася: " + e.message, true);
 	} finally {
-		if (ok) localStorage.setItem(GH_CHECKED, nowISO()); // «без змін» нового коміту не дає, але сайт актуальний
+		if (ok) localStorage.setItem(Sites.at("checked"), nowISO()); // «без змін» нового коміту не дає, але сайт актуальний
 		setDeploy(ok ? "ok" : "");
 		if (ok && (location.hash || "#/") === "#/") dashLoad(true);
 		S.exportLog = log.map(esc).join("<br>");
@@ -5644,22 +5811,25 @@ async function deployGitHub() {
 const ghSaved = () => GH.saveCfg();
 function viewStorage() {
 	const c = GH.cfg;
-	const gin = (label, key, ph, hint = "") => `<div class="field"><label>${label}</label><input class="input mono-input" placeholder="${esc(ph)}" value="${esc(c[key] || "")}" ${bind(c, key, { after: ghSaved })}>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+	const gin = (label, key, ph, hint = "", fixed = false) => `<div class="field"><label>${label}</label><input class="input mono-input" placeholder="${esc(ph)}" value="${esc(c[key] || "")}" ${fixed ? "readonly" : bind(c, key, { after: ghSaved })}>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+	const on = !!Sites.key; // місце даних підключеного сайту не міняється: інше місце — це інший сайт
 	const gsw = (label, key, hint) => `<div class="field"><div class="check-row">${sw(c[key] !== false, bind(c, key, { after: ghSaved }))} ${label}</div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
 	return `${settingsHead("Сховище і GitHub", "Де адмінка читає й зберігає base.json, components.json, media/ і exports/", false)}
 		<div class="panel"><h3>Сховище даних</h3>
 			<p class="hint" style="margin:0 0 14px">Зараз: <b>${esc(Store.canWrite ? Store.where() : "GitHub не підключено — зміни лишаються чернеткою в цьому браузері")}</b>${Store.ioError ? ` · <span style="color:var(--danger)">${esc(Store.ioError)}</span>` : ""}</p>
 			${Store.io.kind === "github" ? "" : `<div class="btn-row"><button class="btn btn-sm btn-primary" data-act="gh-connect">Підключити GitHub</button></div>`}
+			${on ? `<p class="hint" style="margin:0 0 14px">Щоб працювати з іншим репозиторієм, перемкніть сайт або додайте його: <a href="#/sites">Сайти</a>.</p>` : ""}
+			${Sites.copiedFrom ? `<div class="notice"><div><b>Дані скопійовано з іншого сайту (${esc(Sites.copiedFrom)})</b>Його налаштування публікації не взято, щоб не перезаписати той сайт. Перевірте розділ «Публікація сайту» нижче й збережіть.</div></div>` : ""}
 			<div class="hint">Дані читаються з репозиторію GitHub, а «Зберегти», завантаження медіа й публікація стають комітами. Працює в будь-якому браузері. ${Store.io.kind === "github" ? "" : "Спершу вкажіть токен і репозиторій нижче, потім натисніть «Підключити GitHub». Незбережені зміни лишаться чернеткою. Якщо в репозиторії ще немає base.json і components.json, адмінка запропонує записати туди поточні дані разом із картинками media/."}</div>
 		</div>
 		<div class="panel"><h3>GitHub</h3>
 			<div class="field"><label>Персональний токен</label><input class="input mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" value="${esc(GH.auth.token)}" ${bind(GH.auth, "token", { store: false })}>
 				<div class="hint">Зберігається лише в localStorage цього браузера — у base.json, експорт і репозиторій не потрапляє. Створіть <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained токен</a> лише для потрібних репозиторіїв (якщо дані й сайт у різних — додайте обидва в «Repository access» одного токена) з правом <span class="tag">Contents: Read and write</span> (і <span class="tag">Pages: Read and write</span>, щоб увімкнути Pages звідси). Будь-який скрипт на цій сторінці бачить токен, тож не додавайте в адмінку чужий код і не лишайте токен на чужому комп'ютері.</div></div>
-			${gin("Репозиторій даних адмінки", "repo", "власник/назва", "Де лежать base.json, components.json і media/. Наприклад, <span class=\"tag\">my-name/my-admin</span>. Приватний теж підходить.")}
+			${gin("Репозиторій даних адмінки", "repo", "власник/назва", "Де лежать base.json, components.json і media/. Наприклад, <span class=\"tag\">my-name/my-admin</span>. Приватний теж підходить.", on)}
 			${gin("Репозиторій сайту", "siteRepo", GH.repo || "власник/назва", "Куди публікується готовий сайт (наприклад, для GitHub Pages). Порожньо — той самий, що й репозиторій даних. Токен має мати доступ до обох репозиторіїв.")}
 			<div class="hint" style="margin:-6px 0 14px">Репозиторій, гілки, теки й опції нижче зберігаються в <span class="tag">base.json</span> (розділ <span class="tag">admin.github</span>) під час «Зберегти», тож на іншому комп'ютері чи в іншому браузері достатньо ввести лише токен. На сайт і в експорт вони не потрапляють.</div>
 			<h3 style="margin-top:20px">Дані адмінки</h3>
-			<div class="two-col">${gin("Гілка", "branch", "main")}${gin("Тека в репозиторії", "dir", "корінь")}</div>
+			<div class="two-col">${gin("Гілка", "branch", "main", "", on)}${gin("Тека в репозиторії", "dir", "корінь", "", on)}</div>
 			<div class="hint" style="margin-top:-6px">Де лежать base.json, components.json і media/.</div>
 			<h3 style="margin-top:20px">Публікація сайту</h3>
 			<div class="two-col">${gin("Гілка сайту", "siteBranch", "gh-pages")}${gin("Тека сайту", "siteDir", "корінь", "Для GitHub Pages: корінь або <span class=\"tag\">docs</span>.")}</div>
@@ -5714,6 +5884,7 @@ async function ghEnablePages() {
 			await GH.api("/{repo}/pages", { repo: GH.siteRepo, method: "PUT", body }); // уже увімкнено — оновити джерело
 			r = await GH.api("/{repo}/pages", { repo: GH.siteRepo });
 		}
+		if (r.html_url && !D.site.url) { D.site.url = r.html_url.replace(/\/$/, ""); Store.touch("base"); } // новий сайт: це і є його адреса
 		toast(`GitHub Pages: ${r.html_url || "увімкнено"} (з ${GH.siteBranch} ${path})`);
 	} catch (e) {
 		toast(`Не вдалося увімкнути Pages: ${e.message}${e.status === 422 ? ". Спершу опублікуйте сайт, щоб гілка існувала" : ""}`, true);
@@ -5750,11 +5921,188 @@ async function connectGitHub() {
 	try {
 		toast("Перевіряю репозиторій…");
 		if (!(await seedGitHub())) return;
-		localStorage.setItem(STORAGE_KEY, "github");
-		location.reload();
+		// Незбережене й токен складу переходять до підключеного сайту; якщо там інші дані, адмінка запитає, що взяти
+		const key = dataKey(GH.cfg), was = ["draft", "crm-token"].map((k) => [k, localStorage.getItem(Sites.at(k))]);
+		Store.dropDraft();
+		Sites.put({ name: D.site.title, github: GH.cfg }, key);
+		for (const [k, v] of was) if (v !== null && localStorage.getItem(Sites.at(k, key)) === null) localStorage.setItem(Sites.at(k, key), v);
+		location.href = Sites.href(key);
 	} catch (e) {
 		toast(e.message, true);
 	}
+}
+
+/* ================= Сайти: список, новий, наявний ================= */
+/** Запамʼятати для списку те, що в ньому видно: назву, адресу й CRM. */
+function siteSeen() {
+	const el = document.getElementById("site-name");
+	if (el) el.textContent = D.site.title || "Без назви";
+	if (Sites.key) Sites.put({ name: D.site.title || "", url: D.site.url || "", crm: crmUrl() });
+}
+const sitesHead = (title, desc, btns = "") => `<div class="page-head"><div><h1>${title}</h1><p>${desc}</p></div>${btns}</div>`;
+const sitesCrumbs = (title) => `<div class="crumbs"><a href="#/sites">Сайти</a>${ic("chevR", "i-sm")}<span>${title}</span></div>`;
+/** Поле форми сайту: значення лише в S, даних сайту не чіпає. */
+const formIn = (f, key, label, { ph = "", hint = "", mono = false, type = "text", after } = {}) => `<div class="field"><label>${label}</label><input class="input ${mono ? "mono-input" : ""}" type="${type}" ${type === "password" ? 'autocomplete="off"' : ""} ${mono ? 'spellcheck="false"' : ""} id="sf-${key}" placeholder="${esc(ph)}" value="${esc(f[key] || "")}" ${bind(f, key, { store: false, after })}>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+const tokenField = () => GH.auth.token ? "" : formIn(GH.auth, "token", "Персональний токен GitHub", { mono: true, type: "password", ph: "github_pat_…", hint: `Один на всі сайти, зберігається лише в цьому браузері. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Створити токен</a> з правом <span class="tag">Contents: Read and write</span>.` });
+
+function viewSites() {
+	const list = Sites.list;
+	return `<div class="page page-narrow">
+		${sitesHead("Сайти", "У кожного сайту свій репозиторій даних, своя чернетка й своє місце публікації", `<div class="btn-row"><a class="btn" href="#/sites/add">${ic("link", "i-sm")} Підключити наявний</a><a class="btn btn-primary" href="#/sites/new">${ic("plus", "i-sm")} Новий сайт</a></div>`)}
+		<div class="card">${list.map((s) => {
+			const key = dataKey(s.github), on = key === Sites.key, to = parseKey(pubKey(s.github));
+			return `<div class="site-row">
+				<div class="grow"><b>${esc(Sites.name(s))}</b> ${on ? '<span class="badge badge-success">відкрито</span>' : ""} ${(on ? Store.dirtyAny : Sites.hasDraft(key)) ? '<span class="badge badge-warning" title="Чернетка в цьому браузері">не збережено</span>' : ""}
+					<div class="hint">Дані: <span class="mono">${esc(key)}</span></div>
+					<div class="hint">Публікація: <span class="mono">${esc(normRepo(s.github.siteRepo) || normRepo(s.github.repo))}</span>, гілка <span class="mono">${esc(to.branch)}</span>${to.dir ? `, тека <span class="mono">${esc(to.dir)}</span>` : ""}</div></div>
+				${/^https?:\/\//i.test(s.url || "") ? `<a class="btn btn-ghost btn-sm" href="${esc(s.url)}" target="_blank" rel="noopener">${ic("external", "i-sm")} Живий сайт</a>` : ""}
+				${on ? "" : `<a class="btn btn-sm" href="${esc(Sites.href(key))}">Відкрити</a>`}
+				<button class="btn btn-ghost btn-sm btn-icon" data-act="site-remove" data-key="${esc(key)}" title="Прибрати зі списку" aria-label="Прибрати зі списку: ${esc(Sites.name(s))}">${ic("x", "i-sm")}</button></div>`;
+		}).join("") || empty("globe", "Сайтів ще немає", "Створіть новий або підключіть репозиторій, де вже є дані сайту.")}</div>
+		<div class="hint" style="margin-top:12px">Список зберігається в цьому браузері. На іншому компʼютері підключіть ті самі репозиторії кнопкою «Підключити наявний».</div>
+	</div>`;
+}
+
+/** Назва → репозиторій того самого власника: «Мій магазин» → BI4HUU8/mii-mahazyn. */
+const suggestRepo = (name) => { const s = slugify(name), owner = GH.repo.split("/")[0]; return s && owner ? `${owner}/${s}` : ""; };
+function viewSiteNew() {
+	const f = (S.siteNew ??= { name: "", tagline: "", repo: "", siteRepo: "", private: false });
+	const sync = () => { if (f.repoTouched) return; f.repo = suggestRepo(f.name); const el = document.getElementById("sf-repo"); if (el) el.value = f.repo; };
+	return `<div class="page page-narrow">${sitesCrumbs("Новий сайт")}
+		${sitesHead("Новий сайт", "Окремий репозиторій зі стартовим шаблоном: головна, каталог, кошик, підвал і чернетки «Про нас», «Доставка», «Контакти»")}
+		<div class="panel">
+			${tokenField()}
+			${formIn(f, "name", "Назва сайту", { ph: "Мій магазин", after: sync })}
+			${formIn(f, "tagline", "Слоган", { ph: "Що ви продаєте і для кого", hint: "Необовʼязково. Буде на головній і в описі для пошуковиків." })}
+			${formIn(f, "repo", "Репозиторій даних", { mono: true, ph: "власник/назва", hint: "Тут лежатимуть тексти, товари, картинки й шаблони цього сайту. Якщо репозиторію немає, адмінка його створить.", after: () => (f.repoTouched = !!f.repo) })}
+			${formIn(f, "siteRepo", "Репозиторій готового сайту", { mono: true, ph: "той самий, гілка gh-pages", hint: "Куди публікувати. Порожньо — у гілку <span class=\"tag\">gh-pages</span> репозиторію даних (для GitHub Pages). Окремий репозиторій зручний для Cloudflare." })}
+			<div class="field"><div class="check-row">${sw(f.private, bind(f, "private", { store: false }))} Приватний репозиторій</div><div class="hint">У публічному тексти й чернетки може прочитати будь-хто. GitHub Pages із приватного репозиторію працює лише на платному тарифі GitHub.</div></div>
+			<div class="btn-row"><button class="btn btn-primary" data-act="site-create" id="site-go">Створити сайт</button><a class="btn btn-ghost" href="#/sites">Скасувати</a></div>
+			<div id="site-msg" role="status" style="margin-top:12px"></div>
+		</div></div>`;
+}
+function viewSiteAdd() {
+	const f = (S.siteAdd ??= { repo: "", branch: "", dir: "" });
+	return `<div class="page page-narrow">${sitesCrumbs("Підключити наявний")}
+		${sitesHead("Підключити наявний сайт", "Репозиторій, де вже лежать base.json і components.json")}
+		<div class="panel">
+			${tokenField()}
+			${formIn(f, "repo", "Репозиторій даних", { mono: true, ph: "власник/назва" })}
+			<div class="two-col">${formIn(f, "branch", "Гілка", { mono: true, ph: "main" })}${formIn(f, "dir", "Тека в репозиторії", { mono: true, ph: "корінь" })}</div>
+			<div class="btn-row"><button class="btn btn-primary" data-act="site-add" id="site-go">Підключити</button><a class="btn btn-ghost" href="#/sites">Скасувати</a></div>
+			<div id="site-msg" role="status" style="margin-top:12px"></div>
+		</div></div>`;
+}
+/** Виконати дію форми сайту й відкрити адресу, яку вона поверне: кнопка зайнята, хід і помилка — під нею. Помилка з repo — ще й підказка, як створити його вручну. */
+async function siteAction(fn) {
+	if (S.siteBusy) return;
+	S.siteBusy = true;
+	const show = (html) => { const el = document.getElementById("site-msg"); if (el) el.innerHTML = html; };
+	const btn = document.getElementById("site-go");
+	let url = "";
+	btn.disabled = true;
+	try {
+		if (!GH.auth.token) throw new Error("Вкажіть токен GitHub");
+		url = await fn((text) => show(`<span class="hint">${esc(text)}</span>`));
+	} catch (e) {
+		const [owner, name] = (e.repo || "").split("/");
+		show(`<div class="notice"><div><b>${esc(e.message)}</b>${e.repo ? `Створіть його самі й дайте токену доступ:<br>1. <a href="https://github.com/new?owner=${encodeURIComponent(owner)}&name=${encodeURIComponent(name)}&visibility=${e.private ? "private" : "public"}" target="_blank" rel="noopener">Створити ${esc(e.repo)}</a> порожнім.<br>2. <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">У токені</a> додати його в «Repository access» з правом «Contents: Read and write».<br>3. Натиснути кнопку ще раз.<br>Щоб адмінка створювала репозиторії сама, токену потрібне право «Administration: Read and write» на всі репозиторії.` : esc(e.hint || "")}</div></div>`);
+	} finally {
+		S.siteBusy = false;
+		btn.disabled = false;
+	}
+	if (url) location.href = url;
+}
+/** Репозиторій для сайту: наявний або щойно створений порожній → { branch, files: шляхи в ньому }. */
+async function ensureRepo(repo, isPrivate) {
+	const [owner, name] = repo.split("/");
+	let r;
+	try { r = await GH.api("/{repo}", { repo }); } catch (e) {
+		if (e.status !== 404) throw e;
+		try {
+			const me = await GH.api("/user");
+			r = await GH.api(me.login.toLowerCase() === owner.toLowerCase() ? "/user/repos" : `/orgs/${owner}/repos`, { method: "POST", body: { name, private: !!isPrivate } });
+		} catch (e2) {
+			if (![403, 404, 422].includes(e2.status)) throw e2;
+			throw Object.assign(new Error(`Токену не дозволено створити репозиторій ${repo}, або він уже є, але закритий для токена`), { repo, private: isPrivate });
+		}
+	}
+	const h = await GH.head(r.default_branch || "main", repo, true);
+	return { branch: r.default_branch || "main", files: (h?.files || []).map((x) => x.path) };
+}
+/** Файли нового сайту: вміст — starter.json; схема блоків і компоненти — ті, що викладені з адмінкою, тож завжди підходять генератору. */
+async function starterFiles(vars, github) {
+	const get = async (name) => {
+		const r = await fetch(name, { cache: "no-cache" });
+		if (!r.ok) throw new Error(`Не прочитано ${name} (HTTP ${r.status})`);
+		return r.text();
+	};
+	const [starter, shared, comp] = await Promise.all(["starter.json", FILES.base, FILES.comp].map(get));
+	const base = JSON.parse(starter.replace(/\{\{(\w+)\}\}/g, (_, k) => JSON.stringify(vars[k] ?? "").slice(1, -1)));
+	base.blockTypes = JSON.parse(shared).blockTypes;
+	base.site.texts = Object.fromEntries(SITE_TEXTS.flatMap(([, list]) => list.map(([k, v]) => [k, v])));
+	base.admin = { github };
+	return [[FILES.base, JSON.stringify(base, null, 1) + "\n"], [FILES.comp, comp]];
+}
+const emptyRepo = (files) => files.every((p) => /^(README\.md|LICENSE|\.gitignore|\.gitattributes)$/i.test(p));
+const createSite = () => siteAction(async (say) => {
+	const f = S.siteNew, name = f.name.trim(), repo = normRepo(f.repo), siteRepo = normRepo(f.siteRepo);
+	if (!name) throw new Error("Вкажіть назву сайту");
+	if (!REPO_RE.test(repo)) throw new Error("Вкажіть репозиторій даних у вигляді власник/назва");
+	if (siteRepo && !REPO_RE.test(siteRepo)) throw new Error("Вкажіть репозиторій готового сайту у вигляді власник/назва або лишіть поле порожнім");
+	const own = !siteRepo || siteRepo.toLowerCase() === repo.toLowerCase();
+	const cfg = { repo, branch: "main", dir: "", ...(own ? { siteBranch: "gh-pages" } : { siteRepo, siteBranch: "main" }) };
+	const check = () => { // до створення репозиторіїв і ще раз, коли відомі справжні гілки
+		if (Sites.find(dataKey(cfg))) throw Object.assign(new Error(`${repo} уже є в списку сайтів`), { hint: "Вкажіть інший репозиторій." });
+		const other = siteClash(cfg, dataKey(cfg)), home = Sites.list.find((s) => overlap(pubKey(s.github), dataKey(cfg)));
+		if (other) throw new Error(clashText(other));
+		if (home) throw Object.assign(new Error(`У ${repo} публікується сайт «${Sites.name(home)}»`), { hint: "Для даних нового сайту потрібен інший репозиторій." });
+	};
+	check();
+	say(`Готую ${repo}…`);
+	const data = await ensureRepo(repo, f.private);
+	cfg.branch = data.branch;
+	if (data.files.includes(FILES.base)) throw Object.assign(new Error(`У ${repo} уже є дані сайту`), { hint: "Відкрийте його через «Сайти» → «Підключити наявний» або вкажіть інший репозиторій." });
+	const site = own ? null : await ensureRepo(siteRepo, f.private);
+	if (site) cfg.siteBranch = site.branch;
+	check();
+	for (const [r, files] of [[repo, data.files], ...(site ? [[siteRepo, site.files]] : [])]) {
+		if (!emptyRepo(files) && !confirm(`У ${r} уже є файли (${files.length}):\n\n${files.slice(0, 10).join("\n")}${files.length > 10 ? "\n…" : ""}\n\n${r === repo ? "Дані нового сайту ляжуть поруч із ними." : "Публікація замінить їх файлами сайту."} Продовжити?`)) throw new Error("Скасовано: нічого не записано");
+	}
+	say("Записую стартовий шаблон…");
+	const files = await starterFiles({ site: name, tagline: f.tagline.trim(), now: nowISO() }, cfg);
+	try {
+		await GH.commit({ repo, branch: cfg.branch, files, message: `Новий сайт «${name}»` });
+	} catch (e) {
+		if (e.status !== 403 && e.status !== 404) throw e;
+		throw Object.assign(new Error(`Токен не може писати в ${repo}`), { hint: "Додайте репозиторій у «Repository access» токена з правом «Contents: Read and write» і натисніть кнопку ще раз." });
+	}
+	Sites.put({ name, github: cfg }, dataKey(cfg));
+	return Sites.href(dataKey(cfg));
+});
+const addSite = () => siteAction(async (say) => {
+	const f = S.siteAdd, cfg = { repo: normRepo(f.repo), branch: f.branch.trim(), dir: joinPath(f.dir.trim()) };
+	if (!REPO_RE.test(cfg.repo)) throw new Error("Вкажіть репозиторій у вигляді власник/назва");
+	say("Перевіряю репозиторій…");
+	cfg.branch ||= (await GH.api("/{repo}", { repo: cfg.repo })).default_branch || "main";
+	const key = dataKey(cfg);
+	if (!Sites.find(key)) {
+		const [base, comp] = await Promise.all(Object.values(FILES).map((n) => GH.read(cfg.branch, joinPath(cfg.dir, n), cfg.repo)));
+		if (!base || !comp) throw Object.assign(new Error(`У ${key} немає ${[!base && FILES.base, !comp && FILES.comp].filter(Boolean).join(" і ")}`), { hint: "Перевірте гілку й теку або створіть у цьому репозиторії новий сайт." });
+		const d = JSON.parse(await base.text());
+		Sites.put({ name: d.site?.title || "", url: d.site?.url || "", github: cfg }, key);
+	}
+	return Sites.href(key);
+});
+function removeSite(key) {
+	const s = Sites.find(key);
+	if (!s) return rerender();
+	const draft = key === Sites.key ? Store.dirtyAny : Sites.hasDraft(key);
+	if (!confirm(`Прибрати «${Sites.name(s)}» зі списку в цьому браузері?\n\nРепозиторії й сам сайт лишаться: його можна підключити знову.${draft ? "\n\nНЕЗБЕРЕЖЕНІ ЗМІНИ цього сайту буде видалено." : ""}`)) return;
+	if (key === Sites.key) Store.dropDraft();
+	Sites.remove(key);
+	if (key === Sites.key) location.href = location.pathname;
+	else rerender();
 }
 
 /* ---------- ZIP без стиснення ---------- */
@@ -5808,12 +6156,16 @@ document.documentElement.classList.toggle("dark", S.dark);
 ensureSeoSchema();
 shell();
 onDirty();
-window.addEventListener("beforeunload", (e) => { if (Store.draftLost && Store.dirtyAny) e.preventDefault(); });
+siteSeen();
+// Сторінку закривають або перемикають сайт: дописати в чернетку останні правки (saveDraft чекає 0,4 с), а запис у GitHub не обривати мовчки
+window.addEventListener("pagehide", () => Store._t && Store.saveDraft());
+window.addEventListener("beforeunload", (e) => { if ((Store.draftLost && Store.dirtyAny) || S.saving || S.deploying || S.siteBusy) e.preventDefault(); });
 window.addEventListener("hashchange", () => { document.querySelector(".app")?.classList.remove("nav-open"); S.listTab = "all"; render(); });
 const migrated = migrateCategories();
 render();
 if (migrated) toast(`Товарам (${migrated}) призначено категорії за назвою. Перевірте їх і збережіть`);
 else if (Store.restored) toast("Відновлено незбережені зміни з минулого сеансу");
+if (Sites.copiedFrom) Store.touch("base"), toast(`Дані скопійовано з іншого сайту (${Sites.copiedFrom}): перевірте, куди публікувати, у Налаштування → Сховище і GitHub`, true);
 crmAutoStart();
 </script>
 </body>

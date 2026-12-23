@@ -1,0 +1,705 @@
+{
+ "version": 1,
+ "site": {
+  "title": "{{site}}",
+  "tagline": "{{tagline}}",
+  "url": "",
+  "social": {},
+  "seo": {
+   "titleSeparator": "—"
+  },
+  "orderApiUrl": "",
+  "crmUrl": "",
+  "reading": {},
+  "business": {},
+  "checkout": {}
+ },
+ "collections": [
+  {
+   "slug": "pages",
+   "label": "Сторінки",
+   "singular": "Сторінка",
+   "icon": null,
+   "urlPattern": "/{slug}",
+   "supports": [
+    "drafts",
+    "revisions",
+    "preview",
+    "seo"
+   ],
+   "fields": [
+    {
+     "slug": "title",
+     "label": "Назва",
+     "type": "string",
+     "required": true,
+     "validation": null
+    },
+    {
+     "slug": "content",
+     "label": "Вміст",
+     "type": "blocks",
+     "required": false,
+     "validation": {
+      "allowedTypes": [
+       "marketing_hero",
+       "marketing_features",
+       "marketing_testimonials",
+       "marketing_pricing",
+       "marketing_faq",
+       "marketing_logos",
+       "marketing_split",
+       "marketing_stats",
+       "marketing_cta",
+       "marketing_contact",
+       "marketing_text",
+       "marketing_code",
+       "shop_products",
+       "shop_categories",
+       "shop_featured",
+       "shop_benefits",
+       "shop_promo",
+       "shop_product_detail",
+       "marketing_steps",
+       "marketing_team",
+       "marketing_gallery",
+       "marketing_bento",
+       "marketing_timeline",
+       "marketing_comparison",
+       "marketing_quote",
+       "marketing_cards",
+       "marketing_banner",
+       "marketing_video",
+       "shop_cart",
+       "site_footer",
+       "marketing_map"
+      ],
+      "retiredTypes": [],
+      "minItems": 0,
+      "maxItems": 100
+     }
+    }
+   ]
+  },
+  {
+   "slug": "products",
+   "label": "Товари",
+   "singular": "Товар",
+   "icon": "shopping-cart",
+   "urlPattern": "/shop/{slug}",
+   "supports": [
+    "drafts",
+    "revisions",
+    "preview",
+    "seo"
+   ],
+   "fields": [
+    {
+     "slug": "title",
+     "label": "Назва товару",
+     "type": "string",
+     "required": true,
+     "validation": null
+    },
+    {
+     "slug": "sku",
+     "label": "Артикул",
+     "type": "string",
+     "required": false,
+     "validation": null
+    },
+    {
+     "required": false,
+     "validation": null,
+     "slug": "brand",
+     "label": "Бренд / виробник",
+     "type": "string",
+     "site": {
+      "label": "Бренд",
+      "place": "specs",
+      "role": ""
+     }
+    },
+    {
+     "required": false,
+     "validation": {
+      "options": [
+       "",
+       "Нове",
+       "Б/в",
+       "Відновлене"
+      ]
+     },
+     "slug": "condition",
+     "label": "Стан",
+     "type": "select",
+     "site": {
+      "label": "Стан",
+      "place": "specs",
+      "role": ""
+     }
+    },
+    {
+     "required": false,
+     "validation": null,
+     "slug": "warranty",
+     "label": "Гарантія",
+     "type": "string",
+     "site": {
+      "label": "Гарантія",
+      "place": "specs",
+      "role": "property"
+     }
+    },
+    {
+     "slug": "price_uah",
+     "label": "Ціна (в обраній валюті)",
+     "type": "number",
+     "required": true,
+     "validation": {
+      "min": 0.01
+     }
+    },
+    {
+     "slug": "compare_at_uah",
+     "label": "Стара ціна",
+     "type": "number",
+     "required": false,
+     "validation": {
+      "min": 0
+     }
+    },
+    {
+     "slug": "description",
+     "label": "Опис",
+     "type": "text",
+     "required": false,
+     "validation": null
+    },
+    {
+     "slug": "image",
+     "label": "Фото товару",
+     "type": "image",
+     "required": false,
+     "validation": null
+    },
+    {
+     "slug": "gallery",
+     "label": "Додаткові фото товару",
+     "type": "repeater",
+     "required": false,
+     "validation": {
+      "minItems": 0,
+      "maxItems": 12,
+      "subFields": [
+       {
+        "slug": "image",
+        "label": "Фото",
+        "type": "image",
+        "required": true
+       },
+       {
+        "slug": "alt",
+        "label": "Опис зображення",
+        "type": "string"
+       }
+      ]
+     }
+    },
+    {
+     "required": false,
+     "validation": null,
+     "slug": "image_alt",
+     "label": "Alt-текст фото",
+     "type": "string"
+    },
+    {
+     "slug": "active",
+     "label": "Показувати в магазині",
+     "type": "boolean",
+     "required": false,
+     "validation": null
+    },
+    {
+     "slug": "in_stock",
+     "label": "В наявності",
+     "type": "boolean",
+     "required": false,
+     "validation": null
+    },
+    {
+     "required": false,
+     "validation": null,
+     "slug": "no_postomat",
+     "label": "Не вміщується в поштомат",
+     "type": "boolean",
+     "defaultValue": false
+    },
+    {
+     "slug": "category",
+     "label": "Категорія товару",
+     "type": "reference",
+     "required": false,
+     "validation": {
+      "relation": "product_categories_products",
+      "relationSide": "child",
+      "targetCollection": "product_categories"
+     },
+     "site": {
+      "label": "Категорія",
+      "place": "specs",
+      "role": ""
+     }
+    },
+    {
+     "slug": "crm_id",
+     "label": "ID товару в CRM",
+     "type": "string",
+     "required": false,
+     "validation": null
+    },
+    {
+     "slug": "currency",
+     "label": "Валюта",
+     "type": "select",
+     "required": true,
+     "validation": {
+      "options": [
+       "UAH",
+       "USD"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "slug": "product_categories",
+   "label": "Категорії товарів",
+   "singular": "Категорія товару",
+   "icon": "squares-four",
+   "urlPattern": "/shop/category/{slug}",
+   "supports": [
+    "drafts",
+    "preview",
+    "seo"
+   ],
+   "fields": [
+    {
+     "slug": "title",
+     "label": "Назва категорії",
+     "type": "string",
+     "required": true,
+     "validation": null
+    },
+    {
+     "slug": "description",
+     "label": "Опис",
+     "type": "text",
+     "required": false,
+     "validation": null
+    },
+    {
+     "slug": "image",
+     "label": "Зображення категорії",
+     "type": "image",
+     "required": false,
+     "validation": null
+    },
+    {
+     "slug": "products",
+     "label": "Товари",
+     "type": "reference",
+     "required": false,
+     "validation": {
+      "relation": "product_categories_products",
+      "relationSide": "parent",
+      "targetCollection": "products"
+     }
+    }
+   ]
+  }
+ ],
+ "blockTypes": [],
+ "pages": [
+  {
+   "id": "START-HOME",
+   "slug": "home",
+   "title": "Головна",
+   "status": "published",
+   "updated": "{{now}}",
+   "published": "{{now}}",
+   "deleted": null,
+   "blocks": [
+    {
+     "_type": "marketing_hero",
+     "_key": "hero",
+     "summary": "{{site}}",
+     "values": {
+      "headline": "{{site}}",
+      "subheadline": "{{tagline}}",
+      "primary_cta_label": "До каталогу",
+      "primary_cta_url": "/shop",
+      "centered": true
+     }
+    },
+    {
+     "_type": "shop_categories",
+     "_key": "categories",
+     "summary": "Категорії",
+     "values": {
+      "headline": "Категорії",
+      "subheadline": ""
+     }
+    },
+    {
+     "_type": "shop_products",
+     "_key": "products",
+     "summary": "Товари",
+     "values": {
+      "headline": "Товари",
+      "subheadline": "",
+      "category_slug": "",
+      "limit": 24
+     }
+    }
+   ]
+  },
+  {
+   "id": "START-ABOUT",
+   "slug": "pro-nas",
+   "title": "Про нас",
+   "status": "draft",
+   "updated": "{{now}}",
+   "published": null,
+   "deleted": null,
+   "blocks": [
+    {
+     "_type": "marketing_text",
+     "_key": "about",
+     "summary": "Про нас",
+     "values": {
+      "headline": "Про нас",
+      "body": {
+       "pt": "Розкажіть, що ви продаєте, для кого й чому вам можна довіряти.\n\n- Скільки років працюєте\n- Звідки товар\n- Які гарантії даєте"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "START-DELIVERY",
+   "slug": "dostavka-i-oplata",
+   "title": "Доставка і оплата",
+   "status": "draft",
+   "updated": "{{now}}",
+   "published": null,
+   "deleted": null,
+   "blocks": [
+    {
+     "_type": "marketing_text",
+     "_key": "delivery",
+     "summary": "Доставка і оплата",
+     "values": {
+      "headline": "Доставка і оплата",
+      "body": {
+       "pt": "## Доставка\n\nПерелічіть способи доставки, терміни й вартість.\n\n## Оплата\n\nПерелічіть способи оплати.\n\n## Повернення\n\nОпишіть, як повернути або обміняти товар."
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "START-CONTACT",
+   "slug": "contact",
+   "title": "Контакти",
+   "status": "draft",
+   "updated": "{{now}}",
+   "published": null,
+   "deleted": null,
+   "blocks": [
+    {
+     "_type": "marketing_hero",
+     "_key": "contact-hero",
+     "summary": "Контакти",
+     "values": {
+      "headline": "Контакти",
+      "subheadline": "",
+      "centered": true
+     }
+    },
+    {
+     "_type": "marketing_text",
+     "_key": "contact-text",
+     "summary": "Як з нами звʼязатися",
+     "values": {
+      "headline": "Як з нами звʼязатися",
+      "body": {
+       "pt": "- Телефон:\n- Email:\n- Адреса:\n- Години роботи:"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "START-PRIVACY",
+   "slug": "privacy",
+   "title": "Політика конфіденційності",
+   "status": "draft",
+   "updated": "{{now}}",
+   "published": null,
+   "deleted": null,
+   "blocks": [
+    {
+     "_type": "marketing_text",
+     "_key": "privacy",
+     "summary": "Політика конфіденційності",
+     "values": {
+      "headline": "Політика конфіденційності",
+      "body": {
+       "pt": "Поясніть покупцям, які персональні дані ви отримуєте і навіщо. Опублікуйте цю сторінку до того, як почнете приймати замовлення: кошик посилається на неї в згоді на обробку даних.\n\n## Хто відповідає за ваші дані\n\nВкажіть володільця даних і контакт для запитів.\n\n## Які дані ми отримуємо\n\n- імʼя, телефон та email, вказані в замовленні;\n- місто й адреса доставки;\n- товари, сума, спосіб доставки й оплати.\n\n## Кому ми передаємо дані\n\nПерелічіть служби доставки та сервіси, якими користуєтеся.\n\n## Скільки ми їх зберігаємо\n\nВкажіть строк і як попросити видалити дані."
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "START-FOOTER",
+   "slug": "footer",
+   "title": "Footer",
+   "status": "published",
+   "updated": "{{now}}",
+   "published": "{{now}}",
+   "deleted": null,
+   "blocks": [
+    {
+     "_type": "site_footer",
+     "_key": "footer",
+     "summary": "© {year} {site}. Усі права захищено.",
+     "values": {
+      "tagline": "",
+      "copyright": "© {year} {site}. Усі права захищено.",
+      "show_theme_switcher": true,
+      "light_label": "Світла",
+      "dark_label": "Темна",
+      "system_label": "Авто",
+      "show_powered_by": false,
+      "show_wordmark": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "START-CART",
+   "slug": "cart",
+   "title": "Ваш кошик",
+   "status": "published",
+   "updated": "{{now}}",
+   "published": "{{now}}",
+   "deleted": null,
+   "blocks": [
+    {
+     "_type": "shop_cart",
+     "_key": "cart",
+     "summary": "Ваш кошик порожній.",
+     "values": {
+      "empty_text": "Ваш кошик порожній.",
+      "empty_link_label": "Повернутися на головну",
+      "empty_link_url": "/",
+      "each_label": "за шт.",
+      "remove_label": "Видалити",
+      "total_label": "Разом:",
+      "payment_note": "Онлайн-оплати немає. Після відправки замовлення ми зв'яжемося з вами для підтвердження.",
+      "form_heading": "Контактні дані",
+      "name_label": "Ім'я",
+      "email_label": "Email",
+      "phone_label": "Телефон",
+      "optional_label": "(необов'язково)",
+      "consent_text": "Я погоджуюся на обробку моїх персональних даних для виконання замовлення.",
+      "consent_link_label": "Політика конфіденційності",
+      "submit_label": "Надіслати замовлення",
+      "success_message": "Замовлення прийнято! Ми зв'яжемося з вами найближчим часом.",
+      "reference_label": "Номер замовлення:",
+      "price_changed_message": "Ціни змінилися. Перевірте оновлену суму та надішліть замовлення ще раз.",
+      "error_message": "Не вдалося надіслати замовлення. Спробуйте ще раз."
+     }
+    }
+   ]
+  },
+  {
+   "id": "START-PRODUCT",
+   "slug": "product-template",
+   "title": "Товар",
+   "status": "published",
+   "updated": "{{now}}",
+   "published": "{{now}}",
+   "deleted": null,
+   "blocks": [
+    {
+     "_type": "shop_product_detail",
+     "_key": "product-detail",
+     "summary": "Додати в кошик",
+     "values": {
+      "button_label": "Додати в кошик",
+      "back_label": "← До каталогу",
+      "back_url": "/shop",
+      "payment_note": "",
+      "unavailable_label": "Немає в наявності",
+      "show_gallery": true,
+      "show_description": true
+     }
+    }
+   ]
+  }
+ ],
+ "products": [
+  {
+   "id": "START-P1",
+   "slug": "pryklad-tovaru",
+   "title": "Приклад товару",
+   "status": "published",
+   "sku": "",
+   "brand": "",
+   "condition": "",
+   "warranty": "",
+   "price": 100,
+   "compareAt": null,
+   "currency": "UAH",
+   "description": "Це приклад: він показує, як виглядає товар на сайті. Замініть назву, ціну, опис і фото своїми або видаліть товар.",
+   "image": null,
+   "gallery": [],
+   "active": true,
+   "inStock": true,
+   "crmId": "",
+   "updated": "{{now}}",
+   "published": "{{now}}",
+   "deleted": null,
+   "category": "START-C1"
+  }
+ ],
+ "categories": [
+  {
+   "id": "START-C1",
+   "slug": "pryklad-katehorii",
+   "title": "Приклад категорії",
+   "status": "published",
+   "description": "",
+   "image": null,
+   "updated": "{{now}}",
+   "published": "{{now}}",
+   "deleted": null
+  }
+ ],
+ "menus": [
+  {
+   "name": "primary",
+   "label": "Верх сайту",
+   "items": [
+    {
+     "label": "Головна",
+     "url": "/",
+     "type": "page",
+     "classes": ""
+    },
+    {
+     "label": "Каталог",
+     "url": "/shop",
+     "type": "custom",
+     "classes": ""
+    }
+   ]
+  },
+  {
+   "name": "footer_product",
+   "label": "Покупцям",
+   "items": [
+    {
+     "label": "Каталог",
+     "url": "/shop",
+     "type": "custom",
+     "classes": ""
+    },
+    {
+     "label": "Кошик",
+     "url": "/cart",
+     "type": "page",
+     "classes": ""
+    }
+   ]
+  },
+  {
+   "name": "footer_company",
+   "label": "Категорії",
+   "items": [
+    {
+     "label": "Приклад категорії",
+     "url": "/shop/category/pryklad-katehorii",
+     "type": "collection",
+     "classes": ""
+    }
+   ]
+  },
+  {
+   "name": "footer_support",
+   "label": "Контакти",
+   "items": []
+  }
+ ],
+ "media": [],
+ "theme": {
+  "brandLight": "",
+  "brandDark": "",
+  "radius": "",
+  "fontBody": "",
+  "fontSizeBase": 0,
+  "glows": true,
+  "customCss": "",
+  "bgLight": "",
+  "bgDark": "",
+  "surfaceLight": "",
+  "surfaceDark": "",
+  "sunkenLight": "",
+  "sunkenDark": "",
+  "textLight": "",
+  "textDark": "",
+  "textSecondaryLight": "",
+  "textSecondaryDark": "",
+  "mutedLight": "",
+  "mutedDark": "",
+  "onBrandLight": "",
+  "onBrandDark": "",
+  "accentLight": "",
+  "accentDark": "",
+  "nightLight": "",
+  "nightDark": "",
+  "onNightLight": "",
+  "onNightDark": "",
+  "footerStyle": "columns",
+  "enabled": true,
+  "fontDisplay": "",
+  "fontHeading": "",
+  "fontBodyCustom": "",
+  "fontDisplayCustom": "",
+  "fontHeadingCustom": "",
+  "fontStylesheetUrl": "",
+  "fontWeightHeading": "",
+  "fontWeightDisplay": "",
+  "sectionSpace": "",
+  "wideWidth": 0,
+  "fontNav": "",
+  "fontNavCustom": "",
+  "fontSizeNav": 0,
+  "fontWeightNav": "",
+  "navUppercase": false,
+  "headerStyle": "glass",
+  "topbarEnabled": false,
+  "topbarStyle": "sunken",
+  "topbarText": "",
+  "topbarPhone": "",
+  "topbarEmail": "",
+  "topbarAddress": "",
+  "topbarLinks": "",
+  "topbarSocial": true
+ },
+ "revisions": {},
+ "redirects": []
+}
