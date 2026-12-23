@@ -57,7 +57,8 @@ Access — перший замок, сама CRM — другий: `access.js` �
 Налаштування — `ACCESS_TEAM_DOMAIN` і `ACCESS_AUD` у `wrangler.jsonc`.
 
 **CRM пише «Вхід через Cloudflare Access не підтверджено»:** оновіть сторінку. Не допомогло — застосунок Access створено заново і в нього
-інший «Application Audience (AUD) Tag»: скопіюйте його в Zero Trust → Access, впишіть в `ACCESS_AUD` і запуште.
+інший «Application Audience (AUD) Tag». Відкрийте CRM у приватному вікні: значення `kid=` в адресі сторінки входу і є новий AUD.
+Впишіть його в `ACCESS_AUD` і запуште.
 
 ## Що вміє
 

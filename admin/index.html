@@ -2126,6 +2126,34 @@ const empty = (icon, title, text, action = "") =>
 	`<div class="empty"><div class="ico">${ic(icon, "i-lg")}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${action ? `<div style="margin-top:14px">${action}</div>` : ""}</div>`;
 const sw = (checked, attrs = "") => `<label class="switch"><input type="checkbox" ${checked ? "checked" : ""} ${attrs}><span></span></label>`;
 
+/* ================= Підписи полів ================= */
+/** Дає полю підпис для читача екрана: привʼязує видимий <label> (клік по ньому теж веде в поле), а де його немає — бере текст поруч
+ * або підказку всередині поля. Стежить за всім документом, тож у шаблонах досить видимого підпису. */
+const NAMED_FIELDS = 'input:not([type="hidden"]), select, textarea, [contenteditable="true"]';
+const nodeText = (el) => (el?.textContent || "").replace(/\s+/g, " ").trim();
+let fieldSeq = 0;
+function nameField(el) {
+	if ([...(el.labels || [])].some(nodeText) || el.getAttribute("aria-label") || el.title) return;
+	const label = el.closest(".field")?.querySelector(":scope > label:not(.switch)");
+	if (label && el.labels && !label.control) { label.htmlFor = el.id ||= `fld-${++fieldSeq}`; return; }
+	const near = el.closest(".check-row, .bf, .decl, .sel, .hd");
+	let key = el.closest(".bf-grid > *"); // рядок сітки: підпис, текст, посилання
+	while (key && !key.matches(".k")) key = key.previousElementSibling;
+	const own = nodeText(label || key);
+	const name = (own && [own, el.placeholder].filter(Boolean).join(", "))
+		|| (near?.matches(".sel") && "Селектор")
+		|| nodeText(near?.querySelector(":scope > .bl, b")) || nodeText(near)
+		|| nodeText(el.closest("tr")?.cells[0]) || el.placeholder || el.dataset.ph
+		|| nodeText(el.closest(".panel, .modal")?.querySelector("b, h3"));
+	if (name) el.setAttribute("aria-label", name.slice(0, 150));
+	if (el.isContentEditable) { el.setAttribute("role", "textbox"); el.setAttribute("aria-multiline", "true"); }
+}
+new MutationObserver((list) => {
+	for (const { addedNodes } of list) for (const n of addedNodes) {
+		if (n.nodeType === 1) (n.matches(NAMED_FIELDS) ? [n] : n.querySelectorAll(NAMED_FIELDS)).forEach(nameField);
+	}
+}).observe(document.documentElement, { childList: true, subtree: true });
+
 /* ================= Збереження ================= */
 function onDirty() {
 	const el = document.getElementById("save-state");
@@ -4071,7 +4099,7 @@ function viewTheme() {
 					${COLORS.map(([k, label]) => {
 						const changed = t[k + "Light"] || t[k + "Dark"];
 						return `<tr><td>${esc(label)} ${changed ? '<span class="badge badge-info" style="height:18px;font-size:11px">змінено</span>' : ""}</td>
-						${["Light", "Dark"].map((mode) => `<td><div class="color-cell"><input type="color" class="chip" value="${themeVal(k, mode)}" data-act-input="color" data-key="${k}${mode}" style="padding:0" aria-label="${esc(label)}, ${mode === "Light" ? "світла" : "темна"} тема"><input class="input input-sm" value="${themeVal(k, mode)}" data-act-input="hex" data-key="${k}${mode}" data-hex="${k}${mode}"></div></td>`).join("")}
+						${["Light", "Dark"].map((mode) => `<td><div class="color-cell"><input type="color" class="chip" value="${themeVal(k, mode)}" data-act-input="color" data-key="${k}${mode}" style="padding:0" aria-label="${esc(label)}, ${mode === "Light" ? "світла" : "темна"} тема"><input class="input input-sm" value="${themeVal(k, mode)}" data-act-input="hex" data-key="${k}${mode}" data-hex="${k}${mode}" aria-label="${esc(label)}, ${mode === "Light" ? "світла" : "темна"} тема, код кольору"></div></td>`).join("")}
 						<td><button class="btn btn-ghost btn-sm btn-icon" data-act="color-reset" data-key="${k}" title="Повернути стандартний колір" ${changed ? "" : "disabled"}>${ic("undo", "i-sm")}</button></td></tr>`;
 					}).join("")}
 				</tbody></table></div>
@@ -4454,7 +4482,7 @@ function viewCheckout() {
 	const move = (list, i, d) => { const j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; };
 	const row = (list, x, i, kind) => `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px">
 		<div class="btn-row" style="align-items:center;flex-wrap:nowrap">
-			<span title="Показувати в кошику">${sw(x.enabled !== false, bind(x, "enabled"))}</span>
+			<span title="Показувати в кошику">${sw(x.enabled !== false, `aria-label="Показувати в кошику: ${esc(x.label)}" ${bind(x, "enabled")}`)}</span>
 			<input class="input" style="flex:1;min-width:0" placeholder="Назва, яку бачить покупець" value="${esc(x.label)}" ${bind(x, "label")}>
 			${kind === "delivery" ? `<select class="select" style="max-width:240px" title="Які поля питати в покупця" ${bind(x, "type")}>${DELIVERY_TYPES.map(([v, t]) => `<option value="${v}" ${deliveryType(x.type)[0] === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
 			<button class="btn btn-ghost btn-sm btn-icon" title="Вище" data-act="run" ${pick(() => move(list, i, -1))} ${i ? "" : "disabled"}>${ic("arrowUp", "i-sm")}</button>

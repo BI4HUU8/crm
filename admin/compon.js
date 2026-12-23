@@ -30,7 +30,7 @@ export default function initComponents(ctx) {
 			row.replaceChildren();
 			const val = node.decls[prop] ?? "";
 			const name = h("input", { type: "text", value: prop, title: "Назва властивості" });
-			const valIn = h("input", { type: "text", value: val });
+			const valIn = h("input", { type: "text", value: val, ariaLabel: "Значення " + prop });
 			const cp = colorParts(val);
 			const swatches = (cp ? cp.parts : []).map((part, i) => {
 				const { rgb, a } = toPicker(part);
