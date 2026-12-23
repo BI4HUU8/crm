@@ -214,6 +214,7 @@ const ICON_ALIAS = { check: "check-circle", shield: "shield-check", users: "user
 /* ---------- текст із поля portableText (простий markdown) ---------- */
 function richText(src) {
 	const inl = (s) => esc(s)
+		.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
 		.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
 		.replace(/(^|[\s(])\*(?!\s)(.+?)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
 		.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => `<a href="${/^\s*javascript:/i.test(u) ? "#" : u}">${t}</a>`)
