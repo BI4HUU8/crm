@@ -379,7 +379,10 @@ export default {
 
     // Решта — лише для тих, хто увійшов через Cloudflare Access
     const who = await whoIs(request, env);
-    if (who && who.error) who.name = "вхід не підтверджено"; // поки лише спостерігаємо: блокування — після перевірки наживо
+    if (who && who.error) {
+      return api ? bad(who.error, who.status)
+        : new Response(who.error, { status: who.status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+    }
     env = actorEnv(env, who ? who.name : "невідомо", request.headers.get("cf-connecting-ip"));
 
     // Адмінка сайту: статика з admin/ (binding ASSETS) під префіксом /admin/
