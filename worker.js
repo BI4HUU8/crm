@@ -10,6 +10,7 @@ import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers
 import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
 import { handleCatalog } from "./catalog.js";
+import { placeOrder, saveMessage } from "./weborders.js";
 import { guard } from "./access.js";
 import { actorEnv, note, diff, writeAudit, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
 import { eraseContact } from "./privacy.js";
@@ -321,24 +322,57 @@ async function handleApi(request, env, url, ctx) {
   return bad("Method not allowed", 405);
 }
 
-/* Замовлення з сайту приймає crm-public (та сама база) і кличе цей метод через service binding CRM_ORDERS:
-   сповіщення й журнал дій ведемо тут, щоб не тримати їх у двох воркерах. З інтернету метод не викликати. */
+const opened = async (env, actor) => {
+  await ensureSchema(env, SCHEMA_SQL);
+  return actorEnv(env, actor);
+};
+
+/* Сповіщення й запис у журнал про нове замовлення з сайту */
+async function orderCreated(env, id) {
+  const [deals, contacts, items] = (await env.DB.batch([
+    env.DB.prepare("SELECT * FROM deals WHERE id = ?").bind(id),
+    env.DB.prepare("SELECT * FROM contacts WHERE id = (SELECT contact_id FROM deals WHERE id = ?)").bind(id),
+    env.DB.prepare("SELECT * FROM deal_items WHERE deal_id = ?").bind(id),
+  ])).map((r) => r.results);
+  const deal = deals[0];
+  if (!deal) return;
+  const details = String(deal.notes || "").replace(/^Website order\n?/, "");
+  await Promise.all([
+    writeAudit(env, [{ action: "create", entity: "deals", id, changes: diff("deals", RESOURCES.deals, {}, deal) }]),
+    sendTelegram(env, orderMessage({ contact: contacts[0], deal, items, details }), "order"),
+  ]);
+}
+
+/* Усе, що crm-public (публічний, без входу) може зробити з базою: він кличе ці методи через service binding CRM_ORDERS.
+   З інтернету їх не викликати. Кожен метод класу доступний crm-public: допоміжне тримати поза класом,
+   методів загального вигляду (запит, таблиця, поле) не додавати. */
 export class Orders extends WorkerEntrypoint {
+  /* Замовлення з кошика → { status, body } */
+  async place(order) {
+    const env = await opened(this.env, "Сайт");
+    const { status, body, dealId } = await placeOrder(env, order);
+    if (dealId) this.ctx.waitUntil(safely("order created", () => orderCreated(env, dealId))); // замовлення вже збережене
+    return { status, body };
+  }
+
+  /* Повідомлення з контактної форми → { status, body } */
+  async message(message) {
+    return saveMessage(await opened(this.env, "Сайт"), message);
+  }
+
+  /* Склад для адмінки поза доменом CRM (токен уже перевірив crm-public) → { status, body }. Те саме, що /api/catalog */
+  async catalog(method, search, text) {
+    const env = await opened(this.env, "Токен складу");
+    const url = new URL("https://crm/api/catalog" + search);
+    const request = new Request(url, method === "POST" ? { method, body: text } : undefined);
+    const res = await handleCatalog(request, env, url);
+    this.ctx.waitUntil(logRequest(env, request, url, res));
+    return { status: res.status, body: await res.json() };
+  }
+
+  /* Для crm-public до 23.12.2026, що сам писав замовлення в базу */
   async created(id) {
-    const env = actorEnv(this.env, "Сайт");
-    await ensureSchema(env, SCHEMA_SQL);
-    const [deals, contacts, items] = (await env.DB.batch([
-      env.DB.prepare("SELECT * FROM deals WHERE id = ?").bind(id),
-      env.DB.prepare("SELECT * FROM contacts WHERE id = (SELECT contact_id FROM deals WHERE id = ?)").bind(id),
-      env.DB.prepare("SELECT * FROM deal_items WHERE deal_id = ?").bind(id),
-    ])).map((r) => r.results);
-    const deal = deals[0];
-    if (!deal) return;
-    const details = String(deal.notes || "").replace(/^Website order\n?/, "");
-    await Promise.all([
-      writeAudit(env, [{ action: "create", entity: "deals", id, changes: diff("deals", RESOURCES.deals, {}, deal) }]),
-      sendTelegram(env, orderMessage({ contact: contacts[0], deal, items, details }), "order"),
-    ]);
+    await orderCreated(await opened(this.env, "Сайт"), id);
   }
 }
 
