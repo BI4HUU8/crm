@@ -15,6 +15,7 @@
 | `starter.json` | Вміст нового сайту (кнопка «Новий сайт»): `{{site}}`, `{{tagline}}`, `{{now}}` підставляє `starterFiles`. Без `blockTypes` і `site.texts` — їх адмінка бере з `base.json` поруч і `SITE_TEXTS`. Нічого від конкретного магазину. |
 | `components.json` | HTML-шаблони блоків і їхні стилі (токени, шари, медіазапити). |
 | `compon.js` | Скрипт редактора компонентів. |
+| `settings.js` | Екрани «Налаштування» і SEO-аудит, крім «Сховища і GitHub». Вантажиться при вході в розділ; спільне з `index.html` отримує через `ctx` (`loadSettings`). |
 | `media/` | Картинки (WebP-копії 3000/800/300). Наявні файли не перезаписуються. |
 | `icons/icon.svg` | Favicon адмінки. |
 | `free cloudeflare.md` | Правила для Cloudflare Free tier (ліміти Workers/KV/D1/R2). Прочитати перед будь-якою роботою з деплоєм/Workers. |

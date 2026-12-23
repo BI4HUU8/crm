@@ -31,6 +31,23 @@ const scenario = async (A) => {
 	ok("запуск не міняє base.json (усе вже в ньому)", JSON.stringify(D.site.texts) === A.saved.texts && JSON.stringify(D.collections) === A.saved.collections);
 	ok("помилок вмісту немає", !errors().length, errors());
 
+	// ---------- settings.js вантажиться лише при вході в «Налаштування» ----------
+	const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 50)); return !!f(); };
+	const loaded = () => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/settings.js"));
+	ok("модуль: на старті не вантажиться", !A.settings() && !loaded());
+	go("#/settings/storage");
+	ok("модуль: «Сховище і GitHub» працює без нього", $("h1")?.textContent.includes("Сховище") && !A.settings());
+	go("#/settings/seo"); go("#/content/pages");
+	const other = $("h1").textContent;
+	ok("модуль: завантажився після входу в розділ", await until(A.settings));
+	ok("модуль: екран, на який пішли раніше, лишився", other === "Сторінки" && $("h1").textContent === other, other);
+	go("#/settings");
+	ok("модуль: список розділів", $$(".set-item").length > 10);
+	for (const id of $$(".set-item").map((a) => a.getAttribute("href"))) {
+		let e = ""; try { go(id); } catch (x) { e = x.message; }
+		ok(`екран ${id}`, !e && $("h1") && !document.getElementById("main").textContent.includes("Такого розділу в адмінці немає"), e);
+	}
+
 	// ---------- написи ----------
 	go("#/settings/texts");
 	ok("написи: є всі поля", $$("[data-text]").length === A.SITE_TEXTS.flatMap(([, l]) => l).length);
@@ -125,10 +142,10 @@ const scenario = async (A) => {
 		ok(`без URL сайту: екран ${h.replace(/[^/]{20,}/, "…")}`, !e && document.getElementById("main").textContent.length > 50, e);
 	}
 	ok("без URL сайту: сайт збирається", site().has("index.html") && !site().has("sitemap.xml"));
-	ok("без URL сайту: аудит бачить сторінки", !A.seoAudit().some((x) => /Не вдалося зібрати/.test(x.msg)));
+	ok("без URL сайту: аудит бачить сторінки", !A.settings().seoAudit().some((x) => /Не вдалося зібрати/.test(x.msg)));
 	return out;
 };
-const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, validateSite, seoAudit, paths, ensureSeoSchema, SITE_TEXTS, productsCSV, productsYML, parseCSV, parseYML,
+const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, validateSite, settings: () => ST, paths, ensureSeoSchema, SITE_TEXTS, productsCSV, productsYML, parseCSV, parseYML,
 	saved: await fetch("base.json").then((r) => r.json()).then((d) => ({ texts: JSON.stringify(d.site.texts), collections: JSON.stringify(d.collections) })) };`;
 
 const br = await chrome();
