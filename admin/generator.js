@@ -37,7 +37,7 @@ export function htmlToText(html) {
 }
 export const ICON_SIZES = [32, 180, 192, 512];
 export const isSvg = (src) => /\.svg(?:[?#]|$)/i.test(String(src || ""));
-/** Готові набори шрифтів (системні, без завантаження) для меню. */
+/** Готові набори шрифтів (системні, без завантаження) для тексту, заголовків і меню. */
 export const FONT_STACKS = {
 	sans: ["Системний без засічок", "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"],
 	serif: ["Системний із засічками", "ui-serif, Georgia, 'Times New Roman', serif"],
@@ -1208,7 +1208,9 @@ export function createGenerator(data, theme) {
 	const iconSource = () => D.site.favicon || D.site.logoSource || D.site.logo || null;
 	const iconSet = () => { const i = D.site.icons; return i && i.from === iconSource() && ICON_SIZES.every((n) => i[n]) ? i : null; };
 	/** Шрифт меню: власний font-family перекриває готовий набір. */
-	const navFontFamily = (t = D.theme || {}) => (t.fontNavCustom || "").trim() || FONT_STACKS[t.fontNav]?.[1] || "";
+	/** Шрифт теми: key — Body, Display, Heading чи Nav; свій font-family важливіший за вибір зі списку. Порожньо — як у токенах. */
+	const themeFont = (key, t = D.theme || {}) => (t[`font${key}Custom`] || "").trim() || FONT_STACKS[t[`font${key}`]]?.[1] || "";
+	const navFontFamily = (t) => themeFont("Nav", t);
 	/** Адреса довідника Нової Пошти: своя з налаштувань або сусідня з API замовлень (…/order → …/np). Порожньо — без підказок. */
 	function npUrl() {
 		const C = D.site.checkout || {}, own = String(C.npApiUrl || "").trim().replace(/\/+$/, "");
@@ -1231,7 +1233,7 @@ export function createGenerator(data, theme) {
 			const [dl, dd] = splitLD(tok[prop]);
 			out[prop] = `light-dark(${L || dl}, ${Dk || dd})`;
 		}
-		for (const k of ["Body", "Display", "Heading"]) if (t[`font${k}Custom`]) out[`--font-${k.toLowerCase()}`] = t[`font${k}Custom`];
+		for (const k of ["Body", "Display", "Heading"]) if (themeFont(k, t)) out[`--font-${k.toLowerCase()}`] = themeFont(k, t);
 		if (t.fontWeightHeading) out["--font-weight-heading"] = t.fontWeightHeading;
 		if (t.fontWeightDisplay) out["--font-weight-display"] = t.fontWeightDisplay;
 		if (t.fontSizeBase) out["--font-size-base"] = t.fontSizeBase + "px";

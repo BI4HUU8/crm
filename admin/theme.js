@@ -23,8 +23,9 @@ export default function initTheme(ctx) {
 		["night", "Темні панелі (Stats, виділений тариф, CTA)", "#141312", "#1c1b19"],
 		["onNight", "Текст на темних панелях", "#ffffff", "#ffffff"],
 	];
+	/** Готові палітри: [id, назва, відтінок і насиченість сірих, відтінок і насиченість кнопок (0 — чорно-білі), відтінок акценту]. */
 	const PRESETS = [
-		["default", "Стандартна", 60, 0.004, 60, 0, 65],
+		["default", "Стандартна"],
 		["ocean", "Океан", 240, 0.012, 250, 0.15, 65],
 		["forest", "Ліс", 150, 0.012, 155, 0.11, 85],
 		["plum", "Слива", 320, 0.012, 320, 0.14, 70],
@@ -34,6 +35,40 @@ export default function initTheme(ctx) {
 		["mint", "М'ята", 175, 0.01, 180, 0.1, 25],
 		["berry", "Ягода", 10, 0.01, 5, 0.17, 75],
 	];
+	/** oklch → #rrggbb (тема зберігає hex); колір, якого екран не покаже, — найближчий менш насичений. */
+	function oklchHex(l, c, h) {
+		const a = c * Math.cos(h * Math.PI / 180), b = c * Math.sin(h * Math.PI / 180);
+		const [L, M, N] = [l + 0.3963377774 * a + 0.2158037573 * b, l - 0.1055613458 * a - 0.0638541728 * b, l - 0.0894841775 * a - 1.291485548 * b].map((x) => x ** 3);
+		const rgb = [4.0767416621 * L - 3.3077115913 * M + 0.2309699292 * N, -1.2684380046 * L + 2.6097574011 * M - 0.3413193965 * N, -0.0041960863 * L - 0.7034186147 * M + 1.707614701 * N];
+		if (c > 0.001 && rgb.some((x) => x < -0.0005 || x > 1.0005)) return oklchHex(l, c - 0.002, h);
+		return "#" + rgb.map((x) => Math.min(1, Math.max(0, x))).map((x) => Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)).toString(16).padStart(2, "0")).join("");
+	}
+	/** Кольори палітри: { bgLight: "#…", bgDark: "#…", … }; «Стандартна» — усі порожні, тобто токени компонентів. */
+	function presetColors([id, , hue, tint, bh, bc, ah]) {
+		if (id === "default") return Object.fromEntries(COLORS.flatMap(([k]) => [[k + "Light", ""], [k + "Dark", ""]]));
+		const grey = (l, k = 1) => oklchHex(l, tint * k, hue);
+		const pairs = {
+			bg: [grey(0.97), grey(0.15)], surface: ["#ffffff", grey(0.19)], sunken: [grey(0.95), grey(0.215)],
+			text: [grey(0.17), grey(0.985, 0.3)], textSecondary: [grey(0.37, 1.4), grey(0.84)], muted: [grey(0.51, 1.4), grey(0.7, 1.4)],
+			brand: bc ? [oklchHex(0.48, bc, bh), oklchHex(0.8, bc * 0.7, bh)] : [grey(0.2, 1.4), grey(0.97)], onBrand: ["#ffffff", grey(0.19)],
+			accent: [oklchHex(0.56, 0.16, ah), oklchHex(0.8, 0.14, ah)], night: [grey(0.21, 2), grey(0.24, 2)], onNight: ["#ffffff", "#ffffff"],
+		};
+		return Object.fromEntries(Object.entries(pairs).flatMap(([k, [l, d]]) => [[k + "Light", l], [k + "Dark", d]]));
+	}
+	const PALETTES = PRESETS.map((p) => ({ id: p[0], name: p[1], colors: presetColors(p) }));
+	/** Палітра, чиї кольори зараз у темі; undefined — кольори підібрано вручну. */
+	const currentPalette = () => PALETTES.find((p) => Object.entries(p.colors).every(([k, v]) => (D.theme[k] || "") === v));
+	/** Після зміни кольору: позначки «змінено», кнопки «Скинути», активна палітра й превʼю — без перемальовування, щоб не закрити вибір кольору. */
+	function syncColors() {
+		for (const [k] of COLORS) {
+			const btn = document.querySelector(`[data-act="color-reset"][data-key="${k}"]`), changed = !!(D.theme[k + "Light"] || D.theme[k + "Dark"]);
+			btn.disabled = !changed;
+			btn.closest("tr").querySelector(".badge").hidden = !changed;
+		}
+		const cur = currentPalette()?.id;
+		document.querySelectorAll(".preset").forEach((b) => b.classList.toggle("active", b.dataset.id === cur));
+		document.getElementById("theme-preview").innerHTML = previewSite("Light") + previewSite("Dark");
+	}
 	const themeVal = (key, mode) => D.theme[key + mode] || COLORS.find((c) => c[0] === key)[mode === "Light" ? 2 : 3];
 	function lum(hex) {
 		const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
@@ -64,7 +99,7 @@ export default function initTheme(ctx) {
 			<div class="contrast">${rows.map(([l, f, b]) => { const r = contrast(f, b); return `<div><span>${l}</span><span class="${r >= 4.5 ? "ok" : ""}" style="${r < 4.5 ? "color:var(--danger)" : ""}">${r.toFixed(1)}:1 ${r >= 4.5 ? "✓" : "!"}</span></div>`; }).join("")}</div>
 		</div>`;
 	}
-	const fontOptions = (first) => [first, "Системний без засічок", "Системний із засічками", "Гуманістичний (Segoe, Ubuntu, Calibri)", "Геометричний (Avenir, Montserrat)", "Заокруглений", "Класичний книжковий (Palatino)", "Перехідна антиква (Charter, Cambria)", "Моноширинний", "Власний font-family"].map((o) => `<option>${o}</option>`).join("");
+	const fontOptions = (first, cur) => `<option value="">${first}</option>` + Object.entries(FONT_STACKS).map(([k, [l]]) => `<option value="${k}" ${cur === k ? "selected" : ""}>${l}</option>`).join("");
 	/** Оновити зразок «Шрифт меню» в редакторі теми. */
 	function navSample() {
 		const el = document.getElementById("nav-sample");
@@ -76,14 +111,16 @@ export default function initTheme(ctx) {
 	function fontBlock(title, sample, key, defFamily = "inherit") {
 		const ck = `font${key}Custom`;
 		const wk = key === "Body" ? null : `fontWeight${key}`;
-		return `<div class="panel" style="padding:14px;margin-bottom:12px"><div class="font-sample" style="font-family:${esc(D.theme[ck] || defFamily)}">${sample}</div><div class="two-col">
-			<div class="field" style="margin:0"><label>${title}</label><select class="select select-sm">${fontOptions("За замовчуванням")}</select></div>
+		const family = () => (D.theme[ck] || "").trim() || FONT_STACKS[D.theme[`font${key}`]]?.[1] || defFamily;
+		const after = (v, el) => (el.closest(".panel").querySelector(".font-sample").style.fontFamily = family());
+		return `<div class="panel" style="padding:14px;margin-bottom:12px"><div class="font-sample" style="font-family:${esc(family())}">${sample}</div><div class="two-col">
+			<div class="field" style="margin:0"><label>${title}</label><select class="select select-sm" ${bind(D.theme, `font${key}`, { after })}>${fontOptions("За замовчуванням", D.theme[`font${key}`])}</select></div>
 			<div class="field" style="margin:0"><label>Насиченість</label><select class="select select-sm" ${wk ? bind(D.theme, wk) : "disabled"}>${weightOpts(wk && D.theme[wk])}</select></div></div>
-			<input class="input input-sm mono-input" style="margin-top:10px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(D.theme[ck])}" ${bind(D.theme, ck, { after: (v, el) => (el.closest(".panel").querySelector(".font-sample").style.fontFamily = v || defFamily) })}><div class="hint">Перекриває вибір вище.</div></div>`;
+			<input class="input input-sm mono-input" style="margin-top:10px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(D.theme[ck])}" ${bind(D.theme, ck, { after })}><div class="hint">Перекриває вибір вище.</div></div>`;
 	}
 
 	function viewTheme() {
-		const t = D.theme;
+		const t = D.theme, palette = currentPalette()?.id;
 		const headers = [["glass", "Скляна плаваюча капсула (стандарт)", "Напівпрозора, прилипає зверху з відступом", ""], ["solid", "Суцільна смуга на всю ширину", "Біла смуга від краю до краю, з тінню", "full"], ["minimal", "Мінімальний, напівпрозорий з розмиттям", "Смуга на всю ширину, фон 50% прозорості з розмиттям, прилипає зверху", "full"], ["dark", "Темна капсула", "Капсула кольору темних панелей", "dark"]];
 		const footers = [["columns", "Колонки з великим логотипом (стандарт)", "Логотип, колонки меню і великий напис внизу"], ["simple", "Простий, в один рядок по центру", "Усе по центру, без заголовків колонок і великого напису"], ["panel", "Темна панель", "Заокруглена темна панель з відступом від країв"]];
 		const range = (key, label, def, min, max, step = 1) => `<div class="range-row"><span>${label}: ${t[key] ? t[key] + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${t[key] || def}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), navSample()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
@@ -96,14 +133,17 @@ export default function initTheme(ctx) {
 			<div class="theme-layout">
 				<div>
 					<h2 class="section-title" style="margin-top:6px">Готові палітри</h2>
-					<div class="presets">${PRESETS.map(([id, name, hue, tint, bh, bc, ah]) => `<button class="preset ${S.preset === id ? "active" : ""}" data-act="preset" data-id="${id}">
-						<div class="sw" style="background:oklch(0.97 ${tint} ${hue})"><i style="background:${bc ? `oklch(0.48 ${bc} ${bh})` : `oklch(0.2 ${tint * 1.4} ${hue})`}"></i><i style="background:oklch(0.66 0.16 ${ah})"></i><i style="background:oklch(0.21 ${tint * 2} ${hue})"></i></div>${name}</button>`).join("")}</div>
+					<div class="presets">${PALETTES.map(({ id, name, colors }) => {
+						const c = (k) => colors[k + "Light"] || COLORS.find((x) => x[0] === k)[2];
+						return `<button class="preset ${palette === id ? "active" : ""}" data-act="preset" data-id="${id}">
+						<div class="sw" style="background:${c("bg")}">${["brand", "accent", "night"].map((k) => `<i style="background:${c(k)}"></i>`).join("")}</div>${name}</button>`;
+					}).join("")}</div>
 
 					<h2 class="section-title">Кольори</h2>
 					<div class="card"><table class="table color-table"><thead><tr><th>Елемент</th><th>Світла</th><th>Темна</th><th style="width:60px">Скинути</th></tr></thead><tbody>
 						${COLORS.map(([k, label]) => {
 							const changed = t[k + "Light"] || t[k + "Dark"];
-							return `<tr><td>${esc(label)} ${changed ? '<span class="badge badge-info" style="height:18px;font-size:11px">змінено</span>' : ""}</td>
+							return `<tr><td>${esc(label)} <span class="badge badge-info" style="height:18px;font-size:11px" ${changed ? "" : "hidden"}>змінено</span></td>
 							${["Light", "Dark"].map((mode) => `<td><div class="color-cell"><input type="color" class="chip" value="${themeVal(k, mode)}" data-act-input="color" data-key="${k}${mode}" style="padding:0" aria-label="${esc(label)}, ${mode === "Light" ? "світла" : "темна"} тема"><input class="input input-sm" value="${themeVal(k, mode)}" data-act-input="hex" data-key="${k}${mode}" data-hex="${k}${mode}" aria-label="${esc(label)}, ${mode === "Light" ? "світла" : "темна"} тема, код кольору"></div></td>`).join("")}
 							<td><button class="btn btn-ghost btn-sm btn-icon" data-act="color-reset" data-key="${k}" title="Повернути стандартний колір" ${changed ? "" : "disabled"}>${ic("undo", "i-sm")}</button></td></tr>`;
 						}).join("")}
@@ -130,7 +170,7 @@ export default function initTheme(ctx) {
 					<h2 class="section-title">Шрифт меню</h2>
 					<p class="hint" style="margin:-6px 0 12px">Пункти меню в шапці та в мобільному меню. Порожні поля — як основний текст.</p>
 					<div class="panel"><div id="nav-sample" style="display:flex;gap:18px;margin-bottom:12px;font-size:14.5px"><span>Головна</span><span>Каталог</span><span>Доставка</span><span>Контакти</span></div>
-						<div class="two-col"><div class="field"><label>Шрифт</label><select class="select select-sm" ${bind(t, "fontNav", { after: navSample })}><option value="">Як основний текст</option>${Object.entries(FONT_STACKS).map(([k, [l]]) => `<option value="${k}" ${t.fontNav === k ? "selected" : ""}>${l}</option>`).join("")}</select></div><div class="field"><label>Насиченість</label><select class="select select-sm" ${bind(t, "fontWeightNav", { after: navSample })}>${weightOpts(t.fontWeightNav)}</select></div></div>
+						<div class="two-col"><div class="field"><label>Шрифт</label><select class="select select-sm" ${bind(t, "fontNav", { after: navSample })}>${fontOptions("Як основний текст", t.fontNav)}</select></div><div class="field"><label>Насиченість</label><select class="select select-sm" ${bind(t, "fontWeightNav", { after: navSample })}>${weightOpts(t.fontWeightNav)}</select></div></div>
 						<input class="input input-sm mono-input" style="margin-bottom:4px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(t.fontNavCustom)}" ${bind(t, "fontNavCustom", { after: navSample })}><div class="hint" style="margin-bottom:12px">Перекриває вибір вище. Вебшрифт підключіть у «Посилання на вебшрифти».</div>
 						<div style="margin-bottom:12px">${range("fontSizeNav", "Розмір", 14.5, 12, 18, 0.5)}</div>
 						<div class="check-row">${sw(t.navUppercase, bind(t, "navUppercase", { after: navSample }))} <div><b style="font-weight:500">Великі літери</b><div class="hint" style="margin:0">ПУНКТИ МЕНЮ ВЕЛИКИМИ ЛІТЕРАМИ з невеликою розрядкою.</div></div></div></div>
@@ -171,11 +211,15 @@ export default function initTheme(ctx) {
 			case "theme-more":
 				dropdown(el, [{ label: "Експортувати тему (JSON)", icon: "download", act: "theme-export" }, { label: "Імпортувати тему", icon: "upload", act: "theme-import" }, "-", { label: "Скинути кольори до стандартних", icon: "undo", danger: true, act: "theme-reset" }]);
 				break;
-			case "preset":
-				S.preset = el.dataset.id;
-				document.querySelectorAll(".preset").forEach((p) => p.classList.toggle("active", p === el));
-				toast(`Палітра «${el.textContent.trim()}» застосована до превʼю`);
+			case "preset": {
+				const p = PALETTES.find((x) => x.id === el.dataset.id);
+				if (!currentPalette() && !confirm(`Кольори теми підібрано вручну. Замінити їх палітрою «${p.name}»?`)) break;
+				Object.assign(D.theme, p.colors);
+				Store.touch("base");
+				rerender();
+				toast(`Палітру «${p.name}» застосовано`);
 				break;
+			}
 			case "choice":
 				S[el.dataset.group] = el.dataset.id;
 				D.theme[el.dataset.group + "Style"] = el.dataset.id;
@@ -221,7 +265,7 @@ export default function initTheme(ctx) {
 		Store.touch("base");
 		const other = document.querySelector(kind === "color" ? `[data-hex="${el.dataset.key}"]` : `input[type="color"][data-key="${el.dataset.key}"]`);
 		if (other) other.value = val;
-		document.getElementById("theme-preview").innerHTML = previewSite("Light") + previewSite("Dark");
+		syncColors();
 	}
 
 	return { viewTheme, navSample, act, setColor };

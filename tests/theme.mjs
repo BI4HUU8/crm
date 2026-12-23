@@ -42,13 +42,32 @@ const scenario = async (A) => {
 	ok("колір: потрапив у стилі сайту", /#123456/i.test(A.themeCSS(true)));
 	type(chip(), "#654321");
 	ok("колір: вибір оновлює код", T.brandLight === "#654321" && hex().value === "#654321");
-	go("#/theme"); // «Скинути» вмикається, коли екран перемалюється
+	go("#/theme");
+	type($('[data-hex="nightDark"]'), "#222222");
+	const night = $('[data-act="color-reset"][data-key="night"]');
+	ok("колір: «Скинути» й «змінено» — одразу після зміни", !night.disabled && !night.closest("tr").querySelector(".badge").hidden);
 	click('[data-act="color-reset"][data-key="brand"]');
 	ok("колір: скидання одного", T.brandLight === "" && T.brandDark === "" && hex().value === "#080706" && $('[data-act="color-reset"][data-key="brand"]').disabled);
 
 	// ---------- палітра, пристрій, шапка й підвал ----------
-	click('.preset[data-id="ocean"]');
-	ok("палітра: обрано", S.preset === "ocean" && $('.preset[data-id="ocean"]').classList.contains("active"));
+	const colors = () => Object.fromEntries(Object.entries(T).filter(([k]) => /(Light|Dark)$/.test(k))), active = () => $$(".preset.active").map((b) => b.dataset.id).join();
+	const mine = JSON.stringify(colors());
+	ok("палітра: кольори, підібрані вручну, — жодна не активна", active() === "", active());
+	answer = false; asked = 0; click('.preset[data-id="ocean"]');
+	ok("палітра: відмова лишає свої кольори", asked === 1 && JSON.stringify(colors()) === mine);
+	answer = true; click('.preset[data-id="ocean"]');
+	ok("палітра: після згоди всі кольори нові", asked === 2 && active() === "ocean" && Object.values(colors()).length === 22 && Object.values(colors()).every((v) => /^#[0-9a-f]{6}$/.test(v)), JSON.stringify(colors()));
+	ok("палітра: потрапила у стилі сайту", A.themeCSS(true).includes(`--color-brand: light-dark(${T.brandLight}, ${T.brandDark})`));
+	const seen = new Set();
+	for (const id of $$(".preset").map((b) => b.dataset.id)) {
+		click(`.preset[data-id="${id}"]`);
+		const low = $$(".contrast span[style*=danger]").map((x) => x.parentElement.textContent);
+		ok(`палітра ${id}: активна, текст читається`, active() === id && $$(".contrast > div").length === 8 && !low.length, active() + " " + low);
+		seen.add(JSON.stringify(colors()));
+	}
+	ok("палітри: усі різні, між готовими не перепитує", seen.size === 9 && asked === 2);
+	click('.preset[data-id="default"]');
+	ok("палітра стандартна: без своїх кольорів", Object.values(colors()).every((v) => !v) && !A.themeCSS(true).includes("--color-"));
 	click('[data-act="device"][data-v="mobile"]');
 	ok("пристрій: телефон", S.themeDevice === "mobile" && $("#pv-Light").classList.contains("pv-mobile"));
 	click('[data-act="device"][data-v="desktop"]');
@@ -67,7 +86,24 @@ const scenario = async (A) => {
 	go("#/theme");
 	ok("шрифт меню: зразок після повторного входу", nav().fontSize === "14.5px", nav().fontSize);
 
+	// ---------- шрифти тексту й заголовків ----------
+	const panel = (label) => $$("#main .panel").find((p) => p.querySelector(".font-sample") && p.querySelector("label").textContent === label);
+	for (const [key, label] of [["Body", "Основний текст"], ["Display", "Великі заголовки"], ["Heading", "Малі заголовки"]]) {
+		const css = () => new RegExp(`--font-${key.toLowerCase()}: ([^;]+);`).exec(A.themeCSS(true))?.[1] || "";
+		const sel = () => panel(label).querySelector("select"), own = () => panel(label).querySelector("input"), sample = () => panel(label).querySelector(".font-sample").style.fontFamily;
+		type(sel(), "mono");
+		ok(`шрифт ${key}: вибір записано, на сайті й у зразку`, T["font" + key] === "mono" && css().includes("ui-monospace") && sample().includes("ui-monospace"), css() + " | " + sample());
+		type(own(), "Inter, serif");
+		ok(`шрифт ${key}: свій важливіший`, css() === "Inter, serif" && sample().includes("Inter"), css());
+		type(own(), "");
+		go("#/theme");
+		ok(`шрифт ${key}: без свого — знову зі списку, вибір видно`, css().includes("ui-monospace") && sel().value === "mono");
+		type(sel(), "");
+		ok(`шрифт ${key}: за замовчуванням`, !css());
+	}
+
 	// ---------- меню «Ще» ----------
+	asked = 0;
 	const more = (act) => { click('[data-act="theme-more"]'); click(`#dropdown [data-act="${act}"]`); };
 	type(hex(), "#123456");
 	answer = false; more("theme-reset");
