@@ -173,8 +173,8 @@ export default function initComponents(ctx) {
 			<section class="cx-prev">
 				<div class="cx-bar"><b id="cx-title"></b><span style="flex:1"></span>
 					<label class="check-row" style="font-size:12.5px" title="Накласти кольори й шрифти з «Тема сайту»"><input type="checkbox" class="checkbox" id="cx-theme" ${S.cxTheme ? "checked" : ""}> тема сайту</label>
-					<select class="select select-sm" id="cx-scheme" style="width:100px"><option value="light">світла</option><option value="dark">темна</option></select>
-					<select class="select select-sm" id="cx-width" style="width:90px"><option value="100%">авто</option><option value="1280px">1280</option><option value="768px">768</option><option value="390px">390</option></select>
+					<select class="select select-sm" id="cx-scheme" aria-label="Тема перегляду" style="width:100px"><option value="light">світла</option><option value="dark">темна</option></select>
+					<select class="select select-sm" id="cx-width" aria-label="Ширина перегляду" style="width:90px"><option value="100%">авто</option><option value="1280px">1280</option><option value="768px">768</option><option value="390px">390</option></select>
 					<button class="btn btn-ghost btn-sm btn-icon" id="cx-open" title="Відкрити в новій вкладці">${ic("external", "i-sm")}</button>
 				</div>
 				<div class="cx-stage"><iframe id="cx-frame" title="Попередній перегляд"></iframe></div>
