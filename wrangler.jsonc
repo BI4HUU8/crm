@@ -45,5 +45,6 @@
   // Cron: автооновлення статусів посилок Нової Пошти кожні 30 хв (Free: до 5 cron-тригерів на акаунт)
   "triggers": { "crons": ["*/30 * * * *"] },
 
-  "observability": { "enabled": true }
+  // У логах адреси — без рядка запиту: у ньому бувають hub.verify_token, пошук за телефоном чи імʼям. Пишемо кожен запит
+  "observability": { "enabled": true, "head_sampling_rate": 1, "redact_query_string": true }
 }
