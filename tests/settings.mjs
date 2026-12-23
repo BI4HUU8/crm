@@ -1,0 +1,145 @@
+/*
+ * Чи працює в адмінці редагування того, що раніше було зашите в генераторі: «Написи сайту», «Поля товару», «Адреси каталогу й кошика».
+ *
+ *   node tests/settings.mjs
+ *
+ * Відкриває справжню адмінку з робочої теки й натискає її кнопки, як людина; після кожного кроку збирає сайт і дивиться, що вийшло.
+ * Дані — копія admin/base.json у памʼяті: файл не змінюється. Потрібен Google Chrome (див. chrome.mjs).
+ */
+import { work, chrome, inPage, adminFiles } from "./chrome.mjs";
+
+/** Виконується в адмінці; A — її нутрощі (див. TAIL). */
+const scenario = async (A) => {
+	const out = [], { D } = A;
+	const ok = (name, x, more = "") => out.push([!!x, name, x ? "" : String(more).slice(0, 300)]);
+	const go = (hash) => { location.hash = hash; A.render(); return document.getElementById("main"); };
+	const $ = (s, r = document.getElementById("main")) => r.querySelector(s), $$ = (s) => [...document.getElementById("main").querySelectorAll(s)];
+	const type = (el, v) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); };
+	const field = (label, root) => [...(root || document.getElementById("main")).querySelectorAll(".field")].find((f) => f.querySelector("label")?.textContent.trim() === label)?.querySelector("input, select, textarea");
+	const button = (text) => $$("button").find((b) => b.textContent.trim() === text);
+	const panel = (slug) => $$(".panel").find((p) => p.querySelector(".tag")?.textContent === slug);
+	const site = () => new Map(A.buildSite());
+	const toastText = () => document.querySelector(".toast")?.textContent.trim() || "";
+	let answer = true, asked = "";
+	window.confirm = (m) => { asked = m; return answer; };
+	const errors = () => A.validateSite().filter((x) => x.level === "error").map((x) => x.msg);
+	const p = D.products.find((x) => !x.deleted && x.status === "published" && x.oem), cat = D.categories.find((c) => c.id === p.category);
+	const page = () => site().get(`${A.paths().shop}/${p.slug}/index.html`), shop = () => site().get(`${A.paths().shop}/index.html`); // на сторінці товару кнопку підписує її шаблон
+	const spec = (html) => /<dt>OEM-номери<\/dt>/.test(html) || /"mpn"/.test(html); // сам номер буває і в описі
+	const start = JSON.stringify([D.menus, D.pages, D.products, D.categories, D.theme.topbarLinks]);
+
+	ok("запуск не міняє base.json (усе вже в ньому)", JSON.stringify(D.site.texts) === A.saved.texts && JSON.stringify(D.collections) === A.saved.collections);
+	ok("помилок вмісту немає", !errors().length, errors());
+
+	// ---------- написи ----------
+	go("#/settings/texts");
+	ok("написи: є всі поля", $$("[data-text]").length === A.SITE_TEXTS.flatMap(([, l]) => l).length);
+	type($("[data-act-input=filter-texts]"), "у кошику");
+	ok("написи: пошук лишає збіги", $$("[data-text]:not([hidden])").length > 0 && $$("[data-text]:not([hidden])").length < 10 && $$("[data-texts][hidden]").length > 0);
+	type(field("Додати в кошик"), "Купити «зараз»");
+	ok("написи: нова кнопка на сайті", shop().includes(">Купити «зараз»</button>") && !shop().includes(">Додати в кошик<"));
+	ok("написи: стало незбереженим", A.Store.dirty.base);
+	type(field("Додати в кошик"), "");
+	ok("написи: порожнє поле — типовий", shop().includes(">Додати в кошик</button>"));
+	type(field("Вигляд ціни"), "{price} {currency}"); type(field("₴"), "грн");
+	ok("написи: вигляд ціни", /5\s500\sгрн/.test([...site()].find(([f, t]) => f.endsWith("index.html") && t.includes("5\u00a0500"))?.[1] || ""));
+	type(field("Вигляд ціни"), "{currency}");
+	ok("написи: ціна без {price} — помилка", errors().some((m) => m.includes("{price}")));
+	answer = false; button("Повернути всі типові").click();
+	ok("написи: «Скасувати» нічого не міняє", D.site.texts.priceFormat === "{currency}");
+	answer = true; button("Повернути всі типові").click();
+	ok("написи: повернуто типові", JSON.stringify(D.site.texts) === A.saved.texts);
+
+	// ---------- поля ----------
+	go("#/settings/fields");
+	type(field("Підпис на сайті", panel("compat")), "Підходить до");
+	ok("поля: підпис змінено на сторінці товару", page().includes('<h2 class="heading">Підходить до</h2>') && !page().includes("Сумісність</h2>"));
+	ok("YML: файл зі старим підписом читається", A.parseYML(A.productsYML().replaceAll('"Підходить до"', '"Сумісність"')).find((r) => r.id === p.id).compat === p.compat);
+	type(field("Підпис на сайті", panel("compat")), "Сумісність");
+	A.Store.dirty.base = false; answer = false;
+	panel("oem").querySelector('[title="Прибрати поле"]').click();
+	ok("поля: OEM є в характеристиках і розмітці", spec(page()));
+	ok("поля: «Скасувати» лишає поле й не робить файл незбереженим", panel("oem") && !A.Store.dirty.base && asked.includes("Значення лишаться"));
+	answer = true; panel("oem").querySelector('[title="Прибрати поле"]').click();
+	ok("поля: прибране зникає із сайту, розмітки й фіду", !panel("oem") && !spec(page()) && !site().get("feed.xml").includes("<g:mpn>") && p.oem);
+	A.ensureSeoSchema();
+	ok("поля: після перезапуску не повертається", !D.collections.find((c) => c.slug === "products").fields.some((f) => f.slug === "oem"));
+	button("OEM-номери").click();
+	ok("поля: готове поле повертає значення", spec(page()) && site().get("feed.xml").includes("<g:mpn>"));
+	for (const [name, slug] of [["Розмір (см)", "rozmir_sm"], ["Ціна", "tsina"], ["Title", "title_2"], ["Constructor", "constructor_2"]]) {
+		type($("#nf-label"), name); button("Додати").click();
+		ok(`поля: «${name}» → ${slug}`, panel(slug), $$(".tag").map((x) => x.textContent));
+	}
+	type(field("Де показати", panel("rozmir_sm")), "list"); type(field("Як заповнювати", panel("rozmir_sm")), "text");
+	go(`#/content/products/${p.id}`);
+	ok("поля: нове поле є у формі товару", $("#f-rozmir_sm")?.tagName === "TEXTAREA");
+	type($("#f-rozmir_sm"), "10 × 20\n30 × 40"); type($("#f-tsina"), "за домовленістю");
+	ok("поля: нове поле на сторінці товару", page().includes('<h2 class="heading">Розмір (см)</h2><ul><li>10 × 20</li><li>30 × 40</li></ul>') && page().includes("<dt>Ціна</dt><dd>за домовленістю</dd>"));
+	for (const [kind, text, parse] of [["CSV", A.productsCSV(), A.parseCSV], ["YML", A.productsYML(), A.parseYML]]) {
+		const back = parse(text).find((r) => r.id === p.id);
+		const lost = ["rozmir_sm", "tsina", "oem", "compat", "brand", "condition", "warranty"].filter((k) => back[k] !== p[k]);
+		ok(`${kind}: характеристики туди й назад`, !lost.length, JSON.stringify(lost.map((k) => [k, back[k], p[k]])));
+	}
+	go("#/settings/fields");
+	panel("rozmir_sm").querySelector('[title="Вище"]').click();
+	const order = $$(".panel .btn-row .tag").map((x) => x.textContent);
+	ok("поля: порядок змінюється", order.indexOf("rozmir_sm") === order.indexOf("oem") - 1 || order.indexOf("rozmir_sm") < order.indexOf("tsina"), order);
+	for (const slug of ["rozmir_sm", "tsina", "title_2", "constructor_2"]) { panel(slug).querySelector('[title="Прибрати поле"]').click(); delete p[slug]; }
+
+	// ---------- адреси ----------
+	const input = (label) => field(label), change = () => button("Змінити адреси").click();
+	for (const [label, v, part] of [["Каталог", "contact", "Контакти"], ["Каталог", "а б", "лише літери"], ["Каталог", "media", "зарезервовано"], ["Кошик", "a/b", "без «/»"], ["Кошик", "shop", "каталогу"]]) {
+		A.S.pathsForm = null; go("#/settings/paths"); A.Store.dirty.base = false;
+		type(input(label), v); change();
+		ok(`адреси: «${v}» для «${label}» не приймається`, toastText().includes(part) && !D.site.paths && !A.Store.dirty.base, toastText());
+	}
+	A.S.pathsForm = null; go("#/settings/paths");
+	type(input("Каталог"), "/katalog/"); type(input("Кошик"), "koshyk"); change();
+	ok("адреси: змінено, категорії — всередині каталогу", JSON.stringify(D.site.paths) === '{"shop":"katalog","category":"katalog/category","cart":"koshyk"}', JSON.stringify(D.site.paths) + toastText());
+	const f = site(), red = f.get("_redirects") || "";
+	ok("адреси: сторінки на нових місцях", ["katalog/index.html", `katalog/${p.slug}/index.html`, `katalog/category/${cat.slug}/index.html`, "koshyk/index.html"].every((x) => f.has(x)), [...f.keys()]);
+	ok("адреси: власна сторінка кошика переїхала", D.pages.some((x) => x.slug === "koshyk" && x.title === "Ваш кошик") && f.get("koshyk/index.html").includes("data-cart-form"));
+	ok("адреси: редіректи зі старих", ["/shop /katalog 301", "/cart /koshyk 301", `/shop/${p.slug} /katalog/${p.slug} 301`, `/shop/category/${cat.slug} /katalog/category/${cat.slug} 301`].every((x) => red.includes("\n" + x + "\n")), red);
+	const left = [...f].filter(([n, t]) => /\.(html|xml|txt)$/.test(n) && !/^(shop|cart)\//.test(n) && /(href="|<loc>|<link>|\()[^"<)]*\/(shop|cart)(\/|")/.test(t)).map(([n]) => n);
+	ok("адреси: на сайті немає старих посилань", !left.length, left);
+	ok("адреси: перевірка сайту без помилок і зламаних посилань", !A.validateSite().some((x) => x.level === "error" || /посилання|Меню/.test(x.msg)), A.validateSite().map((x) => x.msg));
+	go("#/settings/redirects"); ok("редіректи: посилання на «Адреси»", $('a[href="#/settings/paths"]'));
+	go("#/settings/paths"); type(input("Каталог"), "shop"); type(input("Кошик"), "cart"); change();
+	ok("адреси: назад — дані як на початку", JSON.stringify([D.menus, D.pages, D.products, D.categories, D.theme.topbarLinks]) === start);
+	ok("адреси: назад — старі ведуть на нинішні", site().get("_redirects").includes("\n/katalog /shop 301\n") && !site().get("_redirects").includes("\n/shop "));
+	$$('[title="Прибрати перенаправлення"]').forEach(() => $('[title="Прибрати перенаправлення"]').click());
+	ok("адреси: перенаправлення прибрано", !D.site.oldPaths);
+
+	go("#/settings/paths"); type(input("Каталог"), "cart"); type(input("Категорії"), "cart/category"); type(input("Кошик"), "shop"); change();
+	ok("адреси: обмін місцями", D.pages.filter((x) => x.slug === "shop" && x.title === "Ваш кошик").length === 1 && site().get("shop/index.html").includes("data-cart-form") && site().has(`cart/${p.slug}/index.html`), toastText());
+	const red2 = site().get("_redirects") || "";
+	ok("адреси: після обміну редіректи не перекривають живих сторінок", !/^\/(shop|cart) /m.test(red2), red2);
+	go("#/settings/paths"); type(input("Каталог"), "shop"); type(input("Категорії"), "shop/category"); type(input("Кошик"), "cart"); change();
+	ok("адреси: обмін назад — дані як на початку", JSON.stringify([D.menus, D.pages, D.products, D.categories, D.theme.topbarLinks]) === start);
+	delete D.site.oldPaths;
+
+	// ---------- без «URL сайту» ----------
+	D.site.url = "";
+	for (const h of ["#/", "#/settings/seo", "#/settings/audit", "#/settings/business", "#/settings/ai", "#/settings/redirects", "#/settings/checkout", "#/settings/analytics", "#/settings/paths", "#/menus/primary", `#/content/products/${p.id}`, "#/content/pages", "#/export"]) {
+		let e = ""; try { go(h); } catch (x) { e = x.message; }
+		ok(`без URL сайту: екран ${h.replace(/[^/]{20,}/, "…")}`, !e && document.getElementById("main").textContent.length > 50, e);
+	}
+	ok("без URL сайту: сайт збирається", site().has("index.html") && !site().has("sitemap.xml"));
+	ok("без URL сайту: аудит бачить сторінки", !A.seoAudit().some((x) => /Не вдалося зібрати/.test(x.msg)));
+	return out;
+};
+const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, validateSite, seoAudit, paths, ensureSeoSchema, SITE_TEXTS, productsCSV, productsYML, parseCSV, parseYML,
+	saved: await fetch("base.json").then((r) => r.json()).then((d) => ({ texts: JSON.stringify(d.site.texts), collections: JSON.stringify(d.collections) })) };`;
+
+const br = await chrome();
+let bad = 1;
+try {
+	const { value, errors } = await inPage(br, adminFiles(work, JSON.parse(work("base.json")), JSON.parse(work("components.json")), TAIL), "index.html", `(${scenario})(READY)`);
+	for (const [x, name, more] of value) console.log(`${x ? "✓" : "✗"} ${name}${more ? `\n    ${more}` : ""}`);
+	for (const e of errors) console.log("✗ помилка на сторінці: " + e);
+	bad = value.filter(([x]) => !x).length + errors.length;
+	console.log(bad ? `Не пройшло: ${bad}` : `Усе добре: ${value.length}`);
+} finally {
+	await br.close();
+}
+process.exit(bad ? 1 : 0);

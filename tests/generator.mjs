@@ -6,97 +6,26 @@
  *   node tests/generator.mjs --save DIR — лише зібрати нинішній магазин у теку DIR
  *
  * Дані й тема — з робочої теки (admin/base.json, admin/components.json), різниться лише код. Набори даних:
- * нинішній магазин, порожній сайт і «все одразу» (усі типи блоків, лічильники, верхня смуга, редіректи, мови…).
+ * нинішній магазин, порожній сайт, лише товари, «все одразу» (усі типи блоків, лічильники, верхня смуга, редіректи, мови…)
+ * і воно ж без «URL сайту».
  * Кожен збирається двічі: зі звичайними посиланнями і з index.html у кінці. Після зміни, яка НЕ мала вплинути на сайт,
  * різниці бути не повинно; після зміни шаблону тут видно, що саме змінилося.
+ *
+ * Далі — чи все редагується (лише робоча тека): магазин одягу англійською, де в даних немає кирилиці, збирається з нею хіба
+ * в SERVICE, без /shop і /cart; а написи з лапками, тегами й «$&» не ламають ні розмітку, ні скрипти.
  *
  * Потрібен Google Chrome (CHROME=шлях, якщо не google-chrome): генератор працює з DOM браузера. Сервера немає —
  * файли підставляє протокол налагодження, у мережу сторінка не виходить. Годинник і Math.random зафіксовано.
  */
-import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, extname } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const ORIGIN = "https://admin.test";
-const NOW = "2026-12-23T12:00:00.000Z";
-const MIME = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json" };
-
-/* ---------- код: із робочої теки або з коміту ---------- */
-const work = (f) => (existsSync(join(ROOT, "admin", f)) ? readFileSync(join(ROOT, "admin", f), "utf8") : null);
-const commit = (ref) => (f) => {
-	try { return execFileSync("git", ["show", `${ref}:admin/${f}`], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; }
-};
-
-/* ---------- Chrome ---------- */
-async function chrome() {
-	const dir = mkdtempSync(join(tmpdir(), "generator-"));
-	const p = spawn(process.env.CHROME || "google-chrome", ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
-	const url = await new Promise((ok, no) => {
-		let s = "";
-		p.stderr.on("data", (b) => { const m = /ws:\/\/\S+/.exec((s += b)); if (m) ok(m[0]); });
-		p.on("error", no);
-		p.on("exit", () => no(new Error("Chrome не запустився:\n" + s)));
-	});
-	const ws = new WebSocket(url);
-	await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-	let id = 0;
-	const wait = new Map(), on = new Map();
-	ws.onmessage = ({ data }) => {
-		const m = JSON.parse(data);
-		if (m.id) { const w = wait.get(m.id); wait.delete(m.id); m.error ? w.no(new Error(m.error.message)) : w.ok(m.result); }
-		else on.get(m.sessionId)?.(m);
-	};
-	const send = (method, params = {}, sessionId) => new Promise((ok, no) => { wait.set(++id, { ok, no }); ws.send(JSON.stringify({ id, method, params, sessionId })); });
-	process.on("exit", () => p.kill()); // тест обірвано — Chrome не лишається
-	const close = async () => {
-		const gone = new Promise((ok) => p.once("exit", ok));
-		await send("Browser.close").catch(() => {});
-		await gone;
-		rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-	};
-	return { send, on, close };
-}
-
-/** Відкрити сторінку, файли якої дає files(шлях), і виконати expr. Помилки сторінки — у errors. */
-async function inPage(br, files, path, expr) {
-	const { browserContextId } = await br.send("Target.createBrowserContext"); // чистий localStorage
-	const { targetId } = await br.send("Target.createTarget", { url: "about:blank", browserContextId });
-	const { sessionId } = await br.send("Target.attachToTarget", { targetId, flatten: true });
-	const send = (m, p) => br.send(m, p, sessionId);
-	const errors = [];
-	br.on.set(sessionId, ({ method, params }) => {
-		if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails.exception?.description || params.exceptionDetails.text);
-		if (method !== "Fetch.requestPaused") return;
-		const u = new URL(params.request.url), f = decodeURIComponent(u.pathname.slice(1));
-		const body = u.origin === ORIGIN ? files(f) : null;
-		send("Fetch.fulfillRequest", { requestId: params.requestId, responseCode: body == null ? 404 : 200, responseHeaders: [{ name: "content-type", value: (MIME[extname(f)] || "text/plain") + "; charset=utf-8" }], body: Buffer.from(body ?? "").toString("base64") }).catch(() => {});
-	});
-	await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
-	await send("Runtime.enable");
-	await send("Page.enable");
-	await send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const R = Date, now = R.parse("${NOW}"); Date = class extends R { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } }; Math.random = () => 0.5; }` });
-	await send("Page.navigate", { url: `${ORIGIN}/${path}` });
-	const until = Date.now() + 20000;
-	let r;
-	do {
-		await new Promise((ok) => setTimeout(ok, 100));
-		r = await send("Runtime.evaluate", { expression: `(async () => typeof READY === "undefined" ? null : JSON.stringify(await (${expr})))()`, awaitPromise: true, returnByValue: true }).catch((e) => ({ exceptionDetails: { text: e.message } }));
-	} while (!r.result?.value && !r.exceptionDetails && Date.now() < until);
-	await br.send("Target.disposeBrowserContext", { browserContextId });
-	br.on.delete(sessionId);
-	if (r.exceptionDetails || !r.result?.value) throw new Error("Сайт не зібрано: " + (r.exceptionDetails?.exception?.description || r.exceptionDetails?.text || "сторінка не відповіла") + "\n" + errors.join("\n"));
-	return { value: JSON.parse(r.result.value), errors };
-}
+import { writeFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { work, commit, chrome, inPage, adminFiles } from "./chrome.mjs";
 
 /* ---------- два способи зібрати сайт ---------- */
 /** Справжньою адмінкою: index.html як є, лише в кінці модуля buildSite стає видно зовні. */
 const viaAdmin = (code) => ({
 	path: "index.html",
-	files: (data, theme) => (f) => f === "base.json" ? JSON.stringify(data) : f === "components.json" ? JSON.stringify(theme)
-		: f === "index.html" ? code(f).replace(/<\/script>\s*<\/body>/, () => `globalThis.READY = (o) => buildSite(o);\n</script>\n</body>`) : f.endsWith(".js") ? code(f) : null,
+	files: (data, theme) => adminFiles(code, data, theme, "globalThis.READY = (o) => buildSite(o);"),
 	expr: "[{ fileLinks: false }, { fileLinks: true }].map((o) => READY(o))",
 });
 /** Самим модулем, без адмінки. */
@@ -178,6 +107,60 @@ const empty = (base) => ({ ...structuredClone(base), site: { title: "Новий 
 /** Лише товари: головна, каталог і кошик — автоматичні. */
 const onlyShop = (base) => ({ ...structuredClone(base), pages: [], site: { ...base.site, seo: { breadcrumbs: false, llms: false, manifest: false, advancedRobots: false } } });
 
+/** Без адреси: немає sitemap.xml, фіду й розмітки, але сайт збирається. */
+const noUrl = (base) => { const d = everything(base); d.site.url = ""; return d; };
+
+/* ---------- чи все редагується ---------- */
+/** Магазин одягу англійською: свої написи (en:ключ), поля товару й адреси; кирилиці в даних немає. */
+function clothes(base, text = (k) => "en:" + k) {
+	const L = "Lorem", d = { ...structuredClone(base), site: {}, menus: [], redirects: [], categories: [], products: [], pages: [], theme: { enabled: true, topbarEnabled: true, topbarPhone: "+48 123 456 789" } };
+	const row = (id, slug, title, extra) => ({ id, slug, title, status: "published", updated: "2026-01-02T03:04:05.000Z", published: "2026-01-01T00:00:00.000Z", ...extra });
+	d.site = { title: "Shirts", tagline: "Cotton shirts", url: "https://shirts.test", lang: "en", orderApiUrl: "https://api.test/api/public/order", analytics: { ga4: "G-TEST123" },
+		paths: { shop: "catalog", category: "catalog/type", cart: "basket" }, oldPaths: [{}, { shop: "goods", category: "goods/kind", cart: "bag" }],
+		business: { city: "London", phone: "+44 000", hours: "Mon-Fri 09:00-18:00", areaServed: "UK" }, seo: { llmsLimit: 1 },
+		checkout: { delivery: ["np_branch", "np_postomat", "np_courier", "address", "ukrposhta", "pickup"].map((type) => ({ id: type, type, label: type, enabled: true })), payment: [{ id: "cod", label: "Cash", enabled: true }, { id: "card", label: "Card", enabled: true }] } };
+	d.site.texts = new Proxy({}, { ownKeys: () => [], get: (_, k) => k === "weekDays" ? "Mon, Tue, Wed, Thu, Fri, Sat, Sun" : k === "priceFormat" && text(k) === "en:" + k ? "{price} {currency}" : text(k) });
+	const F = [["title", "Name", "string"], ["fabric", "Fabric", "string", "specs", "property"], ["sizes", "Sizes", "text", "list", ""], ["ean", "EAN", "string", "", "gtin"], ["condition", "State", "select", "specs", ""], ["fits", "Fits", "text", "list", "product"], ["category", "Type", "reference", "specs", ""]];
+	d.collections = [{ slug: "products", label: "Products", fields: F.map(([slug, label, type, place, role]) => ({ slug, label, type, ...(role == null ? {} : { site: { label: label + "!", place, role } }) })) }];
+	d.categories = [row("C1", "tees", "Tees", { image: "" }), row("C2", "empty", "Empty", { image: "" })];
+	d.products = [row("P1", "red-tee", "Red tee", { price: 1500.5, compareAt: 2000, currency: "USD", inStock: true, category: "C1", sku: "S1", condition: "Б/в", fabric: "Cotton", sizes: "S\nM", ean: "4 006381 333931", fits: "Men", oem: "HIDDEN-OEM", brand: "HIDDEN-BRAND", compat: "HIDDEN-COMPAT", image: "media/a.webp", gallery: ["media/b.webp"], faq: [{ q: "Q", a: "A" }], oldSlugs: ["old-tee"] }),
+		row("P2", "blue-tee", "Blue tee", { price: 10, currency: "GBP", inStock: false, image: "", noPostomat: true })];
+	const blocks = [["shop_categories", { headline: L }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }]].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
+	d.pages = [row("H", "about", "About", { blocks }), row("F", "footer", "Footer", { blocks: [{ _type: "site_footer", values: { show_powered_by: true } }] }), row("V", "privacy", "Privacy", { blocks: [] })];
+	d.menus = [{ name: "primary", label: "Main", items: [{ label: "Catalog", url: "/catalog" }] }];
+	return d;
+}
+/** Що лишається українською за задумом: коментарі в коді, коди стану в даних, слова в примітці замовлення (її читає CRM). */
+const SERVICE = ["# Створено адмінкою", "# AI-боти", "Відділення", "Доставка: ", "Оплата: ", "буд. ", "кв. "];
+function editable(files) {
+	const bad = [], all = new Map(files), used = new Set();
+	const must = (ok, msg) => { if (!ok) bad.push(msg); };
+	for (const [p, t] of files) {
+		const rest = SERVICE.reduce((x, w) => x.replaceAll(w, ""), t.replace(/(^|\s)\/\/ .*$/gm, "")), i = rest.search(/[\u0400-\u04ff₴]/);
+		must(i < 0, `${p}: зашитий текст …${JSON.stringify(rest.slice(Math.max(0, i - 50), i + 50))}`);
+		const u = p !== "_redirects" && !/^(shop|cart|goods|bag)\//.test(p) ? /(["'(/]|\.test)\/(shop|cart)\b|\.\.\/(shop|cart)\//.exec(t) : null;
+		must(!u, `${p}: зашита адреса ${u?.[0]}`);
+		must(!/@@|HIDDEN|undefined|\[object/.test(t), `${p}: ${/.{0,40}(@@|HIDDEN|undefined|\[object).{0,40}/.exec(t)?.[0]}`);
+		for (const m of t.matchAll(/en:(\w+)/g)) used.add(m[1]);
+	}
+	const prod = all.get("catalog/red-tee/index.html") || "", feed = all.get("feed.xml") || "", red = all.get("_redirects") || "";
+	for (const f of ["catalog/index.html", "catalog/type/tees/index.html", "basket/index.html", "shop/red-tee/index.html", "goods/kind/tees/index.html", "catalog/old-tee/index.html"]) must(all.has(f), `немає ${f}`);
+	for (const x of ["<dt>Fabric!</dt><dd>Cotton</dd>", "<dt>State!</dt><dd>en:condUsed</dd>", "<dt>Type!</dt><dd>Tees</dd>", '<h2 class="heading">Sizes!</h2><ul><li>S</li><li>M</li></ul>', '"gtin":"4006381333931"', '"additionalProperty":[{"@type":"PropertyValue","name":"Fabric!","value":"Cotton"}]', '"isAccessoryOrSparePartFor":[{"@type":"Product","name":"Men"}]', '"opens":"09:00"', "UsedCondition"]) must(prod.includes(x), `сторінка товару: немає ${x}`);
+	must(!prod.includes("EAN!"), "сторінка товару: видно приховане поле");
+	must(feed.includes("<g:gtin>4006381333931</g:gtin>") && feed.includes("<g:condition>used</g:condition>"), "фід: немає gtin чи стану");
+	for (const l of ["/shop /catalog 301", "/shop/red-tee /catalog/red-tee 301", "/shop/old-tee /catalog/red-tee 301", "/goods/kind/tees /catalog/type/tees 301", "/bag /basket 301", "/cart /basket 301", "/catalog/old-tee /catalog/red-tee 301"]) must(red.includes("\n" + l + "\n"), `_redirects: немає «${l}»`);
+	return { bad, used };
+}
+/** Написи, які нічого не мають зламати: лапки, теги, «$&», перенос. */
+const nasty = (k) => `'"\\\n<i>${k}</i></script>$&\`\${x}` + (k === "priceFormat" ? "{price} {currency}" : "");
+/** У браузері: скрипти розбираються, <i> з написів не стає розміткою. */
+const SOUND = (files) => `(${((list) => list.filter(([p]) => p.endsWith(".html")).flatMap(([p, t]) => {
+	const doc = new DOMParser().parseFromString(t, "text/html"), out = [];
+	if (doc.querySelector("i")) out.push(p + ": напис став розміткою");
+	for (const s of doc.querySelectorAll("script")) if (/json/.test(s.type)) { try { JSON.parse(s.textContent); } catch (e) { out.push(p + ": JSON-LD " + e.message); } } else if (s.textContent) { try { new Function(s.textContent); } catch (e) { out.push(p + ": скрипт " + e.message); } }
+	return out;
+})).toString()})(${JSON.stringify(files).replace(/</g, "\\u003c")})`;
+
 /* ---------- порівняння ---------- */
 function diff(a, b) {
 	const out = [], A = new Map(a), B = new Map(b);
@@ -198,6 +181,10 @@ const data = JSON.parse(work("base.json")), theme = JSON.parse(work("components.
 const modern = (code) => code("generator.js") != null;
 const run = async (br, way, d) => { const r = await inPage(br, way.files(d, theme), way.path, way.expr); if (r.errors.length) throw new Error("Помилки на сторінці:\n" + r.errors.join("\n")); return r.value; };
 
+/** Ключі написів — із самого модуля; UNUSED — ті, що в наборі «одяг» не показуються. */
+const KEYS = [...(/export const SITE_TEXTS = \[([\s\S]*?)\n\];/.exec(work("generator.js"))?.[1] || "").matchAll(/\["(\w+)", "/g)].map((m) => m[1]);
+const UNUSED = new Set(["weekDays", "priceFormat", "curUAH", "curEUR", "curPLN", "condNew", "condRefurbished", "siteName", "noCategories", "noProducts", "products"]);
+
 const br = await chrome();
 let bad = 0;
 try {
@@ -209,10 +196,12 @@ try {
 		const old = commit(ref);
 		if (!old("index.html")) throw new Error(`Немає коміту ${ref}`);
 		// набори — одночасно, кожен у своїй вкладці
-		const reports = await Promise.all([["нинішній магазин", data], ["усе одразу", everything(data)], ["лише товари", onlyShop(data)], ["порожній сайт", empty(data)]].map(async ([name, d]) => {
-			const log = [], was = await run(br, (modern(old) ? viaModule : viaAdmin)(old), d);
+		const compare = [["нинішній магазин", data], ["усе одразу", everything(data)], ["без URL сайту", noUrl(data)], ["лише товари", onlyShop(data)], ["порожній сайт", empty(data)]].map(async ([name, d]) => {
+			const log = [];
+			let was = await run(br, (modern(old) ? viaModule : viaAdmin)(old), d).catch((e) => { log.push(`  ${name}: у ${ref} не збирався — ${e.message.split("\n")[0]}`); });
 			for (const [how, way] of [["адмінка", viaAdmin(work)], ...(modern(work) ? [["модуль", viaModule(work)]] : [])]) {
 				const now = await run(br, way, d);
+				was ??= now; // коміт не збирав цього взагалі: адмінка й модуль мають збігтися між собою
 				was.forEach((a, i) => {
 					const x = diff(a, now[i]);
 					bad += x.length;
@@ -220,7 +209,13 @@ try {
 				});
 			}
 			return log.join("\n");
-		}));
+		});
+		const check = async (name, d, look) => { const x = await look(await run(br, viaModule(work), d)); bad += x.length; return [`${x.length ? "✗" : "✓"} ${name}${x.length ? `: ${x.length}` : ""}`, ...x.slice(0, 12).map((s) => "  " + s)].join("\n"); };
+		const flat = (d) => ({ ...d, site: { ...d.site, texts: Object.fromEntries(KEYS.map((k) => [k, d.site.texts[k]])) } });
+		const reports = await Promise.all([...compare,
+			check("англійський магазин одягу: нічого зашитого", flat(clothes(data)), ([files]) => { const { bad: x, used } = editable(files); const idle = KEYS.filter((k) => !used.has(k) && !used.has(k.toLowerCase()) && !UNUSED.has(k)); return idle.length ? [...x, "написи не потрапили на сайт: " + idle.join(", ")] : x; }),
+			check("лапки й теги в написах", flat(clothes(data, nasty)), async ([files]) => (await inPage(br, (f) => (f === "run.html" ? "<script>globalThis.READY = 1</script>" : null), "run.html", SOUND(files))).value),
+		]);
 		console.log(reports.join("\n"));
 	}
 } finally {

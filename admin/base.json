@@ -63,6 +63,121 @@
     }
    ],
    "npDirectory": true
+  },
+  "texts": {
+   "home": "Головна",
+   "catalog": "Каталог",
+   "allProducts": "Усі товари",
+   "products": "Товари",
+   "backToCatalog": "← Каталог",
+   "addToCart": "Додати в кошик",
+   "inCart": "✓ У кошику",
+   "details": "Детальніше",
+   "price": "Ціна",
+   "oldPrice": "Стара ціна",
+   "sku": "Артикул",
+   "inStock": "В наявності",
+   "outOfStock": "Немає в наявності",
+   "condNew": "Нове",
+   "condUsed": "Б/в",
+   "condRefurbished": "Відновлене",
+   "productFaq": "Питання й відповіді",
+   "noCategories": "Категорій поки немає.",
+   "noProducts": "Товарів поки немає.",
+   "emptyCategory": "У цій категорії поки немає товарів.",
+   "noPhoto": "Без фото",
+   "photoWord": "Фото",
+   "photoViewer": "Фото товару",
+   "openPhoto": "Відкрити фото на весь екран",
+   "prevPhoto": "Попереднє фото",
+   "nextPhoto": "Наступне фото",
+   "close": "Закрити",
+   "priceFormat": "{currency}{price}",
+   "curUAH": "₴",
+   "curUSD": "$",
+   "curEUR": "€",
+   "curPLN": "zł",
+   "cart": "Кошик",
+   "menu": "Меню",
+   "mainMenu": "Головне меню",
+   "breadcrumbs": "Хлібні крихти",
+   "skipLink": "Перейти до вмісту",
+   "themeSwitch": "Тема оформлення",
+   "themeLight": "Світла",
+   "themeDark": "Темна",
+   "themeAuto": "Авто",
+   "poweredBy": "Працює на AstroCastom",
+   "notFound": "Сторінку не знайдено",
+   "notFoundText": "Можливо, її перейменували або видалили.",
+   "toHome": "На головну",
+   "moved": "Сторінку переміщено",
+   "movedLink": "Нова адреса сторінки",
+   "video": "Відео",
+   "htmlBlock": "Вбудований HTML",
+   "map": "Карта",
+   "route": "Прокласти маршрут",
+   "openMap": "Відкрити в Google Maps",
+   "weekDays": "пн, вт, ср, чт, пт, сб, нд",
+   "cartEmpty": "Ваш кошик порожній.",
+   "cartEach": "за шт.",
+   "cartRemove": "Видалити",
+   "cartLess": "Менше",
+   "cartMore": "Більше",
+   "cartTotal": "Разом:",
+   "orderDone": "Замовлення прийнято!",
+   "orderNumber": "Номер замовлення:",
+   "orderError": "Не вдалося надіслати замовлення. Спробуйте ще раз.",
+   "priceChanged": "Ціни змінилися. Перевірте суму й надішліть ще раз.",
+   "contactHeading": "Контактні дані",
+   "nameLabel": "Ім'я",
+   "phoneLabel": "Телефон",
+   "phoneExample": "+380501234567",
+   "emailLabel": "Email",
+   "optional": "(необов'язково)",
+   "consentLabel": "Я погоджуюся на обробку моїх персональних даних для виконання замовлення.",
+   "privacyLink": "Політика конфіденційності",
+   "orderSubmit": "Надіслати замовлення",
+   "phoneError": "Вкажіть телефон (мінімум 10 цифр).",
+   "captchaError": "Зачекайте перевірку «я не робот» і надішліть ще раз.",
+   "delivery": "Доставка",
+   "payment": "Оплата",
+   "cityLabel": "Місто",
+   "cityExample": "Київ",
+   "branchLabel": "Номер відділення",
+   "streetLabel": "Вулиця",
+   "buildingLabel": "Будинок",
+   "flatLabel": "Квартира",
+   "addressLabel": "Вулиця, будинок, квартира",
+   "fullName": "Ім'я та прізвище",
+   "npBranch": "Відділення (номер або адреса)",
+   "npPostomat": "Поштомат (номер або адреса)",
+   "ukrBranch": "Індекс або номер відділення",
+   "postomatBig": "Не підходить: у кошику є товар, який не вміститься в поштомат.",
+   "postomatCod": "Поштомат не приймає накладений платіж.",
+   "npNothing": "Нічого не знайдено. Перевірте назву.",
+   "npCityFirst": "Спочатку оберіть місто зі списку.",
+   "npFullName": "Для Нової Пошти вкажіть ім'я та прізвище отримувача.",
+   "npCity": "Оберіть місто зі списку Нової Пошти.",
+   "cookieText": "Ми використовуємо cookie для аналітики й реклами ({names}). Вони вмикаються лише з вашої згоди.",
+   "cookieMore": "Докладніше",
+   "cookieDecline": "Відхилити",
+   "cookieAccept": "Прийняти",
+   "cookieSettings": "Налаштування cookie",
+   "cookieRegion": "Згода на cookie",
+   "descProduct": "{title}. Ціна: {price}. {stock}.",
+   "descCategory": "{title} — каталог {site}.",
+   "descCatalog": "Каталог: {tagline}",
+   "siteName": "Сайт",
+   "llmsContacts": "Контакти",
+   "llmsPages": "Сторінки",
+   "llmsCategories": "Категорії каталогу",
+   "llmsFirst": "(перші {n} із {total}, повний список — у sitemap.xml)",
+   "address": "Адреса",
+   "hours": "Години роботи",
+   "area": "Де працюємо",
+   "stock": "Наявність",
+   "stockYes": "є",
+   "stockNo": "немає"
   }
  },
  "collections": [
@@ -164,14 +279,12 @@
      "validation": null,
      "slug": "brand",
      "label": "Бренд / виробник",
-     "type": "string"
-    },
-    {
-     "required": false,
-     "validation": null,
-     "slug": "oem",
-     "label": "OEM-номери (через кому)",
-     "type": "string"
+     "type": "string",
+     "site": {
+      "label": "Бренд",
+      "place": "specs",
+      "role": ""
+     }
     },
     {
      "required": false,
@@ -185,21 +298,48 @@
      },
      "slug": "condition",
      "label": "Стан",
-     "type": "select"
+     "type": "select",
+     "site": {
+      "label": "Стан",
+      "place": "specs",
+      "role": ""
+     }
+    },
+    {
+     "required": false,
+     "validation": null,
+     "slug": "oem",
+     "label": "OEM-номери (через кому)",
+     "type": "string",
+     "site": {
+      "label": "OEM-номери",
+      "place": "specs",
+      "role": "mpn"
+     }
     },
     {
      "required": false,
      "validation": null,
      "slug": "warranty",
      "label": "Гарантія",
-     "type": "string"
+     "type": "string",
+     "site": {
+      "label": "Гарантія",
+      "place": "specs",
+      "role": "property"
+     }
     },
     {
      "required": false,
      "validation": null,
      "slug": "compat",
      "label": "Сумісність: марка, модель, роки, двигун (по одному на рядок)",
-     "type": "text"
+     "type": "text",
+     "site": {
+      "label": "Сумісність",
+      "place": "list",
+      "role": "vehicle"
+     }
     },
     {
      "slug": "price_uah",
@@ -294,6 +434,11 @@
       "relation": "product_categories_products",
       "relationSide": "child",
       "targetCollection": "product_categories"
+     },
+     "site": {
+      "label": "Категорія",
+      "place": "specs",
+      "role": ""
      }
     },
     {
