@@ -1,6 +1,6 @@
 # CLAUDE.md — схема проєкту AstroCastom
 
-Безбілдовий веб-застосунок. **Адмінка** (`index.html`, один файл) керує сайтом-магазином: збирає статичний сайт у ZIP-архів або публікує його на GitHub.
+Безбілдовий веб-застосунок. **Адмінка** (`index.html`) керує сайтом-магазином: збирає статичний сайт у ZIP-архів або публікує його на GitHub.
 
 **Проєкт розгорнуто на https://admin.be4huu.workers.dev/** (Cloudflare Workers, статика з цього репозиторію). Мова інтерфейсу й коментарів — українська. Повний опис — у `README.md`, відомі прогалини адмінки — в `AUDIT-ADMIN.md`.
 
@@ -8,13 +8,22 @@
 
 | Файл | Що це |
 |---|---|
-| `index.html` (~530 КБ) | Уся адмінка: сховище GitHub, редактори, експорт, SEO/AEO/GEO, медіа. Без залежностей. |
+| `index.html` (~430 КБ) | Адмінка: сховище GitHub, редактори, експорт, публікація, медіа. Без сторонніх залежностей. |
+| `generator.js` | Генератор: `generateSite(data, theme)` → `[[шлях, вміст], …]`. `data` = `base.json`, `theme` = `components.json`. Шаблони магазину, SEO, JSON-LD, `robots.txt`, фід. |
+| `blocks-css.js` | Стилі `components.json` ↔ CSS; спільний для адмінки й генератора. |
 | `base.json` | Дані сайту: `site`, `collections` (схема полів pages/products/product_categories), `blockTypes`, `pages`, `products`, `categories`, `menus`, `media`, `theme`, `revisions`. Тексти сторінок — у `pages[].blocks[].values`. |
 | `components.json` | HTML-шаблони блоків і їхні стилі (токени, шари, медіазапити). |
 | `compon.js` | Скрипт редактора компонентів. |
 | `media/` | Картинки (WebP-копії 3000/800/300). Наявні файли не перезаписуються. |
 | `icons/icon.svg` | Favicon адмінки. |
 | `free cloudeflare.md` | Правила для Cloudflare Free tier (ліміти Workers/KV/D1/R2). Прочитати перед будь-якою роботою з деплоєм/Workers. |
+
+## Правила роботи з `generator.js`
+
+- Залежність лише в один бік: адмінка імпортує генератор. З генератора не звертайся до `Store`, `S`, `toast`, `localStorage` адмінки; потрібне значення передай через `data`, `theme` або `options`.
+- `data` і `theme` генератор тільки читає (тест подає їх замороженими).
+- `RUNTIME` і `consentRuntime` потрапляють на сторінки через `toString()`: правка тексту функції, навіть відступу в `consentRuntime`, міняє сайт.
+- Після зміни: `node tests/generator.mjs` (з теки `crm`) — порівнює зібраний сайт із кодом останнього коміту файл у файл.
 
 ## Правила роботи з `index.html` (адмінка)
 
