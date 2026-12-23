@@ -370,11 +370,6 @@ export class Orders extends WorkerEntrypoint {
     this.ctx.waitUntil(logRequest(env, request, url, res));
     return { status: res.status, body: await res.json() };
   }
-
-  /* Для crm-public до 23.12.2026, що сам писав замовлення в базу */
-  async created(id) {
-    await orderCreated(await opened(this.env, "Сайт"), id);
-  }
 }
 
 /* Сторінка CRM виконує лише власні скрипти (за хешем) і файли з цього домену: вставлений у дані клієнта

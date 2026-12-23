@@ -21,8 +21,8 @@ const order = (x) => ({
 	items: [{ crmId: "1", quantity: 1, fullSlug: null, name: "Фара", clientPriceMinor: 0, ...x?.item }],
 });
 
-test("назовні — лише чотири вузькі методи, без бази й довільних запитів", () => {
-	assert.deepEqual(Object.getOwnPropertyNames(Orders.prototype).sort(), ["catalog", "constructor", "created", "message", "place"]);
+test("назовні — лише три вузькі методи, без бази й довільних запитів", () => {
+	assert.deepEqual(Object.getOwnPropertyNames(Orders.prototype).sort(), ["catalog", "constructor", "message", "place"]);
 });
 
 test("замовлення: ціна зі складу, журнал і Telegram — від CRM, склад не змінюється", async () => {
