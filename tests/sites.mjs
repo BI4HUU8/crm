@@ -74,6 +74,7 @@ function gitHub({ login = "me", canCreate = true } = {}) {
 		if (rest === "git/commits") { const sha = sha1(JSON.stringify(d) + log.length); commits.set(sha, { tree: d.tree, parents: d.parents }); return J({ sha }, 201); }
 		if (rest === "git/refs") { r.refs.set(d.ref.replace("refs/heads/", ""), d.sha); return J({}, 201); }
 		if ((x = /^git\/refs\/heads\/(.+)$/.exec(rest))) return commits.get(d.sha).parents[0] === r.refs.get(x[1]) ? (r.refs.set(x[1], d.sha), J({})) : err(422, "Update is not a fast forward");
+		if (rest === "commits" && !r.refs.has(url.searchParams.get("sha"))) return err(404, "Not Found"); // гілки ще немає
 		if (rest === "commits") return J([{ commit: { committer: { date: "2026-12-20T10:00:00Z" } } }]);
 		return err(404, "Not Found");
 	};
@@ -174,6 +175,9 @@ const TESTS = [
 		const s = await t.on("me/dim-teplo-ko", STATE), d = G.json("me/dim-teplo-ko", "base.json");
 		ok("новий: репозиторій створено, у ньому дані й компоненти", G.files("me/dim-teplo-ko").join() === "README.md,base.json,components.json" && G.text("me/dim-teplo-ko", "components.json") === JSON.stringify(JSON.parse(comp)), G.files("me/dim-teplo-ko"));
 		ok("новий: відкрито саме його, без чужої чернетки", s.title === 'Дім "Тепло" & \\ko' && !s.dirty && !s.stale && s.siteRepo === "me/dim-teplo-ko", s);
+		const state = () => t.run(`document.querySelector("#main .card").textContent.replace(/\\s+/g, " ")`, `READY.Sites.key === "me/dim-teplo-ko" && /опубл/.test(document.querySelector("#main .card")?.textContent) && !/перевіряю|Публікую/.test(document.querySelector("#main .card").textContent)`);
+		const st = await state();
+		ok("новий: на головній «ще не опубліковано»", st.includes("ще не опубліковано") && !st.includes("після публікації"), st);
 		ok("новий: налаштування публікації власні, CRM не підключено", d.admin.github.siteBranch === "gh-pages" && !d.site.crmUrl && !d.site.orderApiUrl && !(await t.run("READY.CRM.ready()")), d.admin);
 		ok("новий: нічого з чужого магазину", !/Auto Save|be4huu|запчаст|Lexus|Nissan|media\/|\{\{/i.test(JSON.stringify({ ...d, blockTypes: [], site: { ...d.site, texts: {} } })));
 		ok("новий: запуск не робить його незбереженим і схема повна", await t.run(`JSON.stringify(READY.D) === READY.Store.saved.base`));
@@ -184,6 +188,8 @@ const TESTS = [
 		ok("новий: назва й слоган на головній, битих картинок немає", built.home.includes("Дім &quot;Тепло&quot; &amp; \\ko") && built.home.includes("Пледи й подушки") && !built.refs.length, built.refs);
 		await t.run("READY.deployGitHub()");
 		ok("новий: публікація — у його gh-pages, магазин А не зачеплено", G.files("me/dim-teplo-ko", "gh-pages").includes("index.html") && G.files("me/dim-teplo-ko").length === 3 && G.text("me/shop-a", "index.html") === "А", G.log.slice(-6));
+		const pub = await state();
+		ok("новий: після публікації — «усе опубліковано»", pub.includes("усе опубліковано"), pub);
 		const list = await t.run("READY.Sites.list.map((x) => x.name)");
 		ok("новий: у списку три сайти", list.length === 3 && list[2] === 'Дім "Тепло" & \\ko', list);
 		await t.open(`index.html?site=${AKEY}`);

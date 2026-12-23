@@ -2228,7 +2228,9 @@ function dashStateCard() {
 	const wait = !dash.at;
 	const site = wait ? '<span class="badge">перевіряю…</span>' : dash.siteErr ? `<span class="badge badge-warning" title="${esc(dash.siteErr)}">не вдалося перевірити</span>`
 		: Store.dirtyAny ? '<span class="badge badge-warning">спершу збережіть зміни</span>'
-		: fresh ? '<span class="badge badge-success">усе опубліковано</span>' : '<span class="badge badge-warning" title="Після останньої публікації дані зберігали. Натисніть «Опублікувати сайт», щоб покупці побачили зміни">збережено після публікації</span>';
+		: fresh ? '<span class="badge badge-success">усе опубліковано</span>'
+		: !pub ? '<span class="badge badge-warning" title="Натисніть «Опублікувати сайт», щоб його побачили покупці">ще не опубліковано</span>'
+		: '<span class="badge badge-warning" title="Після останньої публікації дані зберігали. Натисніть «Опублікувати сайт», щоб покупці побачили зміни">збережено після публікації</span>';
 	return `<div class="card">
 		<div class="card-head">Стан сайту</div>
 		<div class="rows">
