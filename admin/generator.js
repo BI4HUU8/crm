@@ -2178,10 +2178,10 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		const c = slug === "products" ? catOf(it) : null;
 		return { title: it.title || "", site: D.site.title || "", tagline: D.site.tagline || "", category: c?.title || "", price: slug === "products" && it.price != null && it.price !== "" ? money(it.price, it.currency) : "", brand: slug === "products" ? brandOf(it) : "", sku: it.sku || "", city: biz().city || "" };
 	}
-	/** Повний <title> запису: власний SEO-заголовок, інакше шаблон з налаштувань, інакше «Назва — Сайт». */
+	/** Повний <title> запису: власний SEO-заголовок, інакше шаблон з налаштувань, інакше «Назва — Сайт». На головній власний — без додатків, інакше «Сайт — слоган». */
 	function seoTitle(slug, it) {
 		const site = D.site.title || "", sep = titleSep(), own = it.seo?.title, S = D.site.seo || {};
-		if (slug === "pages" && it.slug === "home") return site + (has(D.site.tagline) ? sep + D.site.tagline : "");
+		if (slug === "pages" && it.slug === "home") return has(own) ? own : site + (has(D.site.tagline) ? sep + D.site.tagline : "");
 		const tpl = slug === "products" ? S.titleProduct : slug === "product_categories" ? S.titleCategory : "";
 		if (!has(own) && has(tpl)) return fillTpl(tpl, seoVars(slug, it));
 		return (has(own) ? own : it.title) + sep + site;

@@ -108,6 +108,9 @@ const empty = (base) => ({ ...structuredClone(base), site: { title: "Новий 
 /** Лише товари: головна, каталог і кошик — автоматичні. */
 const onlyShop = (base) => ({ ...structuredClone(base), pages: [], site: { ...base.site, seo: { breadcrumbs: false, llms: false, manifest: false, advancedRobots: false } } });
 
+/** Головна з власним SEO-заголовком. */
+const homeTitle = (base) => { const d = structuredClone(base); Object.assign(d.pages.find((p) => p.slug === "home"), { status: "published", deleted: null, seo: { title: "Свій <заголовок> головної" } }); return d; };
+
 /** Без адреси: немає sitemap.xml, фіду й розмітки, але сайт збирається. */
 const noUrl = (base) => { const d = everything(base); d.site.url = ""; return d; };
 
@@ -215,6 +218,7 @@ try {
 		const flat = (d) => ({ ...d, site: { ...d.site, texts: Object.fromEntries(KEYS.map((k) => [k, d.site.texts[k]])) } });
 		const reports = await Promise.all([...compare,
 			check("англійський магазин одягу: нічого зашитого", flat(clothes(data)), ([files]) => { const { bad: x, used } = editable(files); const idle = KEYS.filter((k) => !used.has(k) && !used.has(k.toLowerCase()) && !UNUSED.has(k)); return idle.length ? [...x, "написи не потрапили на сайт: " + idle.join(", ")] : x; }),
+			check("SEO-заголовок головної: у Google і на вкладці — рівно він", homeTitle(data), ([files]) => { const h = new Map(files).get("index.html"), got = [/<title>(.*?)<\/title>/, /property="og:title" content="(.*?)"/].map((re) => re.exec(h)?.[1]); return got.every((x) => x === "Свій &lt;заголовок&gt; головної") ? [] : [got.join(" | ")]; }),
 			check("лапки й теги в написах", flat(clothes(data, nasty)), async ([files]) => (await inPage(br, (f) => (f === "run.html" ? "<script>globalThis.READY = 1</script>" : null), "run.html", SOUND(files))).value),
 		]);
 		console.log(reports.join("\n"));

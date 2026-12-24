@@ -7,7 +7,7 @@ export const blobSha = (b) => sha1(Buffer.concat([Buffer.from(`blob ${b.length}\
 /** Стільки GitHub, скільки треба адмінці: репозиторії, гілки, коміти, файли. canCreate — чи має токен право створювати репозиторії. */
 export function gitHub({ login = "me", canCreate = true } = {}) {
 	const repos = new Map(), blobs = new Map(), trees = new Map(), commits = new Map(), log = [];
-	const G = { log, canCreate, crm: [], crmGot: [] };
+	const G = { log, canCreate, crm: [], crmGot: [], date: "2026-12-20T10:00:00Z" }; // date — коли був останній коміт
 	const blob = (b) => { const s = blobSha(b); blobs.set(s, b); return s; };
 	const commit = (r, branch, files, parents) => {
 		const tree = sha1(JSON.stringify([...files]) + log.length), sha = sha1("c" + tree + parents);
@@ -32,9 +32,18 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 	G.pause = (what) => { let go, came; const hold = { what, free: new Promise((r) => (go = r)) }; go.reached = new Promise((r) => (came = r)); hold.came = came; holds.push(hold); return go; };
 	/** Обмежити запити: G.limits.push({ what: "МЕТОД шлях", times, headers }) — стільки разів відповісти 403, як це робить GitHub. */
 	G.limits = [];
+	/** Мережа зникла: G.offline = true — до GitHub нічого не доходить; G.lose("МЕТОД шлях") — наступний такий запит дійде, а відповідь загубиться. */
+	G.offline = false;
+	const lost = [];
+	G.lose = (what) => lost.push(what);
+	G.net = async (q) => {
+		if (G.offline && q.url.host === "api.github.com") return { fail: true };
+		const r = await answer(q), i = lost.indexOf(`${q.method} ${decodeURIComponent(q.url.pathname)}`);
+		return i < 0 ? r : (lost.splice(i, 1), { fail: true });
+	};
 	const J = (body, status = 200) => ({ status, body: JSON.stringify(body) });
 	const err = (status, message) => J({ message }, status);
-	G.net = async ({ url, method, body }) => {
+	const answer = async ({ url, method, body }) => {
 		const i = holds.findIndex((h) => h.what === `${method} ${decodeURIComponent(url.pathname)}`);
 		if (i >= 0) { const [h] = holds.splice(i, 1); h.came(); await h.free; }
 		if (url.pathname === "/api/catalog") { // склад CRM: спільний для всіх сайтів, які до неї підключено
@@ -82,7 +91,7 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 		if (rest === "git/refs") { r.refs.set(d.ref.replace("refs/heads/", ""), d.sha); return J({}, 201); }
 		if ((x = /^git\/refs\/heads\/(.+)$/.exec(rest))) return commits.get(d.sha).parents[0] === r.refs.get(x[1]) ? (r.refs.set(x[1], d.sha), J({})) : err(422, "Update is not a fast forward");
 		if (rest === "commits" && !r.refs.has(url.searchParams.get("sha"))) return err(404, "Not Found"); // гілки ще немає
-		if (rest === "commits") return J([{ commit: { committer: { date: "2026-12-20T10:00:00Z" } } }]);
+		if (rest === "commits") return J([{ commit: { committer: { date: G.date } } }]);
 		return err(404, "Not Found");
 	};
 	return G;

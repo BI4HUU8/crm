@@ -170,7 +170,7 @@ const scenario = async (A) => {
 	go(`#/content/products/${prod.id}`);
 	ok("прихований товар: редактор каже те саме", $(".pub-box").textContent.includes("Приховано з магазину") && view() === undefined);
 	type($$(".field").find((f) => f.textContent.includes("Показувати в магазині")).querySelector("input"), true);
-	ok("прихований товар: увімкнено — знову опублікований", $(".pub-box").textContent.includes("Опублікована версія") && view());
+	ok("прихований товар: увімкнено — на сайті знову буде, щойно збережуть і опублікують", !$(".pub-box").textContent.includes("Приховано") && $(".pub-box").textContent.includes("коли збережете й опублікуєте сайт") && view(), $(".pub-box").textContent);
 	prod.sku = "X-1"; prod.oldSlugs = ["stara-adresa"]; go("#/content/products"); $('[data-act="row-menu"]', row(prod)).click(); act("row-op", '[data-op="dup"]').click();
 	const copy = D.products[D.products.indexOf(prod) - 1];
 	ok("копія товару: без артикула, ID у CRM і старих адрес", copy.title.includes("(копія)") && copy.sku === "" && copy.crmId === "" && !copy.oldSlugs && prod.sku === "X-1" && prod.oldSlugs, copy);

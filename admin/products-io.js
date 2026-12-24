@@ -1,7 +1,9 @@
 /*
  * products-io.js — імпорт і експорт товарів: CSV і YML. Підвантажується з index.html (loadProductsIO) при першому імпорті чи експорті.
- * CSV — роздільник «;», UTF-8 з BOM (відкривається в Excel); YML — Yandex Market Language (Rozetka, Prom, Hotline).
+ * CSV — роздільник «;», UTF-8 з BOM (відкривається в Excel): усі товари. YML — Yandex Market Language (Rozetka, Prom, Hotline):
+ * лише те, що продається на сайті, — опубліковані товари з ціною, без прихованих.
  * Імпорт зіставляє товари за id, потім за артикулом, потім за slug; порожні комірки не чіпають наявні поля.
+ * Назву й адресу наявного товару міняє лише з галочкою у вікні: сама вона стоїть, коли збіг за id (файл із цієї адмінки).
  * Файл може бути чужий: id — лише безпечні символи (SAFE_ID), адреси фото — лише http(s) і media/.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadProductsIO.
  */
@@ -25,16 +27,17 @@ const yes = (v) => !/^(0|ні|no|false|немає|нет|out)$/i.test(String(v).
 export default function initProductsIO(ctx) {
 	const {
 		D, Store, ic, uid, toast, modal, closeModal, rerender, downloadFile, attrFields, fieldLabel, newItem, uniqueSlug,
-		catOf, siteBase, pageURL, itemPath, productDir,
+		catOf, siteBase, pageURL, itemPath, productDir, shopProducts, moveSlug,
 	} = ctx;
 	let pending = null; // план імпорту, показаний у вікні
 
 	const exportList = () => live(D.products);
+	const saleList = () => shopProducts().filter((p) => Number(p.price) > 0); // те саме, що й у feed.xml сайту
 	function productsCSV(list = exportList()) {
 		const cols = csvCols(attrFields(), catOf);
 		return "\uFEFF" + [cols.map(([k]) => k).join(";"), ...list.map((p) => cols.map(([, f]) => csvCell(f(p))).join(";"))].join("\r\n") + "\r\n";
 	}
-	function productsYML(list = exportList()) {
+	function productsYML(list = saleList()) {
 		const base = siteBase();
 		const abs = (u) => (!u ? "" : /^(?:https?:)?\/\//i.test(u) ? u : base ? base + "/" + encodePath(String(u).replace(/^\/+/, "")) : u);
 		const cats = live(D.categories);
@@ -53,7 +56,7 @@ export default function initProductsIO(ctx) {
 ${pics.map((u) => `<picture>${xmlEsc(u)}</picture>`).join("")}
 <name>${xmlEsc(p.title)}</name>${has(p.brand) ? `<vendor>${xmlEsc(p.brand)}</vendor>` : ""}${has(p.sku) ? `<vendorCode>${xmlEsc(p.sku)}</vendorCode>` : ""}
 <description>${cdata(desc || xmlEsc(p.title))}</description>
-${attrFields().filter((f) => f.slug !== "brand").map((f) => param(fieldLabel(f), f.type === "text" ? lines(p[f.slug]).join("; ") : p[f.slug])).join("")}${p.active === false ? '<param name="Показувати в магазині">ні</param>' : ""}
+${attrFields().filter((f) => f.slug !== "brand").map((f) => param(fieldLabel(f), f.type === "text" ? lines(p[f.slug]).join("; ") : p[f.slug])).join("")}
 </offer>`;
 		});
 		return `<?xml version="1.0" encoding="UTF-8"?>
@@ -74,12 +77,13 @@ ${offers.join("\n")}
 `;
 	}
 	function exportProducts(kind) {
-		const list = exportList();
-		if (!list.length) return toast("Немає товарів для експорту", true);
+		const all = exportList(), list = kind === "yml" ? saleList() : all, left = all.length - list.length;
+		if (!all.length) return toast("Немає товарів для експорту", true);
+		if (!list.length) return toast("У YML ідуть лише опубліковані товари з ціною, а таких немає. Усі товари — в CSV", true);
 		const day = new Date().toISOString().slice(0, 10);
 		if (kind === "yml") downloadFile(`products-${day}.yml`, productsYML(list), "application/xml");
 		else downloadFile(`products-${day}.csv`, productsCSV(list), "text/csv;charset=utf-8");
-		toast(`Експортовано товарів: ${list.length}`);
+		toast(`Експортовано товарів: ${list.length}${left ? `. Чернетки, приховані й товари без ціни в YML не йдуть: ${left}` : ""}`, false, left ? 5000 : undefined);
 	}
 
 	/** Назви характеристик у чужому файлі → поле товару: за типовим підписом (файл міг бути збережений до перейменування), нинішнім і за ключем. */
@@ -125,6 +129,7 @@ ${offers.join("\n")}
 		const txt = (el, sel) => el.querySelector(sel)?.textContent.trim() ?? undefined;
 		const PARAM = { ...attrNames(), "oem-номер": "oem", "показувати в магазині": "active" };
 		const multi = new Set(attrFields().filter((f) => f.type === "text").map((f) => f.slug));
+		const site = siteBase(), own = (u) => /^\/(?!\/)/.test(u) || (site && u.toLowerCase().startsWith(site.toLowerCase() + "/")); // з адреси чужого сайту slug не беремо
 		return [...doc.querySelectorAll("offers > offer")].map((o) => {
 			const r = { id: o.getAttribute("id") || undefined, title: txt(o, "name") ?? txt(o, "model"), price: txt(o, "price"), compareAt: txt(o, "oldprice"), currency: txt(o, "currencyId"), sku: txt(o, "vendorCode"), brand: txt(o, "vendor") };
 			const av = o.getAttribute("available");
@@ -136,7 +141,7 @@ ${offers.join("\n")}
 			const d = o.querySelector("description");
 			if (d) r.description = htmlToText(d.textContent);
 			const url = txt(o, "url");
-			if (url) r.slug = decodeSafe(url.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop() || "");
+			if (url && own(url)) r.slug = decodeSafe(url.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop() || "");
 			for (const p of o.querySelectorAll("param")) {
 				const k = PARAM[(p.getAttribute("name") || "").trim().toLowerCase()];
 				if (!k) continue;
@@ -147,27 +152,38 @@ ${offers.join("\n")}
 		});
 	}
 
-	/** План імпорту: що оновити, що створити, які рядки пропустити. */
+	/** Назва й адреса наявного товару у файлі, якщо вони інші: { title, slug }. Адреса, зайнята іншим товаром, не береться. */
+	function renamed(p, r) {
+		const title = has(r.title) ? r.title.replace(/\r/g, "") : "", slug = has(r.slug) ? safeSlug(r.slug) : "";
+		return {
+			title: title !== String(p.title || "").trim() ? title : "",
+			slug: slug !== p.slug && !D.products.some((x) => x !== p && !x.deleted && x.slug.toLowerCase() === slug.toLowerCase()) ? slug : "",
+		};
+	}
+	/** План імпорту: що оновити, що створити, які рядки пропустити; names — оновлювані товари з іншою назвою чи адресою. */
 	function planImport(records) {
 		const all = D.products;
 		const byId = new Map(all.map((p) => [p.id, p])), bySku = new Map(), bySlug = new Map();
 		for (const p of all) { if (has(p.sku)) bySku.set(String(p.sku).trim().toLowerCase(), p); if (has(p.slug)) bySlug.set(String(p.slug).toLowerCase(), p); }
-		const plan = { update: [], create: [], skip: [], newCats: new Set() };
+		const plan = { update: [], create: [], skip: [], names: [], newCats: new Set() };
 		const catKey = (s) => String(s || "").trim().toLowerCase();
 		const catFind = (r) => live(D.categories).find((c) => (has(r.categorySlug) && c.slug.toLowerCase() === catKey(r.categorySlug)) || (has(r.category) && (catKey(c.title) === catKey(r.category) || c.slug.toLowerCase() === catKey(r.category))));
 		records.forEach((r, i) => {
 			const line = i + 2;
-			const target = (r.id && byId.get(r.id)) || (has(r.sku) && bySku.get(String(r.sku).trim().toLowerCase())) || (has(r.slug) && bySlug.get(String(r.slug).toLowerCase())) || null;
+			const same = (r.id && byId.get(r.id)) || null, target = same || (has(r.sku) && bySku.get(String(r.sku).trim().toLowerCase())) || (has(r.slug) && bySlug.get(String(r.slug).toLowerCase())) || null;
 			const price = num(r.price), old = num(r.compareAt);
 			if (Number.isNaN(price) || Number.isNaN(old)) return plan.skip.push(`рядок ${line}: ціна «${r.price ?? r.compareAt}» — не число`);
 			if (!target && !has(r.title)) return plan.skip.push(`рядок ${line}: немає назви`);
 			if (!target && price == null) return plan.skip.push(`рядок ${line}: «${r.title}» — немає ціни`);
 			if ((has(r.category) || has(r.categorySlug)) && !catFind(r)) plan.newCats.add(r.category || r.categorySlug);
-			(target ? plan.update : plan.create).push({ r, target, catFind });
+			const x = { r, target, catFind, byId: !!same, to: target && renamed(target, r) };
+			(target ? plan.update : plan.create).push(x);
+			if (x.to?.title || x.to?.slug) plan.names.push(x);
 		});
+		plan.own = plan.names.every((x) => x.byId);
 		return plan;
 	}
-	function applyImport(plan, { create = true, draft = false, makeCats = true } = {}) {
+	function applyImport(plan, { create = true, draft = false, makeCats = true, names = plan.own } = {}) {
 		const now = nowISO();
 		const catBy = (name) => {
 			const k = String(name || "").trim().toLowerCase();
@@ -188,8 +204,8 @@ ${offers.join("\n")}
 			if (/^media\//.test(u)) u = decodeSafe(u);
 			return u;
 		};
-		const fill = (p, r) => { // лише заповнені комірки: порожня нічого не стирає
-			for (const k of ["title", "sku", "imageAlt", "crmId", ...attrFields().map((f) => f.slug)]) if (has(r[k])) p[k] = r[k].replace(/\r/g, "");
+		const fill = (p, r) => { // лише заповнені комірки: порожня нічого не стирає; назва й адреса — окремо
+			for (const k of ["sku", "imageAlt", "crmId", ...attrFields().map((f) => f.slug)]) if (has(r[k])) p[k] = r[k].replace(/\r/g, "");
 			if (has(r.description)) p.description = r.description.replace(/\r/g, "");
 			if (has(r.price)) p.price = num(r.price);
 			if (has(r.compareAt)) p.compareAt = num(r.compareAt) || null; // 0 — прибрати стару ціну
@@ -202,12 +218,18 @@ ${offers.join("\n")}
 			if (has(r.gallery)) p.gallery = r.gallery.split(/\s*\|\s*|\n/).map(localPic).filter(Boolean).slice(0, 12);
 			if (has(r.category) || has(r.categorySlug)) p.category = (r.categorySlug && live(D.categories).find((c) => c.slug.toLowerCase() === String(r.categorySlug).toLowerCase())) ?.id || catBy(r.category || r.categorySlug)?.id || p.category || null;
 			if (has(r.seoTitle) || has(r.seoDescription)) { p.seo ??= {}; if (has(r.seoTitle)) p.seo.title = r.seoTitle; if (has(r.seoDescription)) p.seo.description = r.seoDescription; }
-			if (has(r.slug) && p.slug !== r.slug && !D.products.some((x) => x !== p && !x.deleted && x.slug.toLowerCase() === String(r.slug).toLowerCase())) p.slug = safeSlug(r.slug);
 		};
 		let up = 0, cr = 0;
-		for (const { r, target } of plan.update) { fill(target, r); if (target.deleted && has(r.title)) target.deleted = null; target.updated = now; up++; }
+		for (const { r, target, to } of plan.update) {
+			if (names && to.title) target.title = to.title;
+			if (names && to.slug && renamed(target, r).slug) moveSlug(target, to.slug); // ще раз: адресу міг щойно зайняти інший рядок файлу
+			fill(target, r);
+			if (target.deleted && has(r.title)) target.deleted = null;
+			target.updated = now;
+			up++;
+		}
 		if (create) for (const { r } of plan.create) {
-			const p = { ...newItem("products"), id: SAFE_ID.test(r.id || "") && !D.products.some((x) => x.id === r.id) ? r.id : uid(), status: draft ? "draft" : "published", created: now, updated: now, published: null, deleted: null };
+			const p = { ...newItem("products"), title: r.title.replace(/\r/g, ""), id: SAFE_ID.test(r.id || "") && !D.products.some((x) => x.id === r.id) ? r.id : uid(), status: draft ? "draft" : "published", created: now, updated: now, published: null, deleted: null };
 			delete p.isNew;
 			fill(p, r);
 			if (draft) p.status = "draft";
@@ -229,15 +251,18 @@ ${offers.join("\n")}
 			return toast(`${f.name}: ${e.message}`, true);
 		}
 		if (!records.length) return toast(`${f.name}: товарів не знайдено`, true);
-		const plan = pending = planImport(records);
+		const plan = pending = planImport(records), at = (p, slug = p.slug) => esc(itemPath("products", { ...p, slug }));
 		modal(`<div class="modal">
 			<div class="modal-head"><h3>Імпорт товарів</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div>
 			<div class="modal-body">
 				<p class="muted" style="margin-top:0">${esc(f.name)} · рядків: ${records.length}</p>
 				<dl class="dl"><dt>Оновити</dt><dd><b>${plan.update.length}</b> ${plan.update.length ? `<span class="faint">(${esc(plan.update.slice(0, 3).map((x) => x.target.title).join(", "))}${plan.update.length > 3 ? "…" : ""})</span>` : ""}</dd>
 					<dt>Створити</dt><dd><b>${plan.create.length}</b></dd>
+					${plan.names.length ? `<dt>Інша назва чи адреса</dt><dd><b>${plan.names.length}</b><div class="hint">${plan.names.slice(0, 5).map(({ target: p, to }) => `«${esc(p.title)}»${to.title ? ` → «${esc(to.title)}»` : ""}${to.slug ? `${to.title ? "; " : ": "}${at(p)} → ${at(p, to.slug)}` : ""}`).join("<br>")}${plan.names.length > 5 ? "<br>…" : ""}</div></dd>` : ""}
 					${plan.newCats.size ? `<dt>Нові категорії</dt><dd>${[...plan.newCats].map((c) => `<span class="tag">${esc(c)}</span>`).join(" ")}</dd>` : ""}
 					${plan.skip.length ? `<dt>Пропущено</dt><dd><b>${plan.skip.length}</b><div class="hint err">${plan.skip.slice(0, 6).map(esc).join("<br>")}${plan.skip.length > 6 ? "<br>…" : ""}</div></dd>` : ""}</dl>
+				${plan.names.length ? `<label class="check-row" style="margin-top:12px"><input type="checkbox" class="checkbox" id="imp-names" ${plan.own ? "checked" : ""}> Взяти назви й адреси наявних товарів із файлу</label>
+				${plan.own ? (plan.names.some((x) => x.to.slug) ? `<div class="hint">Зі старої адреси опублікованого товару буде перенаправлення на нову.</div>` : "") : `<div class="hint">Ці товари знайдено не за id, тож файл, мабуть, не з цієї адмінки. Без позначки назви й адреси лишаться вашими, а ціна, опис, фото й решта полів — з файлу.</div>`}` : ""}
 				<label class="check-row" style="margin-top:12px"><input type="checkbox" class="checkbox" id="imp-create" ${plan.create.length ? "checked" : "disabled"}> Створювати нові товари</label>
 				<label class="check-row"><input type="checkbox" class="checkbox" id="imp-draft"> Нові товари — як чернетки</label>
 				<label class="check-row"><input type="checkbox" class="checkbox" id="imp-cats" ${plan.newCats.size ? "checked" : "disabled"}> Створювати відсутні категорії</label>
@@ -248,7 +273,7 @@ ${offers.join("\n")}
 	function applyPlanned() {
 		if (!pending) return;
 		const on = (id) => document.getElementById(id)?.checked;
-		const r = applyImport(pending, { create: on("imp-create"), draft: on("imp-draft"), makeCats: on("imp-cats") });
+		const r = applyImport(pending, { create: on("imp-create"), draft: on("imp-draft"), makeCats: on("imp-cats"), names: on("imp-names") });
 		pending = null;
 		closeModal();
 		rerender();

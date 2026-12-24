@@ -1,6 +1,6 @@
 /*
  * Імпорт і експорт товарів (CSV, YML): справжня адмінка в Chrome — products-io.js вантажиться лише при першому використанні,
- * кнопки списку товарів працюють, файл читається назад без втрат, чужий файл не шкодить.
+ * кнопки списку товарів працюють, файл читається назад без втрат, чужий файл не шкодить і не міняє назв та адрес без згоди.
  * Запуск: node tests/products-io.mjs   (файли — з робочої папки; потрібен Google Chrome, шлях — CHROME)
  */
 import { adminFiles, chrome, inPage, work } from "./chrome.mjs";
@@ -16,6 +16,7 @@ const scenario = async (A) => {
 	const loaded = () => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/products-io.js"));
 	const toasted = (t) => until(() => $$(".toast").some((x) => x.textContent.includes(t)));
 	const alive = () => D.products.filter((p) => !p.deleted);
+	const onSale = () => alive().filter((p) => p.status === "published" && p.active !== false && Number(p.price) > 0);
 
 	// ---------- модуль ----------
 	go("#/content/products");
@@ -30,7 +31,19 @@ const scenario = async (A) => {
 	const csv = await save("csv");
 	ok("експорт CSV: модуль завантажився, файл із BOM і всіма товарами", A.io() && name === "products-2026-12-23.csv" && csv.startsWith("\uFEFFid;slug;title;") && A.io().parseCSV(csv).length === alive().length, name + " " + csv.slice(0, 80));
 	const yml = await save("yml");
-	ok("експорт YML: файл із усіма товарами", name === "products-2026-12-23.yml" && yml.startsWith("<?xml") && A.io().parseYML(yml).length === alive().length, name + " " + yml.slice(0, 80));
+	ok("експорт YML: файл із товарами, що продаються", onSale().length && name === "products-2026-12-23.yml" && yml.startsWith("<?xml") && A.io().parseYML(yml).length === onSale().length, name + " " + yml.slice(0, 80));
+	const all = [...D.products], extra = (o) => ({ ...structuredClone(onSale()[0]), sku: "", ...o });
+	D.products.push(extra({ id: "D-1", slug: "chernetka", title: "Чернетка", status: "draft" }), extra({ id: "H-1", slug: "skhovanyi", title: "Схований", active: false }), extra({ id: "Z-1", slug: "bez-tsiny", title: "Без ціни", price: null }));
+	const yml2 = await save("yml"), csv2 = await save("csv");
+	ok("експорт YML: чернеток, прихованих і без ціни немає, у CSV є всі", yml2.replace(/ date="[^"]*"/, "") === yml.replace(/ date="[^"]*"/, "") && ["chernetka", "skhovanyi", "bez-tsiny"].every((x) => csv2.includes(x)));
+	await save("yml");
+	ok("експорт YML: каже, скільки товарів не ввійшло", await toasted(`Чернетки, приховані й товари без ціни в YML не йдуть: ${alive().length - onSale().length}`), $(".toast")?.textContent);
+	const kept = D.products.map((p) => p.status);
+	D.products.forEach((p) => (p.status = "draft"));
+	file = null; click('[data-act="products-export"]'); click('#dropdown [data-kind="yml"]');
+	ok("експорт YML: нічого не продається — пояснює, порожнього файлу немає", await toasted("У YML ідуть лише опубліковані товари з ціною") && !file);
+	D.products.forEach((p, i) => (p.status = kept[i]));
+	D.products.splice(0, D.products.length, ...all);
 	ok("експорт: дані не змінено", !Store.dirty.base);
 
 	// ---------- імпорт ----------
@@ -44,7 +57,7 @@ const scenario = async (A) => {
 	const clean = () => JSON.stringify(D.products.map(({ updated, ...p }) => p));
 	for (const [f, text] of [["t.csv", csv], ["t.yml", yml]]) {
 		const before = JSON.parse(clean());
-		ok(`${f}: вікно з планом`, await open(text, f) && $(".modal .dl b").textContent === String(alive().length) && $("#imp-create").disabled, $(".modal")?.textContent);
+		ok(`${f}: вікно з планом`, await open(text, f) && $(".modal .dl b").textContent === String((f === "t.csv" ? alive() : onSale()).length) && $("#imp-create").disabled && !$("#imp-names"), $(".modal")?.textContent);
 		apply();
 		const after = JSON.parse(clean());
 		const keys = ["id", "slug", "title", "price", "compareAt", "currency", "sku", "category", "brand", "oem", "compat", "inStock", "active", "status", "image", ...(f === "t.csv" ? ["description", "gallery", "crmId"] : [])];
@@ -70,13 +83,43 @@ const scenario = async (A) => {
 	ok("екрани після імпорту відкриваються", (go(`#/content/products/${n.id}`), $("#main").textContent.length > 50));
 	go("#/content/products");
 
+	// ---------- назви й адреси наявних товарів ----------
+	const q = onSale().find((x) => x.sku), was = { title: q.title, slug: q.slug }, base = D.site.url.replace(/\/+$/, "");
+	delete q.oldSlugs;
+	const offer = (o) => `<yml_catalog><shop><offers><offer id="${o.id || "998877"}"><url>${o.url}</url><price>${o.price}</price><vendorCode>${o.sku ?? q.sku}</vendorCode><name>${o.name}</name></offer></offers></shop></yml_catalog>`;
+	const supplier = offer({ url: "https://postach.ua/p998877-bamper.html", price: 555, name: "Бампер ПОСТАЧАЛЬНИКА" });
+	await open(supplier, "sup.yml");
+	ok("файл постачальника: показує іншу назву, сам її не бере", $(".modal").textContent.includes(`«${was.title}» → «Бампер ПОСТАЧАЛЬНИКА»`) && !$(".modal").textContent.includes("p998877") && $("#imp-names").checked === false, $(".modal")?.textContent);
+	apply();
+	ok("файл постачальника: ціну оновлено, назва й адреса свої", q.price === 555 && q.title === was.title && q.slug === was.slug && !q.oldSlugs, JSON.stringify([q.price, q.title, q.slug, q.oldSlugs]));
+	await open(supplier, "sup.yml");
+	$("#imp-names").checked = true;
+	apply();
+	ok("файл постачальника: з позначкою бере назву, адреса лишається своєю", q.title === "Бампер ПОСТАЧАЛЬНИКА" && q.slug === was.slug, JSON.stringify([q.title, q.slug]));
+	await open(offer({ url: "https://postach.ua/p5-novyi.html", price: 40, sku: "SUP-5", name: "Товар постачальника" }), "new.yml");
+	apply();
+	ok("файл постачальника: адреса нового товару — з назви, а не з чужого сайту", /^tovar-postach/.test(D.products.at(-1).slug), D.products.at(-1).slug);
+	await open(offer({ id: q.id, url: `${base}/shop/nova-adresa/`, price: 555, name: was.title }), "own.yml");
+	ok("свій файл: нову назву й адресу показано й позначено", $("#imp-names").checked && $(".modal").textContent.includes(`${A.itemPath("products", q)} → ${A.itemPath("products", { slug: "nova-adresa" })}`), $(".modal")?.textContent);
+	apply();
+	const moved = () => A.redirectList().filter((r) => r.item === q).map((r) => `${r.from} → ${r.to}`).join();
+	ok("свій файл: адресу змінено, зі старої — перенаправлення", q.title === was.title && q.slug === "nova-adresa" && moved() === `${A.itemPath("products", was)} → ${A.itemPath("products", q)}`, JSON.stringify([q.title, q.slug, q.oldSlugs, moved()]));
+	await open(`id;slug;title\n${q.id};${was.slug};${was.title}\n`);
+	apply();
+	ok("CSV: адресу повернуто — перенаправлення вже з іншої", q.slug === was.slug && moved() === `${A.itemPath("products", { slug: "nova-adresa" })} → ${A.itemPath("products", was)}`, JSON.stringify([q.slug, q.oldSlugs, moved()]));
+	const other = alive().find((x) => x !== q);
+	await open(`id;slug;price\n${q.id};${other.slug};556\n`);
+	ok("CSV: адресу, зайняту іншим товаром, не пропонує", !$("#imp-names"), $(".modal")?.textContent);
+	apply();
+	ok("CSV: зайнята адреса лишилась у свого товару", q.slug === was.slug && q.price === 556);
+
 	const now = JSON.stringify(D.products);
 	pick("<html", "bad.xml"); ok("зламаний XML: повідомлення", await toasted("bad.xml: файл не схожий на XML"));
 	pick("title;price\n", "empty.csv"); ok("порожній файл: повідомлення", await toasted("empty.csv: товарів не знайдено"));
 	ok("погані файли: товари цілі", JSON.stringify(D.products) === now);
 	return out;
 };
-const TAIL = `globalThis.READY = { D, Store, render, io: () => PIO };`;
+const TAIL = `globalThis.READY = { D, Store, render, itemPath, redirectList, io: () => PIO };`;
 
 const br = await chrome();
 let bad = 1;
