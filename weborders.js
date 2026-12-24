@@ -1,7 +1,7 @@
 /* Замовлення й повідомлення з сайту: усе, що їм треба від бази.
    Запити з інтернету приймає crm-public (CORS, ліміти, Turnstile, згода, перевірка полів); бази він не бачить і кличе
    клас Orders (worker.js) через service binding CRM_ORDERS. Кожна функція повертає { status, body } — готову відповідь сайту. */
-import { getSettings, findContactByPhone, money } from "./shared.js";
+import { getSettings, findContactByPhone, phoneKey, money } from "./shared.js";
 import { STOCK_ERROR } from "./stock.js";
 
 const UNKNOWN_ERROR = "Товару вже немає в каталозі";
@@ -175,14 +175,30 @@ export async function placeOrder(env, order) {
   };
 }
 
-/* message: { name, email, phone, subject, notes, details } — нотатка контакта й текст завдання */
-export async function saveMessage(env, { name, email, phone, subject, notes, details }) {
-  const { first_name, last_name } = splitName(name);
-  const contact = await env.DB.prepare(
-    "INSERT INTO contacts (first_name, last_name, email, phone, status, notes) VALUES (?, ?, ?, ?, 'lead', ?) RETURNING id"
-  ).bind(first_name, last_name, email, phone, notes).first();
+/* Автор повідомлення серед наявних контактів: за телефоном, а без нього — за email */
+async function findSender(env, { phone, email }) {
+  if (phoneKey(phone)) return findContactByPhone(env, phone);
+  if (!email) return null;
+  return env.DB.prepare("SELECT * FROM contacts WHERE email = ? COLLATE NOCASE ORDER BY id ASC LIMIT 1").bind(email).first();
+}
+
+/* message: { name, email, phone, subject, notes, details } — нотатка нового контакта й текст завдання.
+   У відповіді ще й known — наявний контакт, до якого дописано завдання (для сповіщення), або null */
+export async function saveMessage(env, message) {
+  const { name, email, phone, subject, notes, details } = message;
+  const known = await findSender(env, message);
+  let id = known && known.id, text = details;
+  if (known) {
+    // Форма анонімна: збережений контакт не міняємо, а те, що людина вказала про себе, пишемо в завдання
+    text += "\nУ формі вказано: " + [name, phone, email].filter(Boolean).join(", ");
+  } else {
+    const { first_name, last_name } = splitName(name);
+    ({ id } = await env.DB.prepare(
+      "INSERT INTO contacts (first_name, last_name, email, phone, status, notes) VALUES (?, ?, ?, ?, 'lead', ?) RETURNING id"
+    ).bind(first_name, last_name, email, phone, notes).first());
+  }
   await env.DB.prepare(
     "INSERT INTO activities (type, subject, notes, contact_id, done) VALUES ('note', ?, ?, ?, 0)"
-  ).bind(subject, details, contact.id).run();
-  return { status: 201, body: { ok: true, contact_id: contact.id } };
+  ).bind(subject, text, id).run();
+  return { status: 201, known, body: { ok: true, contact_id: id } };
 }

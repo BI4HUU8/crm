@@ -60,6 +60,74 @@ test("повідомлення з форми — контакт і завдан�
 	assert.deepEqual(await rows("SELECT subject, notes, contact_id FROM activities"), [{ subject: "Тема", notes: "Привіт\nЗгода", contact_id: body.contact_id }]);
 });
 
+const letter = (x) => ({ name: "Оля", email: null, phone: null, subject: "Питання", notes: "Чи є фара?", details: "Чи є фара?\nЗгода", ...x });
+const total = async (table) => (await rows("SELECT COUNT(*) AS n FROM " + table))[0].n;
+/* Надіслати лист і дочекатися фонових робіт: відповідь, скільки додалося контактів, останнє завдання й нові тексти в Telegram */
+async function write(x) {
+	await ctx.settle();
+	const before = await total("contacts"), from = sent.length;
+	const { status, body, ...rest } = await orders.message(letter(x));
+	await ctx.settle();
+	return { status, id: body.contact_id, rest, added: (await total("contacts")) - before, tg: sent.slice(from),
+		task: (await rows("SELECT type, subject, notes, contact_id, done FROM activities ORDER BY id DESC LIMIT 1"))[0] };
+}
+
+test("лист від нової людини: контакт, завдання й сповіщення в Telegram", async () => {
+	const r = await write({ name: "Марія <b> Коваль", phone: "+38 (050) 111-22-33", email: "maria@b.co" });
+	assert.deepEqual([r.status, r.added, r.rest], [201, 1, {}]);
+	assert.deepEqual(await rows("SELECT first_name, last_name, status, notes, phone_key FROM contacts WHERE id = " + r.id),
+		[{ first_name: "Марія", last_name: "<b> Коваль", status: "lead", notes: "Чи є фара?", phone_key: "501112233" }]);
+	assert.deepEqual(r.task, { type: "note", subject: "Питання", notes: "Чи є фара?\nЗгода", contact_id: r.id, done: 0 });
+	assert.equal(r.tg.length, 1);
+	for (const part of ["Питання", "Марія &lt;b&gt; Коваль", "+38 (050) 111-22-33", "maria@b.co", "Чи є фара?"]) assert.ok(r.tg[0].includes(part), part);
+	assert.ok(!r.tg[0].includes("у контактах"));
+});
+
+test("лист із відомим телефоном: завдання в наявного контакта, сам контакт не змінено", async () => {
+	await DB.prepare("INSERT INTO contacts (first_name, last_name, phone, status, notes) VALUES ('Петро', 'Сидоренко', '0932223344', 'customer', 'Постійний клієнт')").run();
+	const saved = () => rows("SELECT * FROM contacts WHERE phone_key = '932223344'");
+	const before = await saved();
+	const r = await write({ name: "Хтось Інший", phone: "+380 93 222 33 44", email: "new@b.co" });
+	assert.deepEqual([r.status, r.added, r.id, r.task.contact_id], [201, 0, before[0].id, before[0].id]);
+	assert.deepEqual(await saved(), before);
+	assert.equal(r.task.notes, "Чи є фара?\nЗгода\nУ формі вказано: Хтось Інший, +380 93 222 33 44, new@b.co");
+	assert.ok(r.tg[0].includes("Хтось Інший (у контактах: Петро Сидоренко)"));
+});
+
+test("лист без телефону: контакт за email, регістр не важливий; з іншим телефоном — нова людина", async () => {
+	const [maria] = await rows("SELECT * FROM contacts WHERE email = 'maria@b.co'");
+	const r = await write({ name: "Марійка", email: "Maria@B.co" });
+	assert.deepEqual([r.added, r.task.contact_id], [0, maria.id]);
+	assert.deepEqual(await rows("SELECT * FROM contacts WHERE id = " + maria.id), [maria]);
+	assert.equal((await write({ email: "maria@b.co", phone: "0509998877" })).added, 1);
+	assert.equal((await write({})).added, 1, "ні телефону, ні email — шукати ні за чим");
+});
+
+test("збій Telegram не зриває збереження листа", async () => {
+	const net = network.net;
+	for (const broken of [() => { throw new Error("немає звʼязку"); }, () => Response.json({ ok: false, description: "Forbidden" }, { status: 403 })]) {
+		network.net = broken;
+		const tasks = await total("activities");
+		const r = await write({ phone: "0932223344" }).finally(() => { network.net = net; });
+		assert.deepEqual([r.status, r.tg.length, await total("activities")], [201, 0, tasks + 1]);
+		assert.equal(JSON.parse((await rows("SELECT value FROM settings WHERE key = 'tg_last'"))[0].value).ok, false);
+	}
+});
+
+test("довгий лист уміщується в ліміт Telegram, а в CRM лежить повністю", async () => {
+	const long = "Ж".repeat(4000);
+	const r = await write({ phone: "0932223344", notes: long, details: long });
+	assert.ok(r.tg[0].length <= 4096 && r.tg[0].includes("Повний текст — у CRM"));
+	assert.ok(r.task.notes.startsWith(long));
+});
+
+test("сповіщення про повідомлення вимкнено в налаштуваннях — лист лише зберігається", async () => {
+	await DB.prepare("INSERT INTO settings (key, value) VALUES ('tg_notify_messages', '0')").run();
+	const r = await write({ phone: "0932223344" });
+	await DB.prepare("DELETE FROM settings WHERE key = 'tg_notify_messages'").run();
+	assert.deepEqual([r.status, r.tg], [201, []]);
+});
+
 test("склад за токеном: залишок лише за збігом, зміна — в журналі", async () => {
 	const save = (p) => orders.catalog("POST", "", JSON.stringify({ products: [{ slug: "1", name: "Фара", price_minor: 100, ...p }] }));
 	assert.deepEqual((await save({ stock: 9, expected_stock: 4 })).body.conflicts, [{ slug: "1", expected: 4, actual: 5 }]);

@@ -153,6 +153,21 @@ export function orderMessage({ contact, deal, items, details }) {
     "\n💰 <b>" + money(deal.amount) + " ₴</b>";
 }
 
+/* Лист із форми зв'язку. known — наявний контакт, до якого його дописано.
+   Telegram не приймає понад 4096 символів, а лист буває до 4000: довгий обрізаємо, повний текст — у завданні CRM */
+const MAX_LETTER = 1500;
+
+export function contactMessage({ name, phone, email, subject, notes }, known) {
+  const saved = known ? [known.first_name, known.last_name].filter(Boolean).join(" ") : "";
+  const letter = [...String(notes || "")];
+  return "📝 <b>Повідомлення з форми на сайті</b>\n" +
+    tgEsc(subject || "") + "\n\n" +
+    "👤 " + tgEsc(name || "—") + (saved && saved.toLowerCase() !== String(name || "").toLowerCase() ? " (у контактах: " + tgEsc(saved) + ")" : "") + "\n" +
+    (phone ? "📞 " + tgEsc(phone) + "\n" : "") +
+    (email ? "✉️ " + tgEsc(email) + "\n" : "") +
+    "\n" + tgEsc(letter.slice(0, MAX_LETTER).join("")) + (letter.length > MAX_LETTER ? "…\n\nПовний текст — у CRM, «Завдання»" : "");
+}
+
 /* Зразок замовлення для кнопки «Тест замовлення»: той самий шлях, що й справжнє замовлення */
 export function sampleOrder() {
   return {

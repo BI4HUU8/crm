@@ -4,7 +4,7 @@ import REPORTS_UI from "./reports.ui.js";
 import SCHEMA_SQL from "./schema.sql";
 import { json, bad, isForeignWrite, PAGE_HEADERS, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
-import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, sampleOrder } from "./telegram.js";
+import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, contactMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
 import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers.js";
 import { handleReports, exportCsv } from "./reports.js";
@@ -344,6 +344,12 @@ async function orderCreated(env, id) {
   ]);
 }
 
+/* Сповіщення про лист із форми зв'язку; вимикається разом зі сповіщеннями про повідомлення клієнтів */
+async function messageSaved(env, message, known) {
+  const s = await getSettings(env);
+  if (s.tg_notify_messages !== "0") await sendTelegram(env, contactMessage(message, known), "message", s);
+}
+
 /* Усе, що crm-public (публічний, без входу) може зробити з базою: він кличе ці методи через service binding CRM_ORDERS.
    З інтернету їх не викликати. Кожен метод класу доступний crm-public: допоміжне тримати поза класом,
    методів загального вигляду (запит, таблиця, поле) не додавати. */
@@ -358,7 +364,10 @@ export class Orders extends WorkerEntrypoint {
 
   /* Повідомлення з контактної форми → { status, body } */
   async message(message) {
-    return saveMessage(await opened(this.env, "Сайт"), message);
+    const env = await opened(this.env, "Сайт");
+    const { status, body, known } = await saveMessage(env, message);
+    this.ctx.waitUntil(safely("message saved", () => messageSaved(env, message, known))); // повідомлення вже збережене
+    return { status, body };
   }
 
   /* Склад для адмінки поза доменом CRM (токен уже перевірив crm-public) → { status, body }. Те саме, що /api/catalog */
