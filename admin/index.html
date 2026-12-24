@@ -90,6 +90,8 @@ body {
 a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+/* Рядок, який розгортається чи відкривається: клацати можна всюди, а з клавіатури (Tab, Enter) — цю кнопку в ньому */
+.row-btn { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: inherit; padding: 0; border: 0; background: none; text-align: start; }
 h1, h2, h3, h4, p { margin: 0; }
 svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 svg.i-sm { width: 14px; height: 14px; }
@@ -253,10 +255,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 
 /* ---------- Media ---------- */
 .media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
-.media-tile { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--bg); cursor: pointer; transition: border-color 0.06s; }
+.media-tile { padding: 0; text-align: start; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--bg); cursor: pointer; transition: border-color 0.06s; }
 .media-tile:hover { border-color: var(--border-strong); }
 .media-tile.selected { outline: 2px solid var(--brand); outline-offset: 1px; }
-.media-tile .img { aspect-ratio: 4 / 3; background: var(--bg-muted) center / cover no-repeat; }
+.media-tile .img { display: block; aspect-ratio: 4 / 3; background: var(--bg-muted) center / cover no-repeat; }
 .media-tile .meta { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 12.5px; }
 .media-tile .meta .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-split { display: grid; grid-template-columns: 1fr 320px; gap: 20px; align-items: start; }
@@ -292,8 +294,11 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .pub-box .top small { color: var(--text-2); font-size: 12.5px; }
 .pub-box .line { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--text-2); }
 .pub-box .line span:last-child { color: var(--text); }
-.dropzone { border: 1.5px dashed var(--border-strong); border-radius: var(--radius-lg); padding: 22px 14px; text-align: center; color: var(--text-2); font-size: 12.5px; display: grid; justify-items: center; gap: 8px; cursor: pointer; }
+.dropzone { width: 100%; background: none; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-lg); padding: 22px 14px; text-align: center; color: var(--text-2); font-size: 12.5px; display: grid; justify-items: center; gap: 8px; cursor: pointer; }
 .dropzone:hover { background: var(--bg-hover); }
+.drop-on { outline: 2px dashed var(--brand); outline-offset: 2px; background: var(--brand-soft); } /* над полем тримають файл */
+.thumb-btn { display: block; padding: 0; border: 0; background: none; }
+.thumb-btn img { display: block; height: 72px; border-radius: 6px; }
 .dropzone u { color: var(--brand); text-decoration: none; }
 .count-hint { display: flex; justify-content: flex-end; font-size: 12px; color: var(--text-3); margin-top: 4px; }
 
@@ -333,9 +338,9 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .block-row b { font-weight: 600; white-space: nowrap; }
 .block-row .sum { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .block-row .more { opacity: 0; }
-.block:hover .more, .block.open .more { opacity: 1; }
+.block:hover .more, .block.open .more, .block-row:focus-within .more { opacity: 1; }
 .block-gutter { position: absolute; inset-inline-start: -46px; top: 8px; display: flex; gap: 2px; opacity: 0; }
-.block:hover .block-gutter { opacity: 1; }
+.block:hover .block-gutter, .block-gutter:focus-within { opacity: 1; }
 .block-body { display: none; padding: 6px 32px 18px; }
 .block.open .block-body { display: block; }
 .bf { margin-bottom: 14px; }
@@ -358,6 +363,7 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: grid; place-items: center; z-index: 50; padding: 24px; animation: fade 0.06s; }
 @keyframes fade { from { opacity: 0; } }
 .modal { background: var(--bg); border-radius: 14px; width: min(640px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; border: 1px solid var(--border); }
+.modal:focus { outline: none; }
 .modal-lg { width: min(980px, 100%); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--border); }
 .modal-head h3 { font-size: 16px; font-weight: 600; }
@@ -410,6 +416,7 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 /* ---------- Theme page ---------- */
 .theme-layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; align-items: start; }
 .theme-layout .sticky { position: sticky; top: 16px; }
+@media (min-width: 1101px) { .theme-layout .sticky { max-height: calc(100vh - var(--header-h) - 32px); overflow-y: auto; } } /* на низькому екрані до кнопок під переглядом можна догорнути */
 .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
 .preset { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 10px; background: var(--bg); text-align: center; font-size: 12.5px; }
 .preset.active { outline: 2px solid var(--brand); }
@@ -421,40 +428,22 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .color-cell input { width: 90px; height: 30px; font-family: var(--mono); font-size: 12.5px; }
 .pv { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; margin-bottom: 12px; }
 .pv-head { font-size: 12px; color: var(--text-2); padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.pv-site { padding: 14px; font-family: Georgia, serif; }
-.pv-site .hdr { display: flex; align-items: center; justify-content: space-between; border-radius: 99px; padding: 6px 8px 6px 14px; font: 12px var(--font); }
-.pv-site .hdr span { display: flex; gap: 10px; align-items: center; }
-.pv-site .hdr .b { border-radius: 99px; padding: 4px 10px; }
-.pv-site h5 { font-size: 20px; font-weight: 400; margin: 14px 0 4px; }
-.pv-site p { font: 12px var(--font); }
-.pv-site .cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; font: 12px var(--font); }
-.pv-site .cards div { border-radius: 10px; padding: 10px; min-height: 62px; }
-.pv-site .hdr span.burger { display: none; font-size: 15px; padding-inline-end: 6px; }
-.pv-mobile .pv-site { max-width: 290px; margin: 12px auto; border: 1px solid var(--border); border-radius: 22px; padding: 12px; }
-.pv-mobile .pv-site .hdr span.links { display: none; }
-.pv-mobile .pv-site .hdr span.burger { display: flex; }
-.pv-mobile .pv-site .cards { grid-template-columns: 1fr; }
-.pv-mobile .pv-site h5 { font-size: 17px; }
-.choice .mock.m { width: 52%; margin-inline: auto; height: 92px; }
-.choice .mock.m i { position: relative; width: 88%; }
-.choice .mock.m.full i { width: 100%; }
-.choice .mock.m i s { position: absolute; right: 8px; top: 5px; width: 12px; height: 6px; border-block: 2px solid var(--text-3); }
-.choice .mock.m.foot i { height: 52px; width: 90%; }
+/* Рамка зі справжнім сайтом: ширина — як у справжнього екрана, зменшується під місце (theme.js, fit) */
+.site-view { position: relative; overflow: hidden; background: var(--bg-muted); }
+.site-view iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; } /* absolute — щоб ширина рамки не розпирала місце */
+.pv-mobile .site-view { width: 262px; margin: 12px auto; border: 10px solid var(--border); border-radius: 10px; } /* усередині кути прямі: на круглих розмита шапка сайту брудниться */
 .pv-wrap.mobile .pv-frame { max-width: 390px; margin: 0 auto; outline: 1px solid var(--border); }
 .contrast { font-size: 12.5px; }
 .contrast div { display: flex; justify-content: space-between; padding: 4px 12px; }
 .contrast .ok { color: var(--success); font-weight: 500; }
 .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.choice { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px; cursor: pointer; background: var(--bg); text-align: start; }
+.choice-grid.wide { grid-template-columns: 1fr; } /* компʼютер: у пів ширини меню шапки й підвалу не прочитати */
+.choice { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px; cursor: pointer; background: var(--bg); }
 .choice.active { outline: 2px solid var(--brand); border-color: transparent; }
-.choice b { font-weight: 500; display: flex; justify-content: space-between; font-size: 13.5px; }
+.choice .row-btn { display: block; width: 100%; }
+.choice b { font-weight: 500; display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
 .choice small { color: var(--text-2); font-size: 12px; display: block; margin: 2px 0 10px; }
-.choice .mock { height: 64px; border-radius: 8px; background: var(--bg-muted); display: flex; align-items: flex-start; justify-content: center; padding-top: 10px; }
-.choice .mock i { display: block; height: 18px; width: 80%; background: var(--bg); border-radius: 99px; }
-.choice .mock.full i { width: 100%; border-radius: 0; margin-top: -10px; }
-.choice .mock.dark i { background: #1c1b19; }
-.choice .mock.foot { align-items: flex-end; padding: 0 0 8px; }
-.choice .mock.foot i { height: 28px; border-radius: 6px; width: 86%; }
+.choice .site-view { border-radius: 8px; border: 1px solid var(--border); }
 .font-sample { font-size: 22px; margin: 4px 0 10px; }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .range-row { display: flex; align-items: center; gap: 12px; font-size: 13px; }
@@ -539,6 +528,7 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .rte .rt-area h4 { font-size: 16.5px; font-weight: 600; line-height: 1.3; }
 .rte .rt-area blockquote { padding: 2px 0 2px 14px; border-left: 3px solid var(--border-strong); color: var(--text-2); }
 .rte .rt-area ul, .rte .rt-area ol { padding-left: 1.5em; }
+.rte .rt-area li[style*="center"] { list-style-position: inside; }
 .rte .rt-area a { color: var(--brand); text-decoration: underline; }
 .rte .rt-linkbar { display: none; gap: 6px; padding: 6px 8px; border: 1px solid var(--border-strong); border-bottom: 0; background: var(--bg-muted); }
 .rte .rt-linkbar.open { display: flex; }
@@ -615,7 +605,7 @@ details.st > .body { padding: 0 10px 10px; }
 import { BlockStyles } from "./blocks-css.js";
 import {
 	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines,
-	isSvg, ICON_SIZES, plain, splitList, SITE_CSS, SITE_TEXTS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab,
+	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, SITE_TEXTS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab,
 } from "./generator.js";
 
 /* ================= Дані: base.json + components.json =================
@@ -833,7 +823,7 @@ const GH = {
 	},
 	/**
 	 * Один коміт з багатьох файлів.
-	 * files: [[шлях від prefix, тіло]]; тіло { sha, read() } читається, лише коли в репозиторії інший sha · deletes: [шлях від prefix] · mirror: видалити в prefix усе, чого немає у files (крім keep(шлях)).
+	 * files: [[шлях від prefix, тіло]]; тіло { sha, read() } читається, лише коли в репозиторії інший sha · deletes: [шлях від prefix] · mirror: видалити в prefix усе, чого немає у files (крім keep(шлях) — true або обіцянка true).
 	 * confirm({ changed, deleted, failed }) → false скасовує коміт до того, як щось записано. failed — що не прочиталося: ці файли лишаються, якими були.
 	 * known: { commit, tree, files } — щойно прочитаний стан гілки: не перечитуємо його, а тексти йдуть одразу в дереві, без окремих blob.
 	 * Якщо гілка тим часом пішла вперед, GitHub відхилить запис (не fast-forward) — чужий коміт не затирається.
@@ -860,9 +850,9 @@ const GH = {
 			if (!sha || old.get(path) !== sha) todo.push({ path, bytes, sha, text: known && sha && typeof body === "string" ? body : null });
 		});
 		const del = new Set(deletes.map((p) => joinPath(prefix, p)).filter((p) => old.has(p)));
-		if (mirror) for (const x of existing) if (x.path.startsWith(pre) && !want.has(x.path) && !keep(x.path.slice(pre.length))) del.add(x.path);
+		if (mirror) await pool(existing.filter((x) => x.path.startsWith(pre) && !want.has(x.path)), 6, async (x) => { if (!(await keep(x.path.slice(pre.length)))) del.add(x.path); });
 		for (const p of PROTECTED) if (del.has(joinPath(prefix, p)) && !deletes.includes(p)) del.delete(joinPath(prefix, p));
-		const plan = { changed: todo.map((t) => t.path), deleted: [...del], failed };
+		const plan = { changed: todo.map((t) => t.path), deleted: [...del].sort(), failed };
 		if (!todo.length && !del.size) return { ...plan, commit: null };
 		if (ok && !(await ok(plan))) return { ...plan, cancelled: true };
 		const tree = [];
@@ -972,6 +962,8 @@ const Store = {
 	saved: { base: "", comp: "" },
 	disk: {}, // версія файлів у сховищі (mtime або git sha), коли ми їх востаннє читали або писали
 	blobs: new Map(), // object URL для картинок, які браузер не може взяти за відносним шляхом
+	unborn: () => null, // заповнена форма нового запису, якого ще немає в даних: { key, item, path } або null (задає редактор)
+	opened: "", // адреса запису, який чернетка підібрала з форми нового
 	get pendingAny() { return this.pending.base || this.pending.comp; },
 	get dirtyAny() { return this.dirty.base || this.dirty.comp; },
 	get canWrite() { return !!this.server?.write; },
@@ -1039,6 +1031,8 @@ const Store = {
 		if (!this.pendingAny) { localStorage.removeItem(Sites.at("draft")); return true; } // встигли зберегти раніше
 		const d = { ts: Date.now(), from: {} }; // from — версія файлу в сховищі, з якої зроблено чернетку
 		for (const k of Object.keys(FILES)) if (this.pending[k]) { d[k] = this[k]; d.from[k] = this.disk[FILES[k]] || ""; }
+		const n = d.base && this.unborn(); // у чернетці він уже в списку: переживе й перезавантаження, і збій браузера
+		if (n) { d.base = { ...d.base, [n.key]: [n.item, ...d.base[n.key]] }; d.opened = n.path; }
 		try {
 			localStorage.setItem(Sites.at("draft"), JSON.stringify(d));
 			this.draftLost = false;
@@ -1060,6 +1054,7 @@ const Store = {
 			this[k] = d[k];
 			this.dirty[k] = this.pending[k] = true;
 			this.restored = true;
+			if (k === "base") this.opened = d.opened || "";
 		}
 		if (!this.restored) this.dropDraft();
 		else if (stale.length) this.saveDraft(); // вибір зроблено — більше не питати про цю саму версію
@@ -1136,7 +1131,7 @@ const Store = {
 			else for (const [p, t] of list) await this.put(p, t, "application/json");
 			for (const k of which) {
 				this.saved[k] = snap[k];
-				this.dirty[k] = this.pending[k] = JSON.stringify(this[k]) !== snap[k]; // правки, зроблені під час запису, лишаються незбереженими
+				this.dirty[k] = this.pending[k] = JSON.stringify(this[k]) !== snap[k] || (k === "base" && !!this.unborn()); // правки, зроблені під час запису, лишаються незбереженими
 			}
 			if (!this.pendingAny) this.dropDraft();
 			await this.status(true);
@@ -1305,8 +1300,8 @@ const C = Store.comp;
 const {
 	buildSite, indexNowUrls, llmsTxt, redirectList, indexable, checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL,
 	iconSource, navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, themeCSS,
-	blockByName, themeDecls, siteHeader, siteFooter, shopProducts, renderBlocks, resetTheme,
-	siteText, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel,
+	blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, renderBlocks, resetTheme,
+	siteText, usdRate, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel,
 } = createGenerator(D, C);
 /* Налаштування адмінки в base.json: D.admin = { github: { repo, branch, dir, siteBranch, siteDir, mirror, nojekyll, message }, mediaResize, exportFileLinks }.
  * Не потрапляють ні в експорт, ні в parts/site.json. Токен GitHub сюди не пишеться ніколи — він лише в localStorage. */
@@ -1423,8 +1418,13 @@ function moveSorted(id, from, to) {
 	const keys = [...document.querySelectorAll(`[data-sort="${id}"]`)].map((el) => el.querySelector(':scope > [data-act="rep-toggle"]')?.dataset.k);
 	const open = keys.map((k) => S.openRows.has(k));
 	keys.forEach((k, i) => k && (open[order[i]] ? S.openRows.add(k) : S.openRows.delete(k)));
+	const held = document.activeElement?.dataset?.act === "sort-move";
 	Store.touch("base");
 	rerender();
+	if (held) { // «Вище» / «Нижче» натиснули: фокус іде за рядком, щоб натискати далі
+		const btn = [...document.querySelectorAll(`[data-act="sort-move"][data-list="${id}"][data-from="${to}"]:enabled`)];
+		(btn.find((b) => +b.dataset.to - to === Math.sign(to - from)) || btn[0])?.focus({ preventScroll: true });
+	}
 }
 
 /* ================= Іконки (лінійні, 24×24) ================= */
@@ -1546,8 +1546,6 @@ const S = {
 	pageSlug: "",
 	mediaView: "grid",
 	themeDevice: "desktop",
-	header: D.theme.headerStyle || "glass",
-	footer: D.theme.footerStyle || "columns",
 	openBlocks: new Set(), // розгорнуті блоки сторінки (_key)
 	openRows: new Set(), // розгорнуті елементи повторювачів і меню
 	pickFn: null, // куди вставити обране зображення
@@ -1585,11 +1583,9 @@ const crmHref = () => crmUrl() || "#/settings/crm";
  * (змінили лише в CRM — значення переходить в адмінку, інакше перемагає адмінка).
  * crmPending, crmLinked і crmSeen не потрапляють в експорт сайту й ревізії. */
 const CRM_MAX = 200; // товарів за один запит (ліміт /api/catalog)
-const CRM_CUR_ERR = "Валюта товару не підтримується (лише UAH або USD)";
-/** Курс USD → грн із налаштувань (D.site.usdRate); 0 — не задано. Ним рахується ціна USD-товару в CRM і в кошику. */
-const usdRate = () => { const r = Number(String(D.site.usdRate ?? "").replace(",", ".")); return Number.isFinite(r) && r > 0 ? r : 0; };
-/** Множник валюти товару до гривні; 0 — перевести не можна (не UAH і курсу немає). */
-const uahFactor = (p) => { const c = p.currency || "UAH"; return c === "UAH" || c === "USD" ? 1 : 0; }; // без конвертації: число ціни лишається як є
+const CRM_CUR_ERR = "CRM рахує в гривнях: задайте курс USD (Налаштування → CRM і замовлення) або змініть валюту на UAH";
+/** Множник валюти товару до гривні; 0 — перевести не можна (не UAH і курсу немає). На сайті ціна лишається у валюті товару. */
+const uahFactor = (p) => { const c = p.currency || "UAH"; return c === "UAH" ? 1 : c === "USD" ? usdRate() : 0; };
 const CRM_LOCK_MSG = "Зміна розірве зв'язок із замовленнями і складом CRM";
 /** Токен синхронізації складу, свій у кожного сайту: лише в localStorage цього браузера, у base.json / експорт / ревізії не потрапляє. */
 const crmAuth = {
@@ -1684,15 +1680,16 @@ function crmSuggestId(p, reserved = new Set()) {
 	while (crmTaken(s, p) || reserved.has(s)) s = `${base}-${n++}`;
 	return s;
 }
-/** Новий товар: crmId іде за артикулом / slug, доки його не змінили вручну. */
+/** Новий товар (і чернетка, яка ще не мала назви): crmId іде за артикулом / slug, доки його не змінили вручну. */
 function crmAutoId(item) {
-	if (!item?.isNew || item._manualCrm) return;
+	if (!(item?.isNew || slugBase.get(item)?.auto) || item._manualCrm || item.crmLinked) return;
 	item.crmId = crmSuggestId(item);
 	const el = document.getElementById("f-crm_id");
 	if (el) el.value = item.crmId;
 }
 const crmLocked = (p) => !p.isNew && (!!p.crmLinked || (!!crmIdOf(p) && CRM.cache.has(crmIdOf(p))));
-const crmPriceMinor = (p) => Math.max(0, Math.round((Number(p.price) || 0) * uahFactor(p) * 100)); // копійки, у гривнях
+const crmPriceMinor = (p) => Math.max(0, Math.round(Math.round((Number(p.price) || 0) * 100) * uahFactor(p))); // копійки, у гривнях; той самий рахунок — у кошику (uahMinor)
+const crmUahText = (p) => price(crmPriceMinor(p) / 100, "UAH");
 const crmBase = (p) => ({ slug: crmIdOf(p), name: String(p.title || "").trim().slice(0, 200), price_minor: crmPriceMinor(p) });
 /** Поля CRM із crmPending; row — наявний рядок у CRM (тоді залишок іде через compare-and-set). */
 function crmPendingFields(pd, row) {
@@ -1904,10 +1901,11 @@ function validateSite() {
 	if (String(D.site.orderApiUrl || "").trim()) for (const p of live(D.products)) {
 		if (p.status === "published" && !crmIdOf(p)) out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» без ID у CRM: замовлення з ним буде відхилено, доки його не синхронізовано зі «Складом»`, href: `#/content/products/${p.id}` });
 	}
-	// Кошик шле unitPriceMinor у валюті товару, а CRM рахує лише гривні: долари запишуться як гривні
+	// CRM рахує лише в гривнях: без курсу ціну такого товару вона не отримає
+	if (has(D.site.usdRate) && !usdRate()) out.push({ level: "warn", msg: `Курс USD «${D.site.usdRate}» — не число: товари в доларах у CRM не надсилаються`, href: "#/settings/crm" });
 	if (String(D.site.orderApiUrl || "").trim()) for (const p of live(D.products)) {
 		if (p.status !== "published" || !crmIdOf(p) || !crmCurBad(p)) continue;
-		out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» у ${p.currency} має ID у CRM, але його ціну не можна перевести в гривні: замовлення з кошика піде в CRM без ціни з сайту (лише ціна з «Складу» CRM, якщо вона там є). ${CRM_CUR_ERR}`, href: `#/content/products/${p.id}` });
+		out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» у ${p.currency}: ціну не перевести в гривні, тож замовлення візьме стару ціну зі «Складу» CRM, а без неї не пройде. ${CRM_CUR_ERR}`, href: `#/content/products/${p.id}` });
 	}
 	// Кошик збирає персональні дані: покупець має бачити, на що погоджується
 	if (String(D.site.orderApiUrl || "").trim()) {
@@ -2179,6 +2177,7 @@ function setSaving(on, ok = false) {
  * Повертає true, коли все записано у сховище. */
 async function saveAll({ note = "", auto = false, checked = false } = {}) {
 	while (S.saving) await new Promise((r) => setTimeout(r, 100)); // автосинхронізація з CRM може прийти під час запису
+	if (!auto && draftFilled() && !createFromForm()) return false;
 	if (!Store.dirtyAny) { if (!auto) toast("Немає незбережених змін"); return !Store.pendingAny; }
 	const bad = auto || checked ? [] : siteErrors();
 	if (bad.length && !confirm(`У вмісті є помилки (${bad.length}):\n\n${bad.slice(0, 6).map((x) => "• " + x.msg).join("\n")}${bad.length > 6 ? "\n…" : ""}\n\nВсе одно зберегти?`)) return false;
@@ -2447,13 +2446,71 @@ function newItem(slug) {
 	if (slug === "product_categories") return { ...base, description: "", image: null };
 	return base;
 }
+/* Новий запис (…/new) живе у формі: S.draft = { col, id, item, blank }. У списку він зʼявляється чернеткою, щойно його
+ * зберегли будь-якою кнопкою або пішли з форми; незаймана форма сліду не лишає. */
+const NO_TITLE = "Без назви";
+const COL_KEY = { pages: "pages", products: "products", product_categories: "categories" }; // колекція → її список у base.json
+/** Відбиток форми: за ним видно, чи людина щось заповнила. ID у CRM до ручної зміни рахується сам, тож не враховується. */
+const formMark = (it) => JSON.stringify({ ...it, crmId: it._manualCrm ? it.crmId : "" });
+const draftFilled = () => !!S.draft && formMark(S.draft.item) !== S.draft.blank;
+/** Запис, готовий до списку: назва, вільна адреса, ID у CRM, дати — без службових полів форми. */
+function readyItem(slug, { isNew, _manualSlug, _manualCrm, ...it }, status, id) {
+	const now = nowISO(), title = String(it.title || "").trim() || NO_TITLE;
+	let sl = SLUG_RE.test(it.slug) ? it.slug : slugify(it.slug || title) || id.toLowerCase();
+	if (reservedSlug(slug, sl.toLowerCase())) sl += "-1";
+	const out = { ...it, id, title, slug: uniqueSlug(itemsOf(slug), sl), status, created: now, updated: now, published: status === "published" ? now : null, deleted: null };
+	if (slug === "products" && !crmIdOf(out) && title !== NO_TITLE) out.crmId = crmSuggestId(out);
+	return out;
+}
+/** Перенести запис із форми в дані. Обʼєкт лишається той самий: поля на екрані пишуть у нього й далі. */
+function createItem(slug, item, status, id = uid()) {
+	const ready = readyItem(slug, item, status, id);
+	for (const k of ["isNew", "_manualSlug", "_manualCrm"]) delete item[k];
+	itemsOf(slug).unshift(Object.assign(item, ready));
+	S.draft = null;
+	Store.touch("base");
+	return item;
+}
+/** Чи можна створити запис із форми; якщо ні — каже, що не так, і веде в поле. */
+function formOk(slug, item, publish = false) {
+	if (!item.slug && item.title) item.slug = slugify(item.title);
+	const errs = validateItem(slug, item, publish).filter((v) => v.level === "error");
+	if (!errs.length) return true;
+	toast(errs.map((v) => v.msg).slice(0, 3).join(" · "), true);
+	document.getElementById(errs[0].field === "title" ? "f-title" : errs[0].field === "slug" ? "f-slug" : "")?.focus();
+	return false;
+}
+/** «Зберегти» в шапці чи Ctrl+S із форми нового: запис стає чернеткою, а поле, де людина пише, лишається на місці. */
+function createFromForm() {
+	const { col, id, item } = S.draft;
+	if (!formOk(col, item)) return false;
+	createItem(col, item, "draft", id);
+	history.replaceState(null, "", `#/content/${col}/${id}`);
+	const t = document.createElement("template");
+	t.innerHTML = viewEditor(col, id);
+	for (const part of [".editor-bar", ".side", "#crm-panel"]) {
+		const was = document.querySelector("#main " + part);
+		if (was && !was.contains(document.activeElement)) was.replaceWith(t.content.querySelector(part));
+	}
+	rerenderSoon(); // решта екрана — коли людина допише
+	return true;
+}
+/** З форми нового йдуть, нічого не натиснувши: заповнене лишається в списку чернеткою. */
+function keepForm() {
+	const { col, id, item } = S.draft, filled = draftFilled();
+	S.draft = null;
+	if (!filled) return;
+	createItem(col, item, "draft", id);
+	toast(`«${item.title}» — у списку «${COL[col].label}», чернеткою`);
+}
+Store.unborn = () => draftFilled() ? { key: COL_KEY[S.draft.col], item: readyItem(S.draft.col, S.draft.item, "draft", S.draft.id), path: `/content/${S.draft.col}/${S.draft.id}` } : null;
 /** Характеристики товару: поля схеми, які налаштовує «Поля товару» (без категорії). Їх же несуть CSV і YML. */
 const attrFields = () => siteFields().filter((f) => f.slug !== "category");
 const FIELD_KEY = { products: { price_uah: "price", compare_at_uah: "compareAt", in_stock: "inStock", crm_id: "crmId", image_alt: "imageAlt", no_postomat: "noPostomat" }, pages: { content: "blocks" } };
 const fkey = (slug, f) => FIELD_KEY[slug]?.[f.slug] || f.slug;
 function autoSlug(item, title) {
-	if (!item.isNew || item._manualSlug) return;
-	item.slug = slugify(title);
+	if (!(item.isNew ? !item._manualSlug : slugBase.get(item)?.auto)) return;
+	item.slug = item.isNew ? slugify(title) : uniqueSlug(itemsOf(S.current.slug).filter((x) => x !== item), slugify(title) || item.id.toLowerCase());
 	const s = document.getElementById("f-slug");
 	if (s) s.value = item.slug;
 	crmAutoId(item);
@@ -2522,14 +2579,14 @@ function renderFieldBody(slug, item, f) {
 	const label = `<label class="label" for="${id}">${esc(String(f.label).replace(/\s*\((та сама валюта, )?необов'язково\)/i, ""))}${opt}</label>`;
 	switch (f.type) {
 		case "string":
-			return `<div class="field">${label}<input class="input" id="${id}" value="${esc(v)}" placeholder="${f.slug === "title" ? "" : "Введіть текст…"}" ${bind(item, key, f.slug === "title" ? { after: (t) => autoSlug(item, t) } : slug === "products" && f.slug === "sku" ? { after: () => crmAutoId(item) } : {})}></div>`;
+			return `<div class="field">${label}<input class="input" id="${id}" value="${esc(f.slug === "title" && v === NO_TITLE ? "" : v)}" placeholder="${f.slug === "title" ? NO_TITLE : "Введіть текст…"}" ${bind(item, key, f.slug === "title" ? { after: (t) => autoSlug(item, t) } : slug === "products" && f.slug === "sku" ? { after: () => crmAutoId(item) } : {})}></div>`;
 		case "text":
 			if (slug === "products" && f.slug === "description")
 				return `<div class="field">${label}${rteHtml(v, bind(item, key))}<div class="hint">Заголовки, жирний, курсив, списки, цитати й посилання зберігаються як простий текст (markdown).</div></div>`;
 			return `<div class="field">${label}<textarea class="textarea" id="${id}" rows="${f.slug === "description" ? 9 : 4}" ${bind(item, key)}>${esc(v)}</textarea></div>`;
 		case "number": {
 			const min = f.validation?.min;
-			return `<div class="field">${label}<input class="input" id="${id}" type="number" step="any" value="${esc(v ?? "")}" ${bind(item, key)}></div>`;
+			return `<div class="field">${label}<input class="input" id="${id}" type="number" step="any" value="${esc(v ?? "")}" ${bind(item, key, key === "price" ? { after: () => { const el = document.getElementById("crm-uah"); if (el) el.textContent = crmUahText(item); } } : {})}></div>`;
 		}
 		case "image":
 			return `<div class="field">${label}${imageField(v, (src) => (item[key] = src))}</div>`;
@@ -2558,10 +2615,10 @@ function renderFieldBody(slug, item, f) {
 			const items = Array.isArray(v) ? v : [];
 			const list = sortList(items);
 			const add = pick((src) => (item[key] = [...(Array.isArray(item[key]) ? item[key] : []), src]));
-			return `<div class="field">${label}<div class="repeater">
+			return `<div class="field">${label}<div class="repeater" data-drop="many">
 				${items.length ? items.map((src, i) => `<div class="rep-item" ${sortAttr(list, i)}><span class="grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span><img src="${esc(src)}" alt=""><span class="grow">Фото ${i + 1}</span>${moveBtns(list, i)}<button class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => items.splice(i, 1))} title="Прибрати">${ic("x", "i-sm")}</button></div>`).join("")
-					: `<div class="rep-empty">Ще немає елементів<br><button class="btn btn-sm" style="margin-top:10px" data-act="media-picker" ${add}>${ic("plus", "i-sm")} Додати перший елемент</button></div>`}
-				<div class="rep-foot"><button class="btn btn-ghost btn-sm" data-act="media-picker" ${add}>${ic("plus", "i-sm")} Додати елемент</button></div></div></div>`;
+					: `<div class="rep-empty">Ще немає фото. Перетягніть їх сюди або<br><button class="btn btn-sm" style="margin-top:10px" data-act="media-picker" ${add}>${ic("plus", "i-sm")} Додати перше фото</button></div>`}
+				<div class="rep-foot"><button class="btn btn-ghost btn-sm" data-act="media-picker" ${add}>${ic("plus", "i-sm")} Додати фото</button></div></div></div>`;
 		}
 		case "json":
 			return `<div class="field">${label}<textarea class="textarea mono-input" rows="6">[\n  { "slug": "…", "quantity": 1, "unitPriceMinor": 0 }\n]</textarea></div>`;
@@ -2574,12 +2631,14 @@ function renderFieldBody(slug, item, f) {
 
 function imageField(src, set) {
 	if (src)
-		return `<div class="image-field"><img src="${esc(src)}" alt="">
+		return `<div class="image-field" data-drop="one"><img src="${esc(src)}" alt="">
 			<div class="act"><button class="btn btn-sm" data-act="media-picker" ${pick(set)}>${ic("refresh", "i-sm")} Замінити</button>
 			<button class="btn btn-sm" data-act="media-open-src" data-src="${esc(src)}">${ic("pencil", "i-sm")} Редагувати медіафайл</button>
 			<button class="btn btn-sm btn-danger" data-act="run" ${pick(() => set(null))}>${ic("trash", "i-sm")} Видалити</button></div></div>`;
-	return `<div class="dropzone" data-act="media-picker" ${pick(set)}>${ic("upload", "i-lg")}<span>Оберіть зображення з <u>медіатеки</u></span></div>`;
+	return `<button type="button" class="dropzone" data-drop="one" data-act="media-picker" ${pick(set)}>${ic("upload", "i-lg")}<span>Перетягніть фото сюди або оберіть у <u>медіатеці</u></span></button>`;
 }
+/** Порожнє фото в блоці сторінки. */
+const imagePick = (set) => `<button class="image-pick" data-drop="one" data-act="media-picker" ${pick(set)}>${ic("image", "i-sm")} Обрати або перетягнути фото</button>`;
 
 /* ---------- Поле «Вміст» з блоками ---------- */
 const MAX_BLOCKS = 100;
@@ -2621,8 +2680,8 @@ function blockHTML(b, i, list) {
 			<span class="btn btn-ghost btn-sm btn-icon grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span>
 		</div>
 		<div class="block-row" data-act="block-toggle">
-			${ic("chevR", "i-sm chev")} ${ic(t.icon, "i-sm")}
-			<b>${esc(t.label)}</b><span class="sum">${esc(b.summary || "")}</span>
+			<button type="button" class="row-btn" aria-expanded="${S.openBlocks.has(bkey(b, i))}">${ic("chevR", "i-sm chev")} ${ic(t.icon, "i-sm")}
+			<b>${esc(t.label)}</b><span class="sum">${esc(b.summary || "")}</span></button>
 			${comp ? `<a class="btn btn-ghost btn-sm btn-icon more" href="#/components/block/${comp}" title="Стилі компонента «${esc(comp)}»">${ic("palette", "i-sm")}</a>` : ""}
 			<button class="btn btn-ghost btn-sm btn-icon more" data-act="block-menu" data-i="${i}" aria-label="Дії: ${esc(t.label)}">${ic("more", "i-sm")}</button>
 		</div>
@@ -2657,7 +2716,7 @@ function blockBody(b, t, bi) {
 		if (f.type === "image") {
 			const src = val && val.image;
 			const set = (s) => (v[f.slug] = { image: s });
-			return `<div class="bf"><div class="bl">${esc(f.label)}</div>${src ? `<div class="image-field"><img src="${esc(src)}" alt="" style="max-height:220px"><div class="act"><button class="btn btn-sm" data-act="media-picker" ${pick(set)}>${ic("refresh", "i-sm")} Замінити</button><button class="btn btn-sm btn-danger" data-act="run" ${pick(() => (v[f.slug] = null))}>${ic("trash", "i-sm")} Видалити</button></div></div>` : `<button class="image-pick" data-act="media-picker" ${pick(set)}>${ic("image", "i-sm")} Обрати зображення</button>`}</div>`;
+			return `<div class="bf"><div class="bl">${esc(f.label)}</div>${src ? `<div class="image-field" data-drop="one"><img src="${esc(src)}" alt="" style="max-height:220px"><div class="act"><button class="btn btn-sm" data-act="media-picker" ${pick(set)}>${ic("refresh", "i-sm")} Замінити</button><button class="btn btn-sm btn-danger" data-act="run" ${pick(() => (v[f.slug] = null))}>${ic("trash", "i-sm")} Видалити</button></div></div>` : imagePick(set)}</div>`;
 		}
 		if (f.type === "repeater") return repeaterBlock(f, v, b, bi);
 		if (f.type === "portableText") {
@@ -2705,15 +2764,15 @@ function repeaterBlock(f, v, b, bi) {
 			${rows.length ? rows.map((r, i) => {
 				const k = `${bkey(b, bi)}:${f.slug}:${i}`;
 				return `<div class="rep-wrap" ${sortAttr(list, i)}><div class="rep-item" data-act="rep-toggle" data-k="${esc(k)}" style="cursor:pointer"><span class="grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span>
-				${imgKey && r[imgKey]?.image ? `<img src="${esc(r[imgKey].image)}" alt="">` : ""}
-				<span class="grow">${esc((titleKey && r[titleKey]) || `Елемент ${i + 1}`)}</span>
+				<button type="button" class="row-btn" aria-expanded="${S.openRows.has(k)}">${imgKey && r[imgKey]?.image ? `<img src="${esc(r[imgKey].image)}" alt="">` : ""}
+				<span class="grow">${esc((titleKey && r[titleKey]) || `Елемент ${i + 1}`)}</span></button>
 				${moveBtns(list, i)}<button class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => rows.splice(i, 1))} title="Видалити елемент">${ic("trash", "i-sm")}</button></div>
 				<div class="rep-sub" ${S.openRows.has(k) ? "" : "hidden"} style="padding:12px 16px;border-bottom:1px solid var(--border);background:var(--bg-subtle)">
 					${sub.map((s) => {
 						const val = r[s.slug];
 						if (s.type === "image") {
 							const set = (src) => (r[s.slug] = { image: src });
-							return `<div class="bf"><div class="bl">${esc(s.label)}</div>${val?.image ? `<img src="${esc(val.image)}" style="height:72px;border-radius:6px;cursor:pointer" alt="" title="Замінити" data-act="media-picker" ${pick(set)}>` : `<button class="image-pick" data-act="media-picker" ${pick(set)}>${ic("image", "i-sm")} Обрати зображення</button>`}</div>`;
+							return `<div class="bf"><div class="bl">${esc(s.label)}</div>${val?.image ? `<button type="button" class="thumb-btn" title="Замінити фото" aria-label="Замінити фото" data-drop="one" data-act="media-picker" ${pick(set)}><img src="${esc(val.image)}" alt=""></button>` : imagePick(set)}</div>`;
 						}
 						if (s.type === "boolean") return `<div class="bf check-row">${sw(val, bb(r, s.slug))} ${esc(s.label)}</div>`;
 						if (s.type === "select") return `<div class="bf"><div class="bl">${esc(s.label)}</div><select class="select select-sm" style="max-width:220px" ${bb(r, s.slug)}>${(s.options || []).map((o) => `<option ${o === val ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
@@ -2772,11 +2831,12 @@ function trackSlug(item) {
 function viewEditor(slug, id) {
 	const col = COL[slug];
 	if (!col) return viewNotFound();
-	const item = id === "new" ? (S.draft && S.draft.col === slug ? S.draft.item : (S.draft = { col: slug, item: newItem(slug) }).item) : itemsOf(slug).find((x) => x.id === id);
+	const item = id === "new" ? (S.draft && S.draft.col === slug ? S.draft.item : (S.draft = { col: slug, id: uid(), item: newItem(slug) }).item) : itemsOf(slug).find((x) => x.id === id);
 	if (!item) return viewNotFound();
 	S.current = { slug, item };
 	if (slug === "products" && item.isNew) crmInitNew(item);
-	if (!item.isNew && !slugBase.has(item)) slugBase.set(item, { base: item.slug, hist: [...(item.oldSlugs || [])] });
+	if (item.isNew) S.draft.blank ??= formMark(item);
+	if (!item.isNew && !slugBase.has(item)) slugBase.set(item, { base: item.slug, hist: [...(item.oldSlugs || [])], auto: item.title === NO_TITLE && !item.published }); // auto: назви ще не давали — адреса піде за нею
 	const isNew = !!item.isNew;
 	const published = item.status === "published";
 	const service = slug === "pages" && SERVICE_PAGES.has(item.slug), hidden = hiddenItem(item);
@@ -2826,7 +2886,7 @@ function viewEditor(slug, id) {
 			</div>
 			<div class="side-sec">
 				<h4>URL</h4>
-				<div class="field"><label for="f-slug">Slug</label><input class="input input-sm mono-input" id="f-slug" value="${esc(item.slug)}" placeholder="avtomatychno-z-nazvy" ${bind(item, "slug", { after: () => { isNew && (item._manualSlug = true); slugHint(slug, item); trackSlug(item); refreshSerp(); if (slug === "products") crmAutoId(item); } })}><div class="hint">Частина адреси сторінки: латиниця, цифри, дефіси. Після зміни стара адреса перенаправляє на нову (301).</div><div class="hint err" id="slug-err" ${validateItem(slug, item).some((v) => v.field === "slug") ? "" : "hidden"}>${esc(validateItem(slug, item).find((v) => v.field === "slug")?.msg || "")}</div></div>
+				<div class="field"><label for="f-slug">Slug</label><input class="input input-sm mono-input" id="f-slug" value="${esc(item.slug)}" placeholder="avtomatychno-z-nazvy" ${bind(item, "slug", { after: () => { isNew ? (item._manualSlug = true) : (slugBase.get(item).auto = false); slugHint(slug, item); trackSlug(item); refreshSerp(); if (slug === "products") crmAutoId(item); } })}><div class="hint">Частина адреси сторінки: латиниця, цифри, дефіси. Після зміни стара адреса перенаправляє на нову (301).</div><div class="hint err" id="slug-err" ${validateItem(slug, item).some((v) => v.field === "slug") ? "" : "hidden"}>${esc(validateItem(slug, item).find((v) => v.field === "slug")?.msg || "")}</div></div>
 			</div>
 			${seo ? `<div class="side-sec">
 				<h4>SEO</h4>
@@ -2841,7 +2901,7 @@ function viewEditor(slug, id) {
 			</div>` : ""}
 			${revisionsPanel(slug, item)}
 			${isNew ? "" : `<div class="side-sec"><button class="btn btn-sm btn-danger" style="width:100%;justify-content:center" data-act="item-trash">${ic("trash", "i-sm")} Перемістити в кошик</button></div>`}
-			<div class="faint" style="font-size:12px;display:flex;gap:6px;align-items:center">${ic("info", "i-sm")} ${isNew ? "Запис з'явиться після «Зберегти чернетку» або «Опублікувати»" : "Зміни йдуть у base.json після «Зберегти»"}</div>
+			<div class="faint" style="font-size:12px;display:flex;gap:6px;align-items:center">${ic("info", "i-sm")} ${isNew ? "«Зберегти» вгорі теж створить чернетку. Якщо піти з форми, заповнене лишиться в списку чернеткою" : "Зміни йдуть у base.json після «Зберегти»"}</div>
 		</aside>
 	</form>`;
 }
@@ -2915,8 +2975,8 @@ function crmPanel(item) {
 		<div class="hint">Залишок нижче мінімуму — сповіщення в Telegram з CRM. Без обліку товар продається без перевірки залишку.</div>`;
 	let body = "";
 	if (cur) body += `<div class="notice" style="margin-bottom:12px"><div><b>${esc(CRM_CUR_ERR)}</b>Поки валюту не можна перевести в гривні, товар не надсилається в CRM${pd ? ", а кількість чекає" : ""}.</div></div>`;
-	else if (false) body += ""
-	else if (!ready) body += `<div class="notice info" style="margin-bottom:12px"><div><b>Склад CRM тут недоступний</b>${esc(CRM.notHere())}. ${isNew || pd ? "Товар збережеться з позначкою «не надіслано в CRM», а кількість піде в CRM при наступній синхронізації (з токеном або з адмінки в CRM)." : "Звідси залишок із CRM не видно."}</div>${CRM.home() ? `<a class="btn btn-sm" href="${esc(CRM.home())}#/content/products/${esc(item.id || "")}">Відкрити в CRM</a>` : `<a class="btn btn-sm" href="#/settings/crm">Налаштувати</a>`}</div>`;
+	else if ((item.currency || "UAH") !== "UAH") body += `<div class="hint" style="margin-bottom:12px">Ціна в CRM — у гривнях за курсом ${esc(String(usdRate()).replace(".", ","))} грн/$: <b id="crm-uah">${esc(crmUahText(item))}</b></div>`;
+	if (!cur && !ready) body += `<div class="notice info" style="margin-bottom:12px"><div><b>Склад CRM тут недоступний</b>${esc(CRM.notHere())}. ${isNew || pd ? "Товар збережеться з позначкою «не надіслано в CRM», а кількість піде в CRM при наступній синхронізації (з токеном або з адмінки в CRM)." : "Звідси залишок із CRM не видно."}</div>${CRM.home() ? `<a class="btn btn-sm" href="${esc(CRM.home())}#/content/products/${esc(item.id || "")}">Відкрити в CRM</a>` : `<a class="btn btn-sm" href="#/settings/crm">Налаштувати</a>`}</div>`;
 	if (isNew) {
 		body += grid(pd, "base");
 		if (ready && !cur) body += `<div class="hint">Після «Зберегти чернетку» чи «Опублікувати» товар одразу з'явиться в CRM із цим залишком.</div>`;
@@ -3038,6 +3098,7 @@ function crmPlan(rows) {
 	for (const p of D.products) {
 		const id = crmIdOf(p);
 		if (p.deleted) { if (id) plan.trash.push(p); continue; }
+		if (p.title === NO_TITLE) continue; // недописана чернетка: у CRM піде, коли матиме назву
 		if (crmCurBad(p)) { plan.foreign.push(p); continue; }
 		if (!id) {
 			const sid = crmSuggestId(p, reserved);
@@ -3060,7 +3121,8 @@ function crmPlan(rows) {
 				else ch.push({ f: "назва", from: rn || "—", to: b.name, dir: "crm" });
 			}
 			if (row.price_minor !== b.price_minor) {
-				if (seen && seen.price_minor === b.price_minor) ch.push({ f: "ціна", from: money(b.price_minor), to: money(row.price_minor), dir: "admin", set: (q) => { q.price = row.price_minor / 100; } });
+				// ціну в іншій валюті веде лише адмінка: гривні з CRM назад у долари точно не перевести
+				if (seen && seen.price_minor === b.price_minor && (p.currency || "UAH") === "UAH") ch.push({ f: "ціна", from: money(b.price_minor), to: money(row.price_minor), dir: "admin", set: (q) => { q.price = row.price_minor / 100; } });
 				else ch.push({ f: "ціна", from: money(row.price_minor), to: money(b.price_minor), dir: "crm" });
 			}
 			if (pdStock != null && pdStock !== row.stock) ch.push({ f: "залишок", from: row.stock, to: pdStock, dir: "crm" });
@@ -3297,7 +3359,7 @@ function snapshotRevisions(note = "") {
 	const ids = new Set();
 	const at = nowISO();
 	for (const slug of Object.keys(COL).filter(revOn)) {
-		const key = { pages: "pages", products: "products", product_categories: "categories" }[slug];
+		const key = COL_KEY[slug];
 		const old = new Map((disk[key] || []).map((x) => [x.id, x]));
 		for (const it of D[key] || []) {
 			ids.add(it.id);
@@ -3382,21 +3444,21 @@ function restoreRevision(i) {
 function viewMedia() {
 	const tiles = D.media
 		.map(
-			(m) => `<div class="media-tile" data-act="media-open" data-id="${m.id}" data-name="${esc(m.filename.toLowerCase())}">
-			<div class="img" style="background-image:url('${esc(m.sizes?.sm?.src || m.src)}')"></div>
-			<div class="meta"><span class="grow" title="${esc(m.filename)}">${esc(m.filename)}</span>${m.sizes ? `<span class="tag" title="Є копії ${Object.values(m.sizes).map((v) => v.width + "×" + v.height).join(", ")}">${Object.keys(m.sizes).length + 1} розм.</span>` : ""}<span class="tag">${ext(m)}</span></div></div>`,
+			(m) => `<button type="button" class="media-tile" data-act="media-open" data-id="${m.id}" data-name="${esc(m.filename.toLowerCase())}">
+			<span class="img" style="background-image:url('${esc(m.sizes?.sm?.src || m.src)}')"></span>
+			<span class="meta"><span class="grow" title="${esc(m.filename)}">${esc(m.filename)}</span>${m.sizes ? `<span class="tag" title="Є копії ${Object.values(m.sizes).map((v) => v.width + "×" + v.height).join(", ")}">${Object.keys(m.sizes).length + 1} розм.</span>` : ""}<span class="tag">${ext(m)}</span></span></button>`,
 		)
 		.join("");
 	const list = `<table class="table"><thead><tr><th style="width:56px"></th><th>Файл</th><th>Тип</th><th>Розмір</th><th>Розміри</th><th>Завантажено</th></tr></thead><tbody>
-		${D.media.map((m) => `<tr data-act="media-open" data-id="${m.id}" data-name="${esc(m.filename.toLowerCase())}" style="cursor:pointer"><td><img class="thumb" src="${esc(m.sizes?.sm?.src || m.src)}" alt="" loading="lazy"></td><td class="title-cell">${esc(m.filename)}</td><td><span class="tag">${ext(m)}</span></td><td class="muted">${size(m.size)}</td><td class="muted">${m.width}×${m.height}</td><td class="muted">${fmtDate(m.created)}</td></tr>`).join("")}
+		${D.media.map((m) => `<tr data-act="media-open" data-id="${m.id}" data-name="${esc(m.filename.toLowerCase())}" style="cursor:pointer"><td><img class="thumb" src="${esc(m.sizes?.sm?.src || m.src)}" alt="" loading="lazy"></td><td class="title-cell"><button type="button" class="row-btn" style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis">${esc(m.filename)}</button></td><td><span class="tag">${ext(m)}</span></td><td class="muted">${size(m.size)}</td><td class="muted">${m.width}×${m.height}</td><td class="muted">${fmtDate(m.created)}</td></tr>`).join("")}
 		</tbody></table>`;
-	return `<div class="page">
+	return `<div class="page" data-drop="media">
 		<div class="page-head"><h1>Медіатека</h1>
 			<div class="btn-row"><button class="btn" data-act="media-upload">${ic("upload", "i-sm")} Завантажити файли</button></div></div>
 		${Store.canWrite ? "" : `<div class="notice"><div><b>Для завантаження файлів підключіть GitHub</b>Нові зображення записуються в media/ репозиторію (Налаштування → Сховище і GitHub).</div><a class="btn btn-sm" href="#/settings/storage">Налаштувати</a></div>`}
 		<div class="toolbar">
 			<div class="input-icon" style="width:300px">${ic("search", "i-sm")}<input class="input input-sm" placeholder="Шукати за іменем файлу…" data-act-input="filter-media"></div>
-			<span class="muted" style="font-size:13px">${D.media.length} ${plural(D.media.length, "файл", "файли", "файлів")} у media/</span>
+			<span class="muted" style="font-size:13px">${D.media.length} ${plural(D.media.length, "файл", "файли", "файлів")} у media/${Store.canWrite ? ". Нові фото можна перетягнути просто сюди" : ""}</span>
 			<span style="flex:1"></span>
 			<label class="check-row" style="font-size:12.5px" title="Під час завантаження: WebP, оригінал до 3000×3000 (повноекранний слайдер), копії 800×800 (слайдер) і 300×300 (картки, мініатюри)"><input type="checkbox" class="checkbox" data-act-input="media-resize" ${resizeOn() ? "checked" : ""}> Оптимізувати: 3000 / 800 / 300</label>
 			${Store.canWrite ? `<button class="btn btn-sm" data-act="media-sizes-all" title="Створити копії 800×800 і 300×300 для файлів, у яких їх ще немає">${ic("image", "i-sm")} Створити розміри</button>` : ""}
@@ -3514,9 +3576,11 @@ async function prepImage(f) {
 	Object.assign(rec, { mime: main.type || f.type, size: main.size, width: keep ? W : w, height: keep ? H : h, original: { width: W, height: H, size: f.size }, ...(Object.keys(sizes).length ? { sizes } : {}) });
 	return { list, rec };
 }
-async function uploadMedia() {
+/** Завантажити фото в media/ і медіатеку. files — готові файли (перетягнуті), інакше їх обирають у вікні; put(src) — поставити фото
+ * в поле. Повідомлення й перемалювання — тут. */
+async function uploadMedia(files, put) {
 	if (!Store.canWrite) return toast("Для завантаження файлів підключіть GitHub (Налаштування → Сховище і GitHub)", true);
-	const files = await pickFiles("image/*", true);
+	files ??= await pickFiles("image/*", true);
 	if (!files.length) return;
 	const ready = [];
 	toast(resizeOn() ? "Оптимізую й завантажую…" : "Завантажую…");
@@ -3535,11 +3599,12 @@ async function uploadMedia() {
 		return toast(`Фото не завантажено: ${e.message}`, true);
 	}
 	for (const { f, rec } of ready) D.media.unshift({ id: uid(), filename: f.name, alt: "", created: nowISO(), ...rec });
+	if (put) for (const { rec } of ready) put(rec.src);
 	Store.touch("base");
 	const inPicker = !!document.querySelector('#overlay [data-act="pick-media"]');
-	rerender();
+	inPicker || !document.getElementById("overlay") ? rerender() : rerenderSoon(); // поки фото вантажилось, могли відкрити інше вікно
 	if (inPicker) openMediaPicker();
-	toast(`Завантажено в media/: ${n}`);
+	toast(put ? (n > 1 ? `Додано фото: ${n}` : "Фото завантажено й поставлено") : `Завантажено в media/: ${n}`);
 }
 /** Створити копії 800 / 300 для вже завантажених картинок (без зміни основного файлу). */
 async function buildSizes(items) {
@@ -3694,15 +3759,15 @@ function openMediaDetail(id) {
 function openMediaPicker() {
 	S.pickSrc = null;
 	modal(`
-		<div class="modal modal-lg">
+		<div class="modal modal-lg" data-drop="media">
 			<div class="modal-head"><h3>Обрати зображення</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div>
 			<div class="modal-body">
 				<div class="toolbar"><div class="input-icon" style="flex:1">${ic("search", "i-sm")}<input class="input input-sm" placeholder="Шукати за іменем файлу…" data-act-input="filter-media"></div><button class="btn btn-sm" data-act="media-upload">${ic("upload", "i-sm")} Завантажити</button><button class="btn btn-sm" data-act="pick-url">${ic("link", "i-sm")} За URL</button></div>
 				<div class="media-grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
-					${D.media.map((m) => `<div class="media-tile" data-act="pick-media" data-src="${esc(m.src)}" data-name="${esc(m.filename.toLowerCase())}"><div class="img" style="background-image:url('${esc(m.sizes?.sm?.src || m.src)}')"></div><div class="meta"><span class="grow">${esc(m.filename)}</span></div></div>`).join("")}
+					${D.media.map((m) => `<button type="button" class="media-tile" data-act="pick-media" aria-pressed="false" data-src="${esc(m.src)}" data-name="${esc(m.filename.toLowerCase())}"><span class="img" style="background-image:url('${esc(m.sizes?.sm?.src || m.src)}')"></span><span class="meta"><span class="grow">${esc(m.filename)}</span></span></button>`).join("")}
 				</div>
 			</div>
-			<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="pick-insert" disabled id="pick-ok">Вставити</button></div>
+			<div class="modal-foot"><span class="hint" style="margin:0 auto 0 0">Двічі клацніть фото або ще раз натисніть Enter — воно стане одразу.</span><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="pick-insert" disabled id="pick-ok">Вставити</button></div>
 		</div>`);
 }
 function applyPick() {
@@ -3752,8 +3817,8 @@ function viewMenu(name) {
 				const k = `menu:${m.name}:${i}`;
 				return `<div class="rep-wrap" ${sortAttr(list, i)} style="border-bottom:1px solid var(--border)">
 				<div class="rep-item" data-act="rep-toggle" data-k="${esc(k)}" style="display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;font-size:13.5px">
-					<span class="grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span>${ic(icon(it.type), "i-sm faint")}<b style="font-weight:500">${esc(it.label)}</b><span class="mono faint">${esc(it.url)}</span>
-					${it.classes ? `<span class="tag">.${esc(it.classes)}</span>` : ""}${it.children?.length ? `<span class="tag" title="Підпункти">↳ ${it.children.length}</span>` : ""}<span style="flex:1"></span>
+					<span class="grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span><button type="button" class="row-btn" aria-expanded="${S.openRows.has(k)}">${ic(icon(it.type), "i-sm faint")}<b style="font-weight:500">${esc(it.label)}</b><span class="mono faint">${esc(it.url)}</span>
+					${it.classes ? `<span class="tag">.${esc(it.classes)}</span>` : ""}${it.children?.length ? `<span class="tag" title="Підпункти">↳ ${it.children.length}</span>` : ""}</button>
 					${moveBtns(list, i)}
 					${ic("chevD", "i-sm faint")}</div>
 				<div class="rep-sub" ${S.openRows.has(k) ? "" : "hidden"} style="padding:14px 18px 6px 50px;background:var(--bg-subtle);border-top:1px solid var(--border)">
@@ -3827,7 +3892,9 @@ function viewNotFound() {
 }
 
 /* ================= Модальні вікна, меню, тости ================= */
+let modalFrom = null; // звідки відкрили вікно: туди повернеться фокус
 function modal(html) {
+	const from = document.getElementById("overlay") ? modalFrom : document.activeElement;
 	closeModal();
 	const el = document.createElement("div");
 	el.className = "overlay";
@@ -3836,8 +3903,21 @@ function modal(html) {
 	el.addEventListener("mousedown", (e) => e.target === el && closeModal());
 	document.body.appendChild(el);
 	fixMediaBg(el);
+	const box = el.querySelector(".modal");
+	if (!box) return;
+	modalFrom = from;
+	Object.assign(box, { role: "dialog", ariaModal: "true", ariaLabel: box.querySelector("h3")?.textContent || null, tabIndex: -1 });
+	document.querySelector(".app").inert = true; // Tab не виходить за вікно
+	(box.querySelector("[autofocus]") || box).focus();
 }
-const closeModal = () => document.getElementById("overlay")?.remove();
+function closeModal() {
+	const el = document.getElementById("overlay");
+	if (!el) return;
+	el.remove();
+	document.querySelector(".app").inert = false;
+	if (modalFrom?.isConnected) modalFrom.focus({ preventScroll: true });
+	modalFrom = null;
+}
 
 function dropdown(anchor, items) {
 	closeDropdown();
@@ -3846,13 +3926,21 @@ function dropdown(anchor, items) {
 	el.className = "dropdown";
 	el.id = "dropdown";
 	if (!anchor.closest("#main")) el.dataset.shell = "1";
+	el.from = anchor;
 	el.innerHTML = items.map((i) => (i === "-" ? "<hr>" : i.href ? `<a href="${esc(i.href)}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}${i.hint ? ` <small>${esc(i.hint)}</small>` : ""}</a>` : `<button data-act="${i.act || "toast"}" data-msg="${esc(i.msg || i.label)}" ${i.data || ""} class="${i.danger ? "danger" : ""}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}</button>`)).join("");
 	document.body.appendChild(el);
 	const w = el.offsetWidth;
 	el.style.top = `${Math.min(r.bottom + 4, innerHeight - el.offsetHeight - 8)}px`;
 	el.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+	if (anchor.matches(":focus-visible")) el.querySelector("a, button")?.focus(); // відкрили з клавіатури: далі стрілки, Enter або Esc
 }
-const closeDropdown = () => document.getElementById("dropdown")?.remove();
+function closeDropdown() {
+	const el = document.getElementById("dropdown");
+	if (!el) return;
+	const held = el.contains(document.activeElement);
+	el.remove();
+	if (held) el.from.focus({ preventScroll: true });
+}
 
 function toast(msg, err = false) {
 	document.querySelector(".toast")?.remove();
@@ -3896,7 +3984,7 @@ function render() {
 	closeModal();
 	if (path !== S.crmPath || !document.getElementById("dropdown")?.dataset.shell) closeDropdown(); // меню шапки й сайтів не зникає, коли екран сам перемалювався
 	BIND = [];
-	if (!(p[0] === "content" && p[2] === "new")) S.draft = null;
+	if (S.draft && !(p[0] === "content" && p[2] === "new" && p[1] === S.draft.col)) keepForm();
 	if (path !== S.crmPath) { S.crm = null; S.crmPath = path; } // панель «Склад (CRM)» перечитує залишок при кожному відкритті
 	let html, after;
 	let title = "Панель керування";
@@ -3909,7 +3997,7 @@ function render() {
 	else if (p[0] === "menus") { html = viewMenus(); title = "Меню & Футер"; }
 	else if (p[0] === "theme") {
 		title = "Тема сайту";
-		if (TH) { html = TH.viewTheme(); after = TH.navSample; }
+		if (TH) { html = TH.viewTheme(); after = TH.mounted; }
 		else [html, after] = lazyView("theme", "theme.js", loadTheme);
 	}
 	else if (p[0] === "components") {
@@ -3935,11 +4023,37 @@ function render() {
 	fixMediaBg(main);
 }
 
+/** Перемалювати екран: прокрутка й фокус лишаються на місці (у полі — ще й курсор). */
 function rerender() {
 	const main = document.getElementById("main");
-	const top = main.scrollTop;
+	closeModal(); // фокус — туди, звідки вікно відкрили
+	const top = main.scrollTop, back = holdFocus(main);
 	render();
 	main.scrollTop = top;
+	back();
+}
+/** Запамʼятати, де стоїть фокус, і повернути його після перемалювання — у те саме поле чи кнопку за порядком серед однакових.
+ * У поле — лише коли воно точно те саме (стільки ж полів і той самий текст): інакше літери пішли б не туди. */
+function holdFocus(main) {
+	const el = document.activeElement;
+	if (!main.contains(el)) return () => {};
+	const typing = el.matches(TYPING), rte = el.isContentEditable;
+	const key = (x) => x.id || `${x.nodeName} ${x.dataset.act && x.dataset.act !== "run" ? x.dataset.act : x.title || x.ariaLabel || x.placeholder || x.textContent.trim()}`;
+	const same = () => [...main.querySelectorAll(typing ? TYPING : "a[href], button, input, summary")].filter((x) => key(x) === k);
+	const text = (x) => rte ? x.textContent : x.value;
+	const k = key(el), was = same(), i = was.indexOf(el), v = text(el);
+	let sel = null;
+	if (rte) { const s = getSelection(); sel = s.rangeCount && [[s.anchorNode, s.anchorOffset], [s.focusNode, s.focusOffset]].map(([n, o]) => { const r = document.createRange(); r.selectNodeContents(el); r.setEnd(n, o); return r.toString().length; }); }
+	else if (typing) try { sel = [el.selectionStart, el.selectionEnd]; } catch {}
+	return () => {
+		const now = same(), to = now[typing ? i : Math.min(i, now.length - 1)];
+		if (!to || (typing && (now.length !== was.length || text(to) !== v))) return;
+		to.focus({ preventScroll: true });
+		if (!sel) return;
+		if (!rte) { if (sel[0] != null) to.setSelectionRange(...sel); return; }
+		const at = (n) => { const w = document.createTreeWalker(to, NodeFilter.SHOW_TEXT); let t, last = to; while ((t = w.nextNode())) { if (n <= t.length) return [t, n]; n -= t.length; last = t; } return [last, last.length || 0]; };
+		getSelection().setBaseAndExtent(...at(sel[0]), ...at(sel[1]));
+	};
 }
 
 /* Перемалювання з фону (склад CRM, дані головної, запис у GitHub) чекає, доки людина допише в полі, закриє вікно чи меню:
@@ -4009,7 +4123,7 @@ document.addEventListener("click", (e) => {
 		case "dash-more":
 			dropdown(el, [{ label: "Товар", icon: "tag", href: "#/content/products/new" }, { label: "Меню", icon: "menu", href: "#/menus" }]);
 			break;
-		case "theme-more": case "preset": case "choice": case "device": case "color-reset": case "theme-export": case "theme-import": case "theme-reset": case "theme-blocks": // є лише на екрані теми, тож theme.js уже завантажено
+		case "theme-more": case "preset": case "choice": case "device": case "color-reset": case "theme-export": case "theme-import": case "theme-reset": case "theme-blocks": case "theme-zoom": // є лише на екрані теми, тож theme.js уже завантажено
 			TH.act(act, el);
 			break;
 		case "row-menu": {
@@ -4091,6 +4205,7 @@ document.addEventListener("click", (e) => {
 			if (e.target.closest('[data-act="block-menu"], a')) return;
 			const blk = el.closest(".block");
 			const open = blk.classList.toggle("open");
+			blk.querySelector(".row-btn").ariaExpanded = open;
 			open ? S.openBlocks.add(blk.dataset.k) : S.openBlocks.delete(blk.dataset.k);
 			break;
 		}
@@ -4099,6 +4214,7 @@ document.addEventListener("click", (e) => {
 			const open = [...blocks].some((b) => !b.classList.contains("open"));
 			blocks.forEach((b) => {
 				b.classList.toggle("open", open);
+				b.querySelector(".row-btn").ariaExpanded = open;
 				open ? S.openBlocks.add(b.dataset.k) : S.openBlocks.delete(b.dataset.k);
 			});
 			el.innerHTML = `${ic(open ? "collapse" : "expand", "i-sm")} ${open ? "Згорнути все" : "Розгорнути все"}`;
@@ -4127,6 +4243,7 @@ document.addEventListener("click", (e) => {
 			closeDropdown();
 			Store.touch("base");
 			rerender();
+			if (op === "up" || op === "down") document.querySelectorAll('[data-act="block-menu"]')[i + (op === "up" ? -1 : 1)]?.focus({ preventScroll: true }); // фокус — за блоком
 			break;
 		}
 		case "add-block":
@@ -4153,6 +4270,7 @@ document.addEventListener("click", (e) => {
 			const sub = el.parentElement.querySelector(".rep-sub");
 			if (!sub) break;
 			sub.hidden = !sub.hidden;
+			el.querySelector(".row-btn").ariaExpanded = !sub.hidden;
 			if (el.dataset.k) sub.hidden ? S.openRows.delete(el.dataset.k) : S.openRows.add(el.dataset.k);
 			break;
 		}
@@ -4168,12 +4286,14 @@ document.addEventListener("click", (e) => {
 			S.pickFn = BIND[+el.dataset.pick] || null;
 			openMediaPicker();
 			break;
-		case "pick-media":
-			document.querySelectorAll("#overlay .media-tile").forEach((t) => t.classList.toggle("selected", t === el));
+		case "pick-media": {
+			const again = !e.detail && el.classList.contains("selected"); // detail 0 — з клавіатури: Enter на вже обраному
+			document.querySelectorAll("#overlay .media-tile").forEach((t) => { t.classList.toggle("selected", t === el); t.ariaPressed = t === el; });
 			S.pickSrc = el.dataset.src;
 			document.getElementById("pick-ok").disabled = false;
-			if (e.detail === 2) applyPick();
+			if (e.detail === 2 || again) applyPick();
 			break;
+		}
 		case "pick-url": {
 			const u = prompt("Адреса зображення (https://… або media/…):");
 			if (!u?.trim()) break;
@@ -4296,18 +4416,8 @@ document.addEventListener("click", (e) => {
 			const { slug, item } = S.current || {};
 			if (!item) break;
 			const status = el.dataset.status;
-			if (!item.slug && item.title) item.slug = slugify(item.title);
-			const errs = validateItem(slug, item, status === "published").filter((v) => v.level === "error");
-			if (errs.length) { toast(errs.map((v) => v.msg).slice(0, 3).join(" · "), true); document.getElementById(errs[0].field === "title" ? "f-title" : errs[0].field === "slug" ? "f-slug" : "")?.focus(); break; }
-			const now = nowISO();
-			if (slug === "products" && !crmIdOf(item)) item.crmId = crmSuggestId({ ...item, slug: item.slug || slugify(item.title) });
-			delete item.isNew;
-			delete item._manualSlug;
-			delete item._manualCrm;
-			Object.assign(item, { id: uid(), slug: item.slug || slugify(item.title) || uid().toLowerCase(), status, created: now, updated: now, published: status === "published" ? now : null, deleted: null });
-			itemsOf(slug).unshift(item);
-			S.draft = null;
-			Store.touch("base");
+			if (!item.isNew || !formOk(slug, item, status === "published")) break;
+			createItem(slug, item, status, S.draft?.id);
 			location.hash = `#/content/${slug}/${item.id}`;
 			toast(status === "published" ? "Опубліковано" : "Чернетку створено");
 			if (slug === "products") crmSendPending(item); // є токен → одразу в CRM; ні — лишається crmPending
@@ -4481,16 +4591,29 @@ function rteToHtml(src) {
 		if (ls.every((l) => item.test(l))) {
 			const tag = /^\s*\d/.test(ls[0]) ? "ol" : "ul";
 			if (!list || list.tag !== tag) out.push((list = { tag, items: [] }));
-			ls.forEach((l) => list.items.push(rteInl(l.replace(item, ""))));
+			ls.forEach((l) => list.items.push(rteTag("li", l.replace(item, ""))));
 			continue;
 		}
 		list = null;
 		const h = /^(#{2,3})\s+(.+)$/.exec(b);
-		if (h && ls.length === 1) out.push(`<h${h[1].length + 1}>${rteInl(h[2])}</h${h[1].length + 1}>`);
-		else if (ls.every((l) => /^>\s?/.test(l))) out.push(`<blockquote>${rteInl(ls.map((l) => l.replace(/^>\s?/, "")).join("\n"))}</blockquote>`);
-		else out.push(`<p>${rteInl(b)}</p>`);
+		if (h && ls.length === 1) out.push(rteTag("h" + (h[1].length + 1), h[2]));
+		else if (ls.every((l) => /^>\s?/.test(l))) out.push(rteTag("blockquote", ls.map((l) => l.replace(/^>\s?/, "")).join("\n")));
+		else out.push(rteTag("p", b));
 	}
-	return out.map((x) => (typeof x === "string" ? x : `<${x.tag}>${x.items.map((i) => `<li>${i}</li>`).join("")}</${x.tag}>`)).join("");
+	return out.map((x) => (typeof x === "string" ? x : `<${x.tag}>${x.items.join("")}</${x.tag}>`)).join("");
+}
+/** Абзац, заголовок, цитата чи пункт списку; «->текст<-» — по центру (так само читає генератор: richText). */
+function rteTag(tag, src) {
+	const c = CENTERED.exec(src);
+	return `<${tag}${c ? ' style="text-align:center"' : ""}>${rteInl(c ? c[1] : src)}</${tag}>`;
+}
+/** Текст блоку редактора з міткою «->…<-», якщо він по центру: діє перше задане вирівнювання від el до кореня. */
+function rteMark(s, el, root) {
+	for (let n = el; s && n && n !== root; n = n.parentElement) {
+		const a = n.style.textAlign || n.getAttribute("align");
+		if (a) return a === "center" ? `->${s}<-` : s;
+	}
+	return s;
 }
 /** Кожен рядок окремо: розмітка markdown не переходить через перенесення рядка. */
 const rteWrap = (s, m) => s.split("\n").map((x) => (x.trim() ? x.match(/^\s*/)[0] + m + x.trim() + m + x.match(/\s*$/)[0] : x)).join("\n");
@@ -4517,31 +4640,32 @@ function rteInlMd(node, bold = false, ital = false) {
 	return s;
 }
 /** Пункти списку одним рядком кожен; вкладені списки — звичайними пунктами. */
-function rteItems(list) {
+function rteItems(list, root) {
 	const out = [];
 	for (const li of list.children) {
-		if (/^[UO]L$/.test(li.nodeName)) { out.push(...rteItems(li)); continue; }
+		if (/^[UO]L$/.test(li.nodeName)) { out.push(...rteItems(li, root)); continue; }
 		const sub = [...li.childNodes].filter((n) => /^[UO]L$/.test(n.nodeName));
 		const text = rteInlMd({ childNodes: [...li.childNodes].filter((n) => !sub.includes(n)) }).replace(/\s+/g, " ").trim();
-		if (text) out.push(text);
-		for (const x of sub) out.push(...rteItems(x));
+		if (text) out.push(rteMark(text, li.querySelector("p, div") || li, root));
+		for (const x of sub) out.push(...rteItems(x, root));
 	}
 	return out;
 }
 function rteToMd(root) {
 	const blocks = [];
 	const push = (s) => { s = s.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim(); if (s) blocks.push(s); };
+	const mark = (s, el) => rteMark(s.trim(), el, root);
 	const walk = (el) => {
 		let run = []; // текст, жирне, посилання й <br> поспіль — один абзац
-		const flush = () => { push(rteInlMd({ childNodes: run })); run = []; };
+		const flush = () => { push(mark(rteInlMd({ childNodes: run }), el)); run = []; };
 		for (const n of el.childNodes) {
 			const t = n.nodeName;
 			if (!RTE_BLOCK.test(t)) { run.push(n); continue; }
 			flush();
-			if (/^H[1-3]$/.test(t)) push("## " + rteInlMd(n).replace(/\s+/g, " ").trim());
-			else if (/^H[4-6]$/.test(t)) push("### " + rteInlMd(n).replace(/\s+/g, " ").trim());
-			else if (t === "BLOCKQUOTE") push(rteInlMd(n).trim().split("\n").map((l) => "> " + l.trim()).join("\n"));
-			else if (t === "UL" || t === "OL") push(rteItems(n).map((x, i) => (t === "OL" ? i + 1 + ". " : "- ") + x).join("\n"));
+			if (/^H[1-3]$/.test(t)) push("## " + mark(rteInlMd(n).replace(/\s+/g, " "), n));
+			else if (/^H[4-6]$/.test(t)) push("### " + mark(rteInlMd(n).replace(/\s+/g, " "), n));
+			else if (t === "BLOCKQUOTE") push(mark(rteInlMd(n), n.querySelector("p, div") || n).split("\n").map((l) => "> " + l.trim()).join("\n"));
+			else if (t === "UL" || t === "OL") push(rteItems(n, root).map((x, i) => (t === "OL" ? i + 1 + ". " : "- ") + x).join("\n"));
 			else walk(n);
 		}
 		flush();
@@ -4583,7 +4707,7 @@ const rteHtml = (value, bindAttr, area = 'id="f-description"') => `<div class="r
 		h3: (a) => toggle(a, "h3"), h4: (a) => toggle(a, "h4"), bold: () => document.execCommand("bold"), italic: () => document.execCommand("italic"),
 		ul: () => document.execCommand("insertUnorderedList"), ol: () => document.execCommand("insertOrderedList"), quote: (a) => toggle(a, "blockquote"),
 		center: () => document.execCommand(document.queryCommandState("justifyCenter") ? "justifyLeft" : "justifyCenter"),
-		clear: () => { document.execCommand("removeFormat"); document.execCommand("unlink"); for (const c of ["insertUnorderedList", "insertOrderedList"]) if (document.queryCommandState(c)) document.execCommand(c); document.execCommand("formatBlock", false, "p"); },
+		clear: () => { document.execCommand("removeFormat"); document.execCommand("unlink"); for (const c of ["insertUnorderedList", "insertOrderedList"]) if (document.queryCommandState(c)) document.execCommand(c); document.execCommand("formatBlock", false, "p"); if (document.queryCommandState("justifyCenter")) document.execCommand("justifyLeft"); },
 		undo: () => document.execCommand("undo"), redo: () => document.execCommand("redo"),
 	};
 	document.addEventListener("mousedown", (e) => { if (e.target.closest(".rte .rt-toolbar button")) e.preventDefault(); });
@@ -4705,6 +4829,39 @@ document.addEventListener("dragend", () => {
 	clearSI();
 });
 
+/* Файл із компʼютера: на поле фото — стає в поле, на «Медіа» чи вікно вибору — у медіатеку. Повз поле не робить нічого
+ * (сам браузер відкрив би файл замість адмінки). data-drop: "one" — одне фото, "many" — список, "media" — медіатека. */
+let dragOwn = false; // тягнуть щось із самої сторінки: рядок, картинку, текст
+document.addEventListener("dragstart", () => { dragOwn = true; }, true);
+document.addEventListener("dragend", () => { dragOwn = false; }, true);
+const dropFile = (e) => !dragOwn && e.dataTransfer?.types.includes("Files");
+function dropMark(zone) {
+	document.querySelectorAll(".drop-on").forEach((x) => x !== zone && x.classList.remove("drop-on"));
+	zone?.classList.add("drop-on");
+}
+for (const ev of ["dragenter", "dragover"]) document.addEventListener(ev, (e) => {
+	if (!dropFile(e)) return;
+	e.preventDefault();
+	const zone = e.target.closest?.("[data-drop]");
+	e.dataTransfer.dropEffect = zone ? "copy" : "none";
+	dropMark(zone);
+});
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) dropMark(null); });
+document.addEventListener("drop", (e) => {
+	if (!dropFile(e)) { dragOwn = false; return; }
+	e.preventDefault();
+	dropMark(null);
+	const zone = e.target.closest?.("[data-drop]"), kind = zone?.dataset.drop;
+	if (!zone) return;
+	let files = [...e.dataTransfer.files].filter((f) => /^image\//.test(f.type));
+	if (!files.length) return toast("Це не фото: підійдуть JPG, PNG, WebP, AVIF, GIF або SVG", true);
+	if (kind === "media") return uploadMedia(files);
+	// поле запамʼятовуємо зараз: поки фото вантажиться, екран може перемалюватися
+	const B = BIND[+(zone.matches("[data-pick]") ? zone : zone.querySelector('[data-act="media-picker"][data-pick]')).dataset.pick];
+	if (kind === "one") files = files.slice(0, 1);
+	uploadMedia(files, (src) => { B.set(src); Store.touch(B.store || "base"); });
+});
+
 /* Перетягування рядків списку (товари, категорії): рядок стає draggable лише від ручки */
 let dragRow = null;
 const clearDrop = () => document.querySelectorAll("tr.drop-before, tr.drop-after, tr.dragging").forEach((t) => t.classList.remove("drop-before", "drop-after", "dragging"));
@@ -4750,6 +4907,12 @@ document.addEventListener("dragend", () => {
 
 document.addEventListener("keydown", (e) => {
 	if (e.key === "Escape") { closeModal(); closeDropdown(); }
+	const menu = /^Arrow(Up|Down)$/.test(e.key) ? document.getElementById("dropdown") : null;
+	if (menu?.contains(document.activeElement)) {
+		e.preventDefault();
+		const list = [...menu.querySelectorAll("a, button")], n = list.length;
+		list[(list.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : n - 1)) % n].focus();
+	}
 	if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") { e.preventDefault(); if (!S.saving) saveAll(); }
 });
 
@@ -4806,12 +4969,7 @@ function renderFrame(frame, html, styleNames, { scheme = "light", theme = true, 
 	doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, xs, ts];
 	frame._themeSheet = ts;
 	frame._extraSheet = xs;
-	const font = theme && D.theme?.enabled !== false && D.theme?.fontStylesheetUrl;
-	if (font && !doc.head.querySelector("link[data-font]")) {
-		const link = Object.assign(doc.createElement("link"), { rel: "stylesheet", href: font });
-		link.dataset.font = "1";
-		doc.head.append(link);
-	}
+	frameFont(doc, theme);
 	doc.documentElement.className = scheme;
 	doc.documentElement.style.colorScheme = scheme;
 	doc.body.innerHTML = bare ? html : `<main class="page-blocks">${html}</main>`;
@@ -4823,16 +4981,32 @@ function renderFrame(frame, html, styleNames, { scheme = "light", theme = true, 
 	}
 }
 
-function openBlocksPreview(title, list, { mobile = false } = {}) {
+/** Вебшрифт теми в рамці. */
+function frameFont(doc, on = true) {
+	const url = (on && D.theme?.enabled !== false && D.theme?.fontStylesheetUrl) || "";
+	const link = doc.head.querySelector("link[data-font]");
+	if ((link?.getAttribute("href") || "") === url) return;
+	link?.remove();
+	if (!url) return;
+	const el = Object.assign(doc.createElement("link"), { rel: "stylesheet", href: url });
+	el.dataset.font = "1";
+	doc.head.append(el);
+}
+
+function openBlocksPreview(title, list, o) {
 	const parts = list.map((x) => (typeof x === "string" ? blockByName(x) : x)).filter(Boolean);
+	openPreview(title, (frame, scheme) => renderFrame(frame, parts.map((b) => b.html).join("\n"), [...C.globalStyles, ...parts.flatMap((b) => b.styles)], { scheme }), o);
+}
+/** Вікно перегляду на весь екран; paint(рамка, "light" | "dark") малює вміст. */
+function openPreview(title, paint, { mobile = false } = {}) {
 	modal(`<div class="modal modal-xl">
 		<div class="modal-head"><h3>${esc(title)}</h3><div class="btn-row">
-			<select class="select select-sm" id="pv-scheme" style="width:110px"><option value="light">світла</option><option value="dark">темна</option></select>
+			<select class="select select-sm" id="pv-scheme" aria-label="Тема перегляду" style="width:110px"><option value="light">світла</option><option value="dark">темна</option></select>
 			<button class="btn btn-ghost btn-sm btn-icon" data-act="close" aria-label="Закрити">${ic("x")}</button></div></div>
 		<div class="pv-wrap ${mobile ? "mobile" : ""}"><iframe class="pv-frame" id="pv-frame" title="Попередній перегляд"></iframe></div></div>`);
 	const sel = document.getElementById("pv-scheme");
 	sel.value = S.cxScheme;
-	const draw = () => renderFrame(document.getElementById("pv-frame"), parts.map((b) => b.html).join("\n"), [...C.globalStyles, ...parts.flatMap((b) => b.styles)], { scheme: sel.value });
+	const draw = () => paint(document.getElementById("pv-frame"), sel.value);
 	draw();
 	sel.onchange = draw;
 }
@@ -4859,6 +5033,7 @@ let TH = null, thLoading = null;
 function loadTheme() {
 	return thLoading ??= import("./theme.js").then((m) => (TH = m.default({
 		D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, navFontFamily, openBlocksPreview,
+		C, renderFrame, frameFont, openPreview, themeCSS, siteHeader, siteFooter, homeBody, shopProducts, resetTheme,
 	}))).catch((e) => { thLoading = null; throw e; });
 }
 
@@ -4869,7 +5044,7 @@ function loadSettings() {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP,
-		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, crmUrl, crmAuth, crmModeText, dataKey,
+		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey,
 	}))).catch((e) => { stLoading = null; throw e; });
 }
 
@@ -4955,7 +5130,7 @@ function siteJSON() {
 const EXPORTS = [
 	{ id: "site", group: "site", file: "Сайт: index.html, <сторінка>/index.html, shop/…, 404.html, sitemap.xml, robots.txt, llms.txt, feed.xml, _redirects, _headers (CSS і JS — усередині сторінок)",
 		desc: "Готовий статичний сайт: усі опубліковані сторінки з шапкою, меню й підвалом, сторінки товарів і категорій, кошик. Посилання відносні — папку можна залити на будь-який хостинг.",
-		build: () => buildSite({ fileLinks: S.exportFileLinks }) },
+		build: (sel, fileLinks) => buildSite({ fileLinks }) },
 	{ id: "media", group: "site", file: "media/", desc: "Копії картинок, які використовують експортовані файли." },
 	{ id: "parts", group: "extra", file: "parts/: styles.css, theme.css, blocks.html, components/<блок>.html + .css",
 		desc: "Запчастини: CSS компонентів окремо від теми, демо-сторінка з усіма блоками й кожен блок окремо з мінімальним CSS (демо-вміст).",
@@ -4970,7 +5145,7 @@ const EXPORTS = [
 		] },
 	{ id: "data", group: "extra", file: "parts/site.json", desc: "Опублікований вміст як JSON для власного фронтенду: сторінки з блоками, товари, категорії, меню, налаштування й тема.",
 		build: () => [["parts/site.json", JSON.stringify(siteJSON(), null, 1) + "\n"]] },
-	{ id: "backup", group: "extra", file: "backup/base.json + backup/components.json", desc: "Знімок поточних даних адмінки, включно з чернетками, історією й незбереженими змінами. Лише в ZIP-архіві: на сайт не публікується.", zipOnly: true,
+	{ id: "backup", group: "extra", file: "backup/base.json + backup/components.json", desc: "Знімок поточних даних адмінки, включно з чернетками, історією й незбереженими змінами.",
 		build: () => [["backup/base.json", Store.text("base")], ["backup/components.json", Store.text("comp")]] },
 ];
 
@@ -4999,7 +5174,7 @@ function viewExport() {
 				${v.length ? `<div class="issues">${issuesHTML(v)}</div>` : '<div class="card-body hint" style="margin:0">Slug унікальні, обов\'язкові поля заповнені, посилання меню й блоків ведуть на існуючі сторінки.</div>'}</div>`;
 		})()}
 		<div class="card">
-			<div class="card-head">Сайт</div>
+			<div class="card-head">Що покласти в ZIP-архів</div>
 			${EXPORTS.filter((x) => x.group === "site").map(item).join("")}
 			<div class="card-body" style="border-top:1px solid var(--border);display:grid;gap:8px">
 				<label class="check-row" style="font-size:13px"><input type="checkbox" class="checkbox" data-act-input="export-filelinks" ${S.exportFileLinks ? "checked" : ""}> Посилання з index.html в кінці (сайт відкривається подвійним клацанням, без сервера)</label>
@@ -5012,14 +5187,15 @@ function viewExport() {
 	</div>`;
 }
 
-/** Зібрати файли експорту за вибором (S.exportSel) разом із картинками media/. null — не вдалося (уже показано).
+/** Зібрати файли разом із картинками media/: для ZIP — за вибором на сторінці, publish — увесь сайт зі звичайними адресами,
+ * хоч би що там було позначено. null — не вдалося (уже показано).
  * Файли сайту збираються одразу, до першого await: правки, зроблені під час публікації, у неї не потрапляють.
- * lazy — фото прочитає сама публікація (GH.commit), і лише ті, яких на сайті ще немає; інакше читаємо тут, а непрочитані йдуть у log. */
-async function buildExport(log, lazy = false) {
-	const sel = S.exportSel;
+ * publish: фото прочитає сама публікація (GH.commit), і лише ті, яких на сайті ще немає; інакше читаємо тут, а непрочитані йдуть у log. */
+async function buildExport(log, publish = false) {
+	const sel = publish ? new Set(["site", "media"]) : S.exportSel;
 	let files;
 	try {
-		files = EXPORTS.filter((x) => sel.has(x.id) && x.build && !(lazy && x.zipOnly)).flatMap((x) => x.build(sel));
+		files = EXPORTS.filter((x) => sel.has(x.id) && x.build).flatMap((x) => x.build(sel, !publish && S.exportFileLinks));
 	} catch (e) {
 		console.error(e);
 		S.exportLog = esc(`✗ Не вдалося зібрати сайт: ${e.message}`);
@@ -5034,7 +5210,7 @@ async function buildExport(log, lazy = false) {
 			if (!b) throw new Error("файлу немає");
 			return toBytes(b);
 		};
-		if (lazy) files.push(...refs.map((p) => [p, { sha: Store.io.tree?.get(Store.io.p(p))?.sha, read: () => read(p) }]));
+		if (publish) files.push(...refs.map((p) => [p, { sha: Store.io.tree?.get(Store.io.p(p))?.sha, read: () => read(p) }]));
 		else await pool(refs, 6, async (p) => {
 			try { files.push([p, await read(p)]); } catch (e) { log.push(`✗ ${p}: ${e.message}`); }
 		});
@@ -5079,9 +5255,19 @@ async function clearExports() {
 }
 
 /* ---------- Публікація сайту на GitHub ----------
- * Ті самі файли, що й експорт, одним комітом у гілку/теку з налаштувань (типово gh-pages, корінь).
- * Незмінені файли (той самий git sha) не завантажуються; з mirror видаляються файли, яких більше немає в експорті. */
+ * Увесь сайт із фото одним комітом у гілку/теку з налаштувань (типово gh-pages, корінь). Галочки ZIP-архіву її не стосуються.
+ * Незмінені файли (той самий git sha) не завантажуються. Сторінки знятих і видалених записів прибираються завжди;
+ * з mirror — і решта файлів, яких сайт більше не потребує. */
 const DEPLOY_KEEP = /^(\.github\/|\.gitignore$|\.gitattributes$|CNAME$|README\.md$|LICENSE|wrangler\.(jsonc?|toml)$)/;
+/** Ознаки файлів, які кладе генератор: сторінка, перенаправлення зі старої адреси, фід товарів. Покладене в репозиторій руками їх не має. */
+const MADE = { "index.html": /<main id="main" class="page-blocks">|<meta http-equiv="refresh" content="0; url=/, "feed.xml": /<rss version="2\.0" xmlns:g=/ };
+/** Файл на сайті, якого немає в новій збірці: true — лишити. */
+async function deployKeep(p) {
+	if (DEPLOY_KEEP.test(p)) return true;
+	if (GH.cfg.mirror !== false) return false;
+	const made = MADE[p === "feed.xml" ? p : p.split("/").pop() === "index.html" ? "index.html" : ""];
+	return !made || !made.test(await (await GH.read(GH.siteBranch, joinPath(GH.siteDir, p), GH.siteRepo))?.text() ?? "");
+}
 /** Остання публікація з цього браузера; Sites.at("checked") — коли вона востаннє завершилась успішно (навіть «без змін»). */
 const ghLast = () => { const l = readJSON(Sites.at("last")); return l.sha ? l : null; };
 const ghTarget = () => `${GH.siteRepo} → ${GH.siteBranch}${GH.siteDir ? " /" + GH.siteDir : " (корінь)"}`;
@@ -5103,9 +5289,9 @@ function deployCard() {
 		<div><a class="btn btn-sm" href="#/settings/storage">${ic("github", "i-sm")} Налаштувати GitHub</a></div></div></div>`;
 	return `<div class="card" style="margin-top:16px"><div class="card-head">Публікація на GitHub <span class="badge badge-success">${esc(ghTarget())}</span></div>
 		<div class="card-body" style="display:grid;gap:10px">
-			<div class="hint" style="margin:0">Збирає файли, позначені вище, і пушить їх одним комітом у <span class="tag">${esc(GH.siteRepo)}</span>, гілка <span class="tag">${esc(GH.siteBranch)}</span>, тека <span class="tag">/${esc(GH.siteDir)}</span>. Незмінені файли повторно не завантажуються.${S.exportFileLinks ? " <b>Вимкніть «Посилання з index.html в кінці»</b>: на хостингу потрібні звичайні адреси." : ""}</div>
-			<div><div class="check-row">${sw(GH.cfg.mirror !== false, bind(GH.cfg, "mirror", { after: () => { GH.saveCfg(); rerender(); } }))} Видаляти файли, яких немає в експорті</div>
-				<div class="hint">Щоб на сайті не лишалося видалених сторінок і товарів. Зачіпає лише теку сайту; README.md, CNAME, LICENSE, .github/ і файли адмінки не чіпаються. Перед видаленням адмінка покаже список. Сторінки й картинки, не позначені вище, теж вважаються зайвими.</div></div>
+			<div class="hint" style="margin:0">Викладає весь сайт із фото одним комітом у <span class="tag">${esc(GH.siteRepo)}</span>, гілка <span class="tag">${esc(GH.siteBranch)}</span>, тека <span class="tag">/${esc(GH.siteDir)}</span> — так само, як «Опублікувати сайт» у шапці. Позначки вище стосуються лише ZIP-архіву. Незмінені файли повторно не завантажуються.</div>
+			<div><div class="check-row">${sw(GH.cfg.mirror !== false, bind(GH.cfg, "mirror", { after: () => { GH.saveCfg(); rerender(); } }))} Видаляти й решту файлів, яких немає в збірці</div>
+				<div class="hint">Сторінки знятих і видалених товарів, категорій і сторінок публікація прибирає завжди. З цією позначкою — ще й старі фото, стилі та все інше зайве. Зачіпає лише теку сайту; README.md, CNAME, LICENSE, .github/ і файли адмінки не чіпаються. Перед видаленням адмінка покаже список.</div></div>
 			${ghClash() ? `<div class="notice"><div><b>Сайт і дані адмінки в одній теці гілки «${esc(GH.branch)}»</b>Публікація перезаписала б index.html адмінки (і могла б стерти файли проєкту). Вкажіть для сайту окрему гілку (gh-pages) або теку (docs).</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${siteClash() ? `<div class="notice"><div><b>Місце публікації зайняте</b>${esc(clashText(siteClash()))}.</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${last ? `<div class="hint" style="margin:0">Остання публікація: ${fmtLong(last.at)} · <a href="${esc(last.url)}" target="_blank" rel="noopener">${esc(String(last.sha).slice(0, 7))}</a> · ${esc(last.target)}${last.pages ? ` · сайт: <a href="${esc(last.pages)}" target="_blank" rel="noopener">${esc(last.pages)}</a>` : ""}</div>` : ""}
@@ -5132,12 +5318,10 @@ function setDeploy(state, note = "") {
 async function deployGitHub() {
 	if (S.deploying) return;
 	if (!GH.ready()) { location.hash = "#/settings/storage"; return toast("Спершу вкажіть токен і репозиторій GitHub", true); }
-	const mirror = GH.cfg.mirror !== false;
 	if (ghClash()) return toast("Сайт і адмінка в одній теці однієї гілки: index.html сайту перезаписав би адмінку — вкажіть для сайту окрему гілку або теку", true);
 	const other = siteClash();
 	if (other) return toast(clashText(other), true);
 	if (!exportErrorsOk()) return;
-	if (S.exportFileLinks && !confirm("Увімкнено «Посилання з index.html в кінці» — це режим для відкриття з диска. На GitHub Pages краще звичайні адреси.\n\nОпублікувати все одно?")) return;
 	if (Store.pendingAny && !confirm("Є незбережені зміни. Публікується лише збережене.\n\nЗберегти їх і опублікувати сайт?")) return;
 	const log = [];
 	let ok = false;
@@ -5152,7 +5336,6 @@ async function deployGitHub() {
 		prog("Збираю сайт…");
 		const files = await buildExport(log, true);
 		if (!files) return;
-		if (!files.length) return toast("Оберіть хоча б один пункт", true);
 		if (GH.cfg.nojekyll !== false) files.push([".nojekyll", ""]);
 		prog("Порівнюю з репозиторієм…");
 		const r = await GH.commit({
@@ -5160,13 +5343,14 @@ async function deployGitHub() {
 			branch: GH.siteBranch,
 			prefix: GH.siteDir,
 			files,
-			mirror,
-			keep: (p) => DEPLOY_KEEP.test(p),
+			mirror: true,
+			keep: deployKeep,
 			message: String(GH.cfg.message || "").trim() || `Публікація сайту з адмінки · ${new Date().toLocaleString("uk-UA")}`,
 			confirm: ({ deleted, failed }) => {
+				const cut = GH.siteDir ? GH.siteDir.length + 1 : 0;
 				const some = (list) => `${list.slice(0, 15).join("\n")}${list.length > 15 ? "\n…" : ""}`;
 				return (!failed.length || confirm(`Не вдалося прочитати фото: ${failed.length}. На сайті вони лишаться такими, як були, а нових не буде видно:\n\n${some(failed.map((x) => `${x.path} (${x.error})`))}\n\nОпублікувати все одно?`))
-					&& (!deleted.length || confirm(`У ${ghTarget()} буде видалено ${deleted.length} ${plural(deleted.length, "файл", "файли", "файлів")}, яких немає в експорті:\n\n${some(deleted)}\n\nПродовжити?`));
+					&& (!deleted.length || confirm(`Із сайту (${ghTarget()}) буде прибрано те, чого в ньому більше немає, — ${deleted.length} ${plural(deleted.length, "файл", "файли", "файлів")}:\n\n${some(deleted.map((p) => p.slice(cut).replace(/^(.*\/)index\.html$/, "сторінка /$1")))}\n\nПродовжити?`));
 			},
 			progress: (n, t) => { prog(`Завантажую файли: ${n} з ${t}…`); setDeploy("busy", `${n}/${t}`); },
 		});
@@ -5552,6 +5736,7 @@ window.addEventListener("pagehide", () => Store._t && Store.saveDraft());
 window.addEventListener("beforeunload", (e) => { if ((Store.draftLost && Store.dirtyAny) || S.saving || S.deploying || S.siteBusy) e.preventDefault(); });
 window.addEventListener("hashchange", () => { navOpen(false); S.listTab = "all"; render(); });
 const migrated = migrateCategories();
+if (Store.opened && location.hash === "#" + Store.opened.replace(/[^/]+$/, "new")) history.replaceState(null, "", "#" + Store.opened); // оновили сторінку на формі нового
 render();
 if (migrated) toast(`Товарам (${migrated}) призначено категорії за назвою. Перевірте їх і збережіть`);
 else if (Store.restored) toast("Відновлено незбережені зміни з минулого сеансу");

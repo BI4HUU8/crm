@@ -1,5 +1,6 @@
 /*
- * Екран «Тема сайту»: справжня адмінка в Chrome — theme.js вантажиться лише при вході, кожна кнопка й поле екрана працюють.
+ * Екран «Тема сайту»: справжня адмінка в Chrome — theme.js вантажиться лише при вході, кожна кнопка й поле екрана працюють,
+ * а шапка, підвал і «Попередній перегляд» — справжні: з назвою, меню й блоками цього сайту, у нинішніх кольорах.
  * Запуск: node tests/theme.mjs   (файли — з робочої папки; потрібен Google Chrome, шлях — CHROME)
  */
 import { adminFiles, chrome, inPage, work } from "./chrome.mjs";
@@ -31,6 +32,23 @@ const scenario = async (A) => {
 	ok("екран: відкрився", $("h1")?.textContent === "Тема сайту" && $$(".color-table tbody tr").length === 11 && $$(".preset").length === 9);
 	ok("екран: відкриття не міняє тему", JSON.stringify(T) === JSON.stringify(start) && !A.Store.dirty.base);
 
+	// ---------- справжній сайт у рамках ----------
+	const frames = (part, id) => $$(`.site-view[data-part="${part}"]${id == null ? "" : `[data-id="${id}"]`}`).map((b) => b.firstElementChild.contentDocument);
+	const labels = (m) => m.items.map((i) => i.label).filter(Boolean);
+	const texts = (doc, s) => [...doc.querySelectorAll(s)].map((x) => x.textContent.trim());
+	const has = (all, part) => part.every((x) => all.includes(x));
+	const brand = (doc) => doc.querySelector(".nav__logo img")?.alt || doc.querySelector(".nav__logo")?.textContent.trim();
+	const kinds = (part, s) => new Set(frames(part).map((d) => d.querySelector(s).className)).size;
+	const top = D.menus.find((m) => m.name === "primary"), columns = D.menus.filter((m) => m !== top && labels(m).length);
+	ok("рамки: чотири різні шапки з назвою і меню сайту", frames("header").length === 4 && kinds("header", ".site-header") === 4 && frames("header").every((d) => brand(d) === D.site.title && has(texts(d, ".nav__links a"), labels(top))), frames("header").map((d) => [brand(d), ...texts(d, ".nav__links a")].join()).join(" | "));
+	ok("рамки: три різні підвали з меню сайту", columns.length && frames("footer").length === 3 && kinds("footer", ".site-footer") === 3 && frames("footer").every((d) => columns.every((m) => has(texts(d, ".footer__links a"), labels(m)))), frames("footer").map((d) => texts(d, ".footer__links a").join()).join(" | "));
+	const home = D.pages.find((p) => p.slug === "home" && !p.deleted), heads = home.blocks.map((b) => b.values?.headline).filter(Boolean);
+	ok("рамки: перегляд — головна цього сайту, світла й темна", heads.length && frames("site").length === 2 && frames("site").every((d) => heads.every((h) => d.querySelector("main").textContent.includes(h)) && d.querySelector(".site-header") && d.querySelector(".site-footer")) && frames("site").map((d) => d.documentElement.className).join() === "light,dark", heads.join());
+	ok("рамки: намальованого не лишилось", !$$(".pv-site, .mock").length && !$("#theme-preview").textContent.includes("Logo"));
+	const fits = () => $$(".site-view").every((b) => { const f = b.firstElementChild.getBoundingClientRect(); return b.clientHeight > 20 && Math.abs(f.width - b.clientWidth) < 2 && f.height >= b.clientHeight - 2; });
+	ok("рамки: кожна рівно на своє місце", fits(), $$(".site-view").map((b) => [b.dataset.part, b.clientWidth, b.clientHeight, b.firstElementChild.style.transform].join(" ")).join(" | "));
+	ok("рамки: без скриптів, Tab у них не заходить", $$(".site-view iframe").every((f) => f.getAttribute("sandbox") === "allow-same-origin" && f.tabIndex === -1 && !f.contentDocument.querySelector("script") && f.contentDocument.body.inert));
+
 	// ---------- кольори ----------
 	const hex = () => $('[data-hex="brandLight"]'), chip = () => $('input[type="color"][data-key="brandLight"]');
 	type(hex(), "#12");
@@ -38,12 +56,15 @@ const scenario = async (A) => {
 	type(hex(), "#123456");
 	ok("колір: код записано, вибір кольору оновився", T.brandLight === "#123456" && chip().value === "#123456");
 	ok("колір: стало незбереженим", A.Store.dirty.base);
-	ok("колір: превʼю оновилося", $("#pv-Light .b").style.background === "rgb(18, 52, 86)", $("#pv-Light .b").style.background);
+	const cart = (doc) => doc.defaultView.getComputedStyle(doc.querySelector(".nav__cart-count")).backgroundColor;
+	ok("колір: одразу на справжньому сайті в рамках", cart(frames("site")[0]) === "rgb(18, 52, 86)" && cart(frames("header", "solid")[0]) === "rgb(18, 52, 86)", cart(frames("site")[0]));
 	ok("колір: потрапив у стилі сайту", /#123456/i.test(A.themeCSS(true)));
 	type(chip(), "#654321");
 	ok("колір: вибір оновлює код", T.brandLight === "#654321" && hex().value === "#654321");
 	go("#/theme");
 	type($('[data-hex="nightDark"]'), "#222222");
+	const page = () => frames("site")[0].scrollingElement, rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+	page().scrollTo({ top: 300, behavior: "instant" });
 	const night = $('[data-act="color-reset"][data-key="night"]');
 	ok("колір: «Скинути» й «змінено» — одразу після зміни", !night.disabled && !night.closest("tr").querySelector(".badge").hidden);
 	click('[data-act="color-reset"][data-key="brand"]');
@@ -57,6 +78,8 @@ const scenario = async (A) => {
 	ok("палітра: відмова лишає свої кольори", asked === 1 && JSON.stringify(colors()) === mine);
 	answer = true; click('.preset[data-id="ocean"]');
 	ok("палітра: після згоди всі кольори нові", asked === 2 && active() === "ocean" && Object.values(colors()).length === 22 && Object.values(colors()).every((v) => /^#[0-9a-f]{6}$/.test(v)), JSON.stringify(colors()));
+	ok("палітра: поля кольорів показують її ж", $$("[data-act-input]").length === 44 && $$("[data-act-input]").every((x) => x.value === T[x.dataset.key]));
+	ok("палітра: перегляд у нових кольорах і не стрибнув на початок", cart(frames("site")[0]) === rgb(T.brandLight) && page().scrollTop === 300, cart(frames("site")[0]) + " " + page().scrollTop);
 	ok("палітра: потрапила у стилі сайту", A.themeCSS(true).includes(`--color-brand: light-dark(${T.brandLight}, ${T.brandDark})`));
 	const seen = new Set();
 	for (const id of $$(".preset").map((b) => b.dataset.id)) {
@@ -70,12 +93,26 @@ const scenario = async (A) => {
 	ok("палітра стандартна: без своїх кольорів", Object.values(colors()).every((v) => !v) && !A.themeCSS(true).includes("--color-"));
 	click('[data-act="device"][data-v="mobile"]');
 	ok("пристрій: телефон", S.themeDevice === "mobile" && $("#pv-Light").classList.contains("pv-mobile"));
+	const view = () => { const d = frames("site")[0], seen = (s) => d.querySelector(s).offsetWidth > 0; return [d.defaultView.innerWidth, seen(".nav__menu-btn"), seen(".nav__links")].join(); };
+	ok("пристрій: у рамках — вигляд на телефоні", view() === "390,true,false" && fits(), view());
 	click('[data-act="device"][data-v="desktop"]');
-	ok("пристрій: комп'ютер", !$("#pv-Light").classList.contains("pv-mobile"));
+	ok("пристрій: комп'ютер", !$("#pv-Light").classList.contains("pv-mobile") && view() === "1200,false,true" && fits(), view());
 	for (const [g, id] of [["header", "dark"], ["footer", "panel"]]) {
 		click(`[data-act="choice"][data-group="${g}"][data-id="${id}"]`);
-		ok(`${g}: обрано ${id}`, T[g + "Style"] === id && $(`[data-act="choice"][data-group="${g}"].active`).dataset.id === id);
+		ok(`${g}: обрано ${id}`, T[g + "Style"] === id && $$(`[data-act="choice"][data-group="${g}"].active`).map((x) => x.dataset.id).join() === id && $(`.choice[data-group="${g}"][data-id="${id}"] .row-btn`).ariaPressed === "true");
+		ok(`${g}: у перегляді одразу ${id}`, frames("site").every((d) => d.querySelector(".site-" + g).classList.contains(g + "--night")));
 	}
+
+	// ---------- міні-надменю ----------
+	const strip = () => $$("#main .panel").find((p) => p.querySelector("h3")?.textContent === "Міні-надменю");
+	const bars = () => [...frames("header"), ...frames("site")].map((d) => d.querySelector(".topbar")?.textContent.trim() || "");
+	if (T.topbarEnabled) click(strip().querySelector("input"));
+	ok("надменю: вимкнене — у рамках немає", bars().length === 6 && bars().every((x) => !x), bars().join("|"));
+	click(strip().querySelector("input"));
+	type(strip().querySelector(".field input"), "Щодня до 20:00");
+	ok("надменю: набране — над кожною шапкою", await until(() => bars().every((x) => x.includes("Щодня до 20:00"))) && fits(), bars().join("|"));
+	Object.assign(T, { topbarEnabled: start.topbarEnabled, topbarText: start.topbarText });
+	go("#/theme");
 
 	// ---------- шрифт меню ----------
 	const size = $('[aria-label="Розмір"]'), nav = () => $("#nav-sample").style;
@@ -128,11 +165,26 @@ const scenario = async (A) => {
 	const before = JSON.stringify(T);
 	pick("не json"); more("theme-import");
 	ok("імпорт: чужий файл — повідомлення, тема ціла", await until(() => $$(".toast").some((t) => t.textContent.includes("Це не JSON теми"))) && JSON.stringify(T) === before);
+	pick('{"headerStyle":"solid"}'); more("theme-import");
+	ok("імпорт: «обрано» — шапка з файлу", await until(() => $('.choice[data-group="header"].active')?.dataset.id === "solid") && frames("site").every((d) => d.querySelector(".site-header").classList.contains("header--solid")));
 	HTMLInputElement.prototype.click = inputClick;
 
-	// ---------- справжні блоки ----------
+	// ---------- інший сайт: інша назва, без логотипа й головної ----------
+	const was = { title: D.site.title, logo: D.site.logo };
+	Object.assign(D.site, { title: "Інша назва", logo: null }); home.status = "draft"; go("#/theme");
+	ok("рамки: без логотипа — назва словами", frames("header").every((d) => brand(d) === "Інша назва" && !d.querySelector(".nav__logo img")), frames("header").map(brand).join());
+	ok("рамки: без головної — те, що сайт покаже замість неї", frames("site").every((d) => d.querySelector("main > *")), frames("site").map((d) => d.querySelector("main").innerHTML.length).join());
+
+	// ---------- на весь екран і зразки блоків ----------
+	click('[data-act="theme-zoom"]');
+	const big = () => $("#pv-frame")?.contentDocument;
+	ok("на весь екран: та сама головна", await until(() => big()?.querySelector(".site-header")) && brand(big()) === "Інша назва" && !!big().querySelector("main > *") && !!big().querySelector(".site-footer"));
+	type($("#pv-scheme"), "dark");
+	ok("на весь екран: темна тема", big().documentElement.className === "dark");
+	click('#overlay [data-act="close"]');
+	Object.assign(D.site, was); home.status = "published";
 	click('[data-act="theme-blocks"]');
-	ok("справжні блоки: вікно з блоками", await until(() => $("#pv-frame")?.contentDocument?.querySelector(".page-blocks")?.children.length));
+	ok("зразки блоків: вікно з блоками", await until(() => $("#pv-frame")?.contentDocument?.querySelector(".page-blocks")?.children.length));
 	click('#overlay [data-act="close"]');
 	return out;
 };

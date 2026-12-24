@@ -1,13 +1,15 @@
 /*
- * theme.js — екран адмінки «Тема сайту»: палітри, кольори, шапка й підвал, шрифти, превʼю та дії його кнопок.
+ * theme.js — екран адмінки «Тема сайту»: палітри, кольори, шапка й підвал, шрифти, дії його кнопок і перегляд: справжні шапка,
+ * головна й підвал сайту в рамках (розмітку дає generator.js, рамку малює renderFrame з index.html).
  * Підвантажується з index.html (loadTheme) при першому вході в «Тему сайту»; стилі теми для сайту збирає generator.js.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadTheme.
  */
-import { FONT_STACKS, esc } from "./generator.js";
+import { FONT_STACKS, SITE_CSS, esc } from "./generator.js";
 
 export default function initTheme(ctx) {
 	const {
 		D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, navFontFamily, openBlocksPreview,
+		C, renderFrame, frameFont, openPreview, themeCSS, siteHeader, siteFooter, homeBody, shopProducts, resetTheme,
 	} = ctx;
 
 	const COLORS = [
@@ -58,16 +60,19 @@ export default function initTheme(ctx) {
 	const PALETTES = PRESETS.map((p) => ({ id: p[0], name: p[1], colors: presetColors(p) }));
 	/** Палітра, чиї кольори зараз у темі; undefined — кольори підібрано вручну. */
 	const currentPalette = () => PALETTES.find((p) => Object.entries(p.colors).every(([k, v]) => (D.theme[k] || "") === v));
-	/** Після зміни кольору: позначки «змінено», кнопки «Скинути», активна палітра й превʼю — без перемальовування, щоб не закрити вибір кольору. */
-	function syncColors() {
+	/** Кольори змінилися (el — поле, де їх міняють): показати їх на екрані й у рамках. Без перемальовування — воно закрило б вибір кольору й прокрутило перегляд на початок. */
+	function syncColors(el) {
+		Store.touch("base");
 		for (const [k] of COLORS) {
 			const btn = document.querySelector(`[data-act="color-reset"][data-key="${k}"]`), changed = !!(D.theme[k + "Light"] || D.theme[k + "Dark"]);
 			btn.disabled = !changed;
 			btn.closest("tr").querySelector(".badge").hidden = !changed;
+			for (const mode of ["Light", "Dark"]) for (const x of document.querySelectorAll(`[data-act-input][data-key="${k + mode}"]`)) if (x !== el) x.value = themeVal(k, mode);
 		}
 		const cur = currentPalette()?.id;
 		document.querySelectorAll(".preset").forEach((b) => b.classList.toggle("active", b.dataset.id === cur));
-		document.getElementById("theme-preview").innerHTML = previewSite("Light") + previewSite("Dark");
+		for (const mode of ["Light", "Dark"]) document.querySelector(`#pv-${mode} .contrast`).innerHTML = contrastRows(mode);
+		draw();
 	}
 	const themeVal = (key, mode) => D.theme[key + mode] || COLORS.find((c) => c[0] === key)[mode === "Light" ? 2 : 3];
 	function lum(hex) {
@@ -83,21 +88,73 @@ export default function initTheme(ctx) {
 		const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
 		return (x + 0.05) / (y + 0.05);
 	};
-	function previewSite(mode) {
+	function contrastRows(mode) {
 		const c = (k) => themeVal(k, mode);
-		const mobile = S.themeDevice === "mobile";
 		const rows = [["Текст на фоні", c("text"), c("bg")], ["Другорядний текст", c("textSecondary"), c("bg")], ["Текст на кнопці", c("onBrand"), c("brand")], ["Текст на темній панелі", c("onNight"), c("night")]];
-		return `<div class="pv ${mobile ? "pv-mobile" : ""}" id="pv-${mode}">
-			<div class="pv-head">${mode === "Light" ? "Світла тема" : "Темна тема"} · ${mobile ? "телефон" : "комп'ютер"}</div>
-			<div class="pv-site" style="background:${c("bg")};color:${c("text")}">
-				<div class="hdr" style="background:${c("surface")}"><b>Logo</b><span class="links"><span style="color:${c("textSecondary")}">Каталог</span><span style="color:${c("textSecondary")}">Контакти</span><span class="b" style="background:${c("brand")};color:${c("onBrand")}">Купити</span></span><span class="burger" style="color:${c("text")}">☰</span></div>
-				<p style="color:${c("muted")};margin-top:12px">Новинка</p>
-				<h5>Заголовок секції. <span style="color:${c("muted")}">Друге речення.</span></h5>
-				<p style="color:${c("textSecondary")}">Другорядний текст під заголовком.</p>
-				<div class="cards"><div style="background:${c("surface")}"><b style="color:${c("accent")};font-size:20px">“</b><br>Картка</div><div style="background:${c("sunken")}">Панель</div><div style="background:${c("night")};color:${c("onNight")}"><b style="font-size:18px">23%</b><br>темна панель</div></div>
-			</div>
-			<div class="contrast">${rows.map(([l, f, b]) => { const r = contrast(f, b); return `<div><span>${l}</span><span class="${r >= 4.5 ? "ok" : ""}" style="${r < 4.5 ? "color:var(--danger)" : ""}">${r.toFixed(1)}:1 ${r >= 4.5 ? "✓" : "!"}</span></div>`; }).join("")}</div>
+		return rows.map(([l, f, b]) => { const r = contrast(f, b); return `<div><span>${l}</span><span class="${r >= 4.5 ? "ok" : ""}" style="${r < 4.5 ? "color:var(--danger)" : ""}">${r.toFixed(1)}:1 ${r >= 4.5 ? "✓" : "!"}</span></div>`; }).join("");
+	}
+	function previewSite(mode) {
+		return `<div class="pv ${mobile() ? "pv-mobile" : ""}" id="pv-${mode}">
+			<div class="pv-head">${mode === "Light" ? "Світла тема" : "Темна тема"} · ${mobile() ? "телефон" : "комп'ютер"}</div>
+			${frameBox("site", { scheme: mode.toLowerCase(), height: mobile() ? 380 : 250 })}
+			<div class="contrast">${contrastRows(mode)}</div>
 		</div>`;
+	}
+
+	/* ---------- справжній сайт у рамках ----------
+	 * Кожна рамка — справжня розмітка сайту з його стилями й нинішньою темою. Скриптів у ній немає, натиснути в ній нічого не можна;
+	 * головну можна прокрутити. Кольори й шрифти міняються одразу, без перемальовування рамки. */
+	const mobile = () => S.themeDevice === "mobile";
+	const screenWidth = () => (mobile() ? 390 : 1200), screenName = () => (mobile() ? "телефон (390 px)" : "комп'ютер");
+	/** Місце під рамку: part — "header", "footer" чи "site" (уся головна), id — варіант шапки чи підвалу, height — висота на екрані (без неї — за вмістом). */
+	const frameBox = (part, { id = "", scheme = "light", height = "" } = {}) => `<div class="site-view" data-part="${part}" data-id="${id}" data-scheme="${scheme}" data-height="${height}"><iframe sandbox="allow-same-origin" tabindex="-1" title="${{ header: "Шапка сайту", footer: "Підвал сайту", site: "Головна сторінка сайту" }[part]}" ${part === "site" ? "" : 'aria-hidden="true" inert scrolling="no"'}></iframe></div>`;
+	let home = ""; // блоки головної: від теми не залежать, тож складаються раз на відкриття екрана
+	function partHTML(part, id = "") {
+		const ctx = { prefix: "", scripts: new Set(), hasCart: shopProducts().length > 0, [part + "Style"]: id };
+		if (part === "footer") return siteFooter(ctx);
+		const main = `<main id="main" class="page-blocks">${home}</main>`;
+		return part === "header" ? siteHeader(ctx) + main : siteHeader(ctx) + main + siteFooter(ctx);
+	}
+	const drawFrame = (f, html, scheme, css = "") => renderFrame(f, html, Object.keys(C.styles), { scheme, bare: true, css: SITE_CSS + css });
+	function paint(box) {
+		const f = box.firstElementChild, { part, id, scheme } = box.dataset, html = partHTML(part, id);
+		if (f._html === html) { f._themeSheet.replaceSync(themeCSS()); frameFont(f.contentDocument); }
+		else {
+			drawFrame(f, html, scheme, "html { scrollbar-width: none; }"); // смуга прокрутки забрала б ширину екрана
+			f._html = html;
+			f.contentDocument.body.inert = true; // Tab не заходить у посилання перегляду
+		}
+		fit(box);
+	}
+	/** Рамка завширшки зі справжній екран — у місце, яке для неї є. */
+	function fit(box) {
+		const f = box.firstElementChild, k = box.clientWidth / screenWidth(), { part, height } = box.dataset;
+		if (!k || !f._html) return;
+		Object.assign(f.style, { width: screenWidth() + "px", transform: `scale(${k})` });
+		const doc = f.contentDocument, tall = (sel) => doc.querySelector(sel).getBoundingClientRect();
+		const h = height ? height / k : part === "header" ? tall(".site-header").bottom + 36 : Math.min(tall(".site-footer").height, mobile() ? 760 : 900);
+		f.style.height = h + "px";
+		box.style.height = Math.round(h * k) + "px";
+	}
+	let timer = 0;
+	const boxes = () => document.querySelectorAll(".site-view");
+	const watch = new ResizeObserver(() => requestAnimationFrame(() => boxes().forEach(fit))); // не одразу: fit міняє висоту того самого місця
+	const draw = () => { clearTimeout(timer); boxes().forEach(paint); };
+	// будь-яке поле екрана міняє вигляд сайту; рамки оновлюються, щойно людина на мить спиниться
+	for (const ev of ["input", "change"]) document.addEventListener(ev, (e) => {
+		const { actInput, late } = e.target.dataset; // кольори малює syncColors; data-late — лише коли поле дописали
+		if (!document.getElementById("theme-preview") || actInput || (ev === "input" && late !== undefined)) return;
+		clearTimeout(timer);
+		timer = setTimeout(draw, 80);
+	});
+	/** Екран щойно намальовано. */
+	function mounted() {
+		navSample();
+		resetTheme();
+		home = homeBody({ prefix: "", scripts: new Set(), hasCart: shopProducts().length > 0 });
+		draw();
+		watch.disconnect();
+		boxes().forEach((b) => watch.observe(b));
 	}
 	const fontOptions = (first, cur) => `<option value="">${first}</option>` + Object.entries(FONT_STACKS).map(([k, [l]]) => `<option value="${k}" ${cur === k ? "selected" : ""}>${l}</option>`).join("");
 	/** Оновити зразок «Шрифт меню» в редакторі теми. */
@@ -132,8 +189,12 @@ export default function initTheme(ctx) {
 
 	function viewTheme() {
 		const t = D.theme, palette = currentPalette()?.id;
-		const headers = [["glass", "Скляна плаваюча капсула (стандарт)", "Напівпрозора, прилипає зверху з відступом", ""], ["solid", "Суцільна смуга на всю ширину", "Біла смуга від краю до краю, з тінню", "full"], ["minimal", "Мінімальний, напівпрозорий з розмиттям", "Смуга на всю ширину, фон 50% прозорості з розмиттям, прилипає зверху", "full"], ["dark", "Темна капсула", "Капсула кольору темних панелей", "dark"]];
+		const headers = [["glass", "Скляна плаваюча капсула (стандарт)", "Напівпрозора, прилипає зверху з відступом"], ["solid", "Суцільна смуга на всю ширину", "Біла смуга від краю до краю, з тінню"], ["minimal", "Мінімальний, напівпрозорий з розмиттям", "Смуга на всю ширину, фон 50% прозорості з розмиттям, прилипає зверху"], ["dark", "Темна капсула", "Капсула кольору темних панелей"]];
 		const footers = [["columns", "Колонки з великим логотипом (стандарт)", "Логотип, колонки меню і великий напис внизу"], ["simple", "Простий, в один рядок по центру", "Усе по центру, без заголовків колонок і великого напису"], ["panel", "Темна панель", "Заокруглена темна панель з відступом від країв"]];
+		const choices = (group, list) => list.map(([id, ti, d]) => {
+			const on = id === (t[group + "Style"] || list[0][0]);
+			return `<div class="choice ${on ? "active" : ""}" data-act="choice" data-group="${group}" data-id="${id}"><button type="button" class="row-btn" aria-pressed="${on}"><b>${ti} <span class="badge badge-info" ${on ? "" : "hidden"}>обрано</span></b><small>${d}</small></button>${frameBox(group, { id })}</div>`;
+		}).join("");
 		const range = (key, label, def, min, max, step = 1) => `<div class="range-row"><span>${label}: ${t[key] ? t[key] + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${t[key] || def}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), navSample()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
 		const opts = (key, list) => list.map(([v, l]) => `<option value="${v}" ${(t[key] || "") === v ? "selected" : ""}>${l}</option>`).join("");
 		return `<div class="page" style="max-width:1400px">
@@ -161,21 +222,21 @@ export default function initTheme(ctx) {
 					</tbody></table></div>
 
 					<h2 class="section-title">Шапка і підвал</h2>
-					<p class="hint" style="margin:-6px 0 12px">Превю показують вашу назву, логотип, меню й налаштування підвалу з поточними кольорами та шрифтами. Клацніть варіант, щоб обрати.</p>
+					<p class="hint" style="margin:-6px 0 12px">Це справжні шапка й підвал вашого сайту: з його назвою, логотипом, меню, поточними кольорами та шрифтами. Клацніть варіант, щоб обрати.</p>
 					<div class="btn-row" style="margin-bottom:14px;gap:2px"><button class="btn btn-sm ${S.themeDevice === "desktop" ? "" : "btn-ghost"}" data-act="device" data-v="desktop">${ic("monitor", "i-sm")} Комп'ютер</button><button class="btn btn-sm ${S.themeDevice === "mobile" ? "" : "btn-ghost"}" data-act="device" data-v="mobile">${ic("phone", "i-sm")} Телефон</button></div>
 					<div class="panel"><h3>Міні-надменю</h3><div class="check-row">${sw(t.topbarEnabled, bind(t, "topbarEnabled", { after: () => rerender() }))} <span>Показувати міні-надменю над шапкою</span></div>
 						<div class="hint">Тонка смуга з графіком роботи, телефоном, поштою, адресою, посиланнями й соцмережами. Прокручується разом зі сторінкою; на телефоні лишаються текст, телефон та іконки.</div>${t.topbarEnabled ? topbarFields(t) : ""}</div>
 					<h3 style="font-size:14px;margin:0 0 10px">Шапка</h3>
-					<div class="choice-grid">${headers.map(([id, ti, d, cls]) => `<button class="choice ${S.header === id ? "active" : ""}" data-act="choice" data-group="header" data-id="${id}"><b>${ti}${S.header === id ? ' <span class="badge badge-info">обрано</span>' : ""}</b><small>${d}</small><div class="mock ${cls} ${S.themeDevice === "mobile" ? "m" : ""}"><i>${S.themeDevice === "mobile" ? "<s></s>" : ""}</i></div></button>`).join("")}</div>
+					<div class="choice-grid ${mobile() ? "" : "wide"}">${choices("header", headers)}</div>
 					<h3 style="font-size:14px;margin:18px 0 10px">Підвал</h3>
-					<div class="choice-grid">${footers.map(([id, ti, d]) => `<button class="choice ${S.footer === id ? "active" : ""}" data-act="choice" data-group="footer" data-id="${id}"><b>${ti}${S.footer === id ? ' <span class="badge badge-info">обрано</span>' : ""}</b><small>${d}</small><div class="mock foot ${id === "panel" ? "dark" : ""} ${S.themeDevice === "mobile" ? "m" : ""}"><i ${id === "panel" ? 'style="background:#1c1b19"' : ""}></i></div></button>`).join("")}</div>
+					<div class="choice-grid ${mobile() ? "" : "wide"}">${choices("footer", footers)}</div>
 
 					<h2 class="section-title">Шрифти</h2>
 					<p class="hint" style="margin:-6px 0 12px">Системні шрифти не завантажуються з інтернету, тож сторінки відкриваються швидше. Вебшрифт підключайте посиланням на Google Fonts або Bunny Fonts з кирилицею.</p>
 					${fontBlock("Основний текст", '<span style="font-size:15px">Оригінальні запчастини з перевіркою перед відправкою.</span>', "Body")}
 					${fontBlock("Великі заголовки", "<span>Запчастини для японських авто</span>", "Display", "Georgia, serif")}
 					${fontBlock("Малі заголовки", '<span style="font-size:17px;font-weight:500">Двигун і коробка передач</span>', "Heading")}
-					<div class="field"><label>Посилання на вебшрифти</label><input class="input input-sm mono-input" placeholder="https://fonts.googleapis.com/css2?family=…&subset=cyrillic" value="${esc(t.fontStylesheetUrl)}" ${bind(t, "fontStylesheetUrl")}><div class="hint">Наприклад, з Google Fonts або Bunny Fonts. Назву шрифту впишіть у «Власний font-family».</div></div>
+					<div class="field"><label>Посилання на вебшрифти</label><input class="input input-sm mono-input" placeholder="https://fonts.googleapis.com/css2?family=…&subset=cyrillic" value="${esc(t.fontStylesheetUrl)}" data-late ${bind(t, "fontStylesheetUrl")}><div class="hint">Наприклад, з Google Fonts або Bunny Fonts. Назву шрифту впишіть у «Власний font-family».</div></div>
 					${range("fontSizeBase", "Розмір основного тексту", 17, 14, 20)}
 
 					<h2 class="section-title">Шрифт меню</h2>
@@ -196,8 +257,8 @@ export default function initTheme(ctx) {
 					<h2 class="section-title">Додатковий CSS</h2>
 					<div class="field"><label>Правила, що додаються після всіх стилів сайту</label><textarea class="textarea code-area" placeholder=".heading { letter-spacing: 0; }" ${bind(t, "customCss", { after: (v, el) => (el.nextElementSibling.textContent = `Наприклад: .heading { letter-spacing: 0; } · ${v.length} символів`) })}>${esc(t.customCss)}</textarea><div class="hint">Наприклад: .heading { letter-spacing: 0; } · ${(t.customCss || "").length} символів</div></div>
 				</div>
-				<div class="sticky"><h2 class="section-title" style="margin-top:6px">Попередній перегляд</h2><div id="theme-preview">${previewSite("Light")}${previewSite("Dark")}</div>
-					<button class="btn" style="width:100%;justify-content:center" data-act="theme-blocks">${ic("eye", "i-sm")} Переглянути на справжніх блоках</button></div>
+				<div class="sticky"><h2 class="section-title" style="margin-top:6px">Попередній перегляд</h2><p class="hint" style="margin:-6px 0 10px">Головна вашого сайту з цією темою. Її можна прокрутити.</p><div id="theme-preview">${previewSite("Light")}${previewSite("Dark")}</div>
+					<div class="btn-row"><button class="btn" style="flex:1;justify-content:center" data-act="theme-zoom">${ic("expand", "i-sm")} На весь екран</button><button class="btn" style="flex:1;justify-content:center" data-act="theme-blocks">${ic("eye", "i-sm")} На зразках блоків</button></div></div>
 			</div>
 		</div>`;
 	}
@@ -226,16 +287,20 @@ export default function initTheme(ctx) {
 				const p = PALETTES.find((x) => x.id === el.dataset.id);
 				if (!currentPalette() && !confirm(`Кольори теми підібрано вручну. Замінити їх палітрою «${p.name}»?`)) break;
 				Object.assign(D.theme, p.colors);
-				Store.touch("base");
-				rerender();
+				syncColors();
 				toast(`Палітру «${p.name}» застосовано`);
 				break;
 			}
 			case "choice":
-				S[el.dataset.group] = el.dataset.id;
 				D.theme[el.dataset.group + "Style"] = el.dataset.id;
 				Store.touch("base");
-				rerender();
+				for (const x of document.querySelectorAll(`.choice[data-group="${el.dataset.group}"]`)) {
+					const on = x === el;
+					x.classList.toggle("active", on);
+					x.querySelector(".row-btn").ariaPressed = on;
+					x.querySelector(".badge").hidden = !on;
+				}
+				draw();
 				break;
 			case "device":
 				S.themeDevice = el.dataset.v;
@@ -243,8 +308,7 @@ export default function initTheme(ctx) {
 				break;
 			case "color-reset":
 				D.theme[el.dataset.key + "Light"] = D.theme[el.dataset.key + "Dark"] = "";
-				Store.touch("base");
-				rerender();
+				syncColors();
 				break;
 			case "theme-export":
 				closeDropdown();
@@ -258,12 +322,14 @@ export default function initTheme(ctx) {
 				closeDropdown();
 				if (!confirm("Скинути всі кольори теми до стандартних?")) break;
 				for (const [k] of COLORS) D.theme[k + "Light"] = D.theme[k + "Dark"] = "";
-				Store.touch("base");
-				rerender();
+				syncColors();
 				toast("Кольори скинуто");
 				break;
+			case "theme-zoom":
+				openPreview(`Головна сторінка з цією темою · ${screenName()}`, (f, scheme) => drawFrame(f, partHTML("site"), scheme), { mobile: mobile() });
+				break;
 			case "theme-blocks":
-				openBlocksPreview(`Тема сайту на справжніх блоках · ${S.themeDevice === "mobile" ? "телефон (390 px)" : "комп'ютер"}`, ["hero", "benefits", "cards", "stats", "cta"], { mobile: S.themeDevice === "mobile" });
+				openBlocksPreview(`Тема сайту на зразках блоків · ${screenName()}`, ["hero", "benefits", "cards", "stats", "cta"], { mobile: mobile() });
 				break;
 		}
 	}
@@ -273,11 +339,8 @@ export default function initTheme(ctx) {
 		const val = el.value.trim().toLowerCase();
 		if (kind === "hex" && !/^#[0-9a-f]{6}$/.test(val)) return;
 		D.theme[el.dataset.key] = val;
-		Store.touch("base");
-		const other = document.querySelector(kind === "color" ? `[data-hex="${el.dataset.key}"]` : `input[type="color"][data-key="${el.dataset.key}"]`);
-		if (other) other.value = val;
-		syncColors();
+		syncColors(el);
 	}
 
-	return { viewTheme, navSample, act, setColor };
+	return { viewTheme, mounted, act, setColor };
 }

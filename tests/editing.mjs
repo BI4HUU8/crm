@@ -1,12 +1,17 @@
 /*
  * Правки в адмінці не псуються й не губляться: редактор тексту, перемалювання й збереження з фону, публікація, дата «Оновлено».
- * Також: дія з фото — один коміт, пошук товарів за номерами й категорією, бічна панель на телефоні, превʼю Google у темній темі.
+ * Також: дія з фото — один коміт, пошук товарів за номерами й категорією, бічна панель на телефоні, превʼю Google у темній темі;
+ * новий запис лишається чернеткою, зняте зникає із сайту, ціна в доларах іде в CRM гривнями, блоки й фото — з клавіатури,
+ * фото можна перетягнути, «По центру» доходить до сайту.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
  * Справжня адмінка з робочої теки в Google Chrome, GitHub і склад CRM — підробка в памʼяті (github.mjs): у мережу нічого не йде.
  * Текст набирається справжніми клавішами, бо розмітку створює сам браузер.
  */
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { work, chrome, newTab, adminFiles } from "./chrome.mjs";
 import { gitHub } from "./github.mjs";
 
@@ -31,11 +36,14 @@ const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Адмінка з товарами; crm — рядки складу. t.G — підроблений GitHub, t.asked — питання confirm (відповідь — t.answer). */
-async function admin(br, { hash = "#/", crm = [row("t1", 1), row("t2", 1)] } = {}) {
+/** Адмінка з товарами; crm — рядки складу, mutate(d) — змінити дані до запуску, shop — що вже лежить на сайті.
+ * t.G — підроблений GitHub; питання confirm — у ASKED, відповідь на них — ANSWER. */
+async function admin(br, { hash = "#/", crm = [row("t1", 1), row("t2", 1)], mutate = () => {}, shop = {} } = {}) {
 	const G = gitHub(), d = data();
-	G.create("me/crm", { "admin/base.json": JSON.stringify(d), "admin/components.json": comp });
-	G.create("me/shop", { "index.html": "старий сайт" });
+	mutate(d);
+	const photos = new Set(JSON.stringify(d).match(/media\/[^"?#\\]+/g)); // усі фото з даних лежать у репозиторії
+	G.create("me/crm", { "admin/base.json": JSON.stringify(d), "admin/components.json": comp, ...Object.fromEntries([...photos].map((p) => ["admin/" + decodeURIComponent(p), "фото"])) });
+	G.create("me/shop", { "index.html": "старий сайт", ...shop });
 	G.crm = crm;
 	const files = adminFiles(work, d, JSON.parse(comp), TAIL);
 	const t = await newTab(br, (f) => (f === "blank.html" ? "<!doctype html>" : files(f)), { net: G.net });
@@ -50,13 +58,17 @@ async function admin(br, { hash = "#/", crm = [row("t1", 1), row("t2", 1)] } = {
 	t.outside = (title) => G.write("me/crm", "admin/base.json", JSON.stringify(Object.assign(t.saved(), { site: { ...t.saved().site, title } })));
 	t.type = (text) => t.send("Input.insertText", { text });
 	t.key = async (key, code, modifiers = 0) => {
-		const k = { key, code: key === "Enter" ? "Enter" : `Key${key.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers, ...(key === "Enter" ? { text: "\r" } : {}) };
-		await t.send("Input.dispatchKeyEvent", { type: "keyDown", ...k, ...(modifiers === 2 ? { commands: [{ b: "bold", i: "italic", a: "selectAll" }[key]] } : modifiers === 8 && key === "Enter" ? { commands: ["insertLineBreak"] } : {}) });
+		const k = { key, code: key.length > 1 ? key : `Key${key.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers, ...(key === "Enter" ? { text: "\r" } : {}) };
+		await t.send("Input.dispatchKeyEvent", { type: "keyDown", ...k, ...(modifiers === 2 ? { commands: [{ b: "bold", i: "italic", a: "selectAll" }[key]].filter(Boolean) } : modifiers === 8 && key === "Enter" ? { commands: ["insertLineBreak"] } : {}) });
 		await t.send("Input.dispatchKeyEvent", { type: "keyUp", ...k });
 	};
 	return t;
 }
 const ENTER = ["Enter", 13], SOFT = ["Enter", 13, 8], BOLD = ["b", 66, 2], ITALIC = ["i", 73, 2], ALL = ["a", 65, 2];
+const TAB = ["Tab", 9], ESC = ["Escape", 27], DOWN = ["ArrowDown", 40], SAVE = ["s", 83, 2];
+/** Де фокус: дія чи id елемента. */
+const FOCUS = `(document.activeElement.id || document.activeElement.dataset.act || document.activeElement.closest("[data-act]")?.dataset.act || document.activeElement.className)`;
+const idle = "!READY.S.saving && !READY.crmAuto.busy";
 
 const page = base.pages.find((p) => p.slug === "home").id, product = data().products[0].id;
 const AREA = `document.querySelector(".block .rt-area")`;
@@ -184,6 +196,245 @@ const TESTS = [
 		t.outside("Чуже");
 		await t.run(`(READY.D.site.title = "Моя", READY.Store.touch("base"), ASKED.length = 0, window.confirm = (m) => (ASKED.push(m), !/змінено в сховищі/.test(m)), READY.deployGitHub())`);
 		ok("публікація: не збереглося — не викладено", t.G.text("me/shop", "index.html") === before && t.saved().site.title === "Чуже", await t.run("ASKED"));
+		return t;
+	},
+	async function новийЗапис(br) {
+		const t = await admin(br, { hash: "#/content/products/new" });
+		const count = () => t.run("READY.D.products.length"), n = await count();
+		const go = (hash, until) => t.run(`(location.hash = "${hash}", 1)`).then(() => t.run("1", until));
+		await go("#/content/products", `document.querySelector("tr[data-row]")`);
+		ok("новий: незаймана форма сліду не лишає", (await count()) === n && !(await t.run("READY.Store.dirtyAny")));
+
+		await go("#/content/products/new", `document.getElementById("f-title")`);
+		await t.run(`(document.getElementById("f-title").focus(), 1)`);
+		await t.type("Фільтр масляний");
+		await go("#/media", `document.querySelector(".media-grid")`);
+		const left = await t.run("({ n: READY.D.products.length, p: READY.D.products[0], dirty: READY.Store.dirtyAny, toast: document.querySelector('.toast')?.textContent })");
+		ok("новий: пішли з форми — заповнене в списку чернеткою", left.n === n + 1 && left.p.title === "Фільтр масляний" && left.p.status === "draft" && left.p.slug === "filtr-masliany" + left.p.slug.slice(14) && left.dirty && left.toast.includes("чернеткою"), left);
+		ok("новий: службових полів у записі немає, ID у CRM є", !("isNew" in left.p) && !("_manualSlug" in left.p) && !("_manualCrm" in left.p) && !!left.p.crmId, left.p);
+
+		await t.run(`(Math.random = () => 0.7, location.hash = "#/content/products/new", 1)`);
+		await t.run(`(document.getElementById("f-title").focus(), 1)`, `location.hash.endsWith("/new") && document.getElementById("f-title")?.value === ""`);
+		await t.type("Свічка");
+		await t.key(...SAVE);
+		await t.run("1", `${idle} && !READY.Store.dirtyAny`);
+		const saved = t.saved().products[0], at = await t.run(`({ hash: location.hash, focus: document.activeElement.id, title: document.getElementById("f-title").value, bar: document.querySelector(".editor-bar").textContent })`);
+		ok("новий: Ctrl+S створює чернетку й зберігає її в GitHub", saved.title === "Свічка" && saved.status === "draft" && at.hash === `#/content/products/${saved.id}`, [saved.title, at]);
+		await t.type("!");
+		const more = await t.run(`[READY.D.products[0].title, document.activeElement.id, READY.D.products.length]`);
+		ok("новий: після збереження пишеться далі в тому самому полі, у той самий запис", at.focus === "f-title" && more.join() === `Свічка!,f-title,${n + 2}`, more);
+		ok("новий: у CRM пішов сам", t.G.crmGot.some((p) => p.name === "Свічка"), t.G.crmGot);
+
+		await t.run(`(document.activeElement.blur(), Math.random = () => 0.9, location.hash = "#/content/pages/new", 1)`);
+		await t.run(`(document.getElementById("f-title").focus(), 1)`, `location.hash === "#/content/pages/new" && document.getElementById("f-title")?.value === ""`);
+		await t.run(`((el) => (el.value = "tilky-adresa", el.dispatchEvent(new Event("input", { bubbles: true }))))(document.getElementById("f-slug"))`);
+		const was = await t.run("READY.D.pages.length"), stop = await t.run(`READY.saveAll().then((r) => [r, document.activeElement.id, document.querySelector(".toast")?.textContent, READY.D.pages.length])`);
+		ok("новий: без назви «Зберегти» просить назву й нічого не втрачає", stop[0] === false && stop[1] === "f-title" && stop[3] === was && (await t.run(`document.getElementById("f-slug").value`)) === "tilky-adresa", stop);
+		await go("#/", `!document.getElementById("f-slug")`);
+		const page0 = await t.run("READY.D.pages[0]");
+		ok("новий: пішли без назви — лишається «Без назви» з тією самою адресою", page0.title === "Без назви" && page0.slug === "tilky-adresa" && page0.status === "draft", page0);
+		await go(`#/content/pages/${page0.id}`, `document.getElementById("f-title")`);
+		ok("новий: «Без назви» в полі назви — лише підказка", (await t.run(`document.getElementById("f-title").value + "|" + document.getElementById("f-title").placeholder`)) === "|Без назви");
+		return t;
+	},
+	async function новийПереживаєПерезавантаження(br) {
+		const t = await admin(br, { hash: "#/content/product_categories/new" });
+		await t.run(`(document.getElementById("f-title").focus(), 1)`, `document.getElementById("f-title")`);
+		await t.type("Гальма");
+		await sleep(600); // чернетка пишеться із затримкою
+		const n = await t.run("READY.D.categories.length");
+		await t.run(`(READY.D = null, location.reload(), 1)`);
+		const s = await t.run(`({ n: READY.D.categories.length, c: READY.D.categories[0], hash: location.hash, title: document.getElementById("f-title")?.value })`, `typeof READY !== "undefined" && READY.D && document.getElementById("f-title")`);
+		ok("новий: сторінку оновили — запис на місці й відкритий", s.n === n + 1 && s.c.title === "Гальма" && s.c.status === "draft" && s.hash === `#/content/product_categories/${s.c.id}` && s.title === "Гальма", s);
+
+		// фонове збереження (склад CRM) іде, доки форма відкрита: людині не кажемо, що все збережено
+		await t.run(`(window.confirm = () => true, Math.random = () => 0.3, READY.saveAll())`);
+		await t.run(`(location.hash = "#/content/products/new", 1)`, idle);
+		await t.run(`(document.getElementById("f-title").focus(), 1)`, `document.getElementById("f-title")?.value === ""`);
+		await t.type("Новинка");
+		t.G.crm = [row("t1", 0), row("t2", 0)];
+		await t.run(`(READY.Store.dirty.base = READY.Store.pending.base = false, READY.crmAutoSync(true))`);
+		const bg = await t.run(`[READY.Store.dirty.base, READY.D.products.some((p) => p.title === "Новинка"), document.activeElement.id]`);
+		ok("новий: фонове збереження форму не чіпає й лишає незбереженою", bg.join() === "true,false,f-title" && !JSON.stringify(t.saved()).includes("Новинка"), bg);
+		return t;
+	},
+	async function зняте(br) {
+		const old = `<!doctype html><main id="main" class="page-blocks">стара сторінка</main>`;
+		const t = await admin(br, { hash: "#/export", shop: { "demo/index.html": old, "shop/stare/index.html": old, "staraadresa/index.html": `<meta http-equiv="refresh" content="0; url=/">`, "promo/index.html": "<h1>зроблено руками</h1>", "google123.html": "перевірка", "assets/old.css": "x", "README.md": "мій" } });
+		const slug = await t.run("READY.D.products[0].slug");
+		await t.run("READY.deployGitHub()");
+		const has = (...x) => x.map((p) => t.G.files("me/shop").includes(p)).join();
+		ok("зняте: сторінки, яких більше немає, прибрано без жодних галочок", has("demo/index.html", "shop/stare/index.html", "staraadresa/index.html", `shop/${slug}/index.html`) === "false,false,false,true", t.G.files("me/shop"));
+		ok("зняте: покладене руками лишилось", has("promo/index.html", "google123.html", "assets/old.css", "README.md") === "true,true,true,true", t.G.files("me/shop"));
+		const asked = await t.run("ASKED");
+		ok("зняте: перед видаленням питає й називає сторінки", asked.length === 1 && asked[0].includes("сторінка /demo/") && !asked[0].includes("promo"), asked);
+		await t.run(`(READY.D.products[0].status = "draft", READY.D.products[1].deleted = "2026-12-23", READY.Store.touch("base"), READY.deployGitHub())`);
+		ok("зняте: товар зі статусом «Чернетка» і товар із кошика зникли з сайту", has(`shop/${slug}/index.html`, `shop/${await t.run("READY.D.products[1].slug")}/index.html`) === "false,false", t.G.files("me/shop"));
+		ok("зняте: фід без товарів не лишається старим", !(t.G.text("me/shop", "feed.xml") || "").includes("<item>"));
+		await t.run(`(READY.Store.dirtyAny, document.querySelector('[data-act="gh-deploy"]') && 1)`);
+		await t.run(`(ANSWER = false, ASKED.length = 0, READY.D.products[1].deleted = null, READY.D.products[1].status = "published", READY.D.pages.find((p) => p.slug !== "home" && p.status === "published").status = "draft", READY.Store.touch("base"), window.confirm = (m) => (ASKED.push(m), !/буде прибрано/.test(m)), READY.deployGitHub())`);
+		ok("зняте: відмова у вікні — на сайті нічого не змінилось", !t.G.files("me/shop").includes(`shop/${await t.run("READY.D.products[1].slug")}/index.html`) && (await t.run("ASKED")).some((m) => m.includes("буде прибрано")), await t.run("ASKED"));
+		return t;
+	},
+	async function галочкиЕкспорту(br) {
+		const t = await admin(br, { hash: "#/export" });
+		await t.run(`(READY.S.exportSel.clear(), READY.S.exportSel.add("parts"), READY.S.exportFileLinks = true, READY.rerender(), READY.deployGitHub())`);
+		const files = t.G.files("me/shop"), home = t.G.text("me/shop", "index.html");
+		ok("галочки: «Опублікувати» викладає весь сайт, хоч би що позначено", files.includes("cart/index.html") && files.includes("sitemap.xml") && files.some((f) => f.startsWith("media/")) && !files.some((f) => f.startsWith("parts")), files.length);
+		ok("галочки: адреси на сайті звичайні, без index.html", home.length > 1000 && !/href="[^"]*index\.html/.test(home), /href="[^"]*index\.html[^"]*"/.exec(home)?.[0]);
+		ok("галочки: зайвих питань немає", (await t.run("ASKED.length")) === 0, await t.run("ASKED"));
+		ok("галочки: для ZIP вони діють, як і діяли", (await t.run(`[READY.S.exportSel.size, READY.S.exportFileLinks, document.querySelector('[data-act-input="export-sel"][value="site"]').checked].join()`)) === "1,true,false");
+		return t;
+	},
+	async function долариДляCRM(br) {
+		const usd = (d) => Object.assign(d.products[0], { price: 20, currency: "USD", crmSeen: undefined, crmLinked: false });
+		const t = await admin(br, { hash: "#/", mutate: usd, crm: [row("t2", 1)] });
+		const sent = () => t.G.crmGot.filter((p) => p.name === "Товар 1").map((p) => p.price_minor);
+		await t.run("READY.crmAutoSync(true)");
+		ok("долари: без курсу ціна в CRM не йде", !sent().length, t.G.crmGot);
+		await t.run(`(location.hash = "#/settings/crm", 1)`);
+		await t.run(`((el) => (el.value = "41,5", el.dispatchEvent(new Event("input", { bubbles: true }))))(document.querySelector('input[placeholder="напр. 41,5"]'))`, `document.querySelector('input[placeholder="напр. 41,5"]')`);
+		ok("долари: приклад під курсом", (await t.run(`document.getElementById("usd-example").textContent`)).replace(/\s/g, " ").includes("4 150"), await t.run(`document.getElementById("usd-example").textContent`));
+		await t.run("READY.saveAll()");
+		await t.run("1", idle);
+		await sleep(200);
+		await t.run("READY.crmAutoSync(true)");
+		ok("долари: з курсом ціна в CRM — у гривнях", sent().at(-1) === 83000, t.G.crmGot);
+		t.G.crm = [row("t1", 3, { price_minor: 90000 }), row("t2", 1)];
+		await t.run("READY.crmAutoSync(true)");
+		ok("долари: гривнева ціна з CRM доларову в адмінці не затирає", (await t.run("READY.D.products[0].price")) === 20, await t.run("READY.D.products[0]"));
+
+		const cart = await t.run(`READY.buildSite().find(([p]) => p === "cart/index.html")[1]`), shown = await t.run(`READY.buildSite().find(([p]) => p === "shop/" + READY.D.products[0].slug + "/index.html")[1]`);
+		ok("долари: на сайті ціна лишилась у доларах, курс — у кошику", /data-usd-rate="41\.5"/.test(cart) && /20\s*\$|\$\s*20/.test(shown.replace(/\u00a0/g, " ")), [/data-usd-rate="[^"]*"/.exec(cart)?.[0], /class="[^"]*price[^"]*"[^>]*>[^<]*/.exec(shown)?.[0]]);
+		await t.run(`(READY.D.site.usdRate = "", 1)`);
+		ok("долари: без курсу кошик його й не згадує", !/data-usd-rate/.test(await t.run(`READY.buildSite().find(([p]) => p === "cart/index.html")[1]`)));
+		return t;
+	},
+	async function клавіатура(br) {
+		const t = await admin(br, { hash: `#/content/pages/${page}`, mutate: (d) => { const h = d.pages.find((p) => p.slug === "home"); h.blocks.push({ _type: "marketing_faq", _key: "faq", values: { headline: "Питання", items: [{ question: "Перше?", answer: "Так" }, { question: "Друге?", answer: "Ні" }] } }); } });
+		/** Tab, доки фокус не стане на елемент, що підходить під sel (не більше ніж n разів). */
+		const tabTo = async (sel, n = 60) => { for (let i = 0; i < n; i++) { await t.key(...TAB); if (await t.run(`document.activeElement.matches(${JSON.stringify(sel)})`)) return true; } return false; };
+		const open = () => t.run(`[...document.querySelectorAll(".block")].map((b) => [b.classList.contains("open"), b.querySelector(".row-btn").ariaExpanded, b.querySelector(".block-body").offsetHeight > 0].join()).join("|")`);
+		await t.run(`(document.getElementById("f-title").focus(), 1)`, `document.querySelector(".block")`);
+		const got = await tabTo(".block-row .row-btn");
+		await t.key(...ENTER);
+		ok("клавіатура: блок відкривається через Tab і Enter", got && (await open()) === "true,true,true|false,false,false", [got, await open()]);
+		await t.key(...ENTER);
+		ok("клавіатура: другий Enter згортає", (await open()).startsWith("false,false,false"), await open());
+
+		await tabTo('[data-act="block-menu"]');
+		await t.key(...ENTER);
+		await t.key(...DOWN); await t.key(...DOWN);
+		const item = await t.run("document.activeElement.textContent.trim()");
+		await t.key(...ENTER);
+		ok("клавіатура: меню блоку — стрілки й Enter, блок переїхав, фокус із ним", item === "Перемістити вниз" && (await t.run(`READY.D.pages.find((p) => p.slug === "home").blocks.map((b) => b._key).join() + document.activeElement.dataset.i`)) === "faq,txt1", [item, await t.run(`READY.D.pages.find((p) => p.slug === "home").blocks.map((b) => b._key).join() + document.activeElement.dataset.i`)]);
+		await t.key(...ENTER); await t.key(...ESC);
+		ok("клавіатура: Esc закриває меню й повертає фокус", (await t.run(`!document.getElementById("dropdown") && ${FOCUS}`)) === "block-menu");
+
+		await t.run(`(document.querySelector(".block-row .row-btn").click(), document.querySelector(".block .rep-item .row-btn").focus(), 1)`);
+		await t.key(...ENTER);
+		ok("клавіатура: рядок списку в блоці розгортається", await t.run(`!document.querySelector(".block .rep-sub").hidden && document.activeElement.ariaExpanded === "true"`));
+		await t.run(`(document.querySelector('.block [data-act="sort-move"][title="Нижче"]').focus(), 1)`);
+		await t.key(...ENTER);
+		const moved = await t.run(`[READY.D.pages.find((p) => p.slug === "home").blocks[0].values.items.map((x) => x.question).join(), ${FOCUS}, document.activeElement.dataset.from]`);
+		ok("клавіатура: «Нижче» переставляє, фокус лишається на рядку", moved.join() === "Друге?,Перше?,sort-move,1", moved);
+
+		await t.run(`(location.hash = "#/media", 1)`);
+		await t.run(`(document.querySelector(".media-tile").focus(), 1)`, `document.querySelector(".media-tile")`);
+		await t.key(...ENTER);
+		const box = await t.run(`(() => { const m = document.querySelector("#overlay .modal"); return m && [m.getAttribute("role"), m.getAttribute("aria-modal"), m.getAttribute("aria-label") === READY.D.media[0].filename, m.contains(document.activeElement), document.querySelector(".app").inert].join(); })()`);
+		ok("клавіатура: фото в «Медіа» відкривається, фокус — у вікні", box === "dialog,true,true,true,true", box);
+		for (let i = 0; i < 25; i++) await t.key(...TAB);
+		ok("клавіатура: Tab із вікна на сторінку під ним не виходить", await t.run(`!document.querySelector(".app").contains(document.activeElement)`), await t.run(FOCUS));
+		await t.key(...ESC);
+		ok("клавіатура: Esc закриває вікно, фокус — на тому самому фото", await t.run(`!document.getElementById("overlay") && !document.querySelector(".app").inert && document.activeElement === document.querySelector(".media-tile")`), await t.run(FOCUS));
+		await t.run(`(READY.S.mediaView = "list", READY.rerender(), document.querySelector("tr .row-btn").focus(), 1)`);
+		await t.key(...ENTER);
+		ok("клавіатура: і в «Медіа» списком", await t.run(`!!document.querySelector("#overlay .media-detail")`));
+		await t.key(...ESC);
+
+		await t.run(`(location.hash = "#/content/products/${product}", 1)`);
+		await t.run(`(READY.D.products[0].image = null, READY.rerender(), document.querySelector(".dropzone").focus(), 1)`, `document.getElementById("f-title")`);
+		await t.key(...ENTER);
+		await t.run(`(document.querySelectorAll("#overlay .media-tile")[1].focus(), 1)`, `document.querySelector("#overlay .media-tile")`);
+		await t.key(...ENTER);
+		const first = await t.run(`[document.querySelectorAll("#overlay .media-tile")[1].ariaPressed, document.getElementById("pick-ok").disabled, READY.D.products[0].image]`);
+		await t.key(...ENTER);
+		ok("клавіатура: фото товару — Enter обирає, ще раз Enter ставить", first.join() === "true,false," && (await t.run("!document.getElementById('overlay') && READY.D.products[0].image === READY.D.media[1].src")), [first, await t.run("READY.D.products[0].image")]);
+		ok("клавіатура: після вибору фокус — на тому самому полі фото", (await t.run(`!!document.activeElement.closest(".image-field")`)), await t.run(FOCUS));
+
+		await t.run(`(location.hash = "#/menus/primary", 1)`);
+		await t.run(`(document.querySelector(".rep-item .row-btn").focus(), 1)`, `document.querySelector(".rep-item .row-btn")`);
+		await t.key(...ENTER);
+		ok("клавіатура: пункт меню сайту розгортається", await t.run(`!document.querySelector(".rep-sub").hidden`));
+		ok("клавіатура: усе, що клацається, — кнопки, посилання або рядки з кнопкою", !(await t.run(`[...document.querySelectorAll("[data-act]")].filter((x) => !x.matches("button, a, input, select") && !x.querySelector(".row-btn")).map((x) => x.outerHTML.slice(0, 80))`)).length);
+		return t;
+	},
+	async function перетягтиФото(br) {
+		const t = await admin(br, { hash: `#/content/products/${product}`, mutate: (d) => Object.assign(d.products[0], { image: null, gallery: [] }) });
+		const dir = mkdtempSync(join(tmpdir(), "editing-"));
+		try {
+			const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+			const files = ["golovne", "dodatkove", "tretie", "media"].map((n) => { const f = join(dir, n + ".png"); writeFileSync(f, PNG); return f; });
+			writeFileSync(join(dir, "text.txt"), "не фото");
+			/** Перетягнути справжні файли на елемент sel; → чи підсвітилось поле. */
+			const drop = async (sel, list) => {
+				const [x, y] = await t.run(`((el) => { el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, (Math.max(r.top, 60) + Math.min(r.bottom, innerHeight)) / 2]; })(document.querySelector(${JSON.stringify(sel)}))`, `document.querySelector(${JSON.stringify(sel)})`);
+				const data = { items: [], files: list, dragOperationsMask: 1 };
+				await t.send("Input.dispatchDragEvent", { type: "dragEnter", x, y, data });
+				await t.send("Input.dispatchDragEvent", { type: "dragOver", x, y, data });
+				const on = await t.run(`document.querySelectorAll(".drop-on").length`);
+				await t.send("Input.dispatchDragEvent", { type: "drop", x, y, data });
+				return on;
+			};
+			await t.run(`(document.getElementById("f-title").focus(), document.getElementById("f-title").setSelectionRange(5, 5), 1)`, `document.getElementById("f-title")`);
+			const on = await drop(".dropzone", [files[0]]);
+			await t.run("1", `READY.D.products[0].image && ${idle}`);
+			const s = await t.run(`[READY.D.products[0].image, READY.D.media[0].src, !!document.querySelector(".image-field img"), document.querySelectorAll(".drop-on").length]`);
+			ok("перетягти: фото стає в поле, у «Медіа» й на екран", on === 1 && s.join() === "media/golovne.png,media/golovne.png,true,0" && t.G.files("me/crm").includes("admin/media/golovne.png"), [on, s]);
+			await t.type("Х");
+			ok("перетягти: поле, де писали, лишається з курсором на місці", (await t.run(`READY.D.products[0].title`)) === "ТоварХ 1", await t.run(`[READY.D.products[0].title, ${FOCUS}]`));
+			await drop(".repeater", [files[1], files[2]]);
+			await t.run("1", `READY.D.products[0].gallery.length === 2 && ${idle}`);
+			ok("перетягти: на «Додаткові фото» — одразу кілька", (await t.run("READY.D.products[0].gallery.join()")) === "media/dodatkove.png,media/tretie.png", await t.run("READY.D.products[0].gallery"));
+			const n = await t.run("READY.D.media.length");
+			await drop("#f-sku", [files[0]]);
+			await drop(".image-field", [join(dir, "text.txt")]);
+			ok("перетягти: повз поле й не фото — нічого не псує", (await t.run("READY.D.media.length")) === n && (await t.run(`location.pathname + document.querySelector(".toast").textContent`)).includes("Це не фото"), await t.run(`document.querySelector(".toast")?.textContent`));
+			await t.run(`(location.hash = "#/media", 1)`);
+			await drop(".media-grid", [files[3]]);
+			await t.run("1", `READY.D.media.length === ${n + 1} && ${idle}`);
+			ok("перетягти: на «Медіа» — у медіатеку", await t.run(`READY.D.media[0].filename === "media.png" && !!document.querySelector('.media-tile[data-name="media.png"]')`));
+			await t.run(`(location.hash = "#/content/pages/${page}", READY.D.pages.find((p) => p.id === "${page}").blocks.push({ _type: "marketing_split", _key: "sp", values: {} }), READY.S.openBlocks.add("sp"), 1)`);
+			await drop('.block[data-k="sp"] .image-pick', [files[0]]);
+			await t.run("1", `READY.D.pages.find((p) => p.id === "${page}").blocks[1].values.image?.image`);
+			ok("перетягти: у фото блоку сторінки", /golovne/.test(await t.run(`READY.D.pages.find((p) => p.id === "${page}").blocks[1].values.image.image`)));
+		} finally { rmSync(dir, { recursive: true, force: true }); }
+		return t;
+	},
+	async function поЦентру(br) {
+		const t = await admin(br, { hash: `#/content/products/${product}`, mutate: (d) => (d.products[0].description = "Старе") });
+		const AR = `document.getElementById("f-description")`, MD = "READY.D.products[0].description", cmd = (c) => t.run(`(document.querySelector('.rte [data-cmd="${c}"]').click(), 1)`);
+		await t.run(`(${AR}.innerHTML = "", ${AR}.focus(), 1)`, AR);
+		await cmd("h3"); await t.type("Заголовок"); await cmd("center"); await t.key(...ENTER);
+		await t.type("зліва"); await t.key(...ENTER);
+		await cmd("center"); await t.type("перший"); await t.key(...SOFT); await t.type("другий"); await t.key(...ENTER);
+		await cmd("quote"); await t.type("цитата");
+		const md = await t.run(MD);
+		ok("по центру: зберігається в описі разом із заголовком і цитатою", md === "## ->Заголовок<-\n\nзліва\n\n->перший\nдругий<-\n\n> ->цитата<-", [md, await t.run(`${AR}.innerHTML`)]);
+		await t.run(`(${AR}.innerHTML = "", ${AR}.focus(), 1)`);
+		await cmd("ul"); await t.type("раз"); await t.key(...ENTER); await t.type("два"); await cmd("center");
+		const list = await t.run(MD);
+		ok("по центру: пункт списку — теж", list === "- раз\n- ->два<-", [list, await t.run(`${AR}.innerHTML`)]);
+		await cmd("center");
+		ok("по центру: ще раз — назад", (await t.run(MD)) === "- раз\n- два", await t.run(`[${MD}, ${AR}.innerHTML]`));
+
+		const text = "## ->Заголовок<-\n\nзліва\n\n->перший\nдругий<-\n\n> ->цитата<-\n\n- раз\n- ->два<-";
+		await t.run(`(${MD} = ${JSON.stringify(text)}, READY.rerender(), 1)`);
+		ok("по центру: редактор відкриває так само", (await t.run(`READY.rteToMd(${AR})`)) === text && (await t.run(`[...${AR}.querySelectorAll("h3, p, blockquote, li")].map((x) => getComputedStyle(x).textAlign).join()`)) === "center,start,center,center,start,center", await t.run(`[READY.rteToMd(${AR}), ${AR}.innerHTML]`));
+		const site = await t.run(`Object.fromEntries(READY.buildSite().filter(([p]) => p === "shop/" + READY.D.products[0].slug + "/index.html" || /^(feed\.xml|llms-full\.txt|llms\.txt)$/.test(p)))`), html = Object.entries(site).find(([p]) => p.startsWith("shop/"))[1];
+		ok("по центру: на сайті — той самий вигляд", ['<h3 class="text-center">Заголовок</h3>', "<p>зліва</p>", '<p class="text-center">перший<br>другий</p>', '<blockquote class="text-center">цитата</blockquote>', '<li>раз</li><li class="text-center">два</li>'].every((x) => html.includes(x)) && /\.text-center\s*\{\s*text-align:\s*center/.test(html), /<div class="prose">[\s\S]*?<\/div>/.exec(html)?.[0]);
+		ok("по центру: міток немає ні в описі для пошуку, ні у фіді", !Object.values(site).some((x) => /->\s*(Заголовок|перший|цитата|два)|(-&gt;)|другий<-|&lt;-/.test(x)), Object.entries(site).map(([p, x]) => [p, /.{30}(->\s*(Заголовок|перший|цитата|два)|-&gt;|другий<-|&lt;-).{30}/s.exec(x)?.[0]]));
 		return t;
 	},
 	async function датаЗміни(br) {

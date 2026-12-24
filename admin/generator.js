@@ -225,6 +225,10 @@ const LINE = {
 const ICON_ALIAS = { check: "check-circle", shield: "shield-check", users: "users-three", chat: "chat-circle", location: "map-pin", tick: "check" };
 
 /* ---------- текст із поля portableText (простий markdown) ---------- */
+/** «->текст<-» — абзац, заголовок, цитата чи пункт списку по центру (кнопка «По центру» в редакторі опису). */
+export const CENTERED = /^->\s*([\s\S]+?)\s*<-$/;
+/** Той самий текст без міток вирівнювання: для описів у пошуку, фіда й карток. */
+export const uncenter = (s) => String(s ?? "").replace(/^([ \t]*(?:#{2,4}\s+|>\s?|[-•*]\s+|\d+[.)]\s+)?)->\s*([\s\S]+?)\s*<-[ \t]*$/gm, "$1$2");
 function richText(src) {
 	const inl = (s) => esc(s)
 		.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
@@ -232,24 +236,25 @@ function richText(src) {
 		.replace(/(^|[\s(])\*(?!\s)(.+?)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
 		.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => `<a href="${/^\s*javascript:/i.test(u) ? "#" : u}">${t}</a>`)
 		.replace(/\n/g, "<br>");
+	const tag = (t, s) => { const c = CENTERED.exec(s); return `<${t}${c ? ' class="text-center"' : ""}>${inl(c ? c[1] : s)}</${t}>`; };
 	const item = /^\s*(?:[-•*]|\d+[.)])\s+/;
 	const out = [];
 	let list = null;
 	for (const b of paras(src)) {
 		const ls = b.split("\n");
 		if (ls.every((l) => item.test(l))) {
-			const tag = /^\s*\d/.test(ls[0]) ? "ol" : "ul";
-			if (!list || list.tag !== tag) out.push((list = { tag, items: [] }));
-			ls.forEach((l) => list.items.push(inl(l.replace(item, ""))));
+			const kind = /^\s*\d/.test(ls[0]) ? "ol" : "ul";
+			if (!list || list.kind !== kind) out.push((list = { kind, items: [] }));
+			ls.forEach((l) => list.items.push(tag("li", l.replace(item, ""))));
 			continue;
 		}
 		list = null;
 		const h = /^(#{2,4})\s+(.+)$/.exec(b);
-		if (h && ls.length === 1) out.push(`<h${h[1].length + 1}>${inl(h[2])}</h${h[1].length + 1}>`);
-		else if (ls.every((l) => /^>\s?/.test(l))) out.push(`<blockquote>${inl(ls.map((l) => l.replace(/^>\s?/, "")).join("\n"))}</blockquote>`);
-		else out.push(`<p>${inl(b)}</p>`);
+		if (h && ls.length === 1) out.push(tag("h" + (h[1].length + 1), h[2]));
+		else if (ls.every((l) => /^>\s?/.test(l))) out.push(tag("blockquote", ls.map((l) => l.replace(/^>\s?/, "")).join("\n")));
+		else out.push(tag("p", b));
 	}
-	return out.map((x) => (typeof x === "string" ? x : `<${x.tag}>${x.items.map((i) => `<li>${i}</li>`).join("")}</${x.tag}>`)).join("\n");
+	return out.map((x) => (typeof x === "string" ? x : `<${x.kind}>${x.items.join("")}</${x.kind}>`)).join("\n");
 }
 const q = (r, s) => r?.querySelector(s) || null;
 const qa = (r, s) => (r ? [...r.querySelectorAll(s)] : []);
@@ -394,6 +399,8 @@ export const SITE_CSS = `
   .lightbox__count { position: absolute; inset-inline: 0; inset-block-end: 14px; margin: 0; text-align: center; font-size: 14px; opacity: .8; }
   @media (max-width: 640px) { .lightbox { grid-template-columns: minmax(0, 1fr); } .lightbox__nav { position: absolute; inset-block-start: 50%; translate: 0 -50%; z-index: 1; } .lightbox__prev { inset-inline-start: 0; } .lightbox__next { inset-inline-end: 0; } }
   .html-block { display: block; width: 100%; min-height: 80px; border: 0; }
+  .text-center { text-align: center; }
+  li.text-center { list-style-position: inside; }
   .site-404 { text-align: center; }
   .site-404 .row { justify-content: center; }
   .nav__item { position: relative; display: flex; align-items: center; padding-block: 14px; }
@@ -762,13 +769,16 @@ const RUNTIME = [
 		// Повний JSON замовлення: поля CRM (crmId, quantity, fullSlug) лишаються, решта — для журналу й звірки цін.
 		const totals = {};
 		c.forEach((x) => (totals[x.currency] = (totals[x.currency] || 0) + x.price * x.qty));
-		const uahMinor = (x) => x.price; // без конвертації: ціна й валюта як на сайті
+		// CRM рахує в гривнях: ціна в доларах іде за курсом сайту (data-usd-rate); без курсу — у валюті товару,
+		// і crm-public такій ціні не довіряє (бере ціну зі «Складу»). Рахунок той самий, що в адмінці (crmPriceMinor)
+		const rate = +L.usdRate || 0;
+		const uahMinor = (x) => (x.currency || "UAH") === "UAH" ? x.price : x.currency === "USD" && rate ? Math.round(x.price * rate) : null;
 		payload.items = c.map((x) => {
 			const u = uahMinor(x), unit = u ?? x.price;
 			return {
 				crmId: x.crmId || "", quantity: x.qty, fullSlug: "/@@path:shop@@/" + x.slug,
 				id: x.id || "", slug: x.slug, sku: x.sku || "", title: x.title, url: x.url || "",
-				currency: x.currency, unitPriceMinor: unit, unitPrice: unit / 100,
+				currency: u == null ? x.currency : "UAH", unitPriceMinor: unit, unitPrice: unit / 100,
 				lineTotalMinor: unit * x.qty, lineTotal: unit * x.qty / 100,
 				siteCurrency: x.currency, sitePriceMinor: x.price,
 			};
@@ -956,7 +966,7 @@ function pageTokens(html, scripts, js) {
 	return out;
 }
 const LANG_LOCALE = { uk: "uk_UA", ru: "ru_RU", en: "en_US", pl: "pl_PL", de: "de_DE" };
-export const plain = (s) => String(s ?? "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+export const plain = (s) => uncenter(s).replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 export const splitList = (s) => String(s ?? "").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 const idOnly = (s) => String(s ?? "").replace(/[^\w-]/g, "");
 /** Стан товару в даних → [schema.org, фід Google, ключ напису]. */
@@ -1110,6 +1120,8 @@ export function createGenerator(data, theme) {
 	const money = (n, cur = "UAH") => priceParts().map((x) => x === "{currency}" ? curSign(cur) : x === "{price}" ? Number(n || 0).toLocaleString(numLocale(), { maximumFractionDigits: 2 }) : x).join("");
 	/** Та сама ціна для скрипта кошика: вираз із minor (копійки) і cur. */
 	const moneyJS = () => priceParts().map((x) => x === "{currency}" ? '(SYM[cur] || cur + " ")' : x === "{price}" ? `(minor / 100).toLocaleString("${numLocale()}", { maximumFractionDigits: 2 })` : JSON.stringify(x)).join(" + ") || '""';
+	/** Курс USD, грн за $1 (site.usdRate); 0 — не задано. Лише для CRM: на сайті ціна лишається в доларах, а замовлення йде в гривнях. */
+	const usdRate = () => { const r = Number(String(D.site.usdRate ?? "").replace(",", ".")); return Number.isFinite(r) && r > 0 ? r : 0; };
 	/** Позначки @@…@@ у скриптах сторінки → написи й адреси. */
 	const fillRuntime = (js) => js.replace(/"@@js:money@@"/g, moneyJS)
 		.replace(/@@(?:(html|path):)?(\w+)@@/g, (m, kind, k) => kind === "path" ? JSON.stringify(encodePath(paths()[k])).slice(1, -1)
@@ -1727,7 +1739,7 @@ export function createGenerator(data, theme) {
 			const url = itemPath("products", p);
 			return `<section class="wrap sec">${has(v.headline) ? `<h2 class="heading shop-featured__heading">${esc(v.headline)}</h2>` : ""}<div class="shop-featured__layout">
 <a class="shop-featured__media" href="${esc(url)}">${imgTag(p.image, prodAlt(p), "", "md") || `<span class="shop-featured__placeholder">${H("noPhoto")}</span>`}</a>
-<div><h3 class="display shop-featured__title"><a href="${esc(url)}">${esc(p.title)}</a></h3>${has(p.description) ? `<p class="shop-featured__description">${esc(excerpt(p.description, 240))}</p>` : ""}
+<div><h3 class="display shop-featured__title"><a href="${esc(url)}">${esc(p.title)}</a></h3>${has(p.description) ? `<p class="shop-featured__description">${esc(excerpt(uncenter(p.description), 240))}</p>` : ""}
 <p class="shop-featured__price">${priceHTML(p)}</p><div class="shop-featured__actions">${cartButton(p, v.button_label, "btn")}<a class="btn btn--soft" href="${esc(url)}">${H("details")}</a></div></div></div></section>`;
 		},
 		shop_product_detail(v, ctx) {
@@ -1755,7 +1767,7 @@ ${has(v.payment_note) ? `<p class="meta">${brText(v.payment_note)}</p>` : ""}${d
 		},
 		shop_cart(v, ctx) {
 			const L = (k) => esc(has(v[k]) ? v[k] : T(CART_TEXTS[k])); // своє в блоці «Кошик», інакше — напис сайту
-			return `<section class="wrap sec shop-cart" data-cart data-api="${esc(D.site.orderApiUrl || "")}" data-np="${esc(npUrl())}" data-order-fields="${D.site.checkout?.separateFields === false ? "0" : "1"}" data-each="${L("each_label")}" data-remove="${L("remove_label")}" data-success="${L("success_message")}" data-ref="${L("reference_label")}" data-error="${L("error_message")}" data-price-changed="${L("price_changed_message")}">
+			return `<section class="wrap sec shop-cart" data-cart data-api="${esc(D.site.orderApiUrl || "")}" data-np="${esc(npUrl())}" data-order-fields="${D.site.checkout?.separateFields === false ? "0" : "1"}"${usdRate() ? ` data-usd-rate="${usdRate()}"` : ""} data-each="${L("each_label")}" data-remove="${L("remove_label")}" data-success="${L("success_message")}" data-ref="${L("reference_label")}" data-error="${L("error_message")}" data-price-changed="${L("price_changed_message")}">
 <h1 class="display d3">${esc(ctx.page?.title || T("cart"))}</h1>
 <div class="shop-cart__empty" data-cart-empty><p>${L("empty_text")} ${has(v.empty_link_label) ? `<a href="${esc(v.empty_link_url || "/")}">${esc(v.empty_link_label)}</a>` : ""}</p></div>
 <p class="lead" data-cart-done tabindex="-1" role="status" hidden></p>
@@ -1815,11 +1827,11 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 	const menuLink = (i, cls = "") => `<a${cls || i.classes ? ` class="${esc([cls, i.classes].filter(Boolean).join(" "))}"` : ""} href="${esc(i.url)}"${has(i.title) ? ` title="${esc(i.title)}"` : ""}${newTab(i) ? ' target="_blank" rel="noopener"' : ""}>${esc(i.label)}</a>`;
 	const socials = () => Object.entries(D.site.social || {}).filter(([, u]) => has(u)).map(([k, u]) => ({ k, u: u.trim(), label: SOCIAL[k] || k }));
 
-	function topbar() {
+	function topbar(headerStyle) {
 		const t = D.theme || {};
 		if (!t.topbarEnabled) return "";
 		const style = { night: "topbar--night", brand: "topbar--brand", plain: "topbar--plain" }[t.topbarStyle] || "";
-		const under = { solid: "topbar--under-solid", minimal: "topbar--under-minimal" }[t.headerStyle] || "";
+		const under = { solid: "topbar--under-solid", minimal: "topbar--under-minimal" }[headerStyle] || "";
 		const info = [
 			has(t.topbarText) && `<li class="topbar__text">${icon("time")}<span>${esc(t.topbarText)}</span></li>`,
 			has(t.topbarAddress) && `<li class="topbar__wide">${icon("pin")}<span>${esc(t.topbarAddress)}</span></li>`,
@@ -1838,13 +1850,15 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 		return `<div class="topbar ${style} ${under}"><div class="topbar__inner"><ul class="topbar__group topbar__group--info" role="list">${info.join("")}</ul><ul class="topbar__group topbar__group--links" role="list">${links.join("")}</ul></div></div>`;
 	}
 
+	/* Вигляд шапки й підвалу — з теми; ctx.headerStyle і ctx.footerStyle показують інший варіант (екран «Тема сайту»). */
 	function siteHeader(ctx) {
-		const style = { solid: "header--solid", minimal: "header--minimal", dark: "header--night" }[D.theme?.headerStyle] || "";
+		const kind = ctx.headerStyle || D.theme?.headerStyle;
+		const style = { solid: "header--solid", minimal: "header--minimal", dark: "header--night" }[kind] || "";
 		const items = menuItems("primary");
 		const logo = D.site.logo ? logoImg("nav__logo-img") : esc(D.site.title);
 		const cart = ctx.hasCart ? `<a class="nav__cart" href="${esc(cartURL())}" aria-label="${H("cart")}">${icon("cart")}<span class="nav__cart-count" data-cart-count hidden>0</span></a>` : "";
 		const btn = items.length ? `<button class="nav__menu-btn" type="button" aria-expanded="false" aria-controls="nav-panel" aria-label="${H("menu")}"><span class="nav__menu-open">${icon("menu")}</span><span class="nav__menu-close">${icon("close")}</span></button>` : "";
-		return `${topbar()}<header class="site-header ${style}"><nav class="nav" aria-label="${H("mainMenu")}">
+		return `${topbar(kind)}<header class="site-header ${style}"><nav class="nav" aria-label="${H("mainMenu")}">
 <a class="nav__logo" href="/">${logo}</a>
 <div class="nav__links">${items.map((i) => i.children.length ? `<div class="nav__item nav__item--sub">${menuLink(i)}<div class="nav__sub">${i.children.map((c) => menuLink(c)).join("")}</div></div>` : menuLink(i)).join("")}</div>
 <div class="nav__actions">${cart}${btn}</div>
@@ -1855,7 +1869,7 @@ ${items.length ? `<div class="nav__panel" id="nav-panel" hidden>${items.map((i) 
 	function siteFooter(ctx) {
 		const fp = pubOf(D.pages).find((p) => p.slug === "footer");
 		const fv = fp?.blocks?.find((b) => b._type === "site_footer")?.values || {};
-		const style = { simple: "footer--simple", panel: "footer--night" }[D.theme?.footerStyle] || "";
+		const style = { simple: "footer--simple", panel: "footer--night" }[ctx.footerStyle || D.theme?.footerStyle] || "";
 		const extra = renderBlocks((fp?.blocks || []).filter((b) => b._type !== "site_footer"), ctx);
 		const logo = D.site.logo ? logoImg("footer__logo-img") : esc(D.site.title);
 		const tagline = has(fv.tagline) ? fv.tagline : D.site.tagline;
@@ -2282,6 +2296,15 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${urls.map(({ dir, lastmod, images = [] }) => `<url><loc>${esc(loc(dir))}</loc>${day(lastmod) ? `<lastmod>${day(lastmod)}</lastmod>` : ""}${images.map((u) => `<image:image><image:loc>${esc(absURL(u))}</image:loc></image:image>`).join("")}</url>`).join("\n")}\n</urlset>\n`;
 	}
 
+	const sitePages = () => pubOf(D.pages).filter((p) => !SERVICE_PAGES.has(p.slug));
+	/** Вміст головної: блоки сторінки home, а без неї — каталог або перелік сторінок. */
+	function homeBody(ctx) {
+		const home = sitePages().find((p) => p.slug === "home");
+		if (home) return renderBlocks(home.blocks, ctx);
+		return ctx.hasCart
+			? renderBlocks([{ _type: "shop_categories", values: { headline: T("catalog") } }, { _type: "shop_products", values: { headline: T("products"), limit: 24 } }], ctx)
+			: `<section class="wrap sec"><h1 class="display d2">${esc(D.site.title || "")}</h1><ul class="stack">${sitePages().map((p) => `<li><a class="link" href="/${esc(p.slug)}">${esc(p.title)}</a></li>`).join("")}</ul></section>`;
+	}
 	/** Усі файли сайту: [[шлях від кореня сайту, вміст], …]. fileLinks — посилання з index.html у кінці (сайт відкривається з диска). */
 	function buildSite({ fileLinks = false } = {}) {
 		resetTheme();
@@ -2289,7 +2312,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		const sep = ` ${D.site.seo?.titleSeparator || "—"} `;
 		const site = D.site.title || "";
 		const homeH1 = [site, D.site.tagline].filter(has).join(sep);
-		const pages = pubOf(D.pages).filter((p) => !SERVICE_PAGES.has(p.slug));
+		const pages = sitePages();
 		const products = shopProducts();
 		const hasCart = products.length > 0;
 		const ctxFor = (dir, extra = {}) => ({ prefix: "../".repeat(dir.split("/").filter(Boolean).length), fileLinks, scripts: new Set(), hasCart, ...extra });
@@ -2317,10 +2340,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		}
 		if (!taken.has("")) {
 			const ctx = ctxFor("");
-			const body = hasCart
-				? renderBlocks([{ _type: "shop_categories", values: { headline: T("catalog") } }, { _type: "shop_products", values: { headline: T("products"), limit: 24 } }], ctx)
-				: `<section class="wrap sec"><h1 class="display d2">${esc(site)}</h1><ul class="stack">${pages.map((p) => `<li><a class="link" href="/${esc(p.slug)}">${esc(p.title)}</a></li>`).join("")}</ul></section>`;
-			emit("", site, body, ctx, D.site.tagline, { lastmod: D.pages.find((x) => x.slug === "home")?.updated, ld: { kind: "home", crumbs: [], list: products.slice(0, 24) } });
+			emit("", site, homeBody(ctx), ctx, D.site.tagline, { lastmod: D.pages.find((x) => x.slug === "home")?.updated, ld: { kind: "home", crumbs: [], list: products.slice(0, 24) } });
 		}
 
 		if (hasCart) {
@@ -2367,8 +2387,8 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		resetTheme,
 		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, iconSource,
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,
-		npUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, shopProducts, renderBlocks,
-		siteText: T, money, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,
+		npUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, renderBlocks,
+		siteText: T, money, usdRate, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,
 	};
 }
 

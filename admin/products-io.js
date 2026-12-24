@@ -5,7 +5,7 @@
  * Файл може бути чужий: id — лише безпечні символи (SAFE_ID), адреси фото — лише http(s) і media/.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadProductsIO.
  */
-import { PRODUCT_FIELDS, decodeSafe, encodePath, esc, has, htmlToText, imgSrc, lines, live, nowISO, paras, safeSlug, slugify } from "./generator.js";
+import { PRODUCT_FIELDS, decodeSafe, encodePath, esc, has, htmlToText, imgSrc, lines, live, nowISO, paras, safeSlug, slugify, uncenter } from "./generator.js";
 
 const SAFE_ID = /^(?!new$)[\w-]{1,64}$/; // id потрапляє в адреси й атрибути адмінки; «new» — адреса створення запису
 /** Колонки CSV: [назва, значення(товар)]. attrs — характеристики зі схеми; самі назви потрібні й settings.js: полем товару вони бути не можуть. */
@@ -45,7 +45,7 @@ export default function initProductsIO(ctx) {
 		const param = (n, v) => (has(v) ? `<param name="${xmlEsc(n)}">${xmlEsc(v)}</param>` : "");
 		const offers = list.map((p) => {
 			const pics = [p.image, ...(p.gallery || [])].map(imgSrc).filter(Boolean).map(abs).slice(0, 15);
-			const desc = paras(p.description).map((x) => `<p>${xmlEsc(x).replace(/\n/g, "<br>")}</p>`).join("");
+			const desc = paras(uncenter(p.description)).map((x) => `<p>${xmlEsc(x).replace(/\n/g, "<br>")}</p>`).join("");
 			return `<offer id="${xmlEsc(p.id)}" available="${p.inStock === false ? "false" : "true"}">
 <url>${xmlEsc(base ? pageURL(productDir(p)) : itemPath("products", p) + "/")}</url>
 <price>${xmlEsc(p.price ?? "")}</price>${Number(p.compareAt) > Number(p.price) ? `<oldprice>${xmlEsc(p.compareAt)}</oldprice>` : ""}
