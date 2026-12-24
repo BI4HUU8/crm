@@ -36,8 +36,12 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 		const i = holds.findIndex((h) => h.what === `${method} ${decodeURIComponent(url.pathname)}`);
 		if (i >= 0) { const [h] = holds.splice(i, 1); h.came(); await h.free; }
 		if (url.pathname === "/api/catalog") { // склад CRM: спільний для всіх сайтів, які до неї підключено
-			if (method === "POST") G.crmGot.push(...JSON.parse(body).products);
-			return { body: JSON.stringify(method === "POST" ? { products: [] } : { products: G.crm }) };
+			const got = method === "POST" ? JSON.parse(body).products : [];
+			G.crmGot.push(...got);
+			// G.crmStore — склад справді записує товари, як у CRM; без нього лише каже, що отримав
+			const added = G.crmStore ? got.filter((p) => !G.crm.some((r) => r.slug === p.slug)).map((p) => p.slug) : [];
+			if (G.crmStore) for (const p of got) { const r = G.crm.find((x) => x.slug === p.slug); r ? Object.assign(r, { name: p.name, price_minor: p.price_minor }) : G.crm.push({ stock: 0, min_stock: 0, track: 1, ...p }); }
+			return { body: JSON.stringify(method !== "POST" ? { products: G.crm } : { products: G.crmStore ? G.crm.filter((r) => got.some((p) => p.slug === r.slug)) : [], added }) };
 		}
 		if (url.host === "raw.githubusercontent.com") { log.push(`RAW ${url.pathname}`); return null; }
 		if (url.host !== "api.github.com") return null;

@@ -215,6 +215,7 @@ const TESTS = [
 
 		await t.run(`(Math.random = () => 0.7, location.hash = "#/content/products/new", 1)`);
 		await t.run(`(document.getElementById("f-title").focus(), 1)`, `location.hash.endsWith("/new") && document.getElementById("f-title")?.value === ""`);
+		t.G.crmStore = true;
 		await t.type("Свічка");
 		await t.key(...SAVE);
 		await t.run("1", `${idle} && !READY.Store.dirtyAny`);
@@ -224,6 +225,9 @@ const TESTS = [
 		const more = await t.run(`[READY.D.products[0].title, document.activeElement.id, READY.D.products.length]`);
 		ok("новий: після збереження пишеться далі в тому самому полі, у той самий запис", at.focus === "f-title" && more.join() === `Свічка!,f-title,${n + 2}`, more);
 		ok("новий: у CRM пішов сам", t.G.crmGot.some((p) => p.name === "Свічка"), t.G.crmGot);
+		const PANEL = `document.getElementById("crm-panel").textContent`;
+		await t.run("1", `${PANEL}.includes("У CRM зараз")`).catch(() => {});
+		ok("новий: панель складу бачить його в CRM одразу", (await t.run(PANEL)).includes("У CRM зараз: 1 шт."), await t.run(PANEL));
 
 		await t.run(`(document.activeElement.blur(), Math.random = () => 0.9, location.hash = "#/content/pages/new", 1)`);
 		await t.run(`(document.getElementById("f-title").focus(), 1)`, `location.hash === "#/content/pages/new" && document.getElementById("f-title")?.value === ""`);

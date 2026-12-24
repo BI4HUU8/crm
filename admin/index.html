@@ -3300,6 +3300,8 @@ async function crmAutoSync(force = false) {
 			});
 			const res = crmApplyResult(send.map((x) => x.p), await CRM.push(body), cas);
 			stock += res.stock; changed ||= res.changed; conflicts = res.conflicts;
+			const open = S.crm && !S.crm.row && send.find((x) => x.p.id === S.crm.id);
+			if (open) crmLoadItem(open.p); // панель відкритого товару спитала раніше, ніж він зʼявився в CRM
 		}
 		// «В наявності» ← залишок CRM для решти
 		const sent = new Set(send.map((x) => x.p));
