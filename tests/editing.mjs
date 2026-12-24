@@ -22,7 +22,7 @@ const data = () => {
 	const d = structuredClone(base);
 	Object.assign(d.site, { title: "Тест", crmUrl: "https://admin.test", orderApiUrl: "" });
 	Object.assign(d, { revisions: {}, admin: { github: REPO } });
-	d.products = d.products.filter((p) => !p.deleted).slice(0, 2);
+	d.products = d.products.filter((p) => !p.deleted && p.status === "published").slice(0, 2); // чернетка власника першою в списку тестам не заважає
 	d.products.forEach((p, i) => Object.assign(p, { title: `Товар ${i + 1}`, price: 100, currency: "UAH", crmId: `t${i + 1}`, crmLinked: true, crmSeen: { name: `Товар ${i + 1}`, price_minor: 10000 }, inStock: true, updated: "2026-12-01T00:00:00.000Z" }));
 	d.products.forEach((p) => delete p.crmPending);
 	const pg = d.pages.find((p) => p.slug === "home");

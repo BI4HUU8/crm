@@ -36,7 +36,8 @@ const scenario = async (A) => {
 		return true;
 	};
 	const page = (slug) => D.pages.find((p) => p.slug === slug && !p.deleted);
-	const img = D.media.find((m) => m.sizes && D.products.some((p) => p.image === m.src)), prod = D.products.find((p) => p.image === img.src);
+	const shown = D.products.filter((p) => !p.deleted && p.status === "published"); // чернетка власника першою в списку тестам не заважає
+	const img = D.media.find((m) => m.sizes && shown.some((p) => p.image === m.src)), prod = shown.find((p) => p.image === img.src);
 	const home = page("home"), keep = structuredClone(home.blocks);
 	const homeDoc = () => dom(site().get("index.html")), prodDoc = (p = prod) => dom(site().get(`shop/${p.slug}/index.html`));
 

@@ -54,7 +54,7 @@ const scenario = async (A) => {
 		ok(`${f}: вікно закрито, стало незбереженим`, !$("#overlay") && Store.dirty.base);
 	}
 
-	const p = alive()[0], title = p.title, count = D.products.length, cats = D.categories.length;
+	const p = alive().find((x) => x.sku), title = p.title, count = D.products.length, cats = D.categories.length;
 	await open(`назва;ціна;артикул;id;категорія;фото;опис\n;777;${p.sku};;;;\nНовий;12,5;NEW-1;"a"" onclick=x";Нова категорія;javascript:alert(1);"два; рядки\nопису"\nБез ціни;;;;;;\nПогана;abc;;;;;\n`);
 	ok("чужий CSV: план — оновити 1, створити 1, пропустити 2, нова категорія", $$(".modal .dl b").map((b) => b.textContent).join() === "1,1,2" && $(".modal .tag").textContent === "Нова категорія", $(".modal")?.textContent);
 	click('#overlay [data-act="close"]');
