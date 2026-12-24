@@ -1,0 +1,104 @@
+/*
+ * Перевірка й оновлення бази на перших запитах (schema.js): обірваний запит, одночасні запити, стара база, збій.
+ *
+ *   node --test tests/schema.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { d1, fresh } from "./worker-env.mjs";
+
+const { default: SQL } = await import("../schema.sql");
+const { SCHEMA_VERSION } = await import("../schema.js");
+const never = new Promise(() => {});
+
+/* База очима одного запиту: step(n) каже, чим закінчиться його n-те звернення; без відповіді від step звернення звичайне */
+function watched(db, step = () => {}) {
+	const seen = { n: 0 };
+	const via = (f) => async (...a) => { await step(seen.n++); return f(...a); };
+	const st = (s) => ({ exec: () => s.exec(), bind: (...a) => st(s.bind(...a)), run: via(() => s.run()), all: via(() => s.all()), first: via(() => s.first()) });
+	return { seen, prepare: (sql) => st(db.prepare(sql)), batch: via((list) => db.batch(list)) };
+}
+const cut = (db, from = 0) => watched(db, (n) => n >= from ? never : null); // запит обірвали: далі відповідей не буде
+const check = (copy, DB) => copy.ensureSchema({ DB }, SQL);
+
+async function ready() {
+	const db = d1();
+	await check(await fresh("schema.js"), db);
+	return db;
+}
+/* База версії 12: бракує полів, артикул старий, а нове замовлення вже списало 3 фари з 13 */
+const LATER = [["deal_items", "client_name"], ["deal_items", "client_price_minor"], ["shipments", "cod_amount"], ["deals", "consent_at"], ["deals", "consent_text"]];
+async function old() {
+	const db = await ready();
+	for (const [table, col] of LATER) await db.prepare("ALTER TABLE " + table + " DROP COLUMN " + col).run();
+	await db.batch([
+		"INSERT INTO products (slug, name, stock, track) VALUES ('AS-0001', 'Фара', 10, 1)",
+		"INSERT INTO deals (id, title, stage, stock_applied) VALUES (1, 'Замовлення', 'new', 1)",
+		"INSERT INTO deal_items (deal_id, slug, name, quantity) VALUES (1, 'AS-0001', 'Фара', 3)",
+		"UPDATE settings SET value = '12' WHERE key = 'schema_version'",
+	].map((sql) => db.prepare(sql)));
+	return db;
+}
+async function updated(db, copy, why) {
+	const rows = async (sql) => (await db.prepare(sql).all()).results;
+	assert.equal(copy.schemaError(), "", why);
+	assert.deepEqual(await rows("SELECT slug, stock FROM products"), [{ slug: "1", stock: 13 }], why);
+	assert.deepEqual(await rows("SELECT value FROM settings WHERE key = 'schema_version'"), [{ value: String(SCHEMA_VERSION) }], why);
+	for (const [table, col] of LATER) assert.ok((await rows("PRAGMA table_info(" + table + ")")).some((c) => c.name === col), why + ": " + table + "." + col);
+}
+
+test("перший запит обірвали — решта на нього не чекає", { timeout: 5000 }, async () => {
+	const db = await ready(), copy = await fresh("schema.js");
+	check(copy, cut(db));
+	await Promise.all([check(copy, db), check(copy, db)]);
+	assert.equal(copy.schemaError(), "");
+});
+
+test("базу перевірено — далі її не читаємо", async () => {
+	const DB = watched(await ready()), copy = await fresh("schema.js");
+	await Promise.all([check(copy, DB), check(copy, DB), check(copy, DB)]);
+	assert.ok(DB.seen.n <= 3, "на кожен із перших запитів — одне звернення");
+	const { n } = DB.seen;
+	await check(copy, DB);
+	assert.equal(DB.seen.n, n);
+});
+
+test("стару базу оновлюють кілька запитів водночас — залишок повертається один раз", async () => {
+	for (const count of [1, 2, 5]) {
+		const db = await old(), copy = await fresh("schema.js");
+		await Promise.all(Array.from({ length: count }, () => check(copy, watched(db, () => new Promise(setImmediate)))));
+		await updated(db, copy, "запитів: " + count);
+	}
+});
+
+test("оновлення обірвали на будь-якому кроці — доробляє наступний запит", { timeout: 5000 }, async () => {
+	const whole = watched(await old());
+	await check(await fresh("schema.js"), whole);
+	assert.ok(whole.seen.n > 10);
+	for (let step = 0; step < whole.seen.n; step++) {
+		const db = await old(), copy = await fresh("schema.js"), lost = cut(db, step);
+		check(copy, lost);
+		while (lost.seen.n <= step) await new Promise(setImmediate);
+		await check(copy, db);
+		await updated(db, copy, "крок " + step);
+	}
+});
+
+test("збій бази: CRM працює далі, помилку видно, за хвилину — нова спроба", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+	const db = await old(), copy = await fresh("schema.js"), broken = watched(db, () => { throw new Error("D1 не відповідає"); });
+	await check(copy, broken);
+	assert.equal(copy.schemaError(), "D1 не відповідає");
+	await check(copy, broken);
+	assert.equal(broken.seen.n, 1, "протягом хвилини базу не смикаємо");
+	t.mock.timers.tick(60001);
+	await check(copy, db);
+	await updated(db, copy, "за хвилину");
+});
+
+test("один із перших запитів упав, інший базу перевірив — помилки в CRM не видно", async () => {
+	const db = await ready(), copy = await fresh("schema.js");
+	const late = watched(db, async () => { await new Promise((r) => setTimeout(r, 20)); throw new Error("обірвалося"); });
+	await Promise.all([check(copy, late), check(copy, db)]);
+	assert.equal(copy.schemaError(), "");
+});

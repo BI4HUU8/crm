@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { d1, context, network } from "./worker-env.mjs";
+import { d1, context, network, fresh } from "./worker-env.mjs";
 
 const { Orders } = await import("../worker.js");
 const DB = d1(), ctx = context(), orders = new Orders(ctx, { DB }), sent = [];
@@ -136,4 +136,12 @@ test("склад за токеном: залишок лише за збігом,
 	assert.equal((await orders.catalog("POST", "", "не json")).status, 400);
 	await ctx.settle();
 	assert.deepEqual((await rows("SELECT actor FROM audit_log WHERE action = 'sync'")).map((r) => r.actor), ["Токен складу", "Токен складу"]);
+});
+
+test("перший запит до щойно запущеної CRM обірвали — замовлення й лист усе одно проходять", { timeout: 5000 }, async () => {
+	const { Orders } = await fresh("worker.js"), next = new Orders(ctx, { DB });
+	new Orders(context(), { DB: { ...DB, batch: () => new Promise(() => {}) } }).catalog("GET", "", ""); // сторінку закрили: відповіді вже не буде
+	assert.equal((await next.place(order({ orderRef: "C1" }))).status, 201);
+	assert.equal((await next.message(letter({ phone: "0932223344" }))).status, 201);
+	await ctx.settle();
 });

@@ -74,24 +74,32 @@ const NEW_STAGE_RESTORE = [
   "UPDATE deals SET stock_applied = 0 WHERE stage = 'new' AND stock_applied = 1",
 ];
 
-let ready = null;
+/* Між запитами памʼятаємо лише те, що базу перевірено, а не проміс перевірки: запит, який його створив, можуть
+   обірвати (закрили сторінку), і решта чекала б на відповідь, якої вже не буде. Тому, доки перевірки немає,
+   кожен запит робить її сам */
+let done = false;
 let lastError = "";
 let failedAt = 0;
 
 export const schemaError = () => lastError;
 
-export function ensureSchema(env, sql) {
+export async function ensureSchema(env, sql) {
   // Після невдалої міграції не блокуємо весь API: пробуємо знову не частіше ніж раз на хвилину
-  if (lastError && Date.now() - failedAt < 60000) return Promise.resolve();
-  if (!ready) {
-    ready = run(env, sql).then(
-      () => { lastError = ""; },
-      (e) => { lastError = String((e && e.message) || e); failedAt = Date.now(); ready = null; console.error("schema:", lastError); }
-    );
+  if (done || (lastError && Date.now() - failedAt < 60000)) return;
+  try {
+    await run(env, sql);
+    done = true;
+    lastError = "";
+  } catch (e) {
+    const error = String((e && e.message) || e);
+    console.error("schema:", error);
+    if (done) return; // інший запит тим часом усе зробив
+    lastError = error;
+    failedAt = Date.now();
   }
-  return ready;
 }
 
+/* Кілька запитів можуть виконувати це водночас, а обірване починається спочатку: кожен крок має витримувати повтор */
 async function run(env, sql) {
   const [, ver] = await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)"),

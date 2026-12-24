@@ -30,6 +30,7 @@
 | `tests/access.mjs` | Вхід у CRM: `node --test tests/access.mjs` (після `npm install`) |
 | `tests/media.mjs` | Адреси фото для клієнтів не вгадати: `node --test tests/media.mjs` |
 | `tests/orders.mjs` | Методи `Orders`: `node --test tests/orders.mjs` |
+| `tests/schema.mjs` | Перевірка й оновлення бази на перших запитах: обірваний запит, одночасні запити, стара база, збій: `node --test tests/schema.mjs` |
 | `tests/reports.mjs` | CSV «Замовлення»: отримувач, адреса, телефони: `node --test tests/reports.mjs` |
 | `tests/worker-env.mjs` | Спільне для тестів воркерів: справжній код у Node, база в памʼяті, без сервера й мережі |
 | `tests/chrome.mjs` | Спільне для тестів: справжня сторінка в Google Chrome без сервера й мережі |

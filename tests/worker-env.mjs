@@ -13,11 +13,19 @@ const CF = "data:text/javascript," + encodeURIComponent(
 	"export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }\nexport const env = globalThis.__workerVars;");
 
 registerHooks({
-	resolve: (name, ctx, next) => name === "cloudflare:workers" ? { url: CF, shortCircuit: true } : next(name, ctx),
-	load: (url, ctx, next) => /\.(html|sql|ui\.js)$/.test(url) // текстові модулі, як rules у wrangler.jsonc
+	resolve(name, ctx, next) {
+		if (name === "cloudflare:workers") return { url: CF, shortCircuit: true };
+		const found = next(name, ctx), copy = name.startsWith(".") && /\?copy=\d+$/.exec(ctx.parentURL || "");
+		return copy ? { ...found, url: found.url + copy[0] } : found;
+	},
+	load: (url, ctx, next) => /\.(html|sql|ui\.js)(\?|$)/.test(url) // текстові модулі, як rules у wrangler.jsonc
 		? { format: "module", shortCircuit: true, source: "export default " + JSON.stringify(readFileSync(new URL(url), "utf8")) }
 		: next(url, ctx),
 });
+
+/* Щойно запущена копія воркера: усі його модулі мають власні, ще порожні змінні */
+let copies = 0;
+export const fresh = (file) => import(new URL("../" + file, import.meta.url).href + "?copy=" + ++copies);
 
 /* ---------- D1 ---------- */
 const plain = (v) => typeof v === "boolean" ? Number(v) : v;
