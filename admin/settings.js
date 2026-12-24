@@ -122,7 +122,7 @@ export default function initSettings(ctx) {
 					<button class="btn btn-sm" data-act="run" ${pick(() => AI_BOTS.forEach(([n]) => (S.aiBots[n] = "allow")))}>Дозволити всіх</button>
 					<button class="btn btn-sm" data-act="run" ${pick(() => AI_BOTS.forEach(([n, , r]) => (S.aiBots[n] = /навчання/.test(r) && !/пошук/.test(r) ? "disallow" : "allow")))}>Відкрити пошук, закрити навчання</button>
 					<button class="btn btn-sm" data-act="run" ${pick(() => AI_BOTS.forEach(([n]) => delete S.aiBots[n]))}>Скинути</button></div>
-				<table class="table"><thead><tr><th>Бот</th><th>Компанія</th><th>Призначення</th><th style="width:180px">Правило</th></tr></thead><tbody>
+				<table class="table bots-table"><thead><tr><th>Бот</th><th>Компанія</th><th>Призначення</th><th style="width:180px">Правило</th></tr></thead><tbody>
 				${AI_BOTS.map(([n, v, r]) => `<tr><td class="mono">${n}</td><td class="muted">${v}</td><td class="muted">${r}</td><td><select class="select" ${bind(S.aiBots, n)}>${[["", "Не вказувати"], ["allow", "Дозволити"], ["disallow", "Заборонити"]].map(([k, t]) => `<option value="${k}" ${(S.aiBots[n] || "") === k ? "selected" : ""}>${t}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table>
 				<div class="hint">Боти «пошук» і «запит користувача» потрібні, щоб сайт цитували у відповідях. «Навчання» — лише для дотренування моделей. Правила дописуються в robots.txt після основного вмісту.</div></div>
 			<div class="panel"><h3>Фід товарів для Google Merchant Center</h3>
@@ -303,7 +303,7 @@ export default function initSettings(ctx) {
 		const order = { error: 0, warn: 1, ok: 2 };
 		return `${settingsHead("SEO-аудит", "Перевірка згенерованого сайту: заголовки, опису, розмітка, локація й AI-готовність", false)}
 			<div class="btn-row" style="margin-bottom:16px"><button class="btn btn-sm" data-act="run" ${pick(() => { rerender(); return CANCEL; })}>${ic("refresh", "i-sm")} Перевірити знову</button></div>
-			<div class="two-col" style="grid-template-columns:repeat(3,1fr);margin-bottom:18px">${areas.map((a) => `<div class="panel" style="margin:0;text-align:center"><div class="faint" style="font-size:12.5px">${a.k}</div><div style="font-size:30px;font-weight:600;margin:6px 0"><span class="badge ${tone(a.score)}" style="font-size:22px;padding:4px 14px">${a.score}%</span></div><div class="faint" style="font-size:12px">виконано ${a.ok} з ${a.l.length}</div></div>`).join("")}</div>
+			<div class="two-col" style="grid-template-columns:repeat(3,1fr);margin-bottom:18px">${areas.map((a) => `<div class="panel" style="margin:0;padding-inline:8px;text-align:center"><div class="faint" style="font-size:12.5px">${a.k}</div><div style="font-size:30px;font-weight:600;margin:6px 0"><span class="badge ${tone(a.score)}" style="font-size:22px;padding:4px 14px">${a.score}%</span></div><div class="faint" style="font-size:12px">виконано ${a.ok} з ${a.l.length}</div></div>`).join("")}</div>
 			${areas.map((a) => `<div class="card" style="margin-bottom:16px"><div class="card-head">${AREA_NAME[a.k]}</div>
 				${[...a.l].sort((x, y) => order[x.level] - order[y.level]).map((x) => x.level === "ok" ? `<div class="issue" style="cursor:default">${ic("checkCircle", "i-sm")}<span class="muted">${esc(x.msg)}</span></div>` : `<a class="issue ${x.level}" href="${esc(x.href || "#")}">${ic(x.level === "error" ? "alert" : "info", "i-sm")}<span>${esc(x.msg)}</span></a>`).join("")}</div>`).join("")}`;
 	}

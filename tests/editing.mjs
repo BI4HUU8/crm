@@ -8,6 +8,8 @@
  * І ще: вибір посилання зі списку, масова ціна й категорія, форма зв'язку (блок і надсилання), «Готово до запуску».
  * Також: обрив мережі не вимикає збереження, новий товар не тягне за собою чуже недописане, «Відвідувачі бачать цю версію» — лише коли це так,
  * «Позначити всі» бере всі знайдені товари, форма запису вміщається на телефоні, SEO-заголовок головної йде в Google як є.
+ * Ще: зависле збереження закінчується, історія версій — у revisions/, відновлена версія не відвʼязує товар від CRM, адреса в блоці йде за записом,
+ * загублена дужка в стилях не роздягає сайт, усі екрани вміщаються на телефоні, сірий текст читається.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
@@ -35,7 +37,7 @@ const data = () => {
 	return d;
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
-const TAIL = `globalThis.READY = { D, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, get LC() { return LC; } };`;
+const TAIL = `globalThis.READY = { D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, get LC() { return LC; } };`;
 
 const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
@@ -230,6 +232,47 @@ const TESTS = [
 		t.outside("Змінено ще раз");
 		await set("поверх");
 		ok("обрив під час запуску: зберегти можна, а чужі зміни все одно помічає", (await t.run("READY.saveAll()")) === false && (await t.run("ASKED.length")) === 1 && t.saved().site.title === "Змінено ще раз", [await t.run("ASKED"), await head()]);
+		return t;
+	},
+	async function завислийGitHub(br) {
+		const t = await admin(br);
+		const set = (v) => t.run(`(READY.D.site.tagline = ${JSON.stringify(v)}, READY.Store.touch("base"), 1)`);
+		const limit = (o) => t.run(`(Object.assign(READY.GH.timeout, ${JSON.stringify(o)}), 1)`);
+		const state = () => t.run(`({ toast: [...document.querySelectorAll(".toast")].at(-1)?.textContent.trim() || "", saving: READY.S.saving, dirty: READY.Store.dirty.base, btn: !document.getElementById("save-btn").disabled })`);
+		const usual = await t.run("READY.GH.timeout");
+		await limit({ reply: 1, body: 1 });
+
+		await set("перше");
+		const check = t.G.pause("GET /repos/me/crm/git/ref/heads/main"); // зависла перевірка перед записом
+		const no = await t.run("READY.saveAll()"), off = await state();
+		check();
+		ok("зависання: збереження закінчується, каже чому, а правка лишається", usual.reply >= 20 && no === false && /GitHub не відповів за 1 с/.test(off.toast) && !off.saving && off.dirty && off.btn, [usual, no, off]);
+		ok("зависання: ще раз «Зберегти» — записує", (await t.run("READY.saveAll()")) === true && t.saved().site.tagline === "перше", await state());
+
+		await set("друге");
+		const late = t.G.pause("PATCH /repos/me/crm/git/refs/heads/main"); // завис сам запис, а GitHub виконав його вже потім
+		const cut = await t.run("READY.saveAll()"), before = t.saved().site.tagline;
+		late();
+		await sleep(100);
+		const after = t.saved().site.tagline;
+		await set("третє");
+		const next = await t.run("READY.saveAll()");
+		ok("зависання: запис, що дійшов із запізненням, — не «чужі зміни»", cut === false && before === "перше" && after === "друге" && next === true && t.saved().site.tagline === "третє" && !(await t.run("ASKED.length")), [cut, before, after, next, await t.run("ASKED")]);
+
+		await limit({ upload: 5000 });
+		await set("четверте");
+		const slow = t.G.pause("POST /repos/me/crm/git/trees");
+		await t.run("(window.SAVE = READY.saveAll(), 1)");
+		await slow.reached;
+		await sleep(1600);
+		slow();
+		ok("зависання: великому запису часу дає більше", (await t.run("SAVE")) === true && t.saved().site.tagline === "четверте", await state());
+
+		await set("пʼяте");
+		await t.run(`(window.REAL = window.fetch, window.fetch = async (u, o) => { const r = await REAL(u, o); return String(u).includes("/git/ref/") ? new Response(new ReadableStream({ start(c) { o.signal.addEventListener("abort", () => c.error(o.signal.reason)); } })) : r; }, 1)`);
+		const half = await t.run("READY.saveAll()"), stuck = await state();
+		await t.run("(window.fetch = REAL, 1)");
+		ok("зависання: відповідь, яка завмерла на півдорозі, — теж", half === false && /GitHub не відповів за 1 с/.test(stuck.toast) && !stuck.saving && (await t.run("READY.saveAll()")) === true && t.saved().site.tagline === "пʼяте", [half, stuck]);
 		return t;
 	},
 	async function чужеНедописане(br) {
@@ -915,6 +958,234 @@ const TESTS = [
 		ok("посилання: зауваження під полем зникає, щойно адресу виправлено, і зʼявляється, коли її дописали", /немає/.test(hint) && !fixed && !typing && /немає/.test(left), [hint, fixed, typing, left]);
 		return t;
 	},
+	async function адресаВБлоці(br) {
+		const block = (_type, _key, values) => ({ _type, _key, values });
+		let cats, goods;
+		const t = await admin(br, { hash: "#/", mutate: (d) => {
+			cats = d.categories = d.categories.filter((c) => !c.deleted && c.status === "published").slice(0, 2);
+			goods = d.products;
+			cats.forEach((c, i) => Object.assign(c, { title: `Категорія ${i + 1}`, slug: ["cat-a", "cat-ab"][i] }));
+			goods.forEach((p, i) => Object.assign(p, { slug: `tovar-${i + 1}`, category: cats[i].id }));
+			d.pages = d.pages.filter((p) => p.slug === "home");
+			d.pages[0].blocks = [block("shop_products", "g1", { headline: "Сітка один", category_slug: "cat-a" }), block("shop_products", "g2", { headline: "Сітка два", category_slug: "cat-ab" }), block("shop_products", "g0", { headline: "Сітка всі", category_slug: "" }), block("shop_featured", "f1", { headline: "Радимо", product_slug: "tovar-2" })];
+			d.menus = [];
+		} });
+		const values = () => t.run(`READY.D.pages[0].blocks.map((b) => b.values.category_slug ?? b.values.product_slug).join("|")`);
+		/** Що показує кожен блок на зібраній головній: номери товарів. */
+		const shown = () => t.run(`(() => { const d = new DOMParser().parseFromString(READY.buildSite().find(([p]) => p === "index.html")[1], "text/html"); return ["Сітка один", "Сітка два", "Сітка всі", "Радимо"].map((h) => { const s = [...d.querySelectorAll("main section")].find((x) => x.querySelector(".heading")?.textContent === h); return s ? [...new Set([...s.querySelectorAll('a[href*="tovar-"], a[href*="novyi-"]')].map((a) => a.getAttribute("href").match(/(\\d)\\/?$/)[1]))].join("") : "немає"; }).join("|"); })()`);
+		ok("адреса в блоці: спершу кожна сітка показує своє", (await shown()) === "1|2|12|2", await shown());
+
+		const slug = async (hash, steps) => {
+			await t.run(`(location.hash = ${JSON.stringify(hash)}, 1)`);
+			await t.run(`(document.getElementById("f-slug").focus(), document.getElementById("f-slug").select(), 1)`, `location.hash === ${JSON.stringify(hash)} && document.getElementById("f-slug")`);
+			for (const s of steps) typeof s === "string" ? await t.type(s) : await t.key(...s);
+		};
+		await t.run(`(location.hash = "#/content/product_categories/${cats[0].id}", 1)`);
+		await t.run(`((el) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); return 1; })(document.getElementById("f-slug"))`, `document.getElementById("f-slug")`);
+		for (const c of "bc") await t.type(c); // cat-a → cat-ab (така вже є в сусідньої) → cat-abc
+		ok("адреса в блоці: блок пішов за новою адресою, блоки сусідньої категорії й «усі товари» — ні", (await values()) === "cat-abc|cat-ab||tovar-2", await values());
+		await slug(`#/content/product_categories/${cats[0].id}`, [["Backspace", 8], ..."nova"]);
+		ok("адреса в блоці: поле стерли й набрали наново", (await values()) === "nova|cat-ab||tovar-2" && (await shown()) === "1|2|12|2", [await values(), await shown()]);
+		await slug(`#/content/products/${goods[1].id}`, ["novyi-2"]);
+		ok("адреса в блоці: рекомендований товар — так само", (await values()) === "nova|cat-ab||novyi-2" && (await shown()) === "1|2|12|2", [await values(), await shown()]);
+		await t.run("READY.saveAll()");
+		await slug(`#/content/product_categories/${cats[0].id}`, ["shche-nova"]);
+		const olds = await t.run(`READY.D.categories[0].oldSlugs.join()`);
+		ok("адреса в блоці: змінили вдруге — перенаправлення є і з першої адреси, і зі збереженої", olds === "cat-a,nova" && (await values()).startsWith("shche-nova|"), [olds, await values()]);
+
+		await t.run(`(READY.D.pages[0].blocks[0].values.category_slug = "cat-a", READY.D.pages[0].blocks[3].values.product_slug = "tovar-2", 1)`); // стара версія сторінки чи чужий JSON
+		ok("адреса в блоці: зі старою адресою блок показує те саме", (await shown()) === "1|2|12|2" && !(await t.run("READY.linkIssues().length")), await t.run("READY.linkIssues()"));
+		await t.run(`(READY.D.pages[0].blocks[0].values.category_slug = "nema", READY.D.pages[0].blocks[3].values.product_slug = "nema", READY.D.products[0].active = false, 1)`);
+		ok("адреса в блоці: такої категорії чи товару немає — не показує чужого", (await shown()) === "|2|2|немає", await shown());
+		const said = await t.run("READY.linkIssues().map((x) => x.msg)");
+		ok("адреса в блоці: перевірка про це каже", said.length === 2 && /«Сітка товарів» → nema: категорії з такою адресою немає/.test(said[0]) && /«Рекомендований товар» → nema: товару з такою адресою немає/.test(said[1]), said);
+		await t.run(`(READY.D.pages[0].blocks[3].values.product_slug = "tovar-1", 1)`);
+		const hidden = await t.run("READY.linkIssues().map((x) => x.msg)");
+		ok("адреса в блоці: прихований товар — так і написано", hidden.length === 2 && /«Товар 1» приховано з магазину/.test(hidden[1]), hidden);
+		await t.run(`(location.hash = "#/content/pages/${page}", 1)`);
+		await t.run(`(document.querySelector(".block-row").click(), 1)`, `document.querySelectorAll(".block-row").length === 4`);
+		const field = `[...document.querySelectorAll(".block.open input")].find((x) => x.value === "nema" || x.value === "cat-ab")`;
+		const hint = await t.run(`document.querySelector(".block.open .link-bad")?.textContent`, field);
+		await t.run(`(${field}.focus(), ${field}.select(), 1)`); await t.type("cat-ab");
+		ok("адреса в блоці: під полем видно, що не так, і зауваження зникає, коли виправлено", /немає/.test(hint || "") && !(await t.run(`!!document.querySelector(".block.open .link-bad")`)), hint);
+		return t;
+	},
+	async function ревізіяІСклад(br) {
+		// у давніх ревізіях ID у CRM ще старий або порожній, адреса — інша
+		const old = (o) => ({ at: "2026-11-01T10:00:00.000Z", data: { slug: "davnia", title: "Давня назва", price: 70, currency: "UAH", active: true, inStock: true, ...o } });
+		let goods;
+		const t = await admin(br, { hash: "#/", crm: [row("t1", 1)], mutate: (d) => {
+			goods = d.products;
+			goods[0].slug = "nynishnia";
+			Object.assign(goods[1], { crmLinked: false });
+			delete goods[1].crmSeen;
+			d.revisions = { [goods[0].id]: [old({ crmId: "stare-id", oldSlugs: ["zovsim-stara"] })], [goods[1].id]: [old({ slug: "druha", crmId: "inshyi-id" })] };
+		} });
+		const open = (i) => t.run(`(location.hash = "#/content/products/${goods[i].id}", 1)`).then(() => t.run(`document.querySelector("#rev-panel").textContent.replace(/\\s+/g, " ")`, `location.hash.endsWith("${goods[i].id}") && document.querySelector("#rev-panel .rev-row")`));
+		const said = await open(0);
+		await t.run(`(document.querySelector('[data-act="rev-view"]').click(), 1)`);
+		const diff = await t.run(`document.querySelector(".rev-table").textContent`, `document.querySelector(".rev-table")`);
+		ok("ревізія і склад: ID у CRM і старі адреси серед відмінностей не показано", /відрізняється/.test(said) && /ціна/i.test(diff) && !/ID в CRM|старі адреси/.test(said + diff), [said, diff]);
+		await t.run(`(document.querySelector('.modal [data-act="rev-restore"]').click(), 1)`);
+		const p = await t.run(`(({ slug, title, price, crmId, crmLinked, oldSlugs, status }) => ({ slug, title, price, crmId, crmLinked, oldSlugs, status }))(READY.D.products[0])`);
+		ok("ревізія і склад: назва, ціна й адреса — з ревізії, ID у CRM — нинішній", p.title === "Давня назва" && p.price === 70 && p.slug === "davnia" && p.crmId === "t1" && p.crmLinked === true && p.status === "published", p);
+		ok("ревізія і склад: з адреси, що була до відновлення, є перенаправлення", p.oldSlugs?.join() === "nynishnia", p);
+		const now = await t.run(`document.querySelector("#rev-panel .rev-cur")?.textContent`);
+		ok("ревізія і склад: відновлена версія — «збігається з поточною»", /збігається/.test(now || ""), await t.run(`document.querySelector("#rev-panel").textContent`));
+		await open(1);
+		await t.run(`(document.querySelector('[data-act="rev-restore"]').click(), 1)`);
+		const free = await t.run("READY.D.products[1].crmId");
+		ok("ревізія і склад: товар, якого в CRM ще немає, бере ID з ревізії", free === "inshyi-id", free);
+		return t;
+	},
+	async function ревізіїУФайлах(br) {
+		const [one, two] = data().products, v = (at, title, more) => ({ at: `2026-12-${at}T10:00:00.000Z`, data: { ...one, title }, ...more });
+		const t = await admin(br, { hash: `#/content/products/${one.id}`, mutate: (d) => { d.revisions = { [one.id]: [v("03", "в3"), v("02", "в2"), v("01", "в1")], [two.id]: [v("01", "друга в1")], NEMA: [v("01", "нічия")] }; } }); // давні дані: уся історія в base.json
+		const path = (id) => `admin/revisions/${id}.json`, file = (id) => t.G.text("me/crm", path(id)) && t.G.json("me/crm", path(id)).map((r) => r.data.title);
+		const read = () => t.G.reads.filter((p) => p.includes("/revisions/")).length, commits = () => t.G.log.filter((x) => x.startsWith("PATCH /repos/me/crm/")).length;
+		const panel = (until = "true") => t.run(`({ rows: [...document.querySelectorAll("#rev-panel .rev-row small")].map((x) => x.textContent), text: document.getElementById("rev-panel").innerText })`, `document.getElementById("rev-panel") && (${until})`);
+		const title = (s, id = one.id) => t.run(`(READY.D.products.find((p) => p.id === "${id}").title = ${JSON.stringify(s)}, READY.Store.touch("base"), 1)`);
+		const save = () => t.run("READY.saveAll()").then((x) => t.run(JSON.stringify(x), idle));
+		const reload = async (hash = `#/content/products/${one.id}`) => {
+			await t.run(`(window.OLD = 1, history.replaceState(null, "", "${hash}"), location.reload(), 1)`);
+			await t.run(`(window.ASKED = [], window.ANSWER = true, window.confirm = (m) => (ASKED.push(m), ANSWER), 1)`, `typeof READY !== "undefined" && !window.OLD`);
+		};
+		const drop = (n) => t.run(`(document.querySelectorAll('#rev-panel [data-act="rev-restore"]')[${n}].click(), 1)`);
+
+		const was = await panel();
+		await title("Четверта");
+		const n = commits(), yes = await save(), after = await panel();
+		ok("ревізії: давня історія з base.json показана й без файлів", was.rows.length === 3 && !read(), was);
+		ok("ревізії: перше збереження переносить історію у файли — одним комітом, без зайвого", yes === true && commits() === n + 1 && !("revisions" in t.saved()) && file(one.id).join() === "Четверта,в3,в2,в1" && file(two.id).join() === "друга в1" && !file("NEMA"), [yes, commits() - n, Object.keys(t.saved()), file(one.id), file(two.id), file("NEMA")]);
+		ok("ревізії: панель одразу показує нову версію, не перечитуючи", after.rows.length === 4 && /збігається/.test(after.rows[0]) && !read() && !(await t.run("READY.D.revisions || READY.Store.dirtyAny")), [after, read()]);
+
+		const slow = t.G.pause(`GET /repos/me/crm/contents/${path(one.id)}`);
+		await reload();
+		await slow.reached;
+		const wait = await panel();
+		slow();
+		const got = await panel(`document.querySelectorAll("#rev-panel .rev-row").length`);
+		ok("ревізії: читається файл лише відкритого запису", /Читаю історію/.test(wait.text) && !/Історії ще немає/.test(wait.text) && got.rows.length === 4 && !/Читаю/.test(got.text) && read() === 1, [wait, got, read()]);
+
+		await title("Недописане");
+		await drop(2); // найдавніша, «в1»: кнопок три, бо перший рядок — нинішня версія
+		const back = await t.run(`[READY.D.products[0].title, READY.D.revisions["${one.id}"].map((r) => r.note).join(), localStorage.getItem(READY.Sites.at("draft"))?.includes("Четверта")]`, `READY.Store._t === 0 || READY.Store.saveDraft()`);
+		const mid = await panel(), kept = await save();
+		ok("ревізії: відновлення з файлу працює, а незбережений стан не губиться", back[0] === "в1" && back[1] === "перед відновленням" && mid.rows.length === 5 && kept === true && file(one.id).join() === "в1,Недописане,Четверта,в3,в2,в1" && !(await t.run("READY.D.revisions")), [back, mid.rows, file(one.id)]);
+		ok("ревізії: у чернетці браузера історії з файлів немає", back[2] === false, back);
+
+		t.G.lose(`GET /repos/me/crm/contents/${path(one.id)}`);
+		await reload();
+		const bad = await panel(`/не прочитано/.test(document.getElementById("rev-panel").innerText)`), once = read();
+		await sleep(400);
+		const calm = read() === once;
+		await t.run(`(document.querySelector('[data-act="rev-retry"]').click(), 1)`);
+		const again = await panel(`document.querySelectorAll("#rev-panel .rev-row").length`);
+		ok("ревізії: не прочиталися — сказано чому, сам не смикає, «ще раз» допомагає", /немає зв'язку/.test(bad.text) && calm && again.rows.length === 6 && !/не прочитано/.test(again.text), [bad, calm, again]);
+
+		await title("Друга нова", two.id);
+		t.G.lose(`GET /repos/me/crm/contents/${path(two.id)}`);
+		const no = await save(), still = [t.saved().products[1].title, file(two.id).join()], then = await save();
+		ok("ревізії: без історії не зберігає, правка лишається, ще раз — записує обидві", no === false && still.join() === `${two.title},друга в1` && then === true && t.saved().products[1].title === "Друга нова" && file(two.id).join() === "Друга нова,друга в1", [no, still, then, file(two.id)]);
+
+		// сусідній браузер дописав історію, а в цьому — чернетка ще з давніх часів, з усією історією в base.json
+		t.G.write("me/crm", path(one.id), JSON.stringify([v("23", "сусідня"), ...Array.from({ length: 19 }, (_, i) => v("02", `стара ${i}`))]));
+		await t.run(`(READY.D.revisions = { "${one.id}": ${JSON.stringify([v("23", "сусідня"), v("22", "із чернетки"), v("01", "в1")])} }, 1)`);
+		await title("Разом");
+		const both = await save(), all = file(one.id);
+		ok("ревізії: дві історії зливаються без повторів, не більше 20, новіші першими", both === true && all.length === 20 && all.slice(0, 4).join() === "Разом,сусідня,із чернетки,стара 0" && !all.includes("в1") && !(await t.run("ASKED.length")), all);
+
+		// хтось закомітив і дані, і історію якраз під час запису: перепитує, а перезапис чужої історії не губить
+		const race = t.G.pause("POST /repos/me/crm/git/trees");
+		await title("Поверх");
+		await t.run("(window.SAVE = READY.saveAll(), 1)");
+		await race.reached;
+		t.outside("Змінено деінде");
+		t.G.write("me/crm", path(one.id), JSON.stringify([v("23", "щойно чужа"), ...t.G.json("me/crm", path(one.id))]));
+		race();
+		const over = await t.run("SAVE"), asked = await t.run("ASKED");
+		await t.run("1", idle);
+		ok("ревізії: перезапис поверх чужих змін чужу історію лишає", over === true && asked.length === 1 && /base\.json, історію версій змінено/.test(asked[0]) && t.saved().site.title === "Тест" && file(one.id)[0] === "Поверх" && file(one.id).includes("щойно чужа"), [over, asked, file(one.id).slice(0, 4)]);
+
+		await t.run(`(READY.D.products = READY.D.products.filter((p) => p.id !== "${two.id}"), READY.Store.touch("base"), 1)`);
+		const m = commits(), gone = await save();
+		ok("ревізії: видалений назавжди запис забирає й свою історію — тим самим комітом", gone === true && commits() === m + 1 && !file(two.id) && !!file(one.id), t.G.files("me/crm").filter((p) => p.includes("revisions")));
+
+		// ZIP: резервна копія — разом з історією
+		await t.run(`(window.BLOBS = [], URL.createObjectURL = (b) => (BLOBS.push(b), "blob:x"), HTMLAnchorElement.prototype.click = () => {}, READY.S.exportSel = new Set(["backup"]), location.hash = "#/export", 1)`);
+		await t.run(`(document.querySelector('[data-act="export-run"]').click(), 1)`, `document.querySelector('[data-act="export-run"]')`);
+		const zip = await t.run("BLOBS[0].text()", "BLOBS.length");
+		ok("ревізії: у резервній копії історія є", zip.includes("backup/base.json") && zip.includes(`backup/revisions/${one.id}.json`) && zip.includes("із чернетки"));
+
+		// без GitHub усе лишається в одному файлі
+		await t.run(`(READY.Store.io = { kind: "site", label: () => "файли", status: async () => null }, BLOBS.length = 0, 1)`);
+		await title("Без GitHub");
+		await save();
+		await title("Без GitHub 2");
+		await save();
+		const lone = await t.run("Promise.all(BLOBS.map((b) => b.text().then(JSON.parse)))");
+		ok("ревізії: без GitHub лишаються в завантаженому base.json", lone.length === 2 && lone[1].revisions[one.id].map((r) => r.data.title).join() === "Без GitHub 2,Без GitHub,Поверх", lone.map((d) => d.revisions?.[one.id]?.map((r) => r.data.title)));
+		return t;
+	},
+	async function дужкаВКомпонентах(br) {
+		const t = await admin(br, { hash: "#/components/tokens" });
+		/** Скільки правил CSS діє на головній зібраного сайту. */
+		const rules = () => t.run(`(() => { const css = READY.buildSite().find(([p]) => p === "index.html")[1].match(/<style>([\\s\\S]*?)<\\/style>/)[1], s = new CSSStyleSheet(); s.replaceSync(css); const n = (l) => [...l].reduce((k, r) => k + 1 + (r.cssRules ? n(r.cssRules) : 0), 0); return n(s.cssRules); })()`);
+		const field = (name, i = 0) => `[...document.querySelectorAll(".cx-ed .decl")].find((r) => r.querySelector("input").value === "${name}").querySelectorAll('input[type="text"]')[${i}]`;
+		const token = () => t.run(`READY.C.styles.tokens.rules[0].rules.find((n) => n.selector === ":root").decls["--color-bg"]`);
+		const caret = (el, at = "el.value.length") => t.run(`((el) => { el.focus(); el.setSelectionRange(${at}, ${at}); return 1; })(${el})`, `document.querySelector(".cx-ed .decl")`);
+		const note = (el) => t.run(`${el}.closest(".decl, .sel, .hd").querySelector(".hint")?.textContent || ""`);
+		const full = await rules(), was = await token();
+		await caret(field("--color-bg", 1));
+		await t.key("Backspace", 8);
+		const typing = [await token(), await note(field("--color-bg", 1))];
+		await t.key(...TAB);
+		const left = [await note(field("--color-bg", 1)), await t.run(`${field("--color-bg", 1)}.value`), await t.run(`${field("--color-bg", 1)}.getAttribute("aria-invalid")`)];
+		ok("дужка: недописане не потрапляє в дані, а зауваження — лише коли з поля вийшли", full > 80 && was.endsWith(")") && typing.join() === `${was},` && (await rules()) === full && !(await t.run("READY.Store.dirty.comp")), [full, was, typing]);
+		ok("дужка: під полем сказано, що не так, набране лишилося", /Не записано: не закрито дужку \(/.test(left[0]) && left[1] === was.slice(0, -1) && left[2] === "true", left);
+		await caret(field("--color-bg", 1));
+		await t.type(")"); // дужку повернули
+		const back = [await note(field("--color-bg", 1)), await token()];
+		await t.run(`(${field("--color-bg", 1)}.select(), 1)`);
+		await t.type("light-dark(#abcdef, #123456)");
+		await t.key(...TAB);
+		ok("дужка: виправлене записується, зауваження зникає", back.join() === `,${was}` && (await token()) === "light-dark(#abcdef, #123456)" && !(await note(field("--color-bg", 1))), [back, await token()]);
+
+		// селектор, умова, назва й нова властивість — так само
+		await t.run(`(location.hash = "#/components/style/btn", 1)`);
+		const sel = `document.querySelector(".cx-ed .rule .sel input")`, first = await t.run(`${sel}.value`, `location.hash.endsWith("/btn") && ${sel}`);
+		const put = (el, v) => t.run(`((el) => { el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event("change", { bubbles: true })); return el.closest(".decl, .sel, .hd").querySelector(".hint")?.textContent || ""; })(${el})`);
+		const css = () => t.run(`JSON.stringify(READY.C.styles.btn)`), before = await css();
+		const name = `document.querySelector(".cx-ed .rule .decl input")`, own = await t.run(`${name}.value`);
+		const said = [await put(sel, first + "("), await put(sel, " "), await put(name, own + ";"), await put(name, own), await put(sel, first)];
+		ok("дужка: селектор і назва властивості — так само", /дужку \(/.test(said[0]) && /порожньо/.test(said[1]) && /зайвий знак/.test(said[2]) && !said[3] && !said[4] && (await css()) === before, said);
+		await t.run(`([...document.querySelectorAll(".cx-ed .rule .tools button")][0].click(), 1)`);
+		const row = `[...document.querySelectorAll(".cx-ed .rule .decl")].find((r) => r.querySelector('[placeholder="property"]'))`;
+		await t.run(`(${row}.querySelector('[placeholder="property"]').value = "content", 1)`);
+		const bad = await put(`${row}.querySelector('[placeholder="value"]')`, `"немає другої лапки`);
+		const same = (await css()) === before;
+		await t.run(`((el) => { el.value = '"→"'; el.dispatchEvent(new Event("change", { bubbles: true })); return 1; })(${row}.querySelector('[placeholder="value"]'))`);
+		ok("дужка: нова властивість — теж", /лапку "/.test(bad) && same && (await css()).includes(`"content":"\\"→\\""`), [bad, await css()]);
+
+		// зламане прийшло з файлом: решта сайту ціла, а «Зберегти» й «Опублікувати» питають
+		const file = JSON.parse(comp), root = file.styles.tokens.rules[0].rules.find((n) => n.selector === ":root");
+		root.decls["--color-bg"] = "light-dark(#fff, #0c0b0a";
+		await t.run(`(window.OLD = 1, HTMLInputElement.prototype.click = function () { const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(JSON.stringify(file))}], "components.json", { type: "application/json" })); this.files = d.files; this.onchange(); }, READY.importJSON(), 1)`);
+		await t.run("1", 'typeof READY !== "undefined" && !window.OLD && READY.Store.pendingAny && READY.crmAuto.last && !READY.crmAuto.busy'); // імпорт перезавантажує сторінку
+		const now = await token();
+		ok("дужка: з чужим файлом сайт лишається з оформленням", now === "light-dark(#fff, #0c0b0a" && (await rules()) === full, [now, await rules(), full]);
+		await t.run(`(window.ASKED = [], window.ANSWER = false, window.confirm = (m) => (ASKED.push(m), ANSWER), 1)`);
+		const saved = await t.run("READY.saveAll()"), asked = await t.run("ASKED.join()");
+		ok("дужка: перед збереженням перепитує й каже де", saved === false && /«tokens»/.test(asked) && /--color-bg/.test(asked) && /не закрито дужку/.test(asked), [saved, asked]);
+		await t.run(`(ASKED.length = 0, Object.assign(READY.D.theme, { enabled: true, brandLight: "#112233", fontBodyCustom: "'Inter, sans-serif", customCss: ".a { color: red" }), 1)`);
+		await t.run("READY.saveAll()");
+		const themed = await t.run("ASKED.join()"), page = await t.run(`READY.buildSite().find(([p]) => p === "index.html")[1]`);
+		ok("дужка: те саме в «Темі сайту» — кольори цілі, про шрифт і свій CSS сказано", page.includes("--color-brand: light-dark(#112233") && !page.includes("'Inter") && /Основний текст.*лапку '/.test(themed) && /Додатковий CSS.*дужку {/.test(themed), themed);
+		await t.run(`(location.hash = "#/components/tokens", 1)`);
+		await t.run("1", `location.hash === "#/components/tokens" && document.querySelector(".cx-ed .decl")`);
+		ok("дужка: зламане з файлу позначено в самому полі", /дужку \(/.test(await note(field("--color-bg", 1))), await note(field("--color-bg", 1)));
+		return t;
+	},
 	async function пошукТоварів(br) {
 		const t = await admin(br);
 		const cat = base.categories.find((c) => !c.deleted).id;
@@ -1099,6 +1370,25 @@ const TESTS = [
 			return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 		})`);
 		ok("превʼю Google: назву видно в обох темах (контраст ≥ 4,5)", contrast.every((c) => c >= 4.5), contrast);
+		const grey = await t.run(`["", "dark"].flatMap((c) => {
+			document.documentElement.className = c;
+			const box = document.body.appendChild(document.createElement("i")), get = (v) => (box.style.color = "var(" + v + ")", getComputedStyle(box).color);
+			const lum = (s) => { const [r, g, b] = s.match(/[0-9.]+/g).map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+			const a = lum(get("--text-3")), all = ["--bg", "--bg-subtle", "--bg-muted", "--bg-hover", "--bg-active"].map((v) => { const b = lum(get(v)); return [c + v, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)]; });
+			box.remove();
+			return all;
+		})`);
+		ok("дрібний сірий текст читається на кожному тлі в обох темах (контраст ≥ 4,5)", grey.length === 10 && grey.every(([, k]) => k >= 4.5), grey);
+		await t.run(`(document.documentElement.className = "", 1)`);
+		const wide = [];
+		for (const hash of ["#/", "#/content/products", `#/content/products/${product}`, `#/content/pages/${page}`, "#/theme", "#/settings/ai", "#/settings/audit", "#/settings/storage", "#/components/tokens", "#/export", "#/launch"]) {
+			await t.run(`(document.getElementById("main").innerHTML = "", location.hash = "${hash}", 1)`);
+			await t.run("1", `document.getElementById("main").innerText.length > 40 && !/Завантажую/.test(document.getElementById("main").innerText)`);
+			await sleep(150);
+			const w = await t.run(`Math.max(document.documentElement.scrollWidth, document.getElementById("main").scrollWidth)`);
+			if (w > 375) wide.push([hash, w]);
+		}
+		ok("телефон: жоден екран не ширший за 375 px", !wide.length, wide);
 		return t;
 	},
 ];

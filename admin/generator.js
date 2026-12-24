@@ -17,7 +17,7 @@
  *
  * Правиш шаблон — перевір, що саме змінилося на сайті: node tests/generator.mjs
  */
-import { BlockStyles } from "./blocks-css.js";
+import { BlockStyles, cssFault } from "./blocks-css.js";
 
 /* ================= Без даних сайту: функції й сталі ================= */
 /** «/znyzhka-50%» — звичайне посилання, а decodeURIComponent на такому «%» падає: тоді рядок лишається як є. */
@@ -176,7 +176,7 @@ const checkoutOn = (list) => (list || []).filter((x) => x.enabled !== false && h
 const isCodPay = (x) => x.id === "cod" || /накладен|налож|післяплат|при отриман/i.test(x.label);
 
 /* ---------- тема сайту → CSS-змінні поверх токенів ---------- */
-const THEME_TOKENS = {
+export const THEME_TOKENS = {
 	bg: "--color-bg", surface: "--color-surface", sunken: "--color-sunken", text: "--color-text",
 	textSecondary: "--color-text-secondary", muted: "--color-muted", brand: "--color-brand", onBrand: "--color-on-brand",
 	accent: "--color-accent", night: "--color-night", onNight: "--color-on-night",
@@ -207,7 +207,7 @@ export const paras = (s) => String(s ?? "").replace(/\r/g, "").split(/\n\s*\n/).
 const brText = (s) => esc(String(s ?? "").trim()).replace(/\n/g, "<br>");
 export const imgSrc = (v) => (typeof v === "string" ? v : v?.image) || "";
 const initials = (n) => String(n || "").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "•";
-const excerpt = (s, n) => { const t = String(s || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t; };
+export const excerpt = (s, n) => { const t = String(s || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t; };
 const LINE = {
 	zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
 	chart: '<path d="M3 3v18h18"/><path d="M8 16v-4M12 16V8M16 16v-6M20 16V5"/>',
@@ -1402,7 +1402,7 @@ export function createGenerator(data, theme) {
 	/** CSS теми: unlayered :root перекриває токени з @layer base. */
 	function themeCSS(withImport = false) {
 		const t = D.theme || {};
-		const decls = Object.entries(themeDecls());
+		const decls = Object.entries(themeDecls()).filter(([, v]) => !cssFault(v)); // незакрита лапка у «Власному font-family» стерла б і кольори
 		const parts = [];
 		if (withImport && t.enabled !== false && t.fontStylesheetUrl) parts.push(`@import url("${t.fontStylesheetUrl.replace(/"/g, "%22")}");`);
 		if (decls.length) parts.push(`:root {\n${decls.map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}`);
@@ -1482,16 +1482,20 @@ export function createGenerator(data, theme) {
 	}
 
 	/* ---------- магазин ---------- */
+	/** Запис за адресою, нинішньою або колишньою: у блоці могла лишитися стара. */
+	const bySlug = (list, slug) => list.find((x) => x.slug === slug) || list.find((x) => x.oldSlugs?.includes(slug));
+	const findCategory = (slug) => bySlug(live(D.categories), slug);
+	/** Товари магазину; catSlug — лише цієї категорії. Немає такої категорії — немає й товарів: усі підряд були б не ті. */
 	function shopProducts(catSlug) {
 		const all = pubOf(D.products).filter((p) => p.active !== false); // порядок — як у списку «Товари»
 		if (!has(catSlug)) return all;
-		const c = live(D.categories).find((x) => x.slug === catSlug);
-		return c ? all.filter((p) => catOf(p)?.id === c.id) : all;
+		const c = findCategory(catSlug);
+		return c ? all.filter((p) => catOf(p)?.id === c.id) : [];
 	}
 	const findProduct = (slug) => {
 		const all = shopProducts();
 		const norm = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
-		return all.find((p) => p.slug === slug) || all.find((p) => norm(p.title) === norm(slug) || slugify(p.title) === slugify(slug));
+		return bySlug(all, slug) || all.find((p) => norm(p.title) === norm(slug) || slugify(p.title) === slugify(slug));
 	};
 
 	/* ---------- блоки з шаблоном у components.json: тип → заповнення ---------- */
@@ -1877,7 +1881,7 @@ ${key ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(key)}"
 </form></section>`;
 		},
 		shop_featured(v) {
-			const p = findProduct(v.product_slug) || shopProducts()[0];
+			const p = has(v.product_slug) ? findProduct(v.product_slug) : shopProducts()[0]; // обраного вже немає — іншого замість нього не радимо
 			if (!p) return "";
 			const url = itemPath("products", p);
 			return `<section class="wrap sec">${has(v.headline) ? `<h2 class="heading shop-featured__heading">${esc(v.headline)}</h2>` : ""}<div class="shop-featured__layout">
@@ -2530,7 +2534,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		resetTheme,
 		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon, iconSource,
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,
-		npUrl, contactUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, renderBlocks,
+		npUrl, contactUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, findProduct, findCategory, renderBlocks,
 		siteText: T, money, usdRate, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,
 	};
 }

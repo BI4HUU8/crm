@@ -3,6 +3,8 @@
  * Підвантажується з admin.html динамічно (import()) при першому відкритті «Компонентів».
  * Спільні змінні й функції адмінки приходять через ctx.
  */
+import { cssFault, cssNameFault } from "./blocks-css.js";
+
 export default function initComponents(ctx) {
 	const { $, h, bs, C, D, S, esc, ic, toast, touchComp, uniq, blockByName, sortedBlocks, pagesUsing,
 		renderFrame, themeCSS, themeDecls, pageHTML, mediaBase, siteHeader, siteFooter, SITE_CSS, resetPHI } = ctx;
@@ -22,6 +24,15 @@ export default function initComponents(ctx) {
 		if (m && HEX.test(m[1]) && HEX.test(m[2])) return { parts: [m[1], m[2]], build: ([a, b]) => `light-dark(${a}, ${b})` };
 		return null;
 	}
+	/** Під рядком — чому набране не записано; без fault зауваження зникає. true — усе гаразд.
+	 * Недописане не потрапляє ні в дані, ні на сайт: одна загублена дужка забрала б усі стилі після неї. */
+	function judge(row, input, fault) {
+		input.setAttribute("aria-invalid", String(!!fault));
+		input.note?.remove();
+		if (fault) row.append((input.note = h("div", { className: "hint err", textContent: `Не записано: ${fault}` })));
+		return !fault;
+	}
+	const headFault = (text) => (text.trim() ? cssFault(text) : "порожньо");
 	const xBtn = (title, onclick) => h("button", { type: "button", className: "btn btn-ghost btn-sm btn-icon x", title, innerHTML: ic("x", "i-sm"), onclick });
 
 	function declRow(styleName, node, prop) {
@@ -40,21 +51,32 @@ export default function initComponents(ctx) {
 						cp.parts[i] = e.target.value + a;
 						valIn.value = cp.build(cp.parts);
 						bs.setDecl(node, prop, valIn.value);
+						judge(row, valIn, "");
 						touchComp();
 					},
 				});
 			});
-			valIn.oninput = () => { bs.setDecl(node, prop, valIn.value); touchComp(); };
-			valIn.onchange = draw; // оновити свотчі
+			valIn.oninput = () => { // поки пишуть, нове зауваження не зʼявляється, лише зникає виправлене
+				if (!valIn.value.trim() || cssFault(valIn.value)) return;
+				judge(row, valIn, "");
+				bs.setDecl(node, prop, valIn.value);
+				touchComp();
+			};
+			valIn.onchange = () => {
+				if (!judge(row, valIn, cssFault(valIn.value))) return;
+				if (!valIn.value.trim()) { bs.setDecl(node, prop, null); touchComp(); }
+				draw(); // оновити свотчі
+			};
 			name.onchange = () => { // перейменування зі збереженням порядку
 				const nn = name.value.trim();
-				if (!nn || nn === prop) return;
+				if (!judge(row, name, cssNameFault(nn)) || !nn || nn === prop) return;
 				node.decls = Object.fromEntries(Object.entries(node.decls).map(([k, v]) => [k === prop ? nn : k, v]));
 				prop = nn;
 				bs.rebuild(styleName);
 				touchComp();
 			};
 			row.append(name, h("div", { className: "v" }, valIn, ...swatches), xBtn("Видалити властивість", () => { bs.setDecl(node, prop, null); row.remove(); touchComp(); }));
+			judge(row, valIn, cssFault(val)); // зламане могло прийти з файлом
 		};
 		draw();
 		return row;
@@ -71,7 +93,7 @@ export default function initComponents(ctx) {
 				const row = h("div", { className: "decl" }, n, h("div", { className: "v" }, v), h("span"));
 				const commit = () => {
 					const p = n.value.trim();
-					if (!p || !v.value.trim()) return;
+					if (!judge(row, n, cssNameFault(p)) || !judge(row, v, cssFault(v.value)) || !p || !v.value.trim()) return;
 					bs.setDecl(node, p, v.value.trim());
 					touchComp();
 					row.replaceWith(declRow(styleName, node, p));
@@ -91,30 +113,43 @@ export default function initComponents(ctx) {
 		for (const node of nodes) {
 			if (node.type === "comment") { box.append(h("div", { className: "cm", textContent: "/* " + node.text + " */" })); continue; }
 			if (node.type === "style") {
-				const sel = h("input", { type: "text", value: node.selector, onchange() { bs.setSelector(node, sel.value); touchComp(); } });
+				const sel = h("input", { type: "text", value: node.selector, ariaLabel: "Селектор", onchange() {
+					if (!judge(head, sel, headFault(sel.value))) return;
+					bs.setSelector(node, sel.value);
+					touchComp();
+				} });
 				const del = xBtn("Видалити правило", () => {
 					if (!confirm("Видалити правило " + node.selector + "?")) return;
 					bs.removeRule(styleName, node);
 					touchComp();
 					refresh();
 				});
-				box.append(h("div", { className: "rule" }, h("div", { className: "sel" }, sel, del), declsBox(styleName, node)));
+				const head = h("div", { className: "sel" }, sel, del);
+				judge(head, sel, cssFault(node.selector));
+				box.append(h("div", { className: "rule" }, head, declsBox(styleName, node)));
 			} else if (node.type === "layer" || node.type === "media" || node.type === "supports") {
 				const cond = h("input", {
 					type: "text", value: node.type === "layer" ? node.name : node.condition, disabled: node.type === "layer",
-					onchange() { bs.setCondition(styleName, node, cond.value); touchComp(); },
+					onchange() {
+						if (!judge(head, cond, headFault(cond.value))) return;
+						bs.setCondition(styleName, node, cond.value);
+						touchComp();
+					},
 				});
 				const add = h("button", {
 					type: "button", className: "btn btn-ghost btn-sm", innerHTML: `${ic("plus", "i-sm")} правило`,
 					onclick() {
-						const s = prompt("Селектор нового правила:");
-						if (!s) return;
+						const s = prompt("Селектор нового правила:"), fault = s && cssFault(s);
+						if (fault) return toast(`Правило не додано: ${fault}`, true);
+						if (!s?.trim()) return;
 						bs.addRule(styleName, node, s.trim(), {});
 						touchComp();
 						refresh();
 					},
 				});
-				box.append(h("div", { className: "grp" }, h("div", { className: "hd" }, "@" + node.type, cond, add), nodesView(styleName, node.rules, refresh)));
+				const head = h("div", { className: "hd" }, "@" + node.type, cond, add);
+				judge(head, cond, cssFault(cond.value));
+				box.append(h("div", { className: "grp" }, head, nodesView(styleName, node.rules, refresh)));
 			} else if (node.type === "keyframes") {
 				box.append(h("div", { className: "grp" }, h("div", { className: "hd" }, "@keyframes " + node.name),
 					...node.frames.map((f) => h("div", { className: "rule" }, h("b", { className: "mono", textContent: f.selector }), declsBox(styleName, f)))));

@@ -4,27 +4,47 @@
  * Підвантажується з index.html (loadTheme) при першому вході в «Тему сайту»; стилі теми для сайту збирає generator.js.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadTheme.
  */
-import { FONT_STACKS, SITE_CSS, esc } from "./generator.js";
+import { FONT_STACKS, SITE_CSS, THEME_TOKENS, esc } from "./generator.js";
 
 export default function initTheme(ctx) {
 	const {
 		D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, navFontFamily, openBlocksPreview,
-		C, renderFrame, frameFont, openPreview, themeCSS, siteHeader, siteFooter, homeBody, shopProducts, resetTheme,
+		C, bs, renderFrame, frameFont, openPreview, themeCSS, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, resetTheme,
 	} = ctx;
 
 	const COLORS = [
-		["bg", "Фон сторінки", "#f7f6f4", "#0c0b0a"],
-		["surface", "Фон карток і меню", "#ffffff", "#141312"],
-		["sunken", "Фон панелей (Features, іконки)", "#f7f6f4", "#181715"],
-		["text", "Основний текст", "#080706", "#ffffff"],
-		["textSecondary", "Другорядний текст (ліди, посилання меню)", "#3f3d3b", "#ccc6be"],
-		["muted", "Приглушений текст", "#6b6864", "#a09b94"],
-		["brand", "Колір кнопок (бренд)", "#080706", "#ffffff"],
-		["onBrand", "Текст на кнопках", "#fafaf9", "#141312"],
-		["accent", "Акцент (лапки у відгуку)", "#b45309", "#fbbf24"],
-		["night", "Темні панелі (Stats, виділений тариф, CTA)", "#141312", "#1c1b19"],
-		["onNight", "Текст на темних панелях", "#ffffff", "#ffffff"],
+		["bg", "Фон сторінки"],
+		["surface", "Фон карток і меню"],
+		["sunken", "Фон панелей (Features, іконки)"],
+		["text", "Основний текст"],
+		["textSecondary", "Другорядний текст (ліди, посилання меню)"],
+		["muted", "Приглушений текст"],
+		["brand", "Колір кнопок (бренд)"],
+		["onBrand", "Текст на кнопках"],
+		["accent", "Акцент (лапки у відгуку)"],
+		["night", "Темні панелі (Stats, виділений тариф, CTA)"],
+		["onNight", "Текст на темних панелях"],
 	];
+	/** Кольори, якими малює сайт: токени компонентів, поверх них decls (themeDecls). { bgLight: "#ffffff", bgDark: "#0c0b0a", … }.
+	 * Рахує браузер: у токені може бути будь-який запис кольору й посилання на інший токен. */
+	function siteColors(decls = {}) {
+		const out = {}, el = document.body.appendChild(document.createElement("i"));
+		const px = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+		for (const [k, v] of Object.entries({ ...bs.tokens(), ...decls })) el.style.setProperty(k, v);
+		for (const mode of ["Light", "Dark"]) {
+			el.style.colorScheme = mode.toLowerCase();
+			for (const [k] of COLORS) {
+				el.style.color = `var(${THEME_TOKENS[k]})`;
+				px.clearRect(0, 0, 1, 1);
+				px.fillStyle = getComputedStyle(el).color;
+				px.fillRect(0, 0, 1, 1);
+				out[k + mode] = "#" + [...px.getImageData(0, 0, 1, 1).data].slice(0, 3).map((x) => x.toString(16).padStart(2, "0")).join("");
+			}
+		}
+		el.remove();
+		return out;
+	}
+	let shown = {}; // нинішні кольори сайту: поля без свого кольору показують їх
 	/** Готові палітри: [id, назва, відтінок і насиченість сірих, відтінок і насиченість кнопок (0 — чорно-білі), відтінок акценту]. */
 	const PRESETS = [
 		["default", "Стандартна"],
@@ -63,6 +83,7 @@ export default function initTheme(ctx) {
 	/** Кольори змінилися (el — поле, де їх міняють): показати їх на екрані й у рамках. Без перемальовування — воно закрило б вибір кольору й прокрутило перегляд на початок. */
 	function syncColors(el) {
 		Store.touch("base");
+		shown = siteColors(themeDecls());
 		for (const [k] of COLORS) {
 			const btn = document.querySelector(`[data-act="color-reset"][data-key="${k}"]`), changed = !!(D.theme[k + "Light"] || D.theme[k + "Dark"]);
 			btn.disabled = !changed;
@@ -74,7 +95,7 @@ export default function initTheme(ctx) {
 		for (const mode of ["Light", "Dark"]) document.querySelector(`#pv-${mode} .contrast`).innerHTML = contrastRows(mode);
 		draw();
 	}
-	const themeVal = (key, mode) => D.theme[key + mode] || COLORS.find((c) => c[0] === key)[mode === "Light" ? 2 : 3];
+	const themeVal = (key, mode) => D.theme[key + mode] || shown[key + mode];
 	function lum(hex) {
 		const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
 		if (!m) return 0;
@@ -188,7 +209,8 @@ export default function initTheme(ctx) {
 	}
 
 	function viewTheme() {
-		const t = D.theme, palette = currentPalette()?.id;
+		const t = D.theme, palette = currentPalette()?.id, standard = siteColors();
+		shown = siteColors(themeDecls());
 		const headers = [["glass", "Скляна плаваюча капсула (стандарт)", "Напівпрозора, прилипає зверху з відступом"], ["solid", "Суцільна смуга на всю ширину", "Біла смуга від краю до краю, з тінню"], ["minimal", "Мінімальний, напівпрозорий з розмиттям", "Смуга на всю ширину, фон 50% прозорості з розмиттям, прилипає зверху"], ["dark", "Темна капсула", "Капсула кольору темних панелей"]];
 		const footers = [["columns", "Колонки з великим логотипом (стандарт)", "Логотип, колонки меню і великий напис внизу"], ["simple", "Простий, в один рядок по центру", "Усе по центру, без заголовків колонок і великого напису"], ["panel", "Темна панель", "Заокруглена темна панель з відступом від країв"]];
 		const choices = (group, list) => list.map(([id, ti, d]) => {
@@ -206,7 +228,7 @@ export default function initTheme(ctx) {
 				<div>
 					<h2 class="section-title" style="margin-top:6px">Готові палітри</h2>
 					<div class="presets">${PALETTES.map(({ id, name, colors }) => {
-						const c = (k) => colors[k + "Light"] || COLORS.find((x) => x[0] === k)[2];
+						const c = (k) => colors[k + "Light"] || standard[k + "Light"];
 						return `<button class="preset ${palette === id ? "active" : ""}" data-act="preset" data-id="${id}">
 						<div class="sw" style="background:${c("bg")}">${["brand", "accent", "night"].map((k) => `<i style="background:${c(k)}"></i>`).join("")}</div>${name}</button>`;
 					}).join("")}</div>
@@ -241,7 +263,7 @@ export default function initTheme(ctx) {
 
 					<h2 class="section-title">Шрифт меню</h2>
 					<p class="hint" style="margin:-6px 0 12px">Пункти меню в шапці та в мобільному меню. Порожні поля — як основний текст.</p>
-					<div class="panel"><div id="nav-sample" style="display:flex;gap:18px;margin-bottom:12px;font-size:14.5px"><span>Головна</span><span>Каталог</span><span>Доставка</span><span>Контакти</span></div>
+					<div class="panel"><div id="nav-sample" style="display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:12px;font-size:14.5px"><span>Головна</span><span>Каталог</span><span>Доставка</span><span>Контакти</span></div>
 						<div class="two-col"><div class="field"><label>Шрифт</label><select class="select select-sm" ${bind(t, "fontNav", { after: navSample })}>${fontOptions("Як основний текст", t.fontNav)}</select></div><div class="field"><label>Насиченість</label><select class="select select-sm" ${bind(t, "fontWeightNav", { after: navSample })}>${weightOpts(t.fontWeightNav)}</select></div></div>
 						<input class="input input-sm mono-input" style="margin-bottom:4px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(t.fontNavCustom)}" ${bind(t, "fontNavCustom", { after: navSample })}><div class="hint" style="margin-bottom:12px">Перекриває вибір вище. Вебшрифт підключіть у «Посилання на вебшрифти».</div>
 						<div style="margin-bottom:12px">${range("fontSizeNav", "Розмір", 14.5, 12, 18, 0.5)}</div>

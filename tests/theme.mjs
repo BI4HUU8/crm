@@ -91,6 +91,28 @@ const scenario = async (A) => {
 	ok("палітри: усі різні, між готовими не перепитує", seen.size === 9 && asked === 2);
 	click('.preset[data-id="default"]');
 	ok("палітра стандартна: без своїх кольорів", Object.values(colors()).every((v) => !v) && !A.themeCSS(true).includes("--color-"));
+	// без своїх кольорів поля показують те, чим справді малює сайт: токени компонентів, а не числа, зашиті в коді адмінки
+	const { THEME_TOKENS } = await import("./generator.js");
+	const field = (key) => $(`[data-hex="${key}"]`).value;
+	const real = (mode, prop) => {
+		const d = frames("site")[mode === "Light" ? 0 : 1], el = d.createElement("i");
+		el.style.color = `var(${prop})`;
+		d.body.append(el);
+		const c = d.defaultView.getComputedStyle(el).color;
+		el.replaceWith();
+		return c;
+	};
+	const wrong = () => Object.entries(THEME_TOKENS).flatMap(([k, prop]) => ["Light", "Dark"].filter((m) => rgb(field(k + m)) !== real(m, prop)).map((m) => `${k + m}: ${field(k + m)} — ${real(m, prop)}`)).join("; ");
+	ok("типові кольори: у полях ті, що на сайті", $$("[data-hex]").length === 22 && !wrong(), wrong());
+	type($('[data-hex="textLight"]'), "#123456");
+	ok("типові кольори: кнопки без свого кольору — як текст, і поле це показує", hex().value === "#123456" && !wrong(), wrong());
+	click('[data-act="color-reset"][data-key="text"]');
+	const token = A.bs.tokens()["--color-accent"];
+	A.bs.setToken("--color-accent", "light-dark(rgb(1 2 3), hsl(120 100% 25%))");
+	go("#/theme");
+	ok("типові кольори: змінений у «Компонентах» токен — уже тут", field("accentLight") === "#010203" && field("accentDark") === "#008000" && !wrong(), wrong());
+	A.bs.setToken("--color-accent", token);
+	go("#/theme");
 	click('[data-act="device"][data-v="mobile"]');
 	ok("пристрій: телефон", S.themeDevice === "mobile" && $("#pv-Light").classList.contains("pv-mobile"));
 	const view = () => { const d = frames("site")[0], seen = (s) => d.querySelector(s).offsetWidth > 0; return [d.defaultView.innerWidth, seen(".nav__menu-btn"), seen(".nav__links")].join(); };
@@ -188,7 +210,7 @@ const scenario = async (A) => {
 	click('#overlay [data-act="close"]');
 	return out;
 };
-const TAIL = `globalThis.READY = { D, S, Store, render, themeCSS, theme: () => TH };`;
+const TAIL = `globalThis.READY = { D, S, bs, Store, render, themeCSS, theme: () => TH };`;
 
 const br = await chrome();
 let bad = 1;

@@ -7,7 +7,7 @@ export const blobSha = (b) => sha1(Buffer.concat([Buffer.from(`blob ${b.length}\
 /** Стільки GitHub, скільки треба адмінці: репозиторії, гілки, коміти, файли. canCreate — чи має токен право створювати репозиторії. */
 export function gitHub({ login = "me", canCreate = true } = {}) {
 	const repos = new Map(), blobs = new Map(), trees = new Map(), commits = new Map(), log = [];
-	const G = { log, canCreate, crm: [], crmGot: [], date: "2026-12-20T10:00:00Z" }; // date — коли був останній коміт
+	const G = { log, reads: [], canCreate, crm: [], crmGot: [], date: "2026-12-20T10:00:00Z" }; // log — записи, reads — прочитані файли, date — коли був останній коміт
 	const blob = (b) => { const s = blobSha(b); blobs.set(s, b); return s; };
 	const commit = (r, branch, files, parents) => {
 		const tree = sha1(JSON.stringify([...files]) + log.length), sha = sha1("c" + tree + parents);
@@ -73,6 +73,7 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 		let x;
 		if ((x = /^contents\/(.+)$/.exec(rest))) {
 			if (method === "PUT") { const f = new Map(filesOf(r, d.branch) || []); f.set(x[1], blob(Buffer.from(d.content, "base64"))); commit(r, d.branch, f, []); return J({}, 201); }
+			G.reads.push(p);
 			const s = filesOf(r, url.searchParams.get("ref"))?.get(x[1]);
 			return s ? { type: "application/octet-stream", body: blobs.get(s) } : err(404, "Not Found");
 		}

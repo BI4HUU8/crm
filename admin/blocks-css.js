@@ -13,20 +13,54 @@
 
 const KEY = 'blocks-css:v2';
 
+/* ---------- що зламало б решту стилів ---------- */
+const OPEN = { ')': '(', ']': '[', '}': '{' };
+/**
+ * Чому text не можна вписати в CSS: незакрита дужка, лапка чи коментар, зайва «;» або «}» забирають із собою все, що після них.
+ * "" — можна. Інші помилки (невідоме слово, одрук у числі) браузер пропускає сам, і решта стилів ціла. many — у text кілька декларацій чи правил.
+ */
+export function cssFault(text, { many = false } = {}) {
+  const s = String(text ?? ''), open = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') i++;
+    else if (c === '"' || c === "'") {
+      for (i++; i < s.length && s[i] !== c && s[i] !== '\n'; i++) if (s[i] === '\\') i++;
+      if (s[i] !== c) return `не закрито лапку ${c}`;
+    } else if (c === '/' && s[i + 1] === '*') {
+      i = s.indexOf('*/', i + 2) + 1;
+      if (!i) return 'не закрито коментар, бракує */';
+    } else if (c === '(' && /(^|[^\w-])url$/i.test(s.slice(Math.max(0, i - 4), i)) && !/^\(\s*["']/.test(s.slice(i, i + 40))) {
+      i = s.indexOf(')', i); // адреса без лапок: дужок і лапок усередині немає
+      if (i < 0) return 'не закрито дужку (';
+    } else if ('([{'.includes(c)) open.push(c);
+    else if (OPEN[c]) { if (open.pop() !== OPEN[c]) return `зайва дужка ${c}`; }
+    else if (c === ';' && !open.length && !many) return 'зайва крапка з комою';
+  }
+  return open.length ? `не закрито дужку ${open.at(-1)}` : '';
+}
+/** Те саме для назви властивості. */
+export const cssNameFault = (name) => (/[\s:;{}()[\]"'\\/]/.test(name) ? 'у назві властивості зайвий знак' : '');
+const declsOf = (decls) => (Array.isArray(decls) ? decls : Object.entries(decls));
+const headOf = (n) => n.selector ?? n.condition ?? n.name ?? ''; // те, що вузол пише перед «{»
+const nodeFault = (n) => cssFault(headOf(n)) || (n.raw == null ? '' : cssFault(n.raw, { many: true }));
+/** Чи потрапляє вузол у CSS: не коментар і не зламаний. Зламаний забрав би з собою всі наступні правила сайту. */
+const written = (n) => n.type !== 'comment' && !nodeFault(n);
+
 /* ---------- серіалізація моделі → CSS-текст ---------- */
-const declsToCSS = (decls) =>
-  (Array.isArray(decls) ? decls : Object.entries(decls))
-    .map(([k, v]) => `${k}: ${v};`).join(' ');
+const declsToCSS = (decls) => declsOf(decls)
+  .filter(([k, v]) => !cssNameFault(k) && !cssFault(v))
+  .map(([k, v]) => `${k}: ${v};`).join(' ');
 
 function nodeToCSS(n) {
+  if (!written(n)) return '';
   switch (n.type) {
     case 'style':     return `${n.selector} { ${declsToCSS(n.decls)} }`;
     case 'layer':     return `@layer ${n.name} { ${n.rules.map(nodeToCSS).join('\n')} }`;
     case 'media':     return `@media ${n.condition} { ${n.rules.map(nodeToCSS).join('\n')} }`;
     case 'supports':  return `@supports ${n.condition} { ${n.rules.map(nodeToCSS).join('\n')} }`;
-    case 'keyframes': return `@keyframes ${n.name} { ${n.frames.map((f) => `${f.selector} { ${declsToCSS(f.decls)} }`).join(' ')} }`;
+    case 'keyframes': return `@keyframes ${n.name} { ${n.frames.filter(written).map((f) => `${f.selector} { ${declsToCSS(f.decls)} }`).join(' ')} }`;
     case 'at':        return n.raw != null ? `${n.name} { ${n.raw} }` : `${n.name};`;
-    case 'comment':   return '';
   }
   return '';
 }
@@ -92,7 +126,7 @@ export class BlockStyles {
     while (sheet.cssRules.length) sheet.deleteRule(0);
     for (const node of rules) {
       const css = nodeToCSS(node);
-      if (!css) continue;                              // коментар
+      if (!css) continue;                              // коментар або зламане
       try {
         const idx = sheet.insertRule(css, sheet.cssRules.length);
         this._link(node, sheet.cssRules[idx]);
@@ -107,8 +141,7 @@ export class BlockStyles {
     if (!kids) return;
     let i = 0;
     for (const k of kids) {
-      if (k.type === 'comment') continue;
-      this._link(k, rule.cssRules[i++]);
+      if (written(k)) this._link(k, rule.cssRules[i++]);
     }
   }
 
@@ -139,6 +172,20 @@ export class BlockStyles {
     const out = [];
     for (const name of Object.keys(this.doc.styles))
       this.walk(name, (n) => { if (n.type === 'style' && n.selector.includes(text)) out.push({ style: name, node: n }); });
+    return out;
+  }
+
+  /** Місця, які зламали б решту стилів, тож у CSS їх немає: [{ style, text, fault }]. У даних їм узятися хіба з чужого файлу. */
+  faults() {
+    const out = [];
+    for (const style of Object.keys(this.doc.styles)) this.walk(style, (n) => {
+      const fault = n.type === 'comment' ? '' : nodeFault(n);
+      if (fault) out.push({ style, text: headOf(n), fault });
+      for (const [k, v] of n.decls ? declsOf(n.decls) : []) {
+        const bad = cssNameFault(k) || cssFault(v);
+        if (bad) out.push({ style, text: `${headOf(n)} → ${k}: ${v}`, fault: bad });
+      }
+    });
     return out;
   }
 
