@@ -165,7 +165,7 @@ export default async function initLaunch(ctx) {
 		const hasForm = pub(D.pages).some((p) => p.blocks?.some((x) => x._type === "marketing_form"));
 		const write = hasForm || has(b.email) || (D.theme?.topbarEnabled && has(D.theme.topbarEmail)) || has(D.site.social?.telegram) || urls.some((x) => /^\s*(mailto:|https?:\/\/t\.me\/.)/i.test(x.text)) || prose.some((x) => /[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(x.text));
 		check("contact", "Покупцю є куди написати", write ? [] : [{ level: "warn", href: "#/content/pages", msg: "Написати вам нікуди: немає ні пошти, ні Telegram, ні блока «Форма зв'язку»" }]);
-		if (hasForm && D.site.orderApiUrl && !has(D.site.turnstileSiteKey)) check("contact", "", [{ level: "warn", href: "#/settings/crm", msg: "Форма зв'язку без ключа Turnstile: якщо сервер перевіряє «я не робот», він відхилить кожне повідомлення" }]);
+		if (hasForm && has(D.site.orderApiUrl)) check("contact", "Форму зв'язку захищено перевіркою «я не робот»", /cf-turnstile/.test(renderBlocks([{ _type: "marketing_form", values: {} }], { prefix: "", scripts: new Set() })) ? [] : [{ level: "warn", key: "form-captcha", href: "#/settings/crm", msg: has(D.site.turnstileSiteKey) ? "Форма зв'язку працює без перевірки «я не робот»: ключ Turnstile є, але в коді її тимчасово вимкнено" : "Форма зв'язку працює без перевірки «я не робот»: немає ключа Turnstile" }]);
 
 		/* Магазин */
 		const goods = shopProducts(), names = (list) => some(list.map((p) => `«${p.title || p.slug}»`));

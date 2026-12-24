@@ -774,7 +774,7 @@ const TESTS = [
 		for (const e of s.errors) ok("форма: помилка на сайті", false, e);
 		await s.close();
 		const key = await site(`READY.D.site.turnstileSiteKey = "0xKEY"`), off = await site(`READY.D.site.orderApiUrl = ""`);
-		ok("форма: з ключем — «я не робот», без адреси API форми немає", /cf-turnstile/.test(key) && /challenges\.cloudflare\.com/.test(key) && !/<form/.test(off));
+		ok("форма: «я не робот» тимчасово вимкнено (TODO: повернути — тоді з ключем віджет має бути), без адреси API форми немає", /<form/.test(key) && !/<div class="cf-turnstile/.test(key) && !/challenges\.cloudflare\.com/.test(key) && !/<form/.test(off));
 		return t;
 	},
 	async function готовоДоЗапуску(br) {

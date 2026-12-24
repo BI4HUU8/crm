@@ -1859,7 +1859,8 @@ export function createGenerator(data, theme) {
 			const api = contactUrl();
 			if (!api) return ""; // повідомлення нікуди не дійшло б
 			const phone = v.show_phone !== false, email = v.show_email !== false || !phone, must = phone && email ? "" : " required"; // з двох досить одного, це перевіряє скрипт
-			const key = String(D.site.turnstileSiteKey || "").trim();
+			// TODO: повернути перед запуском — Turnstile тимчасово вимкнено, як і в handleContact (crm-public)
+			const key = ""; // String(D.site.turnstileSiteKey || "").trim();
 			if (key) ctx.scripts?.add('<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>');
 			const top = (has(v.eyebrow) ? `<p class="eyebrow">${esc(String(v.eyebrow).trim())}</p>` : "")
 				+ (has(v.headline) || has(v.subheadline) ? `<h2 class="heading">${esc(String(v.headline || "").trim())}${has(v.subheadline) ? ` <span class="muted">${esc(String(v.subheadline).trim())}</span>` : ""}</h2>` : "");
