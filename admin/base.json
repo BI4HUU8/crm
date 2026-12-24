@@ -178,7 +178,8 @@
    "stock": "Наявність",
    "stockYes": "є",
    "stockNo": "немає"
-  }
+  },
+  "usdRate": "41,5"
  },
  "collections": [
   {
@@ -3623,6 +3624,32 @@
   }
  ],
  "products": [
+  {
+   "id": "MY1G5LO5A1P7MQEA",
+   "slug": "test-24-12-tsina-v-dolarakh",
+   "title": "Тест 24.12: ціна в доларах",
+   "status": "draft",
+   "sku": "",
+   "price": 100,
+   "compareAt": null,
+   "currency": "USD",
+   "description": "Звичайний абзац.\n\n->Цей рядок по центру<-",
+   "image": null,
+   "gallery": [],
+   "active": true,
+   "inStock": true,
+   "crmId": "test-24-12-tsina-v-dolarakh",
+   "category": null,
+   "crmPending": {
+    "stock": 1,
+    "minStock": 0,
+    "track": true
+   },
+   "created": "2026-12-24T10:57:12.652Z",
+   "updated": "2026-12-24T10:57:12.652Z",
+   "published": null,
+   "deleted": null
+  },
   {
    "id": "01M8VJGQ777H0N0VM1SRDG87ND",
    "slug": "nissan-x-trail-t32-bamper-perednii",
@@ -10417,6 +10444,26 @@
        }
       }
      ]
+    }
+   }
+  ],
+  "MY1G5LO5A1P7MQEA": [
+   {
+    "at": "2026-12-24T10:57:12.682Z",
+    "data": {
+     "slug": "test-24-12-tsina-v-dolarakh",
+     "title": "Тест 24.12: ціна в доларах",
+     "sku": "",
+     "price": 100,
+     "compareAt": null,
+     "currency": "USD",
+     "description": "Звичайний абзац.\n\n->Цей рядок по центру<-",
+     "image": null,
+     "gallery": [],
+     "active": true,
+     "inStock": true,
+     "crmId": "test-24-12-tsina-v-dolarakh",
+     "category": null
     }
    }
   ]
