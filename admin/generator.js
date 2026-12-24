@@ -488,6 +488,7 @@ export const SITE_CSS = `
   .shop-cart__delivery-fields { display: grid; gap: 12px; }
   .shop-cart__delivery-fields:not(:has([data-dfield]:not([hidden]))) { display: none; }
   .contact-form .contact-form__form { max-width: 620px; margin: 0 auto; }
+  .contact-form .contact-form__form[hidden] { display: none; }
   .contact-form textarea { width: 100%; min-height: 140px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 16px; resize: vertical; }
   .contact-form [data-contact-done] { margin-inline: auto; text-align: center; }
   .contact-form [data-contact-done]:focus { outline: none; }
