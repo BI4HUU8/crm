@@ -3994,36 +3994,6 @@
  ],
  "media": [
   {
-   "id": "MY1K55DJJWUJS7NF",
-   "filename": "test-24-12-vydalennia.png",
-   "alt": "",
-   "created": "2026-12-24T12:48:28.279Z",
-   "src": "media/test-24-12-vydalennia.webp",
-   "mime": "image/webp",
-   "size": 8732,
-   "width": 1000,
-   "height": 700,
-   "original": {
-    "width": 1000,
-    "height": 700,
-    "size": 30580
-   },
-   "sizes": {
-    "md": {
-     "src": "media/test-24-12-vydalennia-800.webp",
-     "width": 800,
-     "height": 560,
-     "size": 6832
-    },
-    "sm": {
-     "src": "media/test-24-12-vydalennia-300.webp",
-     "width": 300,
-     "height": 210,
-     "size": 2784
-    }
-   }
-  },
-  {
    "id": "MY1GH5V4LLQ8AOJ9",
    "filename": "test-24-12-media.png",
    "alt": "",
