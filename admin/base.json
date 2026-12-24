@@ -3640,15 +3640,15 @@
    "inStock": true,
    "crmId": "test-24-12-tsina-v-dolarakh",
    "category": null,
-   "crmPending": {
-    "stock": 1,
-    "minStock": 0,
-    "track": true
-   },
    "created": "2026-12-24T10:57:12.652Z",
    "updated": "2026-12-24T10:57:12.652Z",
    "published": null,
-   "deleted": null
+   "deleted": null,
+   "crmLinked": true,
+   "crmSeen": {
+    "name": "Тест 24.12: ціна в доларах",
+    "price_minor": 415000
+   }
   },
   {
    "id": "01M8VJGQ777H0N0VM1SRDG87ND",
