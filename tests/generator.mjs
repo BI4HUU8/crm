@@ -75,6 +75,7 @@ function everything(base) {
 		["shop_benefits", { ...T, items: [it(1), it(2)] }], ["shop_promo", { ...T, body: "Текст", button_label: "Купити", button_url: "/shop", image: img }], ["shop_promo", { headline: "Без фото" }],
 		["shop_featured", { headline: "Хіт", product_slug: p?.slug, button_label: "Взяти" }], ["shop_featured", { product_slug: p?.title }],
 		["marketing_contact", { ...T, options: [{ ...it(1), link_label: "Пишіть", link_url: "mailto:a@example.com" }, it(2)] }],
+		["marketing_form", { ...T, submit_label: "Надіслати «запит»", success_message: "Дякуємо!\nСкоро відповімо", show_email: false }], ["marketing_form", { show_phone: false }], ["marketing_form", {}],
 		["marketing_map", { ...T, address: "Черкаси, вул. Смілянська, 1", details: "Пн-Пт\nСб", zoom: 12 }], ["marketing_map", { embed_code: '<iframe src="https://example.com/m?a=1&amp;b=2"></iframe>' }], ["marketing_map", {}],
 		["marketing_cta", { ...T, ...cta, body: "Текст", image: img }], ["marketing_code", { html: "<b>HTML</b>", css: "b{color:red}", js: "console.log(1)" }], ["marketing_code", {}], ["nema_takogo", { a: 1 }],
 	].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
@@ -125,7 +126,7 @@ function clothes(base, text = (k) => "en:" + k) {
 	d.categories = [row("C1", "tees", "Tees", { image: "" }), row("C2", "empty", "Empty", { image: "" })];
 	d.products = [row("P1", "red-tee", "Red tee", { price: 1500.5, compareAt: 2000, currency: "USD", inStock: true, category: "C1", sku: "S1", condition: "Б/в", fabric: "Cotton", sizes: "S\nM", ean: "4 006381 333931", fits: "Men", oem: "HIDDEN-OEM", brand: "HIDDEN-BRAND", compat: "HIDDEN-COMPAT", image: "media/a.webp", gallery: ["media/b.webp"], faq: [{ q: "Q", a: "A" }], oldSlugs: ["old-tee"] }),
 		row("P2", "blue-tee", "Blue tee", { price: 10, currency: "GBP", inStock: false, image: "", noPostomat: true })];
-	const blocks = [["shop_categories", { headline: L }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }]].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
+	const blocks = [["shop_categories", { headline: L }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }], ["marketing_form", { headline: L }]].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
 	d.pages = [row("H", "about", "About", { blocks }), row("F", "footer", "Footer", { blocks: [{ _type: "site_footer", values: { show_powered_by: true } }] }), row("V", "privacy", "Privacy", { blocks: [] })];
 	d.menus = [{ name: "primary", label: "Main", items: [{ label: "Catalog", url: "/catalog" }] }];
 	return d;

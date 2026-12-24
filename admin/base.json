@@ -177,7 +177,13 @@
    "area": "Де працюємо",
    "stock": "Наявність",
    "stockYes": "є",
-   "stockNo": "немає"
+   "stockNo": "немає",
+   "messageLabel": "Повідомлення",
+   "formSubmit": "Надіслати",
+   "formDone": "Дякуємо! Ми отримали повідомлення й скоро відповімо.",
+   "formConsent": "Я погоджуюся на обробку моїх персональних даних для відповіді на звернення.",
+   "formNoContact": "Вкажіть телефон або email, щоб ми могли відповісти.",
+   "formError": "Не вдалося надіслати повідомлення. Спробуйте ще раз."
   },
   "usdRate": ""
  },
@@ -239,7 +245,8 @@
        "marketing_video",
        "shop_cart",
        "site_footer",
-       "marketing_map"
+       "marketing_map",
+       "marketing_form"
       ],
       "retiredTypes": [],
       "minItems": 0,
@@ -2216,6 +2223,58 @@
     {
      "slug": "anchor_id",
      "label": "ID секції (малими літерами, для посилань /#footer)",
+     "type": "string"
+    }
+   ]
+  },
+  {
+   "type": "marketing_form",
+   "label": "Форма зв'язку",
+   "description": "Ім'я, телефон, email і повідомлення. Надіслане приходить у CRM",
+   "icon": "mail",
+   "category": "Marketing",
+   "version": 1,
+   "fields": [
+    {
+     "slug": "headline",
+     "label": "Заголовок",
+     "type": "string"
+    },
+    {
+     "slug": "eyebrow",
+     "label": "Підпис над заголовком",
+     "type": "string"
+    },
+    {
+     "slug": "subheadline",
+     "label": "Підзаголовок",
+     "type": "text"
+    },
+    {
+     "slug": "success_message",
+     "label": "Після надсилання (порожньо — з «Написів сайту»)",
+     "type": "text"
+    },
+    {
+     "slug": "submit_label",
+     "label": "Кнопка (порожньо — з «Написів сайту»)",
+     "type": "string"
+    },
+    {
+     "slug": "show_phone",
+     "label": "Питати телефон",
+     "type": "boolean",
+     "defaultValue": true
+    },
+    {
+     "slug": "show_email",
+     "label": "Питати email",
+     "type": "boolean",
+     "defaultValue": true
+    },
+    {
+     "slug": "anchor_id",
+     "label": "ID секції (малими літерами, для посилань /#pricing)",
      "type": "string"
     }
    ]
@@ -10554,6 +10613,7 @@
    "branch": "main",
    "dir": "admin",
    "mirror": false
-  }
+  },
+  "launchWords": "вело, Halden"
  }
 }

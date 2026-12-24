@@ -1,0 +1,224 @@
+/*
+ * launch.js — перевірка «Готово до запуску» (#/launch): чужі й незаповнені тексти, адреси-зразки, телефон, кнопки без адреси, магазин.
+ * Дивиться лише на те, що побачить покупець: опубліковані записи, меню, тему й налаштування. Нічого не виправляє, веде туди, де виправити.
+ * Підвантажується з index.html (loadLaunch); спільне приходить через ctx. Нічого від конкретного сайту тут не зашито:
+ * мова — site.lang, зразки — тексти шаблонів із components.json і заготовки starter.json, чужі назви — решта сайтів зі списку.
+ * Український текст про інше сама не впізнає: для цього власник вписує «Чужі слова» (D.admin.launchWords).
+ * level: "error" — заважає запуску, "warn" — варто перевірити, "ok" — перевірено. Позначене «Так і треба» — D.admin.launchOk (ключі).
+ */
+import { badHost, esc, has, htmlToText, live, lines } from "./generator.js";
+
+const AREAS = [["text", "Тексти"], ["contact", "Контакти"], ["link", "Кнопки й посилання"], ["shop", "Магазин і замовлення"], ["base", "Основне"]];
+const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+const cut = (s, n = 60) => { const t = String(s).replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+const digits = (s) => String(s ?? "").replace(/\D/g, "");
+/** «перше, друге, третє і ще 4» */
+const some = (list, n = 3) => list.slice(0, n).join(", ") + (list.length > n ? ` і ще ${list.length - n}` : "");
+
+/* ---------- чужа мова ---------- */
+/** Слова, які на сайті будь-якою мовою пишуть латиницею. */
+const COMMON = /^(e-?mail|telegram|instagram|facebook|viber|whatsapp|tiktok|youtube|linkedin|github|google|maps|cookie|cookies|faq|vip|vin|oem|sms|api|online|blog|usb|led|pdf|iphone|android)$/i;
+/** Службові слова англійської: з ними це вже речення, а не назва марки чи моделі. */
+const GLUE = /(?:^|[^\p{L}])(?:the|an?|and|or|to|of|for|with|your|you|we|our|is|are|be|in|on|at|from|what|how|every|that|it)(?=$|[^\p{L}])/iu;
+/** Чужість рядка: 2 — речення чужою мовою, 1 — окремі слова, 0 — своя мова або назва. */
+function foreign(text, lang) {
+	const t = String(text).replace(/https?:\/\/\S+|\S+@\S+|\{\w+\}/g, " ");
+	if (lang !== "uk" && lang !== "ru") return !/[a-z]/i.test(t) && (t.match(/[\u0400-\u04ff]{2,}/g) || []).length >= 3 ? 2 : 0;
+	if (/[\u0400-\u04ff]/.test(t)) return (t.match(lang === "uk" ? /[ыэъё]/gi : /[іїєґ]/gi) || []).length >= 2 ? 2 : 0;
+	const words = (t.match(/[a-z][a-z'’-]{2,}/gi) || []).filter((w) => !COMMON.test(w));
+	return !words.length ? 0 : (words.length >= 2 && GLUE.test(t)) || words.length >= 5 ? 2 : 1;
+}
+
+/* ---------- незаповнене ---------- */
+/** «- Телефон:» без нічого після двокрапки. */
+const EMPTY_ITEM = /^\s*[-*•]\s+\**([\p{L}][\p{L}\p{M} ʼ'’/-]{1,40}):\**\s*$/u;
+const FILLER = /[Ll]orem ipsum|LOREM IPSUM|dolor sit amet|\{\{\w+\}\}|(?:^|[^\p{L}])(?:TODO|FIXME|TBD)(?=$|[^\p{L}])/u;
+/** Набір літер замість слова: шість і більше малих приголосних поспіль. */
+const GIBBERISH = /(?<![\p{L}\d.@/_-])(?:[bcdfghjklmnpqrstvwxz]{6,}|[бвгґджзклмнпрстфхцчшщ]{6,})(?![\p{L}\d.@/_-])/u;
+/** Назва поля замість його вмісту: «Заголовок», а в запитаннях — «Запитання?», «Відповідь!». */
+const STUB = /^(заголовок|підзаголовок|headline|subheadline)[.!…]*$/i, STUB_QA = /^(запитання|питання|відповідь|текст|question|answer|text)[?!.…]*$/i;
+const TEST_TITLE = /(?<![\p{L}\d])(?:тест|тестов(?:ий|а|е|і)|test|testing|копія)(?![\p{L}\d])/iu;
+
+export default async function initLaunch(ctx) {
+	const { D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl } = ctx;
+
+	/* Тексти заготовки «Новий сайт», які треба замінити своїми: сторінки-чернетки й приклади записів. Не прочиталась — перевірка йде без неї. */
+	const starter = new Set(), samples = new Set();
+	try {
+		const r = await fetch("starter.json", { cache: "no-cache" });
+		const j = r.ok ? await r.json() : { pages: [], products: [], categories: [] };
+		for (const p of j.pages.filter((x) => x.status === "draft")) for (const b of p.blocks || []) for (const l of lines(b.values?.body?.pt)) if (!/^\s*(#|[-*•]\s)/.test(l) && l.length >= 20) starter.add(norm(l));
+		for (const x of [...j.products, ...j.categories]) { samples.add(norm(x.title)); if (has(x.description)) starter.add(norm(x.description)); }
+	} catch (e) { console.warn("starter.json:", e.message); }
+
+	/** Демо-тексти з HTML блоків: на сайт вони потрапляють, коли шаблон скопіювали разом із ними. */
+	let demo = null;
+	function demoTexts() {
+		if (demo) return demo;
+		demo = new Set();
+		for (const b of C.blocks) {
+			const t = document.createElement("template");
+			t.innerHTML = b.html;
+			t.content.querySelectorAll("script, style, symbol").forEach((el) => el.remove());
+			const w = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
+			while (w.nextNode()) { const x = norm(w.currentNode.textContent); if (x.length >= 12 && x.split(" ").length >= 3) demo.add(x); }
+		}
+		return demo;
+	}
+
+	const pub = (arr) => live(arr || []).filter((x) => x.status === "published" && x.active !== false);
+	const pageHref = (slug, it) => `#/content/${slug}/${it.id}`;
+
+	/** Рядки, які бачить покупець, із полів блока: { text, kind }. kind: text — текст, label — напис на кнопці, name — назва чи імʼя, url, code. */
+	function* fieldTexts(fields, o) {
+		for (const f of fields || []) {
+			const v = o?.[f.slug];
+			if (f.type === "repeater") { for (const row of Array.isArray(v) ? v : []) yield* fieldTexts(f.subFields, row); continue; }
+			const text = f.type === "portableText" ? v?.pt : v;
+			if (typeof text !== "string" || !has(text) || ["select", "image", "boolean", "number"].includes(f.type) || /^(anchor_id|css|js)$|_slug$/.test(f.slug)) continue;
+			if (f.slug === "html" || f.slug === "embed_code") { yield { text: htmlToText(text), kind: "text" }; yield { text, kind: "code" }; continue; }
+			yield { text, kind: /(^|_)(url|href|link)$/.test(f.slug) ? "url" : /_label$/.test(f.slug) ? "label" : /^(name|author|company|role)$/.test(f.slug) ? "name" : "text", qa: /^(question|answer)$/.test(f.slug) };
+		}
+	}
+	/** Усі місця сайту: { key, where, href, items: [{ text, kind, block }] }. */
+	function places() {
+		const out = [], add = (key, where, href, items) => out.push({ key, where, href, items: items.filter((x) => has(x.text)) });
+		const seo = (it) => [it.seo?.title, it.seo?.description].map((text) => ({ text, kind: "text" }));
+		for (const p of pub(D.pages)) add(p.id, `Сторінка «${p.title || p.slug}»`, pageHref("pages", p), [
+			...(special(p.slug) ? [] : [{ text: p.title, kind: "text" }]), ...seo(p), // назву службової сторінки видно лише в адмінці
+			...(p.blocks || []).flatMap((b) => [...fieldTexts(BT[b._type]?.fields, b.values)].map((x) => ({ ...x, block: BT[b._type]?.label || b._type }))),
+		]);
+		for (const [slug, arr, one] of [["products", D.products, "Товар"], ["product_categories", D.categories, "Категорія"]])
+			for (const it of pub(arr)) add(it.id, `${one} «${it.title || it.slug}»`, pageHref(slug, it), [{ text: it.title, kind: "name" }, { text: it.description, kind: "text" }, ...seo(it), ...(it.faq || []).flatMap((f) => [f.q, f.a]).map((text) => ({ text, kind: "text", qa: true }))]);
+		for (const m of D.menus) add("menu:" + m.name, `Меню «${m.label || m.name}»`, `#/menus/${m.name}`, (m.items || []).flatMap((i) => [i, ...(i.children || [])]).flatMap((i) => [{ text: i.label, kind: "name" }, { text: i.url, kind: "url" }]));
+		const t = D.theme || {};
+		if (t.topbarEnabled) add("topbar", "Верхня смуга", "#/theme", [{ text: t.topbarText, kind: "text" }, { text: t.topbarAddress, kind: "name" }, { text: t.topbarEmail, kind: "url" }]);
+		add("site", "Назва і слоган сайту", "#/settings/general", [{ text: D.site.title, kind: "name" }, { text: D.site.tagline, kind: "text" }]);
+		add("texts", "Написи сайту", "#/settings/texts", Object.values(D.site.texts || {}).map((text) => ({ text: String(text ?? ""), kind: "text" })));
+		add("business", "Бізнес і локація", "#/settings/business", Object.entries(biz()).filter(([k, v]) => typeof v === "string" && k !== "type").map(([k, text]) => ({ text, kind: k === "description" ? "text" : "url" })));
+		add("checkout", "Доставка й оплата", "#/settings/checkout", ["delivery", "payment"].flatMap((k) => (D.site.checkout?.[k] || []).filter((x) => x.enabled !== false)).flatMap((x) => [x.label, x.note]).map((text) => ({ text, kind: "text" })));
+		return out;
+	}
+
+	/* ---------- перевірки ---------- */
+	function launchCheck() {
+		const out = [], X = places(), lang = D.site.lang || "uk", langName = { uk: "не українською", ru: "не російською" }[lang] || "не мовою сайту";
+		/** Одна перевірка: знайдене або, коли порожньо, рядок «перевірено». */
+		const check = (area, okMsg, list) => (list.length ? list.forEach((x) => out.push({ area, key: x.msg, ...x })) : okMsg && out.push({ area, level: "ok", key: okMsg, msg: okMsg }));
+		const quotes = (list) => some([...new Set(list.map((x) => `«${cut(x)}»`))]);
+		const rows = (items) => items.flatMap((x) => (x.kind === "text" || x.kind === "label" ? lines(x.text).map((l) => ({ ...x, text: l })) : []));
+
+		/* Тексти */
+		const own = new Set([...D.pages, ...D.products, ...D.categories].map((x) => norm(x.title))); // зразки блоків робили з живого магазину: його назви там свої
+		const isSample = (l) => (demoTexts().has(norm(l)) && !own.has(norm(l))) || starter.has(norm(l));
+		check("text", "Текстів-зразків із шаблонів немає", X.flatMap((p) => {
+			const hit = p.items.flatMap((x) => (x.kind === "url" || x.kind === "code" ? [] : lines(x.text).filter((l) => samples.has(norm(l)) || (x.kind !== "name" && isSample(l)))));
+			return hit.length ? [{ level: "error", key: "sample:" + p.key, href: p.href, msg: `${p.where} — текст-зразок, а не ваш: ${quotes(hit)}` }] : [];
+		}));
+		check("text", "Усі тексти мовою сайту", X.flatMap((p) => {
+			if (p.key === "texts" || p.key === "business") return []; // свої написи й назви власник вписує сам
+			const hit = rows(p.items).filter((x) => !isSample(x.text) && !FILLER.test(x.text)).map((x) => ({ ...x, n: foreign(x.text, lang) })).filter((x) => x.n);
+			const strong = hit.some((x) => x.n === 2), bad = strong ? hit : hit.filter((x) => x.kind === "label");
+			if (!bad.length) return [];
+			const blocks = [...new Set(bad.map((x) => x.block).filter(Boolean))];
+			return [{ level: strong ? "error" : "warn", key: "lang:" + p.key, href: p.href, msg: `${p.where} — ${langName} (${bad.length}): ${quotes([...bad].sort((a, b) => b.n - a.n).map((x) => x.text))}${blocks.length ? `. Блоки: ${some(blocks, 6)}` : ""}` }];
+		}));
+		const others = Sites.list.filter((s) => dataKey(s.github) !== Sites.key).map((s) => Sites.name(s).trim())
+			.filter((n) => n.length >= 5 && !norm(D.site.title).includes(norm(n)) && !norm(n).includes(norm(D.site.title)));
+		check("text", others.length ? "Назв інших ваших сайтів у текстах немає" : "", X.flatMap((p) => others.filter((n) => p.items.some((x) => norm(x.text).includes(norm(n)))).map((n) => ({ level: "error", key: `other:${p.key}:${n}`, href: p.href, msg: `${p.where} — згадано інший ваш сайт «${n}»` }))));
+		const words = lines(String(AD.launchWords || "").replace(/[,;]/g, "\n")).filter((w) => w.length >= 3);
+		check("text", words.length ? `Чужих слів немає (${some(words)})` : "", X.flatMap((p) => words.flatMap((w) => {
+			const re = new RegExp("(?<![\\p{L}\\d])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu"), hit = p.items.flatMap((x) => lines(x.text)).filter((l) => re.test(l));
+			return hit.length ? [{ level: "error", key: `word:${p.key}:${norm(w)}`, href: p.href, msg: `${p.where} — чуже слово «${w}» (${hit.length}): ${quotes(hit)}` }] : [];
+		})));
+		check("text", "Незаповнених місць і заглушок немає", X.flatMap((p) => {
+			const all = p.items.filter((x) => x.kind !== "url" && x.kind !== "code").flatMap((x) => lines(x.text)), stubs = p.items.filter((x) => (x.qa ? STUB_QA : STUB).test(x.text.trim())).map((x) => x.text);
+			const blank = all.map((l) => EMPTY_ITEM.exec(l)?.[1]).filter(Boolean), junk = [...all.filter((l) => FILLER.test(l) || GIBBERISH.test(l) || l === "Новий підпункт"), ...stubs];
+			return [...(blank.length ? [{ level: "error", key: "blank:" + p.key, href: p.href, msg: `${p.where} — не заповнено: ${quotes(blank.map((x) => x + ":"))}` }] : []),
+				...(junk.length ? [{ level: "error", key: "junk:" + p.key, href: p.href, msg: `${p.where} — заглушка замість тексту: ${quotes(junk)}` }] : [])];
+		}));
+		const tests = [["pages", D.pages], ["products", D.products], ["product_categories", D.categories]].flatMap(([slug, arr]) => pub(arr).filter((x) => TEST_TITLE.test(x.title || "")).map((x) => ({ level: "warn", key: "test:" + x.id, href: pageHref(slug, x), msg: `«${x.title}» схоже на тестовий запис, а він опублікований` })));
+		check("text", "Опублікованих тестових записів немає", tests);
+
+		/* Адреси-зразки й компʼютер розробника — у текстах і налаштуваннях; самі посилання перевіряє linkIssues */
+		const cfg = [["URL сайту", D.site.url, "general"], ["Адреса API замовлень", D.site.orderApiUrl, "crm"], ["Адреса CRM", D.site.crmUrl, "crm"], ["Адреса довідника Нової Пошти", D.site.checkout?.npApiUrl, "checkout"], ["SEO", JSON.stringify(D.site.seo || {}), "seo"], ["Банер cookie", D.site.consent?.policyUrl, "analytics"]];
+		check("link", "Адрес 127.0.0.1, localhost і example.com немає", [
+			...X.flatMap((p) => { const hosts = [...new Set(p.items.filter((x) => x.kind !== "url" || p.key === "business" || p.key === "topbar").map((x) => badHost(x.text)).filter(Boolean))]; return hosts.length ? [{ level: "error", key: "host:" + p.key, href: p.href, msg: `${p.where} — адреса, якої покупець не відкриє: ${hosts.join(", ")}` }] : []; }),
+			...cfg.filter(([, v]) => badHost(v)).map(([name, v, page]) => ({ level: "error", href: `#/settings/${page}`, msg: `${name} — адреса, якої покупець не відкриє: ${badHost(v)}` })),
+		]);
+		const links = linkIssues();
+		check("link", "Кожна кнопка й кожне посилання ведуть на наявну сторінку", links.map((x) => ({ level: /а не на вашу сторінку$/.test(x.msg) ? "warn" : "error", href: x.href, msg: x.msg })));
+
+		/* Контакти */
+		const b = biz(), topPhone = D.theme?.topbarEnabled ? D.theme.topbarPhone : "";
+		const urls = X.flatMap((p) => p.items.filter((x) => x.kind === "url").map((x) => ({ ...x, p }))), prose = X.filter((p) => p.key !== "texts").flatMap((p) => p.items.filter((x) => x.kind !== "url").map((x) => ({ ...x, p })));
+		const mdTel = prose.flatMap((x) => [...x.text.matchAll(/\]\(tel:([^)\s]*)\)/g)].map((m) => ({ n: m[1], p: x.p })));
+		const phones = [
+			...(has(b.phone) ? [{ n: b.phone, p: { where: "Бізнес і локація", href: "#/settings/business" } }] : []), ...(has(topPhone) ? [{ n: topPhone, p: { where: "Верхня смуга", href: "#/theme" } }] : []),
+			...urls.filter((x) => /^\s*tel:/i.test(x.text)).map((x) => ({ n: x.text.replace(/^\s*tel:/i, ""), p: x.p })), ...mdTel,
+			...prose.flatMap((x) => (x.text.match(/(?<![\w-])(?:\+\d|0\d)[\d\s()-]{7,}\d(?![\w-])/g) || []).map((n) => ({ n, p: x.p }))),
+		];
+		const fake = (n) => { const d = digits(n); return d === digits(siteText("phoneExample")) || /(\d)\1{6}|1234567/.test(d) ? "номер-зразок" : d.length < 10 ? "номер неповний" : ""; };
+		check("contact", phones.length ? "Телефон є, і номер справжній на вигляд" : "", [...new Map(phones.filter((x) => fake(x.n)).map((x) => [x.p.where + x.n, x])).values()].map((x) => ({ level: "error", href: x.p.href, msg: `${x.p.where} — ${fake(x.n)}: ${x.n.trim() || "порожньо"}` })));
+		if (!phones.length) check("contact", "", [{ level: "error", href: "#/settings/business", msg: "Телефону на сайті немає ніде: ні в «Бізнес і локація», ні на сторінках, ні в меню" }]);
+		else if (!has(b.phone)) check("contact", "", [{ level: "warn", href: "#/settings/business", msg: "Телефон є на сторінках, але порожній у «Бізнес і локація»: Google, карти й AI-помічники його не побачать" }]);
+		const hasForm = pub(D.pages).some((p) => p.blocks?.some((x) => x._type === "marketing_form"));
+		const write = hasForm || has(b.email) || (D.theme?.topbarEnabled && has(D.theme.topbarEmail)) || has(D.site.social?.telegram) || urls.some((x) => /^\s*(mailto:|https?:\/\/t\.me\/.)/i.test(x.text)) || prose.some((x) => /[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(x.text));
+		check("contact", "Покупцю є куди написати", write ? [] : [{ level: "warn", href: "#/content/pages", msg: "Написати вам нікуди: немає ні пошти, ні Telegram, ні блока «Форма зв'язку»" }]);
+		if (hasForm && D.site.orderApiUrl && !has(D.site.turnstileSiteKey)) check("contact", "", [{ level: "warn", href: "#/settings/crm", msg: "Форма зв'язку без ключа Turnstile: якщо сервер перевіряє «я не робот», він відхилить кожне повідомлення" }]);
+
+		/* Магазин */
+		const goods = shopProducts(), names = (list) => some(list.map((p) => `«${p.title || p.slug}»`));
+		const first = (list) => (list.length === 1 ? pageHref("products", list[0]) : "#/content/products");
+		const lack = (list, level, msg) => (list.length ? [{ level, href: first(list), msg: `${msg} (${list.length}): ${names(list)}` }] : []);
+		if (goods.length) {
+			check("shop", `У всіх товарів є ціна, фото й опис (${goods.length})`, [...lack(goods.filter((p) => !(Number(p.price) > 0)), "error", "Товари без ціни"), ...lack(goods.filter((p) => !has(p.image?.image ?? p.image)), "warn", "Товари без фото"), ...lack(goods.filter((p) => !has(p.description)), "warn", "Товари без опису")]);
+			const used = new Set(goods.map((p) => catOf(p)?.id)), idle = pub(D.categories).filter((c) => !used.has(c.id));
+			check("shop", "Порожніх категорій немає", idle.length ? [{ level: "warn", key: "empty-cats", href: "#/content/product_categories", msg: `Категорії без жодного товару (${idle.length}): ${names(idle)}` }] : []);
+			const on = (k) => (D.site.checkout?.[k] || []).some((x) => x.enabled !== false && has(x.label));
+			check("shop", "Кошик надсилає замовлення, доставку й оплату налаштовано", [
+				...(has(D.site.orderApiUrl) ? [] : [{ level: "error", href: "#/settings/crm", msg: "Кошик не надсилає замовлень: немає адреси API замовлень" }]),
+				...(on("delivery") ? [] : [{ level: "warn", href: "#/settings/checkout", msg: "Жодного способу доставки: покупець не вкаже, куди надіслати" }]),
+				...(on("payment") ? [] : [{ level: "warn", href: "#/settings/checkout", msg: "Жодного способу оплати" }]),
+			]);
+			if (has(D.site.orderApiUrl)) check("shop", "Кошик захищено перевіркою «я не робот»", /cf-turnstile/.test(renderBlocks([{ _type: "shop_cart", values: {} }], { prefix: "", scripts: new Set() })) ? [] : [{ level: "warn", key: "cart-captcha", href: "#/settings/crm", msg: has(D.site.turnstileSiteKey) ? "Кошик приймає замовлення без перевірки «я не робот»: ключ Turnstile є, але в коді її тимчасово вимкнено" : "Кошик приймає замовлення без перевірки «я не робот»: немає ключа Turnstile" }]);
+		}
+
+		/* Основне */
+		check("base", "Назва, слоган і логотип є", [
+			...(has(D.site.title) ? [] : [{ level: "error", href: "#/settings/general", msg: "Немає назви сайту" }]),
+			...(has(D.site.tagline) ? [] : [{ level: "warn", href: "#/settings/general", msg: "Немає слогана: він іде в заголовок головної та опис для Google" }]),
+			...(has(D.site.favicon || D.site.logo) ? [] : [{ level: "warn", href: "#/settings/general", msg: "Немає ні логотипа, ні favicon" }]),
+			...(/^http:\/\//i.test(siteBase()) ? [{ level: "warn", href: "#/settings/general", msg: "URL сайту починається з http://, а не https://" }] : []),
+		]);
+		check("base", "Обов'язкові поля заповнено, налаштування без помилок", validateSite().filter((x) => !x.link).map((x) => ({ level: x.level, href: x.href, msg: x.msg })));
+
+		const hidden = new Set(AD.launchOk || []);
+		return out.map((x) => (x.level !== "ok" && hidden.has(x.key) ? { ...x, hidden: true } : x));
+	}
+
+	/* ---------- екран ---------- */
+	const RANK = { error: 0, warn: 1, ok: 2 };
+	const counts = (list = launchCheck()) => ({ errors: list.filter((x) => !x.hidden && x.level === "error").length, warns: list.filter((x) => !x.hidden && x.level === "warn").length });
+	function viewLaunch() {
+		const all = launchCheck(), { errors, warns } = counts(all), hidden = all.filter((x) => x.hidden);
+		const mark = (key, on) => pick(() => { const l = new Set(AD.launchOk || []); on ? l.add(key) : l.delete(key); AD.launchOk = [...l]; if (!l.size) delete AD.launchOk; });
+		const row = (x) => x.level === "ok" ? `<div class="issue" style="cursor:default">${ic("checkCircle", "i-sm ok")}<span class="muted">${esc(x.msg)}</span></div>`
+			: `<div class="issue-row"><a class="issue ${x.level}" href="${esc(x.href || "#/launch")}">${ic(x.level === "error" ? "alert" : "info", "i-sm")}<span>${esc(x.msg)}</span></a><button type="button" class="btn btn-ghost btn-sm" data-act="run" ${mark(x.key, !x.hidden)} title="${x.hidden ? "Знову показувати серед зауважень" : "Це не помилка: більше не показувати"}">${x.hidden ? "Повернути" : "Так і треба"}</button></div>`;
+		const head = errors ? ["badge-danger", "Ще не готово", `Заважає запуску: ${errors}${warns ? `, варто перевірити: ${warns}` : ""}`] : warns ? ["badge-warning", "Можна запускати", `Варто перевірити: ${warns}`] : ["badge-success", "Готово до запуску", "Зауважень немає"];
+		return `<div class="page page-narrow">
+			<div class="page-head"><div><h1>Готово до запуску</h1><p>Що покупець не має побачити: чужі тексти, адреси-зразки, порожні контакти, кнопки, які нікуди не ведуть.</p></div>
+				<button class="btn" data-act="run" ${pick(() => { demo = null; rerender(); return CANCEL; })}>${ic("refresh", "i-sm")} Перевірити знову</button></div>
+			<div class="card launch-state" role="status"><span class="badge ${head[0]}">${head[1]}</span><span>${head[2]}</span></div>
+			${AREAS.map(([id, name]) => {
+				const l = all.filter((x) => x.area === id && !x.hidden).sort((x, y) => RANK[x.level] - RANK[y.level]), bad = l.filter((x) => x.level !== "ok");
+				return l.length ? `<div class="card launch-area" data-area="${id}"><div class="card-head">${name} <span class="badge ${bad.some((x) => x.level === "error") ? "badge-danger" : bad.length ? "badge-warning" : "badge-success"}">${bad.length || "усе гаразд"}</span></div><div class="issues">${l.map(row).join("")}</div></div>` : "";
+			}).join("")}
+			${hidden.length ? `<details class="card launch-area"><summary class="card-head">Позначено «Так і треба»: ${hidden.length}</summary><div class="issues">${hidden.map(row).join("")}</div></details>` : ""}
+			<div class="card launch-state"><div class="field" style="margin:0;flex:1"><label class="label" for="launch-words">Чужі слова</label><input class="input" id="launch-words" placeholder="напр. назва сайту, з якого копіювали" value="${esc(AD.launchWords || "")}" ${bind(AD, "launchWords", { after: rerenderSoon })}>
+				<div class="hint">Через кому: слова, яких на цьому сайті бути не має. Текст мовою сайту, але про інше, перевірка сама не впізнає. Досить початку слова: «вело» знайде й «велосипеди».</div></div></div>
+			<p class="hint">Перевіряються дані в адмінці, разом із незбереженими змінами. На сайті виправлене з'явиться після «Опублікувати сайт».${crmUrl() ? "" : " CRM до цього сайту не підключено."}</p>
+		</div>`;
+	}
+	return { launchCheck, counts, viewLaunch };
+}

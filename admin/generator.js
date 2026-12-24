@@ -95,6 +95,11 @@ export const SITE_TEXTS = [
 		["npNothing", "Нічого не знайдено. Перевірте назву."], ["npCityFirst", "Спочатку оберіть місто зі списку."],
 		["npFullName", "Для Нової Пошти вкажіть ім'я та прізвище отримувача."], ["npCity", "Оберіть місто зі списку Нової Пошти."],
 	]],
+	["Форма зв'язку", [
+		["messageLabel", "Повідомлення"], ["formSubmit", "Надіслати"], ["formDone", "Дякуємо! Ми отримали повідомлення й скоро відповімо."],
+		["formConsent", "Я погоджуюся на обробку моїх персональних даних для відповіді на звернення.", "Підписи імені, телефону й email — з розділу «Кошик»"],
+		["formNoContact", "Вкажіть телефон або email, щоб ми могли відповісти."], ["formError", "Не вдалося надіслати повідомлення. Спробуйте ще раз."],
+	]],
 	["Згода на cookie", [
 		["cookieText", "Ми використовуємо cookie для аналітики й реклами ({names}). Вони вмикаються лише з вашої згоди.", "{names} — назви ваших лічильників"],
 		["cookieMore", "Докладніше"], ["cookieDecline", "Відхилити"], ["cookieAccept", "Прийняти"], ["cookieSettings", "Налаштування cookie"], ["cookieRegion", "Згода на cookie", "Для читачів екрана"],
@@ -116,7 +121,22 @@ const CART_TEXTS = {
 const FOOTER_TEXTS = { light_label: "themeLight", dark_label: "themeDark", system_label: "themeAuto" };
 const CONSENT_TEXTS = { text: "cookieText", policyLabel: "cookieMore", decline: "cookieDecline", accept: "cookieAccept", settingsLabel: "cookieSettings" };
 /** Тип блоку → [його поля, де саме діє (порожньо — усюди)]. */
-const BLOCK_TEXTS = { shop_cart: [CART_TEXTS], site_footer: [FOOTER_TEXTS], shop_product_detail: [{ button_label: "addToCart", unavailable_label: "outOfStock" }, "на сторінці товару"] };
+const BLOCK_TEXTS = { shop_cart: [CART_TEXTS], marketing_form: [{ submit_label: "formSubmit", success_message: "formDone" }, "у формі зв'язку"], site_footer: [FOOTER_TEXTS], shop_product_detail: [{ button_label: "addToCart", unavailable_label: "outOfStock" }, "на сторінці товару"] };
+
+/** Блок «Форма зв'язку» для списку blockTypes: адмінка дописує його в base.json, створений до появи блока (ensureSeoSchema). */
+export const FORM_BLOCK = {
+	type: "marketing_form", label: "Форма зв'язку", description: "Ім'я, телефон, email і повідомлення. Надіслане приходить у CRM", icon: "mail", category: "Marketing", version: 1,
+	fields: [
+		{ slug: "headline", label: "Заголовок", type: "string" },
+		{ slug: "eyebrow", label: "Підпис над заголовком", type: "string" },
+		{ slug: "subheadline", label: "Підзаголовок", type: "text" },
+		{ slug: "success_message", label: "Після надсилання (порожньо — з «Написів сайту»)", type: "text" },
+		{ slug: "submit_label", label: "Кнопка (порожньо — з «Написів сайту»)", type: "string" },
+		{ slug: "show_phone", label: "Питати телефон", type: "boolean", defaultValue: true },
+		{ slug: "show_email", label: "Питати email", type: "boolean", defaultValue: true },
+		{ slug: "anchor_id", label: "ID секції (малими літерами, для посилань /#pricing)", type: "string" },
+	],
+};
 
 /* ---------- Поля товару на сайті ----------
  * Яке поле показати покупцю, каже схема base.json → collections (products) → fields[].site = { label, place, role }:
@@ -344,6 +364,9 @@ const LOCAL_HOST = /^(localhost|0\.0\.0\.0|\[::1?\]|127\.[\d.]+|10\.[\d.]+|192\.
 const SAMPLE_HOST = /(^|\.)(example|invalid|example\.(com|net|org))$/i;
 const APP_LINK = /^(viber|tg|whatsapp|skype|signal|fb-messenger|geo|maps|waze|webcal)$/i;
 const FILE_EXT = /\.(html?|php|pdf|jpe?g|png|webp|gif|svg|zip|docx?|xlsx?)$/i;
+/** Адреса в довільному тексті, якої покупець не відкриє: компʼютер розробника або example.com. "" — такої немає. */
+export const badHost = (text) => (String(text ?? "").match(/[\w.-]+\.[a-z\d]+|localhost/gi) || []).map((x) => x.replace(/^[.-]+/, ""))
+	.find((x) => /^(localhost|127(\.\d+){3}|0\.0\.0\.0|192\.168(\.\d+){2})$/i.test(x) || SAMPLE_HOST.test(x)) || "";
 function linkTypo(u) {
 	const host = (h) => (LOCAL_HOST.test(h) ? "адреса з компʼютера розробника, покупець її не відкриє" : SAMPLE_HOST.test(h) ? "адреса-зразок, насправді її немає" : "");
 	const start = u.split(/[/?#:]/)[0], digits = (t) => t.replace(/\D/g, "").length;
@@ -464,6 +487,10 @@ export const SITE_CSS = `
   .shop-cart__consent a { text-decoration: underline; }
   .shop-cart__delivery-fields { display: grid; gap: 12px; }
   .shop-cart__delivery-fields:not(:has([data-dfield]:not([hidden]))) { display: none; }
+  .contact-form .contact-form__form { max-width: 620px; margin: 0 auto; }
+  .contact-form textarea { width: 100%; min-height: 140px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 16px; resize: vertical; }
+  .contact-form [data-contact-done] { margin-inline: auto; text-align: center; }
+  .contact-form [data-contact-done]:focus { outline: none; }
   .cookie-banner { position: fixed; z-index: 900; inset-inline: 16px; inset-block-end: 16px; max-width: 560px; margin-inline: auto; display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--color-border); border-radius: var(--radius-lg, 16px); background: var(--color-surface); color: var(--color-text); box-shadow: 0 10px 40px rgb(0 0 0 / .18); font-size: var(--fs-sm, 14px); }
   .cookie-banner[hidden] { display: none; }
   .cookie-banner__text { margin: 0; }
@@ -888,6 +915,50 @@ const RUNTIME = [
 		}
 	});
 	} },
+	{ when: /\sdata-contact-form(?=[\s=>])/, run: function contactForm({ $$ }) {
+	$$("[data-contact-form]").forEach((box) => {
+		const L = box.dataset, form = box.querySelector("form"), st = box.querySelector("[data-contact-status]"), done = box.querySelector("[data-contact-done]"), btn = form.querySelector("[type=submit]");
+		form.addEventListener("submit", async (e) => {
+			e.preventDefault();
+			const fd = new FormData(form), val = (k) => String(fd.get(k) || "").trim();
+			const stop = (msg, field) => { st.textContent = msg; if (field) form.elements[field].focus(); };
+			if (btn.disabled || val("website")) return;
+			if (!val("phone") && !val("email")) return stop("@@formNoContact@@", form.elements.phone ? "phone" : "email");
+			if (val("phone") && val("phone").replace(/\D/g, "").length < 10) return stop("@@phoneError@@", "phone");
+			const ts = form.querySelector(".cf-turnstile"), token = val("cf-turnstile-response");
+			if (ts && !token) return stop("@@captchaError@@");
+			// Згода на обробку персональних даних: без неї сервер повідомлення не прийме, а текст згоди збереже
+			const agree = form.elements.consent, label = agree.closest("label");
+			btn.disabled = true;
+			st.textContent = "…";
+			try {
+				const r = await fetch(L.api, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						name: val("name"), phone: val("phone"), email: val("email"), message: val("message"), source: location.href, turnstileToken: token,
+						consent: { given: agree.checked, text: label.textContent.replace(/\s+/g, " ").trim(), policyUrl: label.querySelector("a")?.href || "" },
+					}),
+				});
+				const j = await r.json().catch(() => ({}));
+				if (!r.ok) return stop((r.status < 500 && j.error) || "@@formError@@");
+				st.textContent = "";
+				form.reset();
+				form.hidden = true;
+				done.hidden = false;
+				// Довга форма зникла: підтвердження має лишитися на екрані
+				done.focus({ preventScroll: true });
+				box.scrollIntoView({ block: "nearest" });
+			} catch (err) {
+				stop("@@formError@@");
+			} finally {
+				btn.disabled = false;
+				// токен Turnstile одноразовий — для наступної спроби потрібен новий
+				if (ts && window.turnstile) try { window.turnstile.reset(ts); } catch (e) {}
+			}
+		});
+	});
+	} },
 	{ when: /\sdata-html-block(?=[\s=>])/, run: function htmlBlock({ $$ }) {
 	addEventListener("message", (e) => {
 		if (e.data && e.data.type === "site:html-block")
@@ -1290,10 +1361,15 @@ export function createGenerator(data, theme) {
 	function npUrl() {
 		const C = D.site.checkout || {}, own = String(C.npApiUrl || "").trim().replace(/\/+$/, "");
 		if (C.npDirectory === false) return "";
-		if (own) return own;
-		const api = String(D.site.orderApiUrl || "").trim();
-		return /\/order\/?$/.test(api) ? api.replace(/\/order\/?$/, "/np") : "";
+		return own || apiNear("np");
 	}
+	/** Сусідня з API замовлень адреса: …/order → …/name. Порожньо — API немає або його адреса іншого вигляду. */
+	function apiNear(name) {
+		const api = String(D.site.orderApiUrl || "").trim();
+		return /\/order\/?$/.test(api) ? api.replace(/\/order\/?$/, "/" + name) : "";
+	}
+	/** Куди форма зв'язку надсилає повідомлення. Порожньо — нікуди, тож форми на сайті немає. */
+	const contactUrl = () => apiNear("contact");
 	const blockByName = (n) => C.blocks.find((b) => b.name === n);
 
 	/* ---------- тема сайту → CSS-змінні поверх токенів ---------- */
@@ -1778,6 +1854,25 @@ export function createGenerator(data, theme) {
 			const SC = "script";
 			const doc = `<!doctype html><html><head><meta charset="utf-8"><base target="_top"><style>body{margin:0;font-family:system-ui,sans-serif;line-height:1.5}${v.css || ""}</style></head><body>${v.html || ""}${has(v.js) ? `<${SC}>${v.js}</${SC}>` : ""}<${SC}>(()=>{const r=()=>parent.postMessage({type:"site:html-block",height:document.documentElement.scrollHeight},"*");new ResizeObserver(r).observe(document.documentElement);addEventListener("load",r)})()</${SC}></body></html>`;
 			return `<section class="wrap sec"><iframe class="html-block" data-html-block sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation" title="${H("htmlBlock")}" loading="lazy" srcdoc="${esc(doc)}"></iframe></section>`;
+		},
+		marketing_form(v, ctx) {
+			const api = contactUrl();
+			if (!api) return ""; // повідомлення нікуди не дійшло б
+			const phone = v.show_phone !== false, email = v.show_email !== false || !phone, must = phone && email ? "" : " required"; // з двох досить одного, це перевіряє скрипт
+			const key = String(D.site.turnstileSiteKey || "").trim();
+			if (key) ctx.scripts?.add('<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>');
+			const top = (has(v.eyebrow) ? `<p class="eyebrow">${esc(String(v.eyebrow).trim())}</p>` : "")
+				+ (has(v.headline) || has(v.subheadline) ? `<h2 class="heading">${esc(String(v.headline || "").trim())}${has(v.subheadline) ? ` <span class="muted">${esc(String(v.subheadline).trim())}</span>` : ""}</h2>` : "");
+			return `<section class="wrap sec contact-form" data-contact-form data-api="${esc(api)}">${top ? `<header class="head">${top}</header>` : ""}
+<p class="lead" data-contact-done tabindex="-1" role="status" hidden>${brText(has(v.success_message) ? v.success_message : T("formDone"))}</p>
+<form class="shop-cart__form contact-form__form">
+<label>${H("nameLabel")}<input name="name" required maxlength="120" autocomplete="name"></label>
+${phone ? `<label>${H("phoneLabel")}<input name="phone" type="tel"${must} maxlength="40" autocomplete="tel" placeholder="${H("phoneExample")}"></label>\n` : ""}${email ? `<label>${H("emailLabel")}<input name="email" type="email"${must} maxlength="200" autocomplete="email"></label>\n` : ""}<label>${H("messageLabel")}<textarea name="message" required maxlength="4000" rows="5"></textarea></label>
+<div class="shop-cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+${key ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(key)}" data-size="flexible" data-language="${esc(siteLang())}"></div>\n` : ""}<label class="shop-cart__consent"><input type="checkbox" name="consent" value="1" required><span>${H("formConsent")}${privacyUrl() ? ` <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">${H("privacyLink")}</a>` : ""}</span></label>
+<button class="btn btn--lg" type="submit">${esc(has(v.submit_label) ? v.submit_label : T("formSubmit"))}</button>
+<p class="shop-cart__status" data-contact-status role="status"></p>
+</form></section>`;
 		},
 		shop_featured(v) {
 			const p = findProduct(v.product_slug) || shopProducts()[0];
@@ -2433,7 +2528,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		resetTheme,
 		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon, iconSource,
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,
-		npUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, renderBlocks,
+		npUrl, contactUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, renderBlocks,
 		siteText: T, money, usdRate, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,
 	};
 }

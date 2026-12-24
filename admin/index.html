@@ -180,6 +180,28 @@ svg.i-lg { width: 20px; height: 20px; }
 .hint.err { color: var(--danger, #c0392b); }
 .hint[hidden] { display: none; }
 .bf-grid .link-bad { grid-column: 2 / -1; margin: 0 0 6px; }
+.link-in { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.link-in > input { flex: 1; min-width: 0; }
+.link-in > .btn { flex: none; }
+.link-row { display: flex; gap: 10px; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; font-size: 13.5px; text-align: start; cursor: pointer; }
+#link-list .picker-cat:first-child { margin-top: 14px; }
+.link-row:hover, .link-row:focus-visible { background: var(--bg-hover); }
+.link-row[aria-current="true"] { background: var(--bg-active); }
+.link-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-row .mono { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.issue-row { display: flex; align-items: center; border-top: 1px solid var(--border); padding-inline-end: 10px; }
+.issue-row .issue { flex: 1; min-width: 0; border-top: 0; overflow-wrap: anywhere; }
+.issue-row .btn { flex: none; color: var(--text-3); }
+.issue svg.ok { color: var(--success); }
+.launch-state { display: flex; gap: 12px; align-items: center; padding: 14px 16px; margin-bottom: 16px; font-size: 13.5px; }
+.launch-area { margin-bottom: 16px; }
+.launch-area > summary { cursor: pointer; }
+.bulk-form { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 16px; }
+.bulk-form .field { margin: 0; }
+.bulk-list { margin-top: 16px; border: 1px solid var(--border); border-radius: var(--radius); max-height: 260px; overflow-y: auto; font-size: 13px; }
+.bulk-list > div { display: flex; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--border); }
+.bulk-list > div:first-child { border-top: 0; }
+.bulk-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .issues { display: grid; }
 .issue { display: flex; gap: 10px; align-items: flex-start; padding: 9px 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text); text-decoration: none; }
 .issue:hover { background: var(--hover, rgba(127,127,127,.08)); }
@@ -492,7 +514,7 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 	.list-table .c-stock::before { content: "Залишок: "; color: var(--text-2); }
 	.page { padding: 20px 16px; }
 	.stats { grid-template-columns: 1fr; }
-	.picker-grid, .choice-grid, .two-col { grid-template-columns: 1fr; }
+	.picker-grid, .choice-grid, .two-col, .bulk-form { grid-template-columns: 1fr; }
 }
 
 /* ============ Єдиний застосунок: збереження, компоненти, експорт ============ */
@@ -543,7 +565,7 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .rte .rt-area a { color: var(--brand); text-decoration: underline; }
 .rte .rt-linkbar { display: none; gap: 6px; padding: 6px 8px; border: 1px solid var(--border-strong); border-bottom: 0; background: var(--bg-muted); }
 .rte .rt-linkbar.open { display: flex; }
-.rte .rt-linkbar input { flex: 1; min-width: 0; }
+.rte .rt-linkbar .link-in { flex: 1; }
 .rt-area:empty::before { content: attr(data-ph); color: var(--text-3); }
 .rep-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -616,7 +638,7 @@ details.st > .body { padding: 0 10px 10px; }
 import { BlockStyles } from "./blocks-css.js";
 import {
 	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines,
-	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, SITE_TEXTS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT,
+	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, SITE_TEXTS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK,
 } from "./generator.js";
 
 /* ================= Дані: base.json + components.json =================
@@ -1401,7 +1423,7 @@ const C = Store.comp;
 /* Генератор сайту: окремий модуль, читає ті самі D і C. Звідси він нічого не бере. */
 const {
 	buildSite, indexNowUrls, llmsTxt, redirectList, indexable, checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon: siteIcon,
-	iconSource, navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, themeCSS,
+	iconSource, navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, contactUrl, themeCSS,
 	blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, renderBlocks, resetTheme,
 	siteText, usdRate, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel,
 } = createGenerator(D, C);
@@ -1934,11 +1956,56 @@ function linkHint(el, typing = false) {
 	if (!B || !LINK_KEY.test(B.key) || el.type !== "text") return;
 	const url = el.value.trim(), bad = url && !isVideo(url) && !(url === "#" && B.obj.children?.length) ? linkProblem(url, S.current?.slug === "pages" && document.querySelector(".editor") ? S.current.item : undefined) : "";
 	if (typing && bad) return;
-	const row = el.closest(".btn-row") || el, was = row.nextElementSibling?.matches(".link-bad") ? row.nextElementSibling : null;
+	const row = el.closest(".btn-row") || el.closest(".link-in") || el, was = row.nextElementSibling?.matches(".link-bad") ? row.nextElementSibling : null;
 	el.setAttribute("aria-invalid", String(!!bad));
 	if (!bad) return was?.remove();
 	const hint = was || row.insertAdjacentElement("afterend", Object.assign(document.createElement("div"), { className: "hint err link-bad" }));
 	hint.textContent = bad[0].toUpperCase() + bad.slice(1);
+}
+/* ---------- Вибір посилання зі списку ---------- */
+/** Поле адреси з кнопкою «Обрати зі списку». kind — вставити slug із цієї колекції, а не адресу. */
+const linkIn = (input, kind = "") => `<span class="link-in">${input}<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="link-pick" data-kind="${kind}" title="Обрати зі списку" aria-label="Обрати зі списку">${ic("list", "i-sm")}</button></span>`;
+/** Поле блока: посиланню й slug товару чи категорії — кнопка списку, решті — нічого. Відео вставляють адресою ролика. */
+const linkField = (f, input) => f.slug === "video_url" ? input : LINK_KEY.test(f.slug) ? linkIn(input) : f.slug === "product_slug" ? linkIn(input, "products") : f.slug === "category_slug" ? linkIn(input, "product_categories") : input;
+/** Куди можна вести: [[розділ, [{ label, url, slug, icon, note }]], …]. note — чому покупець туди поки не потрапить. */
+function linkTargets(kind = "") {
+	const row = (col) => (it) => ({ label: it.title || it.slug, url: itemPath(col, it), slug: it.slug, icon: COL_ICON[col], note: it.status !== "published" ? "чернетка" : it.active === false ? "приховано" : "" });
+	const goods = ["Товари", live(D.products).map(row("products"))], cats = ["Категорії товарів", live(D.categories).map(row("product_categories"))];
+	if (kind) return kind === "products" ? [goods] : [cats];
+	const spots = menuPages().filter((p) => p.status === "published").flatMap((p) => (p.blocks || []).filter((b) => has(b.values?.anchor_id)).map((b) => ({ label: `${p.title} → ${b.values.headline || BT[b._type]?.label || b._type}`, url: `${itemPath("pages", p)}#${b.values.anchor_id.trim()}`, icon: "hash" })));
+	const to = [["phone", "tel:", biz().phone], ["mail", "mailto:", biz().email]].filter(([, , v]) => has(v)).map(([icon, pre, v]) => ({ label: v.trim(), url: pre + (icon === "phone" ? v.replace(/[^\d+]/g, "") : v.trim()), icon }));
+	const social = Object.entries(D.site.social || {}).filter(([, u]) => has(u)).map(([k, u]) => ({ label: k[0].toUpperCase() + k.slice(1), url: u.trim(), icon: "share" }));
+	return [["Сторінки", [...menuPages().map(row("pages")), ...(shopProducts().length ? [{ label: "Каталог", url: shopURL(), icon: "cart" }, { label: siteText("cart"), url: "/" + paths().cart, icon: "cart" }] : [])]],
+		cats, goods, ["Розділи сторінок", spots], ["Телефон, пошта, соцмережі", [...to, ...social]]].filter(([, l]) => l.length);
+}
+const LINKS_SHOWN = 40; // рядків у розділі: решту знаходить пошук
+let linkPick = null; // { input, kind, groups } — поле, у яке піде обране
+function openLinkPicker(btn) {
+	const input = btn.closest(".link-in")?.querySelector("input"), kind = btn.dataset.kind;
+	if (!input) return;
+	linkPick = { input, kind, groups: linkTargets(kind) };
+	modal(`<div class="modal">
+		<div class="modal-head"><h3>${{ products: "Обрати товар", product_categories: "Обрати категорію" }[kind] || "Куди веде посилання"}</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close" aria-label="Закрити">${ic("x")}</button></div>
+		<div class="modal-body"><div class="input-icon">${ic("search", "i-sm")}<input class="input" placeholder="Назва${kind ? "" : ", адреса"} чи артикул…" aria-label="Пошук" data-act-input="filter-links" autofocus></div><div id="link-list"></div></div></div>`);
+	drawLinks("");
+}
+function drawLinks(query) {
+	const q = query.trim().toLowerCase(), code = /\d/.test(q) ? codeKey(q) : "", now = linkPick.input.value.trim(), val = (x) => (linkPick.kind ? x.slug : x.url);
+	const codes = code ? new Set(live(D.products).filter((p) => codesOf(p).some((c) => codeKey(c).includes(code))).map((p) => p.slug)) : null;
+	const html = linkPick.groups.map(([name, all]) => {
+		const l = all.filter((x) => !q || `${x.label}\n${x.url}`.toLowerCase().includes(q) || (x.icon === COL_ICON.products && codes?.has(x.slug)));
+		return !l.length ? "" : `<div class="picker-cat">${esc(name)}</div>${l.slice(0, LINKS_SHOWN).map((x) => `<button type="button" class="link-row" data-act="link-set" data-url="${esc(val(x))}" ${val(x) === now ? 'aria-current="true"' : ""}>${ic(x.icon, "i-sm faint")}<span class="grow">${esc(x.label)}</span>${x.note ? `<span class="badge badge-warning">${x.note}</span>` : ""}<span class="mono faint">${esc(val(x))}</span></button>`).join("")}${l.length > LINKS_SHOWN ? `<div class="hint">…і ще ${l.length - LINKS_SHOWN}: уточніть пошук</div>` : ""}`;
+	}).join("");
+	document.getElementById("link-list").innerHTML = html || `<div class="hint" style="margin-top:14px">${q ? "Нічого не знайдено." : "Списку поки немає: створіть перший запис."} Адресу іншого сайту впишіть у поле самі, з «https://».</div>`;
+}
+/** Обране — у поле, ніби його вписали: далі спрацьовує звичайний запис поля й перевірка посилання. */
+function setLink(url) {
+	const { input } = linkPick;
+	closeModal();
+	if (!input.isConnected) return;
+	input.value = url;
+	for (const type of ["input", "change"]) input.dispatchEvent(new Event(type, { bubbles: true }));
+	if (input.closest(".rt-linkbar")) input.focus(); // далі «Застосувати» або Enter
 }
 /** Позначка на згорнутому рядку: всередині є зламане посилання. */
 const linkBadge = (list) => { const n = list.filter(Boolean).length; return n ? `<span class="badge badge-warning" title="${esc(list.find(Boolean))}">${ic("link", "i-sm")} ${n > 1 ? `зламаних посилань: ${n}` : "зламане посилання"}</span>` : ""; };
@@ -2032,6 +2099,7 @@ function validateSite() {
 			for (const v of validateItem(slug, it, pub)) out.push({ ...v, msg: `${where} — ${v.msg}`, href: `#/content/${slug}/${it.id}` });
 			if (slug === "pages" && pub && !special(it.slug)) {
 				if (!it.blocks?.length) out.push({ level: "warn", msg: `${where} — немає блоків`, href: `#/content/pages/${it.id}` });
+				else if (!contactUrl() && it.blocks.some((b) => b._type === FORM_BLOCK.type)) out.push({ level: "warn", msg: `${where} — «${FORM_BLOCK.label}» не показується: нікуди надсилати повідомлення. Вкажіть «Адресу API замовлень» (…/order)`, href: "#/settings/crm" });
 				else if (it.blocks.length > maxBlocks()) out.push({ level: "warn", msg: `${where} — ${it.blocks.length} блоків, а ліміт ${maxBlocks()}`, href: `#/content/pages/${it.id}` });
 			}
 		}
@@ -2122,6 +2190,7 @@ function shell() {
 				<div class="nav-group">Керування</div>
 				${navItem("/menus", "menu", "Меню & Футер")}
 				${navItem("/theme", "palette", "Тема сайту")}
+				${navItem("/launch", "checkCircle", "Готово до запуску")}
 				<a class="nav-item" href="${esc(crmHref())}" ${crmUrl() ? 'target="_blank" rel="noopener"' : ""} title="Відкрити CRM">${ic("external")}<span>CRM</span></a>
 					<div class="nav-group">Дизайн</div>
 					${navItem("/components", "component", "Компоненти")}
@@ -2256,6 +2325,72 @@ function bulkOp(slug, op) {
 	const done = { publish: "Опубліковано", draft: "Знято з публікації", trash: "Переміщено в кошик", restore: "Відновлено", purge: "Видалено" }[op];
 	if (skipped.length) toast(`${done}: ${items.length}. Пропущено ${skipped.length}: ${skipped.slice(0, 2).join(" · ")}`, true);
 	else toast(items.length ? `${done}: ${items.length}` : "Нічого змінювати: обрані записи вже в цьому стані");
+}
+/* Масова зміна ціни: вікно з прикладом «було → стане» для кожного позначеного товару */
+const BULK_OPS = [["percent", "Змінити на %"], ["sum", "Додати або відняти суму"], ["set", "Поставити одну ціну"]];
+const BULK_OLD = [["keep", "Не чіпати"], ["sale", "Показати нинішню ціну закресленою"], ["clear", "Прибрати"]];
+const BULK_HINT = { percent: "−10 — дешевше на 10 %, 15 — дорожче на 15 %", sum: "−50 — відняти 50, 100 — додати 100", set: "Ця ціна стане в усіх обраних товарів" };
+let bulkForm = null; // { ids, op, value, round, old }
+const bulkNumber = (v) => { const t = String(v ?? "").replace(/\s/g, "").replace(",", ".").replace(/^[−–—]/, "-"); return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : null; };
+/** { price, compareAt } після зміни або { skip: чому товар лишиться як є }. */
+function bulkPrice(p, { op, value, round, old }) {
+	const n = bulkNumber(value), was = Number(p.price) || 0, step = op === "set" ? 0.01 : Number(round);
+	if (n === null) return { skip: "" };
+	if (op !== "set" && !was) return { skip: "немає ціни" };
+	const raw = op === "set" ? n : op === "sum" ? was + n : was * (1 + n / 100);
+	const price = Math.round(Math.round(raw / step + 1e-9) * step * 100) / 100;
+	if (!(price > 0)) return { skip: "ціна вийшла б нульовою або відʼємною" };
+	return { price, compareAt: old === "clear" ? null : old === "sale" ? (was > price ? was : p.compareAt ?? null) : p.compareAt ?? null };
+}
+const bulkItems = () => D.products.filter((p) => bulkForm.ids.has(p.id));
+function openBulkPrice() {
+	bulkForm = { ids: new Set(bulkIds()), op: "percent", value: "", round: "1", old: "keep" };
+	const items = bulkItems(), cur = new Set(items.map((p) => p.currency || "UAH"));
+	if (!items.length) return;
+	const sel = (name, label, list) => `<div class="field"><label class="label" for="bp-${name}">${label}</label><select class="select" id="bp-${name}" name="${name}" data-act-input="bulk-price">${list.map(([v, t]) => `<option value="${v}" ${bulkForm[name] === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
+	modal(`<div class="modal">
+		<div class="modal-head"><h3>Ціна: ${items.length} ${plural(items.length, "товар", "товари", "товарів")}</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close" aria-label="Закрити">${ic("x")}</button></div>
+		<div class="modal-body"><div class="bulk-form">
+			${sel("op", "Що зробити", BULK_OPS)}
+			<div class="field"><label class="label" for="bp-value">Число</label><input class="input" id="bp-value" name="value" inputmode="text" autocomplete="off" data-act-input="bulk-price" autofocus><div class="hint" id="bp-hint"></div></div>
+			${sel("round", "Округлити", [["0.01", "До копійок"], ["1", "До цілих"], ["5", "До 5"], ["10", "До 10"], ["50", "До 50"], ["100", "До 100"]])}
+			${sel("old", "Стара ціна", BULK_OLD)}</div>
+			${cur.size > 1 ? `<div class="hint">Серед обраних різні валюти (${[...cur].join(", ")}): число береться у валюті самого товару.</div>` : ""}
+			<div class="bulk-list" id="bp-list"></div></div>
+		<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="bulk-price-ok" id="bp-ok">Змінити ціни</button></div></div>`);
+	drawBulkPrice();
+}
+function drawBulkPrice() {
+	const list = bulkItems().map((p) => [p, bulkPrice(p, bulkForm)]), n = list.filter(([p, x]) => !("skip" in x) && (x.price !== p.price || x.compareAt !== (p.compareAt ?? null))).length;
+	const show = (v, p) => price(v, p.currency);
+	document.getElementById("bp-hint").textContent = has(bulkForm.value) && bulkNumber(bulkForm.value) === null ? "Це не число" : BULK_HINT[bulkForm.op];
+	document.getElementById("bp-round").disabled = bulkForm.op === "set";
+	document.getElementById("bp-list").innerHTML = list.map(([p, x]) => `<div><span class="grow">${esc(p.title)}</span>${"skip" in x ? `<span class="muted">${p.price ? show(p.price, p) : "—"}${x.skip ? ` · ${x.skip}` : ""}</span>`
+		: `<span><span class="muted">${p.price ? show(p.price, p) : "—"} →</span> <b>${show(x.price, p)}</b>${x.compareAt > x.price ? ` <s class="faint">${show(x.compareAt, p)}</s>` : ""}</span>`}</div>`).join("");
+	const ok = document.getElementById("bp-ok");
+	ok.disabled = !n;
+	ok.textContent = n ? `Змінити ціни: ${n}` : "Змінити ціни";
+}
+function applyBulkPrice() {
+	let n = 0;
+	for (const p of bulkItems()) {
+		const x = bulkPrice(p, bulkForm);
+		if ("skip" in x || (x.price === p.price && x.compareAt === (p.compareAt ?? null))) continue;
+		Object.assign(p, x);
+		n++;
+	}
+	closeModal();
+	if (!n) return;
+	Store.touch("base");
+	rerender();
+	toast(`Ціну змінено: ${n}. Збережіть і опублікуйте сайт`);
+}
+/** Категорія для всіх позначених товарів: id або null. */
+function bulkCategory(ids, cat) {
+	const items = D.products.filter((p) => ids.has(p.id) && (catOf(p)?.id || null) !== cat);
+	for (const p of items) p.category = cat;
+	toast(items.length ? `Категорію змінено: ${items.length}. Збережіть і опублікуйте сайт` : "Обрані товари вже в цій категорії");
+	return items.length ? undefined : CANCEL;
 }
 const empty = (icon, title, text, action = "") =>
 	`<div class="empty"><div class="ico">${ic(icon, "i-lg")}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${action ? `<div style="margin-top:14px">${action}</div>` : ""}</div>`;
@@ -2438,6 +2573,7 @@ function dashStateCard() {
 		<div class="rows">
 			<div class="row"><span class="grow">Зміни в адмінці</span>${!Store.canWrite ? '<a class="badge badge-warning" href="#/settings/storage">GitHub не підключено</a>' : Store.dirtyAny ? '<span class="badge badge-warning">не збережено</span>' : '<span class="badge badge-success">збережено</span>'}</div>
 			${((bad) => `<div class="row"><span class="grow">Посилання на сайті</span>${bad ? `<a class="badge badge-warning" href="#/export" title="Список — в «Експорті», у «Перевірці вмісту»">зламаних: ${bad}</a>` : '<span class="badge badge-success">усі ведуть куди треба</span>'}</div>`)(linkIssues().length)}
+			<div class="row"><span class="grow">Готово до запуску</span>${launchBadge()}</div>
 			<div class="row"><span class="grow">Сайт для покупців <span class="muted">${wait || dash.siteErr ? "" : "· " + esc(when)}</span></span>${site}</div>
 		</div></div>`;
 }
@@ -2585,7 +2721,7 @@ function viewList(slug) {
 			: empty(COL_ICON[slug], `Ще немає записів`, `Створіть перший запис у розділі «${col.label}».`, `<a class="btn btn-primary" href="#/content/${slug}/new">${ic("plus", "i-sm")} Додати</a>`);
 	const bulk = rows.length ? `<div class="bulk-bar" id="bulk-bar" hidden><b id="bulk-count"></b>${S.listTab === "trash"
 		? `<button class="btn btn-sm" data-act="bulk" data-col="${slug}" data-op="restore">${ic("undo", "i-sm")} Відновити</button><button class="btn btn-sm btn-danger" data-act="bulk" data-col="${slug}" data-op="purge">${ic("trash", "i-sm")} Видалити назавжди</button>`
-		: `<button class="btn btn-sm" data-act="bulk" data-col="${slug}" data-op="publish">${ic("globe", "i-sm")} Опублікувати</button><button class="btn btn-sm" data-act="bulk" data-col="${slug}" data-op="draft">${ic("eyeOff", "i-sm")} У чернетки</button><button class="btn btn-sm" data-act="bulk" data-col="${slug}" data-op="trash">${ic("trash", "i-sm")} У кошик</button>`}<span style="flex:1"></span><button class="btn btn-ghost btn-sm" data-act="bulk-clear">Зняти виділення</button></div>` : "";
+		: `${isProd ? `<button class="btn btn-sm" data-act="bulk-price">${ic("tag", "i-sm")} Ціна…</button><button class="btn btn-sm" data-act="bulk-cat">${ic("grid", "i-sm")} Категорія…</button>` : ""}<button class="btn btn-sm" data-act="bulk" data-col="${slug}" data-op="publish">${ic("globe", "i-sm")} Опублікувати</button><button class="btn btn-sm" data-act="bulk" data-col="${slug}" data-op="draft">${ic("eyeOff", "i-sm")} У чернетки</button><button class="btn btn-sm" data-act="bulk" data-col="${slug}" data-op="trash">${ic("trash", "i-sm")} У кошик</button>`}<span style="flex:1"></span><button class="btn btn-ghost btn-sm" data-act="bulk-clear">Зняти виділення</button></div>` : "";
 	return `<div class="page">${head}${toolbar}${bulk}<div class="card">${body}${rows.length ? pager() : ""}</div>${sortable && sortKey && rows.length > 1 ? `<p class="hint" style="margin-top:12px">Зараз список відсортовано за датою лише для перегляду — порядок на сайті не змінився. Щоб перетягувати рядки, оберіть «Порядок на сайті».</p>` : ""}${manual && rows.length > 1 ? `<p class="hint" style="margin-top:12px">Порядок у списку — це порядок на сайті: ${isProd ? "у каталозі, на сторінках категорій і в блоках товарів" : "у блоку категорій"}. Перетягніть рядок за ручку ліворуч або скористайтеся «⋯» → «Вище»/«Нижче». Нові записи з'являються зверху.</p>` : ""}</div>`;
 }
 
@@ -2878,7 +3014,7 @@ function blockBody(b, t, bi) {
 		const hd = f.slug === "headline" ? " h" : "";
 		const ph = /caption/.test(f.slug) ? "Додати підпис" : "Порожньо";
 		return `<div class="bf"><div class="bl">${esc(f.label)}${f.required ? ' <span style="color:var(--danger)">*</span>' : ""}</div>${
-			isText ? `<textarea class="ghost-input${hd}" rows="${Math.min(8, Math.max(1, String(val || "").split("\n").length))}" placeholder="${ph}" ${bb(v, f.slug)}>${esc(val)}</textarea>` : `<input class="ghost-input${hd}" value="${esc(val)}" placeholder="${ph}" ${bb(v, f.slug)}>`
+			isText ? `<textarea class="ghost-input${hd}" rows="${Math.min(8, Math.max(1, String(val || "").split("\n").length))}" placeholder="${ph}" ${bb(v, f.slug)}>${esc(val)}</textarea>` : linkField(f, `<input class="ghost-input${hd}" value="${esc(val)}" placeholder="${ph}" ${bb(v, f.slug)}>`)
 		}</div>`;
 	};
 	const shortLabel = (f) => esc(f.label.replace(/\s*\(.*\)\s*$/, ""));
@@ -2886,7 +3022,7 @@ function blockBody(b, t, bi) {
 		${main.map(ghost).join("")}
 		${grid.length ? `<div class="bf-grid">${grid.map(([l, u]) => `<span class="k">${shortLabel(l || u)}</span>
 			${l ? `<input value="${esc(v[l.slug])}" placeholder="Текст" ${bb(v, l.slug)}>` : "<span></span>"}
-			${u ? `<input value="${esc(v[u.slug])}" placeholder="Посилання" class="mono" ${bb(v, u.slug)}>` : "<span></span>"}`).join("")}</div>` : ""}
+			${u ? linkField(u, `<input value="${esc(v[u.slug])}" placeholder="Посилання" class="mono" ${bb(v, u.slug)}>`) : "<span></span>"}`).join("")}</div>` : ""}
 		${tail.map((f) => {
 			if (f.type === "boolean") return `<div class="bf check-row" style="margin-top:12px">${sw(v[f.slug] ?? f.defaultValue, bb(v, f.slug))} <span>${esc(f.label)}</span></div>`;
 			if (f.type === "number") return `<div class="bf"><div class="bl">${esc(f.label)}</div><input class="ghost-input" type="number" value="${esc(v[f.slug] ?? f.defaultValue ?? "")}" ${bb(v, f.slug)}></div>`;
@@ -2935,7 +3071,7 @@ function repeaterBlock(f, v, b, bi) {
 							const seen = isIcon ? { after: (x, el) => (el.previousElementSibling.innerHTML = siteIcon(x)) } : {}; // поруч зі списком — сама іконка, як на сайті
 							return `<div class="bf"><div class="bl">${esc(s.label)}</div><div class="btn-row">${isIcon ? `<span class="icon-now">${siteIcon(val || def)}</span>` : ""}<select class="select select-sm" style="max-width:220px" ${bb(r, s.slug, seen)}>${selectOptions(s.options || [], val, def)}</select></div></div>`;
 						}
-						return `<div class="bf"><div class="bl">${esc(s.label)}</div>${s.type === "text" ? `<textarea class="ghost-input" rows="2" placeholder="Порожньо" ${bb(r, s.slug)}>${esc(val)}</textarea>` : `<input class="ghost-input" value="${esc(val)}" placeholder="Порожньо" ${bb(r, s.slug)}>`}</div>`;
+						return `<div class="bf"><div class="bl">${esc(s.label)}</div>${s.type === "text" ? `<textarea class="ghost-input" rows="2" placeholder="Порожньо" ${bb(r, s.slug)}>${esc(val)}</textarea>` : linkField(s, `<input class="ghost-input" value="${esc(val)}" placeholder="Порожньо" ${bb(r, s.slug)}>`)}</div>`;
 					}).join("")}
 				</div></div>`;
 			}).join("")
@@ -2947,6 +3083,11 @@ function repeaterBlock(f, v, b, bi) {
 /** Те, чого може не бути в старому base.json (написи, поля SEO/AEO/GEO): додається під час запуску. */
 function ensureSeoSchema() {
 	D.site.seo ??= {};
+	if (!BT[FORM_BLOCK.type]) { // блок зʼявився 24.12.2026
+		D.blockTypes.push(BT[FORM_BLOCK.type] = structuredClone(FORM_BLOCK));
+		const allowed = COL.pages?.fields.find((x) => x.type === "blocks")?.validation?.allowedTypes;
+		if (allowed && !allowed.includes(FORM_BLOCK.type)) allowed.push(FORM_BLOCK.type);
+	}
 	const X = (D.site.texts ??= {});
 	for (const [, list] of SITE_TEXTS) for (const [k, v] of list) X[k] ??= v; // усі тексти сайту — в base.json: їх видно й texts.py
 	const f = COL.products?.fields;
@@ -3966,7 +4107,6 @@ function viewMenu(name) {
 		<div class="crumbs"><a href="#/menus">Меню & Футер</a>${ic("chevR", "i-sm")}<span>${esc(m.label)}</span></div>
 		<div class="page-head"><div style="flex:1;max-width:460px"><input class="input" style="font-size:20px;font-weight:600;height:42px" value="${esc(m.label)}" aria-label="Назва меню" ${bind(m, "label")}><div class="hint"><span class="tag">${esc(m.name)}</span> — ${m.name === "primary" ? "меню в шапці сайту" : "колонка в підвалі сайту, назва меню — її заголовок"}</div></div>
 			<button class="btn" data-act="menu-add" data-menu="${esc(m.name)}">${ic("plus", "i-sm")} Додати пункти</button></div>
-		<datalist id="menu-urls">${[...menuPages().map((p) => itemPath("pages", p)), shopURL(), ...live(D.categories).map((c) => itemPath("product_categories", c))].map((u) => `<option value="${esc(u)}">`).join("")}</datalist>
 		<div class="card">
 			${m.items.length ? m.items.map((it, i) => {
 				const k = `menu:${m.name}:${i}`;
@@ -3978,11 +4118,11 @@ function viewMenu(name) {
 					${ic("chevD", "i-sm faint")}</div>
 				<div class="rep-sub" ${S.openRows.has(k) ? "" : "hidden"} style="padding:14px 18px 6px 50px;background:var(--bg-subtle);border-top:1px solid var(--border)">
 					<div class="two-col"><div class="field"><label>Мітка</label><input class="input input-sm" value="${esc(it.label)}" ${bind(it, "label")}></div>
-					<div class="field"><label>URL</label><input class="input input-sm mono-input" value="${esc(it.url)}" ${bind(it, "url", { after: rerenderSoon })}></div>
+					<div class="field"><label>URL</label>${linkIn(`<input class="input input-sm mono-input" value="${esc(it.url)}" ${bind(it, "url", { after: rerenderSoon })}>`)}</div>
 					<div class="field"><label>CSS-класи</label><input class="input input-sm mono-input" value="${esc(it.classes)}" placeholder="button" ${bind(it, "classes")}></div>
 					<div class="field"><label>Атрибут title</label><input class="input input-sm" value="${esc(it.title)}" ${bind(it, "title")}><div class="hint">Підказка, коли навести мишку.</div></div></div>
 					<div class="field"><label>Підменю <span class="faint">(${(it.children || []).length})</span></label>
-						${(it.children || []).map((c, j, arr) => `<div class="btn-row" style="gap:6px;margin-bottom:6px;flex-wrap:nowrap"><input class="input input-sm" style="flex:1;min-width:0" placeholder="Мітка" aria-label="Мітка підпункту" value="${esc(c.label)}" ${bind(c, "label")}><input class="input input-sm mono-input" style="flex:1.4;min-width:0" list="menu-urls" placeholder="/url" aria-label="URL підпункту" value="${esc(c.url)}" ${bind(c, "url")}>
+						${(it.children || []).map((c, j, arr) => `<div class="btn-row" style="gap:6px;margin-bottom:6px;flex-wrap:nowrap"><input class="input input-sm" style="flex:1;min-width:0" placeholder="Мітка" aria-label="Мітка підпункту" value="${esc(c.label)}" ${bind(c, "label")}><span style="flex:1.4;min-width:0">${linkIn(`<input class="input input-sm mono-input" placeholder="/url" aria-label="URL підпункту" value="${esc(c.url)}" ${bind(c, "url")}>`)}</span>
 							<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => it.children.splice(j - 1, 0, ...it.children.splice(j, 1)))} title="Вище" ${j ? "" : "disabled"}>${ic("arrowUp", "i-sm")}</button>
 							<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => it.children.splice(j + 1, 0, ...it.children.splice(j, 1)))} title="Нижче" ${j < arr.length - 1 ? "" : "disabled"}>${ic("arrowDown", "i-sm")}</button>
 							<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => { it.children.splice(j, 1); if (!it.children.length) delete it.children; })} title="Видалити підпункт">${ic("trash", "i-sm")}</button></div>`).join("")}
@@ -4003,9 +4143,10 @@ function openMenuAdd(name) {
 		<div class="modal">
 			<div class="modal-head"><h3>Додати пункти меню</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div>
 			<div class="modal-body">
-				<div class="tabs"><button class="tab active" data-act="modal-tab" data-tab="t-pages">Сторінки</button><button class="tab" data-act="modal-tab" data-tab="t-cats">Категорії товарів</button><button class="tab" data-act="modal-tab" data-tab="t-link">Власне посилання</button></div>
-				<div id="t-pages" class="mtab">${menuPages().map((p) => row(p.title, p.slug === "home" ? "/" : `/${p.slug}`, "page", `<span class="mono faint">/${p.slug === "home" ? "" : esc(p.slug)}</span>`)).join("")}</div>
+				<div class="tabs"><button class="tab active" data-act="modal-tab" data-tab="t-pages">Сторінки</button><button class="tab" data-act="modal-tab" data-tab="t-cats">Категорії товарів</button><button class="tab" data-act="modal-tab" data-tab="t-goods">Товари</button><button class="tab" data-act="modal-tab" data-tab="t-link">Власне посилання</button></div>
+				<div id="t-pages" class="mtab">${menuPages().map((p) => row(p.title, p.slug === "home" ? "/" : `/${p.slug}`, "page", `<span class="mono faint">/${p.slug === "home" ? "" : esc(p.slug)}</span>`)).join("")}${shopProducts().length ? row("Каталог", shopURL(), "custom", `<span class="mono faint">${esc(shopURL())}</span>`) : ""}</div>
 				<div id="t-cats" class="mtab" hidden>${live(D.categories).map((p) => row(p.title, itemPath("product_categories", p), "collection")).join("")}</div>
+				<div id="t-goods" class="mtab" hidden>${live(D.products).map((p) => row(p.title, itemPath("products", p), "collection")).join("") || '<div class="hint">Товарів ще немає.</div>'}</div>
 				<div id="t-link" class="mtab" hidden><div class="field"><label>Мітка</label><input class="input" id="ml-label" placeholder="Наприклад, Телефон"></div><div class="field"><label>URL</label><input class="input mono-input" id="ml-url" placeholder="https://, /шлях, tel: або mailto:"></div></div>
 			</div>
 			<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="menu-add-ok" data-menu="${esc(name)}">Додати до меню</button></div>
@@ -4159,6 +4300,11 @@ function render() {
 		title = "Компоненти";
 		if (CX) { html = CX.viewComponents(); after = () => CX.mountComponents(p.slice(1)); }
 		else [html, after] = lazyView("components", "compon.js", loadComponents);
+	}
+	else if (p[0] === "launch") {
+		title = "Готово до запуску";
+		if (LC) html = LC.viewLaunch();
+		else [html, after] = lazyView("launch", "launch.js", loadLaunch);
 	}
 	else if (p[0] === "export") { html = viewExport(); title = "Експорт"; }
 	else if (p[0] === "settings") {
@@ -4343,6 +4489,23 @@ document.addEventListener("click", (e) => {
 		}
 		case "bulk":
 			bulkOp(el.dataset.col, el.dataset.op);
+			break;
+		case "bulk-price":
+			openBulkPrice();
+			break;
+		case "bulk-price-ok":
+			applyBulkPrice();
+			break;
+		case "bulk-cat": {
+			const ids = new Set(bulkIds());
+			dropdown(el, [...live(D.categories).map((c) => ({ label: c.title, icon: COL_ICON.product_categories, act: "run", data: pick(() => bulkCategory(ids, c.id)) })), ...(D.categories.length ? ["-"] : []), { label: "Без категорії", icon: "x", act: "run", data: pick(() => bulkCategory(ids, null)) }]);
+			break;
+		}
+		case "link-pick":
+			openLinkPicker(el);
+			break;
+		case "link-set":
+			setLink(el.dataset.url);
 			break;
 		case "bulk-clear":
 			document.querySelectorAll('[data-act-input^="bulk-"]').forEach((c) => (c.checked = false));
@@ -4830,7 +4993,7 @@ function rteToMd(root) {
 	return blocks.join("\n\n");
 }
 const rteHtml = (value, bindAttr, area = 'id="f-description"') => `<div class="rte"><div class="rt-toolbar" role="toolbar" aria-label="Форматування тексту"><button class="btn btn-ghost btn-icon rte-b" data-cmd="h3" title="Заголовок (##)" aria-label="Заголовок"><svg viewBox="0 0 24 24"><path d="M4 12h8M4 4v16M12 4v16M17 10l3-2v8"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="h4" title="Підзаголовок (###)" aria-label="Підзаголовок"><svg viewBox="0 0 24 24"><path d="M4 12h8M4 4v16M12 4v16M17 12c0-3 4-3 4-.5 0 2-4 3-4 5.5h4"/></svg></button><span class="rt-sep"></span><button class="btn btn-ghost btn-icon rte-b" data-cmd="bold" title="Жирний (Ctrl+B)" aria-label="Жирний"><svg viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="italic" title="Курсив (Ctrl+I)" aria-label="Курсив"><svg viewBox="0 0 24 24"><path d="M19 4h-9M14 20H5M15 4 9 20"/></svg></button><span class="rt-sep"></span><button class="btn btn-ghost btn-icon rte-b" data-cmd="ul" title="Маркований список" aria-label="Маркований список"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="ol" title="Нумерований список" aria-label="Нумерований список"><svg viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="quote" title="Цитата (>)" aria-label="Цитата"><svg viewBox="0 0 24 24"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2zM5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="center" title="По центру" aria-label="Текст по центру"><svg viewBox="0 0 24 24"><path d="M21 6H3M17 12H7M19 18H5"/></svg></button><span class="rt-sep"></span><button class="btn btn-ghost btn-icon rte-b" data-cmd="link" title="Посилання (Ctrl+K)" aria-label="Посилання"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="clear" title="Прибрати форматування" aria-label="Прибрати форматування"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16M3 3l18 18"/></svg></button><span class="rt-sep"></span><button class="btn btn-ghost btn-icon rte-b" data-cmd="undo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати"><svg viewBox="0 0 24 24"><path d="M3 7v6h6M3 13a9 9 0 1 1 3 6.7"/></svg></button><button class="btn btn-ghost btn-icon rte-b" data-cmd="redo" title="Повторити (Ctrl+Shift+Z)" aria-label="Повторити"><svg viewBox="0 0 24 24"><path d="M21 7v6h-6M21 13a9 9 0 1 0-3 6.7"/></svg></button></div>
-	<div class="rt-linkbar"><input class="input" type="text" placeholder="https://…, /сторінка, tel:…, mailto:…" aria-label="Адреса посилання"><button type="button" class="btn btn-primary btn-sm" data-rte="ok">Застосувати</button><button type="button" class="btn btn-sm" data-rte="del">Прибрати</button><button type="button" class="btn btn-ghost btn-sm" data-rte="x">Скасувати</button></div>
+	<div class="rt-linkbar">${linkIn(`<input class="input" type="text" placeholder="https://…, /сторінка, tel:…, mailto:…" aria-label="Адреса посилання">`)}<button type="button" class="btn btn-primary btn-sm" data-rte="ok">Застосувати</button><button type="button" class="btn btn-sm" data-rte="del">Прибрати</button><button type="button" class="btn btn-ghost btn-sm" data-rte="x">Скасувати</button></div>
 	<div class="rt-area" ${area} contenteditable="true" data-md data-ph="Почніть писати…" spellcheck="true" ${bindAttr}>${rteToHtml(value)}</div></div>`;
 (() => {
 	let saved = null;
@@ -4920,6 +5083,8 @@ document.addEventListener("input", (e) => {
 	if (act === "bulk-one") bulkSync();
 	if (act === "pg-size") { S.pageSize = +el.value; S.page = 1; applyList(); }
 	if (act === "pg-page") { S.page = +el.value; applyList(); }
+	if (act === "filter-links") drawLinks(el.value);
+	if (act === "bulk-price") { bulkForm[el.name] = el.value; drawBulkPrice(); }
 	if (act === "filter-blocks") {
 		const q = el.value.trim().toLowerCase();
 		document.querySelectorAll("#overlay .picker-item").forEach((b) => (b.hidden = q && !b.dataset.search.includes(q)));
@@ -5211,8 +5376,22 @@ function loadSettings() {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP,
-		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey,
+		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn,
 	}))).catch((e) => { stLoading = null; throw e; });
+}
+
+/* ---------- перевірка «Готово до запуску»: код у launch.js, підвантажується на головній і при відкритті екрана ---------- */
+let LC = null, lcLoading = null;
+function loadLaunch() {
+	return lcLoading ??= import("./launch.js").then((m) => m.default({
+		D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl,
+	})).then((x) => (LC = x)).catch((e) => { lcLoading = null; throw e; });
+}
+/** Рядок на головній: скільки заважає запуску. */
+function launchBadge() {
+	if (!LC) { loadLaunch().then(() => (location.hash || "#/") === "#/" && rerenderSoon(), (e) => console.error("launch.js", e)); return '<span class="badge">перевіряю…</span>'; }
+	const { errors, warns } = LC.counts();
+	return `<a class="badge ${errors ? "badge-danger" : warns ? "badge-warning" : "badge-success"}" href="#/launch">${errors ? `заважає: ${errors}` : warns ? `варто перевірити: ${warns}` : "готово"}</a>`;
 }
 
 /* ---------- імпорт і експорт товарів: код у products-io.js, підвантажується при першому використанні ---------- */

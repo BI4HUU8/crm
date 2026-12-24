@@ -5,6 +5,7 @@
  * фото можна перетягнути, «По центру» доходить до сайту.
  * Ще: Enter нічого не натискає, коліщатко не міняє чисел, таблиця товарів на ноутбуці, згорнута панель, іконки в списку — ті, що на сайті,
  * чужий JSON і зламана чернетка, видалене фото до збереження, ліміти GitHub під час публікації, зламані посилання.
+ * І ще: вибір посилання зі списку, масова ціна й категорія, форма зв'язку (блок і надсилання), «Готово до запуску».
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
@@ -32,7 +33,7 @@ const data = () => {
 	return d;
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
-const TAIL = `globalThis.READY = { D, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem };`;
+const TAIL = `globalThis.READY = { D, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, get LC() { return LC; } };`;
 
 const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
@@ -664,6 +665,157 @@ const TESTS = [
 		ok("пошук: фільтр за категорією й «Без категорії»", cats.join("|") === "1|2|12", cats);
 		await find("filter-cat", cat);
 		ok("пошук: разом із текстом, вибір переживає перемалювання", (await find("filter-rows", "товар 2")) === "" && (await t.run(`(READY.rerender(), document.querySelector('[data-act-input="filter-cat"]').value)`)) === cat);
+		return t;
+	},
+	async function вибірПосилання(br) {
+		const cat = base.categories.find((c) => !c.deleted && c.status === "published");
+		const t = await admin(br, { hash: `#/content/pages/${page}`, mutate: (d) => {
+			d.products[0].sku = "AB-77";
+			d.site.business = { ...d.site.business, phone: "+38 (063) 111-22-33" };
+			const contact = d.pages.find((p) => p.slug === "contact");
+			contact.blocks.push({ _type: "marketing_text", _key: "anc", values: { headline: "Як доїхати", anchor_id: "doyizd", body: { pt: "Текст" } } });
+			d.pages.find((p) => p.slug === "home").blocks = [{ _type: "marketing_hero", _key: "hero", values: { headline: "Привіт", primary_cta_label: "Далі", primary_cta_url: "/nema" } }, { _type: "shop_featured", _key: "feat", values: { headline: "Хіт" } }, { _type: "marketing_text", _key: "txt", values: { body: { pt: "сюди" } } }];
+		} });
+		const B = (i) => `READY.D.pages.find((p) => p.slug === "home").blocks[${i}].values`;
+		await t.run(`(document.querySelectorAll(".block .block-row").forEach((x) => x.click()), 1)`, `document.querySelector(".block")`);
+		const pickAt = (sel) => t.run(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); b.click(); return !!document.querySelector("#link-list"); })()`);
+		const rows = () => t.run(`[...document.querySelectorAll("#link-list .link-row")].map((x) => x.dataset.url)`);
+		const search = (q) => t.run(`(() => { const i = document.querySelector('[data-act-input="filter-links"]'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event("input", { bubbles: true })); return [...document.querySelectorAll("#link-list .link-row")].map((x) => x.dataset.url); })()`);
+		const take = (url) => t.run(`(document.querySelector('#link-list .link-row[data-url="${url}"]').click(), !document.querySelector("#link-list"))`);
+		const HERO = `.link-in:has(input[value="/nema"]) [data-act="link-pick"]`;
+		const before = await t.run(`!!document.querySelector(".block .link-bad")`), open = await pickAt(HERO), all = await rows();
+		const want = ["/", "/contact", `/category/${cat.slug}`, `/shop/${data().products[0].slug}`, "/contact#doyizd", "tel:+380631112233"];
+		const paths = await t.run(`READY.buildSite().map(([p]) => p)`), live = await t.run(`[...document.querySelectorAll("#link-list .link-row:not(:has(.badge))")].map((x) => x.dataset.url)`);
+		ok("вибір посилання: у списку сторінки, категорії, товари, розділи й телефон", open && want.every((u) => all.includes(u) || (/category/.test(u) && all.some((x) => x.endsWith("/" + cat.slug)))), [want, all]);
+		ok("вибір посилання: кожна адреса зі списку на сайті є, чернетки позначено", live.length > 10 && live.length < all.length && live.filter((u) => u.startsWith("/")).every((u) => { const p = decodeURIComponent(u.split("#")[0].slice(1)); return paths.includes(p ? `${p}/index.html` : "index.html"); }), [live, paths]);
+		const byCode = await search("ab77"), byName = await search("контакт"), none = await search("щщщ");
+		ok("вибір посилання: пошук за назвою й артикулом", byCode.length === 1 && byCode[0].endsWith(data().products[0].slug) && byName.includes("/contact") && !none.length, [byCode, byName, none]);
+		await search("");
+		const shut = await take("/contact");
+		ok("вибір посилання: обране — у полі й у даних, зауваження зникло", shut && (await t.run(`${B(0)}.primary_cta_url`)) === "/contact" && before && !(await t.run(`!!document.querySelector(".block .link-bad")`)), await t.run(B(0)));
+		await pickAt(`.link-in [data-kind="products"]`);
+		const goods = await rows();
+		await take(data().products[1].slug);
+		ok("вибір посилання: поле товару отримує товар, а не адресу", goods.length === 2 && (await t.run(`${B(1)}.product_slug`)) === data().products[1].slug, [goods, await t.run(B(1))]);
+		await t.run(`((a) => { a.focus(); getSelection().selectAllChildren(a); })(document.querySelector(".block .rt-area")), 1`);
+		await t.run(`(document.querySelector('.block [data-cmd="link"]').click(), 1)`);
+		await pickAt(".rt-linkbar .link-in [data-act=link-pick]");
+		await take("/contact");
+		await t.run(`(document.querySelector('.block [data-rte="ok"]').click(), 1)`);
+		ok("вибір посилання: у тексті — на виділені слова", (await t.run(`${B(2)}.body.pt`)) === "[сюди](/contact)", await t.run(B(2)));
+		await t.run(`(READY.D.menus.find((m) => m.name === "primary").items = [{ label: "Пункт", url: "/", children: [{ label: "Під", url: "" }] }], location.hash = "#/menus/primary", 1)`);
+		await t.run("1", `document.querySelectorAll('[data-act="link-pick"]').length || document.querySelector(".menu-item, [data-act='menu-toggle']")`);
+		const seen = await t.run(`document.querySelectorAll('[data-act="link-pick"]').length`);
+		if (seen < 2) await t.run(`(document.querySelectorAll('[aria-expanded="false"]').forEach((x) => x.closest("main, .content, .page")?.contains(x) && x.click()), 1)`);
+		await t.run(`(document.querySelector('.link-in:has([aria-label="URL підпункту"]) [data-act="link-pick"]').click(), 1)`, `document.querySelector('[aria-label="URL підпункту"]')`);
+		await take("/contact");
+		ok("вибір посилання: підпункт меню", (await t.run(`READY.D.menus.find((m) => m.name === "primary").items[0].children[0].url`)) === "/contact");
+		await t.run(`(location.hash = "#/settings/redirects", 1)`);
+		return t;
+	},
+	async function масовіЗміни(br) {
+		const cats = base.categories.filter((c) => !c.deleted);
+		const t = await admin(br, { hash: "#/content/products", mutate: (d) => { Object.assign(d.products[0], { price: 199, compareAt: null }); Object.assign(d.products[1], { price: 0 }); d.products.push({ ...d.products[0], id: "P-3", slug: "tretii", title: "Товар 3", price: 1000, compareAt: 1500, currency: "USD", crmId: "", crmLinked: false }); } });
+		const P = `Object.fromEntries(READY.D.products.map((p) => [p.title.slice(-1), [p.price, p.compareAt ?? null]]))`;
+		const mark = () => t.run(`(document.querySelectorAll('tr[data-row] input[type="checkbox"]').forEach((x) => x.checked || x.click()), document.querySelectorAll('[data-act="bulk-price"], [data-act="bulk-cat"]').length)`, `document.querySelector('tr[data-row] input[type="checkbox"]')`);
+		const set = (o) => t.run(`(() => { for (const [k, v] of Object.entries(${JSON.stringify(o)})) { const el = document.querySelector('#bp-' + k); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); } return { ok: document.querySelector("#bp-ok").disabled ? "" : document.querySelector("#bp-ok").textContent, list: document.querySelector("#bp-list").innerText, hint: document.querySelector("#bp-hint").textContent }; })()`);
+		const open = () => t.run(`(document.querySelector('[data-act="bulk-price"]').click(), !!document.querySelector("#bp-list"))`), apply = () => t.run(`(document.querySelector("#bp-ok").click(), ${P})`);
+		const buttons = await mark();
+		await open();
+		const bad = await set({ value: "абв" }), minus = await set({ value: "-10", old: "sale" });
+		ok("масова ціна: не число — кнопка вимкнена; товар без ціни пропущено", buttons === 2 && !bad.ok && /не число/.test(bad.hint) && minus.ok === "Змінити ціни: 2" && /немає ціни/.test(minus.list), [buttons, bad, minus]);
+		const sale = await apply();
+		ok("масова ціна: −10 % із закресленою нинішньою ціною", JSON.stringify(sale) === JSON.stringify({ 1: [179, 199], 2: [0, null], 3: [900, 1000] }), sale);
+		await mark(); await open();
+		await set({ op: "sum", value: "50,5", round: "0.01", old: "clear" });
+		const sum = await apply();
+		ok("масова ціна: + 50,50 до копійок, стару ціну прибрано", JSON.stringify(sum) === JSON.stringify({ 1: [229.5, null], 2: [0, null], 3: [950.5, null] }), sum);
+		await mark(); await open();
+		const zero = await set({ op: "sum", value: "-5000" });
+		await set({ op: "set", value: "300" });
+		const same = await apply();
+		ok("масова ціна: від'ємної не буває; одна ціна — усім, і товару без ціни", !zero.ok && /нульовою/.test(zero.list) && Object.values(same).every(([p]) => p === 300), [zero, same]);
+		const choose = (label) => t.run(`(() => { document.querySelector('[data-act="bulk-cat"]').click(); const b = [...document.querySelectorAll('[data-act="run"]')].reverse().find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!b) return "немає пункту"; b.click(); return READY.D.products.map((p) => p.category); })()`);
+		await mark();
+		const cat = await choose(cats[1].title);
+		await mark();
+		const none = await choose("Без категорії");
+		ok("масова категорія: усім позначеним; «Без категорії» — прибирає", Array.isArray(cat) && cat.every((c) => c === cats[1].id) && Array.isArray(none) && none.every((c) => c === null), [cat, none]);
+		t.G.crmStore = true;
+		await t.run(`READY.saveAll().then(() => 1)`);
+		await t.run("1", idle + " && READY.D.products[0].crmSeen?.price_minor === 30000");
+		const saved = t.saved().products, crm = t.G.crm.find((r) => r.slug === "t1");
+		ok("масова ціна: збережено, нова ціна пішла в CRM", saved.every((p) => p.price === 300) && crm.price_minor === 30000, [saved.map((p) => p.price), crm]);
+		return t;
+	},
+	async function формаЗвязку(br) {
+		const API = "https://api.test/api/public/order", FORM = { _type: "marketing_form", _key: "f", values: { headline: "Напишіть нам" } };
+		const old = (d) => { d.blockTypes = d.blockTypes.filter((b) => b.type !== "marketing_form"); for (const c of d.collections) for (const f of c.fields) if (f.validation?.allowedTypes) f.validation.allowedTypes = f.validation.allowedTypes.filter((x) => x !== "marketing_form"); for (const k of Object.keys(d.site.texts)) if (/^(form|messageLabel)/.test(k)) delete d.site.texts[k]; };
+		const t = await admin(br, { hash: `#/content/pages/${page}`, mutate: (d) => { old(d); Object.assign(d.site, { orderApiUrl: API, turnstileSiteKey: "" }); } });
+		await t.run(`(document.querySelector('[data-act="block-add"], [data-act="add-block"], [data-act="block-picker"]').click(), 1)`, `document.querySelector(".block")`);
+		const added = await t.run(`(() => { const b = [...document.querySelectorAll(".modal button")].find((x) => /Форма зв'язку/.test(x.textContent)); b?.click(); return READY.D.pages.find((p) => p.slug === "home").blocks.map((b) => b._type); })()`);
+		ok("форма: у старих даних блока не було — адмінка його має й додає", added.includes("marketing_form"), added);
+		const site = (patch = "") => t.run(`(() => { ${patch}; return READY.buildSite().find(([p]) => p === "index.html")[1]; })()`);
+		const html = await site(`READY.D.pages.find((p) => p.slug === "home").blocks = [${JSON.stringify(FORM)}]`);
+		const sent = [];
+		let answer = { status: 503, body: JSON.stringify({ error: "boom" }) };
+		const s = await newTab(br, (f) => (f === "site.html" ? html : null), { net: ({ url, method, body }) => (/\/contact$/.test(url.pathname) && method === "POST" ? (sent.push({ url: url.href, ...JSON.parse(body) }), answer) : null) });
+		await s.open("site.html");
+		const fill = (o, submit = true) => s.run(`(async () => { const f = document.querySelector("[data-contact-form] form"); for (const [k, v] of Object.entries(${JSON.stringify(o)})) k === "consent" ? (f.elements[k].checked = v) : (f.elements[k].value = v); ${submit ? "f.requestSubmit();" : ""} await new Promise((r) => setTimeout(r, 300)); return { st: document.querySelector("[data-contact-status]").textContent, form: !f.hidden, done: !document.querySelector("[data-contact-done]").hidden, message: f.elements.message.value }; })()`, `document.querySelector("[data-contact-form] form")`);
+		const T = base.site.texts;
+		const empty = await fill({ name: "Оля" }), noWay = await fill({ message: "Чи є фара?", consent: true }), short = await fill({ phone: "063" });
+		ok("форма: без повідомлення, контакту чи з коротким номером не йде", !sent.length && noWay.st === T.formNoContact && short.st === T.phoneError && empty.form, [empty, noWay, short]);
+		const fail = await fill({ phone: "+380 63 111 22 33" });
+		answer = { status: 200, body: '{"ok":true}' };
+		const good = await fill({});
+		ok("форма: збій сервера — повідомлення, написане ціле", fail.st === T.formError && fail.form && fail.message === "Чи є фара?", fail);
+		ok("форма: надіслано на …/contact разом зі згодою, далі подяка", good.done && !good.form && sent.length === 2 && sent[1].url === "https://api.test/api/public/contact" && sent[1].name === "Оля" && sent[1].message === "Чи є фара?" && sent[1].consent.given && sent[1].consent.text.startsWith(T.formConsent.slice(0, 20)), [good, sent]);
+		for (const e of s.errors) ok("форма: помилка на сайті", false, e);
+		await s.close();
+		const key = await site(`READY.D.site.turnstileSiteKey = "0xKEY"`), off = await site(`READY.D.site.orderApiUrl = ""`);
+		ok("форма: з ключем — «я не робот», без адреси API форми немає", /cf-turnstile/.test(key) && /challenges\.cloudflare\.com/.test(key) && !/<form/.test(off));
+		return t;
+	},
+	async function готовоДоЗапуску(br) {
+		const t = await admin(br, { mutate: (d) => {
+			const text = (v, k = "b") => ({ _type: "marketing_text", _key: k, values: v });
+			d.categories = d.categories.map((c) => ({ ...c, status: "draft" })); // приклади категорій тут ні до чого
+			Object.assign(d.site, { business: {}, orderApiUrl: "http://127.0.0.1:8787/order", lang: "uk", tagline: "Запчастини" });
+			d.theme = { ...d.theme, topbarEnabled: false };
+			d.menus.forEach((m) => { m.items = [{ label: "BMW and Mercedes", url: "/" }]; });
+			for (const p of d.pages) if (!["home", "contact", "footer"].includes(p.slug)) p.status = "draft";
+			d.pages.find((p) => p.slug === "footer").blocks = [];
+			d.pages.find((p) => p.slug === "home").blocks = [text({ headline: "Своє", body: { pt: "Добрий день. Працюємо з Toyota, Lexus і Range Rover Sport." } }), { _type: "marketing_hero", _key: "h", values: { headline: "Головна", primary_cta_label: "Далі", primary_cta_url: "" } }];
+			d.pages.find((p) => p.slug === "contact").blocks = [text({ headline: "Welcome to our store", body: { pt: "Lorem ipsum\n\n- Телефон:\n- Пошта: на картці\n\nхочу пропрпр" } })];
+			d.products[1].title = "Тест копія";
+			d.products[0].faq = [{ q: "Запитання?", a: "Відповідь!" }];
+			d.products[0].description = "Доставка велосипедів по місту";
+			d.products[1].price = 0;
+		} });
+		const list = (patch = "") => t.run(`(() => { ${patch}; return READY.LC.launchCheck().filter((x) => x.level !== "ok" && !x.hidden).map((x) => x.level + ": " + x.msg); })()`, "READY.LC");
+		await t.run("1", `document.querySelector('.badge[href="#/launch"]')`);
+		const badge = await t.run(`document.querySelector('.badge[href="#/launch"]').textContent`), was = await list();
+		const need = [/error: Сторінка «Контакти» — не українською.*Welcome to our store/, /заглушка.*Lorem ipsum/, /Товар «Товар 1» — заглушка.*«Запитання\?», «Відповідь!»/, /не заповнено: «Телефон:»/, /error: Адреса API замовлень.*127\.0\.0\.1/, /error: Телефону на сайті немає ніде/, /error: .*«Далі»/, /error: Товари без ціни.*Тест копія/, /warn: «Тест копія» схоже на тестовий/];
+		ok("готово до запуску: чужий текст, заглушка, 127.0.0.1, телефон, кнопка без адреси, товар без ціни", need.every((r) => was.some((x) => r.test(x))), [need.filter((r) => !was.some((x) => r.test(x))).map(String), was]);
+		ok("готово до запуску: своє й назви марок — не чужі", !was.some((x) => /«Головна» — не укр|Range Rover|Меню/.test(x)), was);
+		ok("готово до запуску: на головній видно, скільки заважає", badge === `заважає: ${was.filter((x) => x.startsWith("error")).length}`, badge);
+		await t.run(`(location.hash = "#/launch", 1)`);
+		const shown = await t.run(`document.querySelectorAll(".issue-row").length`, `document.querySelector(".launch-area")`);
+		await t.run(`([...document.querySelectorAll(".issue-row")].find((x) => /тестовий/.test(x.textContent)).querySelector("button").click(), 1)`);
+		const hid = await t.run(`[document.querySelectorAll("div.launch-area .issue-row").length, document.querySelectorAll("details.launch-area .issue-row").length, READY.D.admin.launchOk.length]`, `document.querySelector("details.launch-area")`);
+		await t.run(`(document.querySelector("details.launch-area button").click(), 1)`);
+		const back = await t.run(`[document.querySelectorAll("div.launch-area .issue-row").length, READY.D.admin.launchOk ?? null]`, `!document.querySelector("details.launch-area")`);
+		ok("готово до запуску: «Так і треба» ховає зауваження, «Повернути» — повертає", shown === was.length && hid.join() === [shown - 1, 1, 1].join() && back[0] === shown && back[1] === null, [shown, was.length, hid, back]);
+		const now = await list(`
+			const D = READY.D, home = D.pages.find((p) => p.slug === "home"), c = D.pages.find((p) => p.slug === "contact");
+			D.site.business = { phone: "+38 (063) 111-22-33", email: "" }; D.site.orderApiUrl = "https://api.test/order";
+			c.blocks[0].values = { headline: "Вітаємо", body: { pt: "- Телефон: +38 (063) 111-22-33\\n- Пошта: shop@site.ua" } };
+			delete D.products[0].faq; home.blocks[1].values.primary_cta_url = "/contact"; Object.assign(D.products[1], { title: "Фара", price: 10 });`);
+		ok("готово до запуску: виправлене зникає зі списку", !now.some((x) => need.some((r) => r.test(x))) && !now.some((x) => /^error/.test(x)), now);
+		const word = await list(`READY.D.admin.launchWords = "вело, розвело"`), clean = await list(`READY.D.products[0].description = "Розвело руками"; READY.D.admin.launchWords = "вело"`);
+		ok("готово до запуску: «Чужі слова» шукає за початком слова", word.filter((x) => /чуже слово «вело» \(1\): «Доставка велосипедів/.test(x)).length === 1 && !clean.some((x) => /чуже слово/.test(x)), [word, clean]);
+		const fake = await list(`READY.D.site.business.phone = "+380000000000"`), ru = await list(`READY.D.site.business.phone = "+380631112233"; READY.D.pages.find((p) => p.slug === "home").blocks[0].values.headline = "Мы продаём запчасти, были и будем"`);
+		ok("готово до запуску: номер-зразок і російська на українському сайті", fake.some((x) => /номер-зразок/.test(x)) && ru.some((x) => /не українською/.test(x)), [fake, ru]);
 		return t;
 	},
 	async function телефонІТемнаТема(br) {
