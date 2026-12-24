@@ -7,7 +7,7 @@
   "logo": "media/m01.png",
   "social": {
    "github": "https://github.com/BI4HUU8/",
-   "instagram": "https://Instagram.com/"
+   "instagram": ""
   },
   "seo": {
    "titleSeparator": "—"
@@ -3055,7 +3055,7 @@
    "slug": "pricing",
    "title": "Pricing",
    "status": "published",
-   "updated": "2026-12-14T13:00:31.593Z",
+   "updated": "2026-12-24T13:00:10.000Z",
    "published": "2026-11-30T10:23:39.148Z",
    "deleted": null,
    "blocks": [
@@ -3100,8 +3100,8 @@
         "price": "Custom",
         "description": "For global portfolios with custom integration and security needs.",
         "features": "Everything in Portfolio\nSSO, SCIM and audit logs\nEU or US data residency\nCustom integrations and API access\n99.9% uptime SLA",
-        "cta_label": "Talk to sales",
-        "cta_url": "mailto:sales@halden.example"
+        "cta_label": "",
+        "cta_url": ""
        }
       ]
      }
@@ -3142,8 +3142,8 @@
       "body": "Connect a site in an afternoon and see your first savings report in 30 days.",
       "primary_cta_label": "Start a pilot",
       "primary_cta_url": "/contact",
-      "secondary_cta_label": "Talk to sales",
-      "secondary_cta_url": "mailto:sales@halden.example"
+      "secondary_cta_label": "",
+      "secondary_cta_url": ""
      }
     }
    ]
@@ -3267,7 +3267,7 @@
    "slug": "home2",
    "title": "Замовити сайт",
    "status": "published",
-   "updated": "2026-12-23T09:43:25.000Z",
+   "updated": "2026-12-24T13:00:10.000Z",
    "published": "2026-11-30T10:23:39.133Z",
    "deleted": null,
    "blocks": [
@@ -3286,14 +3286,14 @@
         "features": "Редактор сайту.\nCRM.\nАвтоматизація. ",
         "badge": "Без предоплати!",
         "cta_label": "Замовити",
-        "cta_url": "Замовити"
+        "cta_url": "/contact"
        },
        {
         "highlighted": false,
         "name": "Домен  .com",
         "price": "$12 - рік.",
         "cta_label": "Замовити",
-        "cta_url": "Замовити",
+        "cta_url": "/contact",
         "description": "Найдешевший $5 - рік.",
         "features": "Хостинг безкоштовний."
        }
@@ -3349,13 +3349,13 @@
      "summary": "Every building2, running at its best.",
      "values": {
       "eyebrow": "New: automated CSRD and GRESB reporting",
-      "eyebrow_url": "/#planning",
+      "eyebrow_url": "/home2#planning",
       "headline": "Every building2, running at its best.",
       "subheadline": "Halden connects to the meters and systems you already have, finds the waste, and fixes it automatically, across one building or ten thousand.",
       "primary_cta_label": "Book a demo",
       "primary_cta_url": "/contact",
       "secondary_cta_label": "See how it works",
-      "secondary_cta_url": "/#platform",
+      "secondary_cta_url": "/home2#platform",
       "image": {
        "image": "media/m14.jpg"
       },
@@ -3526,8 +3526,8 @@
       "body": "Book a 30-minute walkthrough with a building engineer. Bring a utility bill and we will bring the numbers.",
       "primary_cta_label": "Book a demo",
       "primary_cta_url": "/contact",
-      "secondary_cta_label": "Talk to sales",
-      "secondary_cta_url": "mailto:sales@halden.example",
+      "secondary_cta_label": "",
+      "secondary_cta_url": "",
       "image": {
        "image": "media/m17.jpg"
       }
@@ -3544,9 +3544,9 @@
       "options": [
        {
         "icon": "email",
-        "link_label": "ьфшд",
+        "link_label": "",
         "title": "конт",
-        "link_url": "http://127.0.0.1:4321/home2"
+        "link_url": ""
        }
       ]
      }
