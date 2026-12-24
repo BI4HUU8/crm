@@ -3195,11 +3195,15 @@ const siteApart = () => !GH.sameRepo || GH.siteBranch !== GH.branch || !`${GH.di
 const sitePublished = () => Math.max(...[siteApart() && dash.site, siteApart() && pub.site, localStorage.getItem(Sites.at("checked"))].map((d) => Date.parse(d) || 0));
 const PUB_WAIT = 3 * 60 * 1000; // стільки хостинг розкладає щойно опубліковане
 const pub = { at: 0, busy: false, err: "", site: "" }; // коли питали GitHub про останню публікацію і що він відповів
+/** was — запис, яким він лежить у сховищі; unsaved — у редакторі вже інший; out — збережене вже опубліковано. */
+function pubFacts(slug, item) {
+	const was = savedBase()[COL_KEY[slug]]?.find((x) => x.id === item.id), at = sitePublished();
+	return { was, at, unsaved: Store.dirty.base && (!was || was.status !== item.status || revKey(was) !== revKey(item)), out: at > 0 && at >= (Date.parse((was || item).updated) || 0) };
+}
 function pubState(slug, item) {
 	const box = (icon, title, text) => `${ic(icon, icon === "checkCircle" ? "ok" : "")}<div><b>${title}</b><small>${text}</small></div>`;
 	if (item.isNew) return box("pencil", "Новий запис", "Ще не створено");
-	const was = savedBase()[COL_KEY[slug]]?.find((x) => x.id === item.id), at = sitePublished();
-	const unsaved = Store.dirty.base && (!was || was.status !== item.status || revKey(was) !== revKey(item)), out = at > 0 && at >= (Date.parse(item.updated) || 0);
+	const { was, at, unsaved, out } = pubFacts(slug, item);
 	if (onView(item)) {
 		if (unsaved) return box("pencil", "Не збережено", "Відвідувачі побачать ці зміни, коли збережете й опублікуєте сайт");
 		if (out) return box("checkCircle", "Опублікована версія", Date.now() - at < PUB_WAIT ? "Щойно опубліковано: на сайті це з'явиться за кілька хвилин" : "Відвідувачі бачать цю версію");
@@ -3210,13 +3214,16 @@ function pubState(slug, item) {
 }
 function pubDraw() {
 	const el = document.getElementById("pub-state");
-	if (el && S.current) el.innerHTML = pubState(S.current.slug, S.current.item);
+	if (!el || !S.current) return;
+	el.innerHTML = pubState(S.current.slug, S.current.item);
+	pubCheck();
 }
 /** Сайт могли опублікувати з іншого браузера: питаємо GitHub, лише коли з памʼяті цього не видно, і не частіше ніж раз на хвилину. */
 async function pubCheck() {
-	const it = S.current?.item;
-	if (!it || it.isNew || !(onView(it) || it.published) || sitePublished() >= (Date.parse(it.updated) || 0)) return;
-	if (pub.busy || (pub.at && Date.now() - pub.at < 60000) || !GH.ready() || !Store.canWrite) return;
+	const { slug, item } = S.current || {};
+	if (!item || item.isNew || !(onView(item) || item.published) || pub.busy || Date.now() - pub.at < 60000 || !GH.ready() || !Store.canWrite) return;
+	const { unsaved, out } = pubFacts(slug, item);
+	if (unsaved || out) return;
 	pub.busy = true;
 	pub.err = "";
 	try { pub.site = await siteCommit(); } catch (e) { pub.err = e.message; }

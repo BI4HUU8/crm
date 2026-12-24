@@ -313,6 +313,13 @@ const TESTS = [
 		await t.type("Нова ");
 		c = await card();
 		ok("статус версії: правка ще не збережена — «Не збережено»", /Не збережено.*коли збережете й опублікуєте сайт/.test(c) && !SEEN.test(c), c);
+		t.G.offline = true; // невдале збереження ставить нову дату «Оновлено», але на сайті та сама версія
+		const cut = await t.run("READY.saveAll()"), title = `document.getElementById("f-title")`;
+		const typed = await t.run(`((el) => { const v = el.value; el.value = v.replace("Нова ", ""); el.dispatchEvent(new Event("input", { bubbles: true })); return v; })(${title})`);
+		c = await card();
+		ok("статус версії: не зберіг і повернув, як було, — далі «бачать»", cut === false && typed === "Нова Товар 1" && SEEN.test(c), [cut, typed, c]);
+		t.G.offline = false;
+		await t.run(`((el) => { el.value = "Нова Товар 1"; el.dispatchEvent(new Event("input", { bubbles: true })); READY.pub.at = 0; return 1; })(${title})`); // GitHub у цій вкладці ще не питали
 		await t.run("READY.saveAll()");
 		c = await card();
 		ok("статус версії: збережено, а сайт не опубліковано — «побачать після»", /Збережено.*побачать цю версію після «Опублікувати сайт»/.test(c) && !SEEN.test(c), c);
@@ -323,7 +330,7 @@ const TESTS = [
 		await t.run("READY.deployGitHub()");
 		c = await card();
 		ok("статус версії: опубліковано — картка оновилась сама, але сайт ще розкладається", /Опублікована версія.*за кілька хвилин/.test(c), c);
-		await t.run(`(READY.D.products[0].updated = "2026-12-23T10:00:00Z", localStorage.setItem(READY.Sites.at("checked"), "2026-12-23T11:00:00Z"), READY.rerender(), 1)`);
+		await t.run(`(READY.Store.saved.base = READY.Store.saved.base.replaceAll("2026-12-23T12:00:00.000Z", "2026-12-23T10:00:00.000Z"), localStorage.setItem(READY.Sites.at("checked"), "2026-12-23T11:00:00Z"), READY.rerender(), 1)`);
 		c = await card();
 		ok("статус версії: минув час — «бачать»", /Відвідувачі бачать цю версію/.test(c), c);
 
