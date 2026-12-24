@@ -726,6 +726,7 @@ const TESTS = [
 		ok("масова ціна: не число — кнопка вимкнена; товар без ціни пропущено", buttons === 2 && !bad.ok && /не число/.test(bad.hint) && minus.ok === "Змінити ціни: 2" && /немає ціни/.test(minus.list), [buttons, bad, minus]);
 		const sale = await apply();
 		ok("масова ціна: −10 % із закресленою нинішньою ціною", JSON.stringify(sale) === JSON.stringify({ 1: [179, 199], 2: [0, null], 3: [900, 1000] }), sale);
+		ok("масова ціна: товари лишаються позначеними", (await t.run(`document.getElementById("bulk-count").textContent`)) === "Обрано: 3" && !(await t.run(`document.getElementById("bulk-bar").hidden`)));
 		await mark(); await open();
 		await set({ op: "sum", value: "50,5", round: "0.01", old: "clear" });
 		const sum = await apply();

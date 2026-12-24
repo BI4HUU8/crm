@@ -2326,6 +2326,13 @@ function bulkOp(slug, op) {
 	if (skipped.length) toast(`${done}: ${items.length}. Пропущено ${skipped.length}: ${skipped.slice(0, 2).join(" · ")}`, true);
 	else toast(items.length ? `${done}: ${items.length}` : "Нічого змінювати: обрані записи вже в цьому стані");
 }
+/** Зміну записано: перемалювати список, лишивши позначеними ті самі товари — ціну й категорію часто міняють поспіль. */
+function bulkKeep(ids) {
+	Store.touch("base");
+	rerender();
+	document.querySelectorAll('tr[data-row]:not([hidden]) [data-act-input="bulk-one"]').forEach((c) => (c.checked = ids.has(c.closest("tr").dataset.id)));
+	bulkSync();
+}
 /* Масова зміна ціни: вікно з прикладом «було → стане» для кожного позначеного товару */
 const BULK_OPS = [["percent", "Змінити на %"], ["sum", "Додати або відняти суму"], ["set", "Поставити одну ціну"]];
 const BULK_OLD = [["keep", "Не чіпати"], ["sale", "Показати нинішню ціну закресленою"], ["clear", "Прибрати"]];
@@ -2381,16 +2388,17 @@ function applyBulkPrice() {
 	}
 	closeModal();
 	if (!n) return;
-	Store.touch("base");
-	rerender();
+	bulkKeep(bulkForm.ids);
 	toast(`Ціну змінено: ${n}. Збережіть і опублікуйте сайт`);
 }
 /** Категорія для всіх позначених товарів: id або null. */
 function bulkCategory(ids, cat) {
 	const items = D.products.filter((p) => ids.has(p.id) && (catOf(p)?.id || null) !== cat);
+	closeDropdown();
 	for (const p of items) p.category = cat;
+	if (items.length) bulkKeep(ids);
 	toast(items.length ? `Категорію змінено: ${items.length}. Збережіть і опублікуйте сайт` : "Обрані товари вже в цій категорії");
-	return items.length ? undefined : CANCEL;
+	return CANCEL; // записано й перемальовано вище
 }
 const empty = (icon, title, text, action = "") =>
 	`<div class="empty"><div class="ico">${ic(icon, "i-lg")}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${action ? `<div style="margin-top:14px">${action}</div>` : ""}</div>`;
