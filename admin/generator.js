@@ -222,6 +222,8 @@ const LINE = {
 	github: '<path d="M9 19c-4 1.5-4-2-6-2.5M15 22v-3.5a3 3 0 0 0-1-2.5c3 0 6-2 6-5.5a4.5 4.5 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.5 4.5 0 0 0 4 9.5C4 13 7 15 10 15a3 3 0 0 0-1 2.5V22"/>',
 	tiktok: '<path d="M14 3v12a4 4 0 1 1-4-4"/><path d="M14 3c0 3 2 5 5 5"/>',
 };
+/** Іконка, яку сайт ставить, коли в блоці її не обрали. Адмінка показує в списку її ж. */
+export const ICON_DEFAULT = { marketing_features: "check", marketing_contact: "email" };
 const ICON_ALIAS = { check: "check-circle", shield: "shield-check", users: "users-three", chat: "chat-circle", location: "map-pin", tick: "check" };
 
 /* ---------- текст із поля portableText (простий markdown) ---------- */
@@ -336,6 +338,34 @@ function embedURL(u) {
 }
 const SOCIAL = { facebook: "Facebook", instagram: "Instagram", youtube: "YouTube", x: "X", linkedin: "LinkedIn", github: "GitHub", telegram: "Telegram", tiktok: "TikTok" };
 const telHref = (s) => "tel:" + String(s).replace(/[^\d+]/g, "");
+
+/* Що не так із самим записом адреси, хоч би які сторінки мав сайт; "" — записано правильно. */
+const LOCAL_HOST = /^(localhost|0\.0\.0\.0|\[::1?\]|127\.[\d.]+|10\.[\d.]+|192\.168\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+)$|\.(localhost|local|internal|test)$/i;
+const SAMPLE_HOST = /(^|\.)(example|invalid|example\.(com|net|org))$/i;
+const APP_LINK = /^(viber|tg|whatsapp|skype|signal|fb-messenger|geo|maps|waze|webcal)$/i;
+const FILE_EXT = /\.(html?|php|pdf|jpe?g|png|webp|gif|svg|zip|docx?|xlsx?)$/i;
+function linkTypo(u) {
+	const host = (h) => (LOCAL_HOST.test(h) ? "адреса з компʼютера розробника, покупець її не відкриє" : SAMPLE_HOST.test(h) ? "адреса-зразок, насправді її немає" : "");
+	const start = u.split(/[/?#:]/)[0], digits = (t) => t.replace(/\D/g, "").length;
+	if (LOCAL_HOST.test(start)) return host(start); // 127.0.0.1:4321/shop
+	if (/^[+\d\s().-]+$/.test(u) && digits(u) >= 7) return "телефон без «tel:» на початку";
+	if (/^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/.test(u)) return "пошта без «mailto:» на початку";
+	if (/^([\p{L}\p{N}-]+\.)+\p{L}{2,}$/u.test(start) && !FILE_EXT.test(start)) return host(start) || "бракує «https://» на початку";
+	const [, kind, rest] = /^([a-z][a-z\d+.-]*):(.*)$/is.exec(u) || [];
+	if (!kind) return "бракує «/» на початку";
+	if (/^https?$/i.test(kind)) {
+		let h = "";
+		try { h = new URL(u).hostname; } catch {}
+		return host(h) || (/[.[]/.test(h) ? "" : "адресу не дописано");
+	}
+	if (/^mailto$/i.test(kind)) {
+		const to = decodeSafe(rest.split(/[?,]/)[0]).trim();
+		return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) ? host(to.split("@")[1]) : "не вказано пошту";
+	}
+	if (/^(tel|sms)$/i.test(kind)) return digits(rest) >= 3 ? "" : "не вказано номер";
+	if (/^(javascript|vbscript|data)$/i.test(kind)) return "це код, а не адреса";
+	return APP_LINK.test(kind) ? "" : `невідомий початок «${kind}:»`;
+}
 
 /** Внутрішнє посилання сайту → відносний шлях від поточної сторінки. */
 export const encodePath = (p) => p.split("/").map((s) => encodeURIComponent(decodeSafe(s))).join("/");
@@ -1179,24 +1209,40 @@ export function createGenerator(data, theme) {
 		}
 		return out;
 	}
-	/** Куди веде посилання з меню чи блока: true — існує, текст — чому ні, null — не наше. */
-	function checkLink(u) {
+	/** Місця, до яких веде «#…»: ID блоків на цих сторінках. */
+	const anchorsOf = (pages) => new Set(["main", "top", ...pages.flatMap((p) => p?.blocks || []).map((b) => String(b.values?.anchor_id ?? "").trim())]);
+	/** Куди веде посилання: true — на сторінку, яка є; текст — що з ним не так; null — в інше місце (інший сайт, файл, телефон) і записано правильно.
+	 * page — сторінка, на якій воно стоїть: для адрес «#місце». Без неї (меню, підвал) досить, щоб місце було на будь-якій сторінці. */
+	function checkLink(u, page) {
 		u = String(u || "").trim();
-		if (!u.startsWith("/") || u.startsWith("//")) return null;
-		const path = u.split(/[?#]/)[0].replace(/^\/+|\/+$/g, "");
-		if (/\.[a-z0-9]{1,5}$/i.test(path) || path.startsWith("media/")) return null;
-		if (!path || path === "home") return true;
-		const pages = D.pages.filter((p) => !p.deleted && p.slug === path);
-		if (pages.length) return pages.some((p) => p.status === "published") ? true : "сторінка не опублікована";
-		const d = decodeSafe(path);
-		const hit = (arr, slug, sub) => {
+		if (!u) return null;
+		const footer = pubOf(D.pages).filter((p) => p.slug === "footer");
+		const noPlace = (hash, pages) => (!hash || anchorsOf([...pages, ...footer]).has(decodeSafe(hash)) ? null : `немає блока з ID секції «${decodeSafe(hash)}»`);
+		if (u === "#") return "нікуди не веде";
+		if (u.startsWith("#")) return noPlace(u.slice(1), page && !SERVICE_PAGES.has(page.slug) ? [page] : pubOf(D.pages));
+		const own = siteBase();
+		if (own && u.startsWith(own) && /^([/?#]|$)/.test(u.slice(own.length))) u = "/" + u.slice(own.length).replace(/^\//, ""); // повна адреса цього ж сайту
+		if (u.startsWith("media/")) return null;
+		if (!u.startsWith("/") || u.startsWith("//")) {
+			const bad = linkTypo(u.startsWith("//") ? "https:" + u : u);
+			return !bad ? null : !/«\/»/.test(bad) ? bad : checkLink("/" + u) === true ? `${bad}: має бути «/${u}»` : `це не адреса: сторінка сайту починається з «/», інший сайт — з «https://»`;
+		}
+		const [, before, hash = ""] = /^([^?#]*)(?:\?[^#]*)?(?:#(.*))?$/s.exec(u);
+		const path = decodeSafe(before.replace(/^\/+|\/+$/g, "")).replace(/(^|\/)index\.html$/, "");
+		if (path.startsWith("media/") || (/\.[a-z0-9]{1,5}$/i.test(path) && !/\.html?$/i.test(path))) return null;
+		const pages = D.pages.filter((p) => !p.deleted && p.slug === (path || "home"));
+		if (!pages.length && (!path || path === "home")) return true; // головна є завжди: без своєї сторінки вона збирається сама
+		if (SERVICE_PAGES.has(path)) return "це службова сторінка, окремої адреси вона не має";
+		if (pages.some((p) => p.status === "published")) return noPlace(hash, pages) || true;
+		if (pages.length) return !path || path === "home" || "сторінка не опублікована";
+		const hit = (arr, slug, no) => {
 			const it = live(arr).find((x) => x.slug === slug);
-			return it ? (it.status !== "published" ? `${sub} не опублікований` : it.active === false ? `${sub} приховано з магазину` : true) : `${sub} не знайдено`;
+			return !it ? no[0] : it.status !== "published" ? no[1] : it.active === false ? no[2] : true;
 		};
-		const P = paths();
-		if (d.startsWith(P.category + "/")) return hit(D.categories, d.slice(P.category.length + 1), "категорію");
-		if (d.startsWith(P.shop + "/")) return hit(D.products, d.slice(P.shop.length + 1), "товар");
-		if (d === P.shop || d === P.cart) return true;
+		const P = paths(), goods = shopProducts().length > 0;
+		if (path.startsWith(P.category + "/")) return goods ? hit(D.categories, path.slice(P.category.length + 1), ["такої категорії немає", "категорія не опублікована"]) : "каталогу немає, доки немає опублікованих товарів";
+		if (path.startsWith(P.shop + "/")) return hit(D.products, path.slice(P.shop.length + 1), ["такого товару немає", "товар не опубліковано", "товар приховано з магазину"]);
+		if (path === P.shop || path === P.cart) return goods ? true : "каталогу немає, доки немає опублікованих товарів";
 		return "такої сторінки немає";
 	}
 	/** Категорія товару — явне поле category (id категорії); видалена або відсутня → null. */
@@ -1407,7 +1453,7 @@ export function createGenerator(data, theme) {
 			head(q(f, ".heading"), v.headline, v.subheadline);
 			list(q(f, "ul.grid"), v.features, (li, it) => {
 				const d = q(li, ".dot");
-				if (d) d.innerHTML = icon(it.icon || "check");
+				if (d) d.innerHTML = icon(it.icon || ICON_DEFAULT.marketing_features);
 				put(q(li, ".title"), it.title);
 				put(q(li, ".text"), it.description, true);
 			});
@@ -1679,7 +1725,7 @@ export function createGenerator(data, theme) {
 			head(q(f, ".heading"), v.headline, v.subheadline);
 			list(q(f, "ul.grid"), v.options, (li, o) => {
 				const d = q(li, ".dot");
-				if (d) d.innerHTML = icon(o.icon || "email");
+				if (d) d.innerHTML = icon(o.icon || ICON_DEFAULT.marketing_contact);
 				put(q(li, ".title"), o.title);
 				put(q(li, ".text"), o.description, true);
 				if (!link(q(li, ".foot a"), o.link_label, o.link_url)) q(li, ".foot")?.remove();
@@ -2385,7 +2431,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 	return {
 		buildSite, indexNowUrls, llmsTxt, redirectList, indexable,
 		resetTheme,
-		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, iconSource,
+		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon, iconSource,
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,
 		npUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, renderBlocks,
 		siteText: T, money, usdRate, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,

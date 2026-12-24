@@ -50,7 +50,7 @@ export async function chrome() {
 }
 
 /** Вкладка з чистим localStorage (або з памʼяттю вкладки same — як сусідня вкладка того самого браузера). files(шлях) дає файли адмінки;
- * net(запит) — відповіді решти адрес: { status, body } або null (404). open(шлях) — перейти, run(вираз) — виконати, коли сторінка готова. */
+ * net(запит) — відповіді решти адрес: { status, body, headers } або null (404). open(шлях) — перейти, run(вираз) — виконати, коли сторінка готова. */
 export async function newTab(br, files, { net = () => null, same } = {}) {
 	const browserContextId = same?.browserContextId || (await br.send("Target.createBrowserContext")).browserContextId;
 	const { targetId } = await br.send("Target.createTarget", { url: "about:blank", browserContextId });
@@ -62,12 +62,12 @@ export async function newTab(br, files, { net = () => null, same } = {}) {
 		if (method === "Page.javascriptDialogOpening") send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
 		if (method !== "Fetch.requestPaused") return;
 		const u = new URL(params.request.url), f = decodeURIComponent(u.pathname.slice(1));
-		let status = 200, body = null, type = MIME[extname(f)] || "text/plain";
+		let status = 200, body = null, type = MIME[extname(f)] || "text/plain", extra = {};
 		if (u.origin === ORIGIN) body = files(f);
 		if (body != null) { /* файл адмінки */ }
 		else if (params.request.method === "OPTIONS") body = ""; // CORS: дозвіл на запит із токеном
-		else { const r = await net({ url: u, method: params.request.method, body: params.request.postData }); if (r) { status = r.status || 200; type = r.type || "application/json"; body = r.body; } }
-		send("Fetch.fulfillRequest", { requestId: params.requestId, responseCode: body == null ? 404 : status, responseHeaders: [{ name: "content-type", value: type + "; charset=utf-8" }, { name: "access-control-allow-origin", value: "*" }, { name: "access-control-allow-headers", value: "*, Authorization" }, { name: "access-control-allow-methods", value: "*" }], body: Buffer.from(body ?? "").toString("base64") }).catch(() => {});
+		else { const r = await net({ url: u, method: params.request.method, body: params.request.postData }); if (r) { status = r.status || 200; type = r.type || "application/json"; body = r.body; extra = r.headers || {}; } }
+		send("Fetch.fulfillRequest", { requestId: params.requestId, responseCode: body == null ? 404 : status, responseHeaders: [{ name: "content-type", value: type + "; charset=utf-8" }, { name: "access-control-allow-origin", value: "*" }, { name: "access-control-allow-headers", value: "*, Authorization" }, { name: "access-control-allow-methods", value: "*" }, { name: "access-control-expose-headers", value: "Retry-After, X-RateLimit-Remaining, X-RateLimit-Reset" }, ...Object.entries(extra).map(([name, value]) => ({ name, value: String(value) }))], body: Buffer.from(body ?? "").toString("base64") }).catch(() => {});
 	});
 	await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
 	await send("Runtime.enable");

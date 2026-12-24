@@ -30,6 +30,8 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 	/** Затримати наступний запит "МЕТОД шлях": reached — він прийшов, виклик — відпустити. */
 	const holds = [];
 	G.pause = (what) => { let go, came; const hold = { what, free: new Promise((r) => (go = r)) }; go.reached = new Promise((r) => (came = r)); hold.came = came; holds.push(hold); return go; };
+	/** Обмежити запити: G.limits.push({ what: "МЕТОД шлях", times, headers }) — стільки разів відповісти 403, як це робить GitHub. */
+	G.limits = [];
 	const J = (body, status = 200) => ({ status, body: JSON.stringify(body) });
 	const err = (status, message) => J({ message }, status);
 	G.net = async ({ url, method, body }) => {
@@ -47,6 +49,8 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 		if (url.host !== "api.github.com") return null;
 		const p = decodeURIComponent(url.pathname), d = body ? JSON.parse(body) : null;
 		if (method !== "GET") log.push(`${method} ${p}`);
+		const lim = G.limits.find((l) => l.times > 0 && l.what === `${method} ${p}`);
+		if (lim) { lim.times--; return { ...err(403, "You have exceeded a secondary rate limit."), headers: lim.headers }; }
 		if (p === "/user") return J({ login });
 		if (p === "/user/repos") {
 			if (!G.canCreate) return err(403, "Resource not accessible by personal access token");

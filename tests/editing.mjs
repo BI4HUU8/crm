@@ -3,6 +3,8 @@
  * Також: дія з фото — один коміт, пошук товарів за номерами й категорією, бічна панель на телефоні, превʼю Google у темній темі;
  * новий запис лишається чернеткою, зняте зникає із сайту, ціна в доларах іде в CRM гривнями, блоки й фото — з клавіатури,
  * фото можна перетягнути, «По центру» доходить до сайту.
+ * Ще: Enter нічого не натискає, коліщатко не міняє чисел, таблиця товарів на ноутбуці, згорнута панель, іконки в списку — ті, що на сайті,
+ * чужий JSON і зламана чернетка, видалене фото до збереження, ліміти GitHub під час публікації, зламані посилання.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
@@ -30,7 +32,7 @@ const data = () => {
 	return d;
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
-const TAIL = `globalThis.READY = { D, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons };`;
+const TAIL = `globalThis.READY = { D, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem };`;
 
 const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
@@ -482,14 +484,171 @@ const TESTS = [
 		await t.run(`(READY.D.media.slice(0, 3).forEach((m, i) => (m.id = "m" + i)), 1)`); // годинник і random зафіксовано — id інакше однакові
 		const sizes = await commits(`(delete READY.D.media[2].sizes, READY.buildSizes([READY.D.media[2]]))`);
 		ok("фото: створити розміри — один коміт", sizes === 1 && (await t.run("Object.keys(READY.D.media[2].sizes).join()")) === "md,sm", sizes);
-		const gone = await commits("READY.deleteMedia(READY.D.media[1].id)");
-		ok("фото: видалення з копіями — один коміт", gone === 1 && !/photo-2|photo-(800|300)-2/.test(media()), [gone, media()]);
+		const kept = await commits("READY.deleteMedia(READY.D.media[1].id)"), still = media();
+		const gone = await commits("READY.saveAll()");
+		ok("фото: видалене стирається з копіями лише під час збереження — тим самим комітом", kept === 0 && /photo-2\.png/.test(still) && gone === 1 && !/photo-2|photo-(800|300)-2/.test(media()), [kept, still, gone, media()]);
 		await t.run(`(READY.D.site.favicon = "media/photo.png", delete READY.D.site.icons, 1)`);
 		const icons = await commits("READY.refreshIcons()");
 		ok("фото: усі іконки сайту — один коміт", icons === 1 && t.G.files("me/crm").filter((f) => /photo-icon-\d+\.png/.test(f)).length === 4, icons);
-		await t.run(`(window.fetch0 = window.fetch, window.fetch = (u, o) => String(u).includes("git/blobs") ? Promise.reject(new Error("немає мережі")) : fetch0(u, o), window.FILES_IN = [FILES_IN[1]], 1)`);
+		await t.run(`(window.fetch0 = window.fetch, window.fetch = (u, o) => String(u).includes("git/blobs") ? Promise.reject(new Error("немає мережі")) : fetch0(u, o), PNG("fresh.png", 210, 210).then((f) => (window.FILES_IN = [f], 1)))`); // нова: відоме GitHub удруге не надсилається
 		const n = await t.run("READY.D.media.length"), fail = await commits("READY.uploadMedia()");
 		ok("фото: не записалося — у медіатеці порожнього запису немає", fail === 0 && (await t.run("READY.D.media.length")) === n, fail);
+		return t;
+	},
+	async function видаленеФото(br) {
+		const own = base.media.find((m) => m.src?.startsWith("media/")), id = own.id, file = "admin/" + decodeURIComponent(own.src);
+		const t = await admin(br, { hash: "#/media" });
+		const has = () => t.G.files("me/crm").includes(file), inLib = `READY.D.media.some((m) => m.id === "${id}")`;
+		const drop = () => t.run(`(READY.deleteMedia("${id}"), READY.Store.saveDraft(), 1)`);
+		const reload = async (how) => { await t.run(`(window.OLD = 1, ${how}, 1)`); await t.run("(window.confirm = () => true, 1)", 'typeof READY !== "undefined" && !window.OLD'); };
+		await drop();
+		const before = [await t.run(inLib), has()];
+		await reload("READY.Store.discard()");
+		ok("видалене фото: «Відкинути незбережені зміни» повертає його разом із файлом", before.join() === "false,true" && (await t.run(inLib)) && has(), before);
+		await drop();
+		await reload("location.reload()");
+		const kept = await t.run("READY.Store.gone.length");
+		await t.run("READY.saveAll()", idle);
+		ok("видалене фото: переживає перезавантаження і стирається після збереження", kept > 0 && !has() && !t.saved().media.some((m) => m.id === id) && !(await t.run("READY.Store.gone.length")), [kept, has()]);
+		return t;
+	},
+	async function enterНічогоНеНатискає(br) {
+		const t = await admin(br, { hash: `#/content/products/${product}` });
+		const n = await t.run(`(window.INPUTS = [...document.querySelectorAll(".editor input")].filter((x) => x.offsetParent && !/checkbox|radio|file|hidden/.test(x.type)), INPUTS.length)`, `document.getElementById("f-title")`);
+		for (let i = 0; i < n; i++) { await t.run(`(INPUTS[${i}].isConnected && INPUTS[${i}].focus(), 1)`); await t.key(...ENTER); }
+		const s = await t.run(`({ status: READY.D.products[0].status, pending: READY.Store.pendingAny, hash: location.hash, asked: ASKED.length })`);
+		ok(`Enter: у жодному з ${n} полів товару не знімає його з публікації й нічого не міняє`, n > 5 && s.status === "published" && !s.pending && s.hash === `#/content/products/${product}` && !s.asked, [n, s]);
+		return t;
+	},
+	async function коліщатко(br) {
+		const t = await admin(br, { hash: `#/content/products/${product}` });
+		const price = `document.querySelector('.editor input[type="number"]')`;
+		const at = await t.run(`(() => { const el = ${price}; el.scrollIntoView({ block: "center" }); el.focus(); const r = el.getBoundingClientRect(); window.TOP = r.top; return { x: r.left + r.width / 2, y: r.top + r.height / 2, v: el.value }; })()`, price);
+		await t.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+		await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY: 60 });
+		await sleep(400);
+		const s = await t.run(`({ v: ${price}.value, focus: document.activeElement === ${price}, moved: ${price}.getBoundingClientRect().top !== TOP, pending: READY.Store.pendingAny })`);
+		ok("коліщатко: ціну не міняє, сторінка гортається, курсор лишається в полі", s.v === at.v && s.focus && s.moved && !s.pending, [at.v, s]);
+		await t.run(`(${price}.select(), 1)`);
+		await t.type("777");
+		ok("коліщатко: після нього в полі можна писати далі", (await t.run(`${price}.value`)) === "777");
+		return t;
+	},
+	async function таблицяНаНоутбуці(br) {
+		const t = await admin(br, { hash: "#/content/products", mutate: (d) => { d.products[0].title = "Фара передня ліва Nissan X-Trail T32 Rogue 2014–2020 галогенова з лінзою, оригінал, б/в"; Object.assign(d.products[1], { price: 123456, status: "draft" }); } });
+		const got = {};
+		for (const w of [1536, 1440, 1366, 1280, 1024]) {
+			await t.send("Emulation.setDeviceMetricsOverride", { width: w, height: 800, deviceScaleFactor: 1, mobile: false });
+			got[w] = await t.run(`(() => { const box = document.querySelector(".list-table").parentElement, more = box.querySelector("tr[data-row]").lastElementChild; box.scrollLeft = 1e4; const r = more.getBoundingClientRect(), b = box.getBoundingClientRect(); const o = { hidden: box.scrollWidth - box.clientWidth, last: r.right <= b.right + 1 && b.right <= innerWidth, scrolls: getComputedStyle(box).overflowX }; box.scrollLeft = 0; return o; })()`, `document.querySelector(".list-table tr[data-row]")`);
+		}
+		ok("таблиця товарів: на ноутбуках від 1280 px видно всю", [1536, 1440, 1366, 1280].every((w) => !got[w].hidden && got[w].last), got);
+		ok("таблиця товарів: на вужчому екрані її можна прокрутити до останньої кнопки", got[1024].last && got[1024].scrolls === "auto", got);
+		return t;
+	},
+	async function згорнутаПанель(br) {
+		const t = await admin(br, { hash: "#/content/pages" });
+		await t.run(`(document.querySelector('[data-act="collapse"]').click(), 1)`);
+		const s = await t.run(`(() => { const seen = (h) => { const a = document.querySelector('.nav a[href="' + h + '"]'); return !!a.offsetParent && !!a.title && a.querySelector("svg").getBoundingClientRect().width > 0; }; const side = document.querySelector(".sidebar").getBoundingClientRect(); return { goods: seen("#/content/products"), cats: seen("#/content/product_categories"), out: [...document.querySelectorAll(".sidebar a, .sidebar button")].filter((x) => x.offsetParent && x.getBoundingClientRect().right > side.right + 1).map((x) => x.textContent.trim()) }; })()`);
+		ok("згорнута панель: «Товари» й «Категорії товарів» — іконками з підказкою, нічого не вилазить за край", s.goods && s.cats && !s.out.length, s);
+		await t.run(`(document.querySelector('.nav a[href="#/content/products"]').click(), 1)`);
+		ok("згорнута панель: іконка відкриває товари", await t.run("true", `document.querySelector(".list-table tr[data-row]") && location.hash === "#/content/products"`));
+		return t;
+	},
+	async function іконкиПереваг(br) {
+		const list = base.blockTypes.find((b) => b.type === "marketing_features").fields.find((f) => f.type === "repeater"), opts = list.subFields.find((f) => f.slug === "icon").options.map((o) => o.value ?? o);
+		const rows = [{ title: "Без іконки", description: "" }, ...opts.map((icon) => ({ title: "І-" + icon, description: "", icon }))];
+		const t = await admin(br, { hash: `#/content/pages/${page}`, mutate: (d) => { d.pages.find((p) => p.slug === "home").blocks = [{ _type: "marketing_features", _key: "ft", values: { headline: "Переваги", [list.slug]: rows } }]; } });
+		await t.run(`(document.querySelector(".block:not(.open) .block-row")?.click(), 1)`, `document.querySelector(".block")`);
+		const html = await t.run(`READY.buildSite().find(([p]) => p === "index.html")[1]`);
+		const svg = (x) => /<svg[^>]*>(.*?)<\/svg>/s.exec(x)?.[1];
+		const site = rows.map((r) => { const at = html.indexOf(">" + r.title); return svg(html.slice(html.lastIndexOf("<svg", at), at)); });
+		const now = await t.run(`[...document.querySelectorAll(".block .icon-now")].map((x) => [x.innerHTML, x.parentElement.querySelector("select")?.value])`);
+		// порівнюємо намальоване: браузер інакше записує ті самі теги
+		const norm = (x) => String(x).replace(/\s*\/>|><\/\w+>/g, ">").replace(/\s+/g, " ");
+		ok("іконки: біля списку — та сама картинка, що на сайті", now.length === rows.length && now.every(([x], i) => site[i] && norm(svg(x)) === norm(site[i])), [now.length, rows.length, norm(svg(now[0]?.[0])), norm(site[0])]);
+		ok("іконки: без вибору список показує ту, яку ставить сайт", now[0]?.[1] === "check", now[0]);
+		const same = opts.filter((o, i) => opts.some((x, j) => j < i && site[i + 1] === site[j + 1]));
+		ok("іконки: кожен варіант дає свою картинку", !same.length, same);
+		return t;
+	},
+	async function чужийJSON(br) {
+		const t = await admin(br, { hash: "#/export" });
+		const give = (name, json) => t.run(`(async () => { HTMLInputElement.prototype.click = function () { const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(json)}], ${JSON.stringify(name)}, { type: "application/json" })); this.files = d.files; this.onchange(); }; await READY.importJSON(); return { toast: document.querySelector(".toast")?.textContent, pending: READY.Store.pendingAny, draft: !!localStorage.getItem(READY.Sites.at("draft")), asked: ASKED.length, title: READY.D.site.title }; })()`);
+		const bad = [];
+		for (const [name, json] of [["site.json", JSON.stringify({ site: { title: "Частина" }, pages: [], menus: [] })], ["base.json", JSON.stringify({ site: {}, pages: {} })], ["components.json", JSON.stringify({ styles: {}, blocks: {} })], ["x.json", "[1]"], ["y.json", "null"]]) bad.push(await give(name, json));
+		ok("чужий JSON: дані не зачеплено, причину сказано", bad.every((x) => x.toast && !x.pending && !x.draft && !x.asked && x.title === "Тест"), bad);
+		ok("чужий JSON: сказано, чого бракує і де взяти повний файл", /немає collections/.test(bad[0].toast) && /Експорт/.test(bad[0].toast), bad[0].toast);
+		await t.run("(window.OLD = 1)");
+		await give("base.json", JSON.stringify({ ...t.saved(), site: { ...t.saved().site, title: "З файлу" } })).catch(() => {}); // сторінка перезавантажується
+		ok("свій JSON: імпортується й чекає на збереження", await t.run('READY.D.site.title === "З файлу" && READY.Store.pendingAny', 'typeof READY !== "undefined" && !window.OLD'));
+		// чернетка, з якою екран не складається: лишилася від попереднього імпорту
+		await t.run(`(() => { const k = READY.Sites.at("draft"), d = JSON.parse(localStorage.getItem(k)); READY.Store.saveDraft = () => true; localStorage.setItem(k, JSON.stringify({ ...d, base: { ...d.base, products: null, menus: null } })); window.OLD = 1; location.reload(); return 1; })()`);
+		const stuck = await t.run(`document.getElementById("boot-stuck").innerText`, `!window.OLD && document.getElementById("boot-stuck")`);
+		ok("зламана чернетка: замість вічного «Завантаження» — причина й вибір", /чернетк/i.test(stuck) && /Відкинути/.test(stuck) && /файлом/.test(stuck), stuck);
+		await t.run(`(document.getElementById("stuck-drop").click(), 1)`, `document.getElementById("stuck-drop")`);
+		ok("зламана чернетка: «Відкинути» відкриває збережене", await t.run('READY.D.site.title === "Тест" && !READY.Store.pendingAny && !document.getElementById("boot-stuck")'));
+		t.errors.length = 0; // помилку зламаної чернетки викликано навмисно
+		return t;
+	},
+	async function лімітиGitHub(br) {
+		const N = 260;
+		const t = await admin(br, { hash: "#/export", crm: [], mutate: (d) => { const [p] = d.products; d.products = Array.from({ length: N }, (_, i) => ({ ...p, id: "g" + i, slug: "tovar-" + i, title: "Товар " + i, crmId: "g" + i, crmLinked: false, crmSeen: undefined })); } });
+		const posts = (what) => t.G.log.filter((x) => x === `POST /repos/me/shop/git/${what}`).length;
+		const publish = async () => { t.G.log.length = 0; await t.run("(document.querySelector('.toast')?.remove(), READY.deployGitHub().then(() => (window.DONE = (window.DONE || 0) + 1)), 1)"); const n = (publish.n = (publish.n || 0) + 1); return t.run(`({ toast: document.querySelector(".toast")?.textContent || "", log: String(READY.S.exportLog).slice(0, 300) })`, `window.DONE === ${n}`); };
+		// обмеження надовго: чекати годину немає сенсу — людина бачить, що сталося і коли повторити
+		t.G.limits.push({ what: "POST /repos/me/shop/git/commits", times: 1, headers: { "retry-after": 3600 } });
+		const no = await publish(), first = posts("blobs");
+		ok("публікація: про довгий ліміт сказано словами, а не «немає прав»", /обмежив/.test(no.toast) && /60 хв/.test(no.toast) && G_same(t), no);
+		// коротке: чекає стільки, скільки просить GitHub, і доводить до кінця
+		t.G.limits.push({ what: "POST /repos/me/shop/git/trees", times: 1, headers: { "retry-after": 1 } }, { what: "POST /repos/me/shop/git/commits", times: 1, headers: { "x-ratelimit-remaining": 0, "x-ratelimit-reset": Date.parse("2026-12-23T12:00:01Z") / 1000 } });
+		const yes = await publish(), files = t.G.files("me/shop");
+		ok(`публікація: ${N} товарів після двох обмежень — на сайті`, /опубліковано/i.test(yes.toast) && files.filter((f) => /tovar-\d+\/index\.html$/.test(f)).length === N, [yes, files.length]);
+		ok("публікація: сторінки йдуть пачками, а не по запиту на файл", first < 40 && posts("trees") <= Math.ceil(files.length / 100) + 5, [first, posts("trees"), files.length]);
+		ok("публікація: після обриву картинки вдруге не надсилаються", first > 0 && posts("blobs") === 0, [first, posts("blobs")]);
+		const texts = await t.run(`READY.buildSite().filter(([, x]) => typeof x === "string")`);
+		ok("публікація: тексти записано без змін", texts.length > N && texts.every(([p, x]) => t.G.text("me/shop", p) === x), texts.filter(([p, x]) => t.G.text("me/shop", p) !== x).map(([p]) => p).slice(0, 5));
+		const wait = await t.run(`(async () => { const now = performance.now(); READY.GH.writes = Array(READY.GH.perMinute).fill(now - 59000); await READY.GH.turn(); return performance.now() - now; })()`);
+		ok("публікація: понад дозволене на хвилину чекає своєї черги", wait > 900 && wait < 4000, wait);
+		return t;
+	},
+	async function посилання(br) {
+		const own = "https://shop.test";
+		const t = await admin(br, { hash: "#/", mutate: (d) => {
+			Object.assign(d.site, { url: own, social: { instagram: "https://instagram.com/", facebook: "https://facebook.com/avto" } });
+			d.pages = d.pages.filter((p) => p.slug === "home");
+			const cta = (_key, o) => ({ _type: "marketing_hero", _key, values: { headline: "Г", anchor_id: "hero", ...o } });
+			d.pages[0].blocks = [cta("h1", { primary_cta_label: "Купити", primary_cta_url: "/nema" }), cta("h2", { primary_cta_label: "Без адреси", primary_cta_url: "" }), cta("h3", { primary_cta_label: "", primary_cta_url: "/tezh-nema" }), { _type: "marketing_pricing", _key: "pr", values: { headline: "Ц", plans: [{ name: "Добрий", cta_label: "Взяти", cta_url: "/shop" }, { name: "Поганий", cta_label: "Взяти", cta_url: "/tsina" }] } }, { _type: "marketing_text", _key: "tx", values: { headline: "Т", body: { pt: "[добре](/shop) і [погано](/staryi)" } } }];
+			d.products.forEach((p, i) => (p.description = i ? "" : "Дивись [тут](www.example.com)"));
+			d.theme.topbarEnabled = false;
+			d.menus = [{ id: "m1", name: "primary", label: "Головне", items: [{ id: "a", label: "Каталог", url: "/shop", children: [{ id: "b", label: "Зникла", url: "/znykla" }] }, { id: "c", label: "Ще", url: "#", children: [{ id: "d", label: "Герой", url: "/#hero" }] }] }];
+		} });
+		const urls = { "/shop": "", "/cart": "", "/": "", "/#hero": "", "/#nema": "ID секції", "#": "нікуди", "#hero": "", "tel:+380635685378": "", "tel:": "номер", "+380 63 568 53 78": "tel:", "mailto:a@b.ua": "", "a@b.ua": "mailto:", "mailto:x@halden.example": "зразок",
+			"https://rozetka.com.ua/x": "", "rozetka.com.ua/x": "https://", "https://": "не дописано", "http://127.0.0.1:4321/home2": "розробника", "localhost:3000/x": "розробника", "https://example.com": "зразок", "shop": "/shop", "Замовити": "не адреса", "javascript:alert(1)": "код", "htps://x.ua": "невідомий", "viber://chat?number=1": "", "media/x.webp": "", "/price.pdf": "", [own + "/shop"]: "", [own + "/nema"]: "немає", "/footer": "службова", "": "адреси немає" };
+		const got = await t.run(`Object.fromEntries(${JSON.stringify(Object.keys(urls))}.map((u) => [u, READY.linkProblem(u)]))`);
+		const wrong = Object.entries(urls).filter(([u, w]) => (w ? !got[u].includes(w) : got[u] !== "")).map(([u, w]) => [u, w, got[u]]);
+		ok(`посилання: ${Object.keys(urls).length} записів адреси розпізнано правильно`, !wrong.length, wrong);
+		const list = await t.run("READY.linkIssues().map((x) => x.msg)");
+		const want = ["«Купити» → /nema", "«Без адреси»", "«Взяти» → /tsina", "«погано» → /staryi", "Опис товару", "«Зникла» → /znykla", "«instagram»"];
+		ok("посилання: знайдено в блоках, тексті, описі товару, підменю й соцмережах; кнопка без напису й «#» над підменю — не помилка", list.length === want.length && want.every((w) => list.some((m) => m.includes(w))), list);
+		const dash = await t.run(`document.querySelector(".main, main").textContent`);
+		ok("посилання: на головній видно, скільки зламаних", dash.includes(`зламаних: ${want.length}`), dash.slice(0, 600));
+		await t.run(`(location.hash = "#/export", 1)`);
+		const shown = await t.run(`[...document.querySelectorAll(".issue")].map((x) => x.textContent)`, `document.querySelector(".issue")`);
+		ok("посилання: повний список — в «Експорті»", want.every((w) => shown.some((x) => x.includes(w))), shown);
+		await t.run(`(location.hash = "#/content/pages/${page}", 1)`);
+		const badges = await t.run(`[...document.querySelectorAll(".block-row")].map((x) => !!x.querySelector(".badge-warning"))`, `document.querySelectorAll(".block-row").length === 5`);
+		const plans = await t.run(`(document.querySelectorAll(".block-row")[3].click(), [...document.querySelectorAll(".rep-item")].map((x) => !!x.querySelector(".badge-warning")))`);
+		ok("посилання: у списку блоків і в рядках усередині блока позначено саме ті, де воно зламане", badges.join() === "true,true,false,true,true" && plans.join() === "false,true", [badges, plans]);
+		await t.run(`(document.querySelector(".block:not(.open) .block-row").click(), 1)`);
+		const field = `(window.FIELD ||= [...document.querySelectorAll(".block input")].find((x) => x.value === "/nema"))`, bad = `${field}.closest(".block").querySelector(".link-bad")`;
+		const hint = await t.run(`(${field}.focus(), ${field}.select(), ${bad}?.textContent)`, field);
+		await t.type("/shop");
+		const fixed = await t.run(`!!${bad}`);
+		await t.run(`(${field}.select(), 1)`); await t.type("/nem");
+		const typing = await t.run(`!!${bad}`);
+		await t.run(`(${field}.blur(), 1)`);
+		const left = await t.run(`${field}.isConnected ? ${bad}?.textContent : document.querySelector(".link-bad")?.textContent`);
+		ok("посилання: зауваження під полем зникає, щойно адресу виправлено, і зʼявляється, коли її дописали", /немає/.test(hint) && !fixed && !typing && /немає/.test(left), [hint, fixed, typing, left]);
 		return t;
 	},
 	async function пошукТоварів(br) {
