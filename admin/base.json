@@ -3634,14 +3634,14 @@
    "compareAt": null,
    "currency": "USD",
    "description": "Звичайний абзац.\n\n->Цей рядок по центру<-",
-   "image": null,
+   "image": "media/test-24-12-peretiahnute.webp",
    "gallery": [],
    "active": true,
    "inStock": true,
    "crmId": "test-24-12-tsina-v-dolarakh",
    "category": null,
    "created": "2026-12-24T10:57:12.652Z",
-   "updated": "2026-12-24T10:59:12.361Z",
+   "updated": "2026-12-24T11:05:37.202Z",
    "published": "2026-12-24T10:59:12.361Z",
    "deleted": null,
    "crmLinked": true,
@@ -3993,6 +3993,36 @@
   }
  ],
  "media": [
+  {
+   "id": "MY1GGKAWCYYMMKGE",
+   "filename": "test-24-12-peretiahnute.png",
+   "alt": "",
+   "created": "2026-12-24T11:05:22.376Z",
+   "src": "media/test-24-12-peretiahnute.webp",
+   "mime": "image/webp",
+   "size": 9982,
+   "width": 1200,
+   "height": 900,
+   "original": {
+    "width": 1200,
+    "height": 900,
+    "size": 1044698
+   },
+   "sizes": {
+    "md": {
+     "src": "media/test-24-12-peretiahnute-800.webp",
+     "width": 800,
+     "height": 600,
+     "size": 6902
+    },
+    "sm": {
+     "src": "media/test-24-12-peretiahnute-300.webp",
+     "width": 300,
+     "height": 225,
+     "size": 2654
+    }
+   }
+  },
   {
    "id": "MY0O5034V1U44D85",
    "filename": "test-one-commit.jpg",
@@ -10448,6 +10478,24 @@
    }
   ],
   "MY1G5LO5A1P7MQEA": [
+   {
+    "at": "2026-12-24T11:05:37.207Z",
+    "data": {
+     "slug": "test-24-12-tsina-v-dolarakh",
+     "title": "Тест 24.12: ціна в доларах",
+     "sku": "",
+     "price": 100,
+     "compareAt": null,
+     "currency": "USD",
+     "description": "Звичайний абзац.\n\n->Цей рядок по центру<-",
+     "image": "media/test-24-12-peretiahnute.webp",
+     "gallery": [],
+     "active": true,
+     "inStock": true,
+     "crmId": "test-24-12-tsina-v-dolarakh",
+     "category": null
+    }
+   },
    {
     "at": "2026-12-24T10:57:12.682Z",
     "data": {
