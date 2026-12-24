@@ -179,7 +179,7 @@
    "stockYes": "є",
    "stockNo": "немає"
   },
-  "usdRate": "41,5"
+  "usdRate": ""
  },
  "collections": [
   {
@@ -3628,7 +3628,7 @@
    "id": "MY1G5LO5A1P7MQEA",
    "slug": "test-24-12-tsina-v-dolarakh",
    "title": "Тест 24.12: ціна в доларах",
-   "status": "published",
+   "status": "draft",
    "sku": "",
    "price": 100,
    "compareAt": null,
@@ -3641,7 +3641,7 @@
    "crmId": "test-24-12-tsina-v-dolarakh",
    "category": null,
    "created": "2026-12-24T10:57:12.652Z",
-   "updated": "2026-12-24T11:05:37.202Z",
+   "updated": "2026-12-24T11:06:25.840Z",
    "published": "2026-12-24T10:59:12.361Z",
    "deleted": null,
    "crmLinked": true,
@@ -3993,6 +3993,36 @@
   }
  ],
  "media": [
+  {
+   "id": "MY1GH5V4LLQ8AOJ9",
+   "filename": "test-24-12-media.png",
+   "alt": "",
+   "created": "2026-12-24T11:05:50.320Z",
+   "src": "media/test-24-12-media.webp",
+   "mime": "image/webp",
+   "size": 9754,
+   "width": 1200,
+   "height": 900,
+   "original": {
+    "width": 1200,
+    "height": 900,
+    "size": 1042531
+   },
+   "sizes": {
+    "md": {
+     "src": "media/test-24-12-media-800.webp",
+     "width": 800,
+     "height": 600,
+     "size": 6898
+    },
+    "sm": {
+     "src": "media/test-24-12-media-300.webp",
+     "width": 300,
+     "height": 225,
+     "size": 2424
+    }
+   }
+  },
   {
    "id": "MY1GGKAWCYYMMKGE",
    "filename": "test-24-12-peretiahnute.png",
