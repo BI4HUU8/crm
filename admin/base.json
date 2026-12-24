@@ -2286,7 +2286,7 @@
    "slug": "contact",
    "title": "Контакти",
    "status": "published",
-   "updated": "2026-12-22T16:10:46.000Z",
+   "updated": "2026-12-24T13:25:37.411Z",
    "published": "2026-11-30T10:23:39.154Z",
    "deleted": null,
    "blocks": [
@@ -2328,6 +2328,14 @@
         "link_url": ""
        }
       ]
+     }
+    },
+    {
+     "_type": "marketing_form",
+     "_key": "m6ln25k3",
+     "summary": "Напишіть нам.",
+     "values": {
+      "headline": "Напишіть нам."
      }
     },
     {
@@ -3689,7 +3697,7 @@
    "title": "Тест 24.12: ціна в доларах",
    "status": "draft",
    "sku": "",
-   "price": 100,
+   "price": 90,
    "compareAt": null,
    "currency": "USD",
    "description": "Звичайний абзац.\n\n->Цей рядок по центру<-",
@@ -3698,9 +3706,9 @@
    "active": true,
    "inStock": true,
    "crmId": "test-24-12-tsina-v-dolarakh",
-   "category": null,
+   "category": "01M8SM1XKBCMD1BJABVSRGGPS6",
    "created": "2026-12-24T10:57:12.652Z",
-   "updated": "2026-12-24T11:06:25.840Z",
+   "updated": "2026-12-24T13:25:37.411Z",
    "published": "2026-12-24T10:59:12.361Z",
    "deleted": null,
    "crmLinked": true,
@@ -5049,6 +5057,76 @@
    }
   ],
   "01M8NZPK4J5SA8ZDMHH9GZ67DX": [
+   {
+    "at": "2026-12-24T13:25:37.415Z",
+    "data": {
+     "slug": "contact",
+     "title": "Контакти",
+     "blocks": [
+      {
+       "_type": "marketing_hero",
+       "_key": "contact-hero",
+       "summary": "Контакти",
+       "values": {
+        "headline": "Контакти",
+        "subheadline": "",
+        "centered": true
+       }
+      },
+      {
+       "_type": "marketing_contact",
+       "_key": "contact-options",
+       "summary": "General questions, Customer support і Sales",
+       "values": {
+        "options": [
+         {
+          "icon": "email",
+          "title": "General questions",
+          "description": "Ask about Halden, partnerships, press, or a building you’d like us to look at.",
+          "link_label": "",
+          "link_url": ""
+         },
+         {
+          "icon": "support",
+          "title": "Customer support",
+          "description": "Get help with your account, a meter integration, or a building that’s already connected.",
+          "link_label": "",
+          "link_url": ""
+         },
+         {
+          "icon": "sales",
+          "title": "Sales",
+          "description": "Talk through pricing, a pilot, procurement or a security review for your portfolio.",
+          "link_label": "",
+          "link_url": ""
+         }
+        ]
+       }
+      },
+      {
+       "_type": "marketing_form",
+       "_key": "m6ln25k3",
+       "summary": "Напишіть нам.",
+       "values": {
+        "headline": "Напишіть нам."
+       }
+      },
+      {
+       "_type": "marketing_map",
+       "_key": "733e8f89-60c4-489f-aa76-54b33ddba9ba",
+       "summary": "Де нас знайти.",
+       "values": {
+        "zoom": 15,
+        "link_label": "Відкрити в Google Maps",
+        "headline": "Де нас знайти.",
+        "address": "",
+        "anchor_id": "",
+        "details": "Пн–Пт: 9:00–19:00\nСб: 10:00–16:00\nНд: вихідний"
+       }
+      }
+     ]
+    }
+   },
    {
     "at": "2026-12-22T16:34:03.939Z",
     "data": {
@@ -10567,6 +10645,24 @@
    }
   ],
   "MY1G5LO5A1P7MQEA": [
+   {
+    "at": "2026-12-24T13:25:37.415Z",
+    "data": {
+     "slug": "test-24-12-tsina-v-dolarakh",
+     "title": "Тест 24.12: ціна в доларах",
+     "sku": "",
+     "price": 90,
+     "compareAt": null,
+     "currency": "USD",
+     "description": "Звичайний абзац.\n\n->Цей рядок по центру<-",
+     "image": "media/test-24-12-peretiahnute.webp",
+     "gallery": [],
+     "active": true,
+     "inStock": true,
+     "crmId": "test-24-12-tsina-v-dolarakh",
+     "category": "01M8SM1XKBCMD1BJABVSRGGPS6"
+    }
+   },
    {
     "at": "2026-12-24T11:05:37.207Z",
     "data": {
