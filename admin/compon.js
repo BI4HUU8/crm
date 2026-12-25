@@ -268,7 +268,7 @@ export default function initComponents(ctx) {
 			link("#/components/global", "Глобальні стилі", globals.length, id === "global"),
 			h("h3", { textContent: `Блоки · ${C.blocks.length}` }),
 			...sortedBlocks().map((b) => link("#/components/block/" + b.name, b.label || b.name, b.name, id === "b:" + b.name)),
-			h("h3", { textContent: "Решта (chrome, legacy…)" }),
+			h("h3", { textContent: "Решта: шапка, підвал, магазин" }),
 			...others.map((n) => link("#/components/style/" + n, n, C.styles[n].group, id === "s:" + n)),
 		);
 		nav.querySelector("a.on")?.scrollIntoView({ block: "center" });

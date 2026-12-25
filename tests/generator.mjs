@@ -189,8 +189,29 @@ const run = async (br, way, d) => { const r = await inPage(br, way.files(d, them
 const KEYS = [...(/export const SITE_TEXTS = \[([\s\S]*?)\n\];/.exec(work("generator.js"))?.[1] || "").matchAll(/\["(\w+)", "/g)].map((m) => m[1]);
 const UNUSED = new Set(["weekDays", "priceFormat", "curUAH", "curEUR", "curPLN", "condNew", "condRefurbished", "siteName", "noCategories", "noProducts", "products"]);
 
+/** Переклади типових написів: усі ключі, ті самі підстановки, жодної української літери. Без перекладу — лише однакове для всіх мов. */
+const SAME = new Set(["curUAH", "curUSD", "curEUR", "curPLN", "phoneExample"]);
+function translations({ TRANSLATIONS }, uk) {
+	const holes = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
+	return Object.entries(TRANSLATIONS).flatMap(([lang, t]) => [
+		...Object.keys(uk).filter((k) => !SAME.has(k) && !t[k]?.trim()).map((k) => `${lang}: немає «${k}»`),
+		...Object.entries(t).flatMap(([k, v]) => [!(k in uk) && `${lang}: зайвий ключ «${k}»`, k in uk && holes(v) !== holes(uk[k]) && `${lang}.${k}: інші підстановки`,
+			(lang === "ru" ? /[іїєґ]/i : /[\u0400-\u04ff]/).test(v) && `${lang}.${k}: чужі літери «${v}»`, k === "weekDays" && new Set(v.split(", ")).size !== 7 && `${lang}: не 7 днів`]),
+	]).filter(Boolean);
+}
+/** Магазин, у якому власник вибрав лише мову: своїх написів немає. */
+const untouched = (base, lang) => {
+	const d = clothes(base);
+	Object.assign(d.site, { lang, texts: { curUAH: "UAH" }, business: { city: "London", areaServed: "UK" } });
+	d.pages.push(...[["kontakt", {}], ["o-nas", {}], ["team", { kind: "about" }], ["contact", { kind: "page" }]].map(([slug, seo], i) => ({ id: "K" + i, slug, title: slug, status: "published", seo, blocks: [] })));
+	return d;
+};
+
 const br = await chrome();
 let bad = 0;
+const tr = translations(await import("../admin/site-texts.js"), (await import("../admin/generator.js")).defaultTexts("uk"));
+bad += tr.length;
+console.log([`${tr.length ? "✗" : "✓"} переклади типових написів повні`, ...tr.slice(0, 12).map((s) => "  " + s)].join("\n"));
 try {
 	if (save) {
 		const [files] = await run(br, (modern(work) ? viaModule : viaAdmin)(work), data);
@@ -218,6 +239,10 @@ try {
 		const flat = (d) => ({ ...d, site: { ...d.site, texts: Object.fromEntries(KEYS.map((k) => [k, d.site.texts[k]])) } });
 		const reports = await Promise.all([...compare,
 			check("англійський магазин одягу: нічого зашитого", flat(clothes(data)), ([files]) => { const { bad: x, used } = editable(files); const idle = KEYS.filter((k) => !used.has(k) && !used.has(k.toLowerCase()) && !UNUSED.has(k)); return idle.length ? [...x, "написи не потрапили на сайт: " + idle.join(", ")] : x; }),
+			...["en", "pl", "de"].map((lang) => check(`своїх написів немає, мова ${lang}: на сайті нічого українського, вид сторінок правильний`, untouched(data, lang), ([files]) => {
+				const m = new Map(files), kind = (s) => /"@type":"(\w+Page)"/.exec(m.get(s + "/index.html"))?.[1], got = ["kontakt", "o-nas", "team", "contact"].map(kind).join();
+				return [...editable(files).bad.filter((x) => /зашитий текст/.test(x)), ...(got === "ContactPage,AboutPage,AboutPage,WebPage" ? [] : ["вид сторінок: " + got])];
+			})),
 			check("SEO-заголовок головної: у Google і на вкладці — рівно він", homeTitle(data), ([files]) => { const h = new Map(files).get("index.html"), got = [/<title>(.*?)<\/title>/, /property="og:title" content="(.*?)"/].map((re) => re.exec(h)?.[1]); return got.every((x) => x === "Свій &lt;заголовок&gt; головної") ? [] : [got.join(" | ")]; }),
 			check("лапки й теги в написах", flat(clothes(data, nasty)), async ([files]) => (await inPage(br, (f) => (f === "run.html" ? "<script>globalThis.READY = 1</script>" : null), "run.html", SOUND(files))).value),
 		]);

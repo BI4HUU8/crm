@@ -481,6 +481,9 @@ export default {
       const asset = await env.ASSETS.fetch(new Request(assetUrl, request));
       const res = new Response(asset.body, asset);
       for (const [k, v] of Object.entries(PAGE_HEADERS)) res.headers.set(k, v);
+      // ASSETS не знає про /admin: «/redector.html» він перенаправляє на «/redector», а там уже CRM
+      const to = res.headers.get("location") && new URL(res.headers.get("location"), assetUrl);
+      if (to && to.origin === url.origin) res.headers.set("location", "/admin" + to.pathname + to.search);
       const isPage = !/\.[a-z0-9]+$/i.test(assetUrl.pathname) || assetUrl.pathname.endsWith(".html");
       if (isPage) res.headers.set("content-security-policy", await adminPageCsp(env, assetUrl, url.origin + "/admin/"));
       return res;

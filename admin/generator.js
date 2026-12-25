@@ -18,6 +18,7 @@
  * Правиш шаблон — перевір, що саме змінилося на сайті: node tests/generator.mjs
  */
 import { BlockStyles, cssFault } from "./blocks-css.js";
+import { TRANSLATIONS } from "./site-texts.js";
 
 /* ================= Без даних сайту: функції й сталі ================= */
 /** «/znyzhka-50%» — звичайне посилання, а decodeURIComponent на такому «%» падає: тоді рядок лишається як є. */
@@ -112,6 +113,13 @@ export const SITE_TEXTS = [
 ];
 const TEXT = Object.fromEntries(SITE_TEXTS.flatMap(([, list]) => list.map(([k, v]) => [k, v])));
 
+/** Типовий напис мовою сайту: переклад із site-texts.js, а якого там немає — український звідси. */
+const defaultText = (key, lang) => TRANSLATIONS[lang]?.[key] ?? TEXT[key];
+/** Усі типові написи мовою lang: { ключ: текст }. */
+export const defaultTexts = (lang = "uk") => Object.fromEntries(Object.keys(TEXT).map((k) => [k, defaultText(k, lang)]));
+/** Напис k типовий якоюсь із мов, тобто власник його не міняв. */
+export const isDefaultText = (k, text) => text === TEXT[k] || Object.values(TRANSLATIONS).some((t) => t[k] === text);
+
 /** Поля блоків, які перекривають написи сайту: поле блоку → ключ напису. */
 const CART_TEXTS = {
 	empty_text: "cartEmpty", each_label: "cartEach", remove_label: "cartRemove", total_label: "cartTotal", form_heading: "contactHeading",
@@ -196,6 +204,16 @@ function splitLD(v = "") {
 	}
 	return [v, v];
 }
+/** Вид сторінки для Google: власник обирає його в редакторі (seo.kind), інакше — за звичними адресами різними мовами. */
+const PAGE_KINDS = {
+	contact: ["ContactPage", /^(contacts?|contact-us|kontakty?|kontakte)$/],
+	about: ["AboutPage", /^(about|about-us|pro-nas|pro-kompaniiu|o-nas|o-kompanii|ue?ber-uns)$/],
+};
+/** "contact", "about" або "" — звичайна. auto — лише за адресою, без вибору власника. */
+export const pageKind = (p, auto = false) => {
+	const own = auto ? "" : p?.seo?.kind;
+	return own ? (PAGE_KINDS[own] ? own : "") : Object.keys(PAGE_KINDS).find((k) => PAGE_KINDS[k][1].test(p?.slug || "")) || "";
+};
 export const SERVICE_PAGES = new Set(["footer", "product-template"]); // службові: підвал і шаблон сторінки товару
 /** Чи відкриває пункт меню нову вкладку: так, як обрано в меню; не обрано — лише адреси інших сайтів. */
 export const newTab = (i) => (i.target == null ? /^https?:/i.test(i.url) : i.target === "_blank");
@@ -1201,8 +1219,6 @@ function consentRuntime(c) {
 		else set(a === "granted" ? "granted" : "denied");
 	});
 }
-// <noscript> GTM не додаємо: без JavaScript відвідувач не може дати згоду.
-const analyticsBody = () => "";
 
 const encPath = (p) => encodeURI(p).replace(/%25/g, "%");
 function blocksText(blocks) {
@@ -1254,7 +1270,7 @@ export function createGenerator(data, theme) {
 	const siteLocale = () => LANG_LOCALE[siteLang()] || siteLang();
 	/** Напис сайту: свій із site.texts або типовий; vars — підстановки {слово}. */
 	const T = (key, vars) => {
-		const own = D.site.texts?.[key], s = String(has(own) ? own : TEXT[key]);
+		const own = D.site.texts?.[key], s = String(has(own) ? own : defaultText(key, siteLang()));
 		return vars ? s.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m) : s;
 	};
 	/** Напис для HTML: у тексті й в атрибутах у подвійних лапках (апостроф там безпечний). */
@@ -2168,7 +2184,7 @@ ${has(description) ? `<meta name="description" content="${esc(excerpt(descriptio
 ${meta ? meta + "\n" : ""}${manifest}${ld ? `<${SC} type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</${SC}>\n` : ""}${analyticsHead()}${font}@@site-assets@@
 </head>
 <body>
-${analyticsBody()}<a class="skip-link" href="#main">${H("skipLink")}</a>
+<a class="skip-link" href="#main">${H("skipLink")}</a>
 ${head}
 <main id="main" class="page-blocks">
 ${body}
@@ -2283,8 +2299,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		const url = pageURL(dir);
 		const org = orgLD();
 		const g = [org, { "@type": "WebSite", "@id": base + "/#website", url: base + "/", name: D.site.title, description: D.site.tagline, inLanguage: siteLang(), publisher: { "@id": org["@id"] } }];
-		const sl = item?.slug || "";
-		const type = { product: "ItemPage", category: "CollectionPage", shop: "CollectionPage" }[kind] || (sl === "contact" ? "ContactPage" : /^(about|pro-nas)$/.test(sl) ? "AboutPage" : "WebPage");
+		const type = { product: "ItemPage", category: "CollectionPage", shop: "CollectionPage" }[kind] || PAGE_KINDS[pageKind(item)]?.[0] || "WebPage";
 		const page = { "@type": type, "@id": url + "#webpage", url, name: title, description: desc, inLanguage: siteLang(), isPartOf: { "@id": base + "/#website" }, about: kind === "home" ? { "@id": org["@id"] } : undefined, datePublished: item?.published, dateModified: item?.updated, primaryImageOfPage: image ? { "@type": "ImageObject", url: image } : undefined, breadcrumb: crumbs.length > 1 ? { "@id": url + "#breadcrumb" } : undefined };
 		g.push(page);
 		if (crumbs.length > 1) g.push({ "@type": "BreadcrumbList", "@id": url + "#breadcrumb", itemListElement: crumbs.map((c, i) => ({ "@type": "ListItem", position: i + 1, name: c.name, item: pageURL(c.dir) })) });

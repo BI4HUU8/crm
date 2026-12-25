@@ -93,6 +93,19 @@ test("справжній токен пускає, імʼя для журналу
 	assert.equal((await (await get(env, "/api/shell", jwt)).json()).user, "owner@example.com");
 });
 
+test("адмінка: перенаправлення статики лишається в /admin/, а не веде в CRM", async () => {
+	// так відповідає ASSETS: «*.html» — на адресу без розширення, шлях від кореня теки admin/
+	const ASSETS = { fetch: async (req) => { const u = new URL(req.url); return u.pathname.endsWith(".html") ? new Response(null, { status: 307, headers: { location: u.pathname.slice(0, -5) + u.search } }) : new Response("сторінка " + u.pathname); } };
+	const env = setup({ ASSETS }), jwt = await token();
+	const res = await get(env, "/admin/redector.html?a=1", jwt);
+	assert.equal(res.status, 307);
+	assert.equal(res.headers.get("location"), "/admin/redector?a=1");
+	assert.equal(await (await get(env, res.headers.get("location"), jwt)).text(), "сторінка /redector");
+	assert.equal(await (await get(env, "/admin/index.html", jwt)).text(), "сторінка /");
+	const away = setup({ ASSETS: { fetch: async () => new Response(null, { status: 302, headers: { location: "https://other.example/x" } }) } });
+	assert.equal((await get(away, "/admin/x", jwt)).headers.get("location"), "https://other.example/x");
+});
+
 test("ключі Access беремо раз і тримаємо в памʼяті", async () => {
 	network.log.length = 0;
 	for (let i = 0; i < 5; i++) assert.equal((await get(setup(), "/ui/reports.js", await token())).status, 200);

@@ -2,11 +2,11 @@
  * launch.js — перевірка «Готово до запуску» (#/launch): чужі й незаповнені тексти, фото та їхні описи, адреси-зразки, телефон, кнопки без адреси, магазин.
  * Дивиться лише на те, що побачить покупець: опубліковані записи, меню, тему й налаштування. Нічого не виправляє, веде туди, де виправити.
  * Підвантажується з index.html (loadLaunch); спільне приходить через ctx. Нічого від конкретного сайту тут не зашито:
- * мова — site.lang, зразки — тексти шаблонів із components.json і заготовки starter.json, чужі назви — решта сайтів зі списку.
+ * мова — site.lang (чужу впізнає за абеткою й службовими словами, WORDS), зразки — тексти шаблонів із components.json і заготовки starter.json, чужі назви — решта сайтів зі списку.
  * Український текст про інше сама не впізнає: для цього власник вписує «Чужі слова» (D.admin.launchWords).
  * level: "error" — заважає запуску, "warn" — варто перевірити, "ok" — перевірено. Позначене «Так і треба» — D.admin.launchOk (ключі).
  */
-import { badHost, esc, has, htmlToText, live, lines } from "./generator.js";
+import { badHost, defaultTexts, esc, has, htmlToText, isDefaultText, live, lines } from "./generator.js";
 
 const AREAS = [["text", "Тексти"], ["photo", "Фото"], ["contact", "Контакти"], ["link", "Кнопки й посилання"], ["shop", "Магазин і замовлення"], ["base", "Основне"]];
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -20,11 +20,29 @@ const some = (list, n = 3) => list.slice(0, n).join(", ") + (list.length > n ? `
 const COMMON = /^(e-?mail|telegram|instagram|facebook|viber|whatsapp|tiktok|youtube|linkedin|github|google|maps|cookie|cookies|faq|vip|vin|oem|sms|api|online|blog|usb|led|pdf|iphone|android)$/i;
 /** Службові слова англійської: з ними це вже речення, а не назва марки чи моделі. */
 const GLUE = /(?:^|[^\p{L}])(?:the|an?|and|or|to|of|for|with|your|you|we|our|is|are|be|in|on|at|from|what|how|every|that|it)(?=$|[^\p{L}])/iu;
+/** Службові слова мов із латиницею: за ними видно, якою з них написано речення. Слово, яке є і в мові сайту, чужим не рахується. */
+const WORDS = Object.fromEntries(Object.entries({
+	en: "a an the and or of to in on at is are be was do i it you we your our for with from this that what how not all as by if can will have has",
+	pl: "i w z o a na do to się jest są nie dla oraz lub od po za czy jak ale że przez przy twój nasz nasze jako już tylko może ten tym",
+	de: "der die das den dem des ein eine einen und oder ist sind war nicht mit für von zu zum zur auf im in an am bei wie was wir sie ihr ihre unser unsere auch nur aus nach",
+}).map(([l, s]) => [l, new Set(s.split(" "))]));
+/** Літери, яких немає в решти двох мов. */
+const LETTERS = { pl: /[ąćęłńśźż]/i, de: /[äöüß]/i };
+/** Чи пише мова кирилицею: uk, ru, bg… */
+const cyrillic = (lang) => { try { return new Intl.Locale(lang).maximize().script === "Cyrl"; } catch { return false; } };
 /** Чужість рядка: 2 — речення чужою мовою, 1 — окремі слова, 0 — своя мова або назва. */
 function foreign(text, lang) {
-	const t = String(text).replace(/https?:\/\/\S+|\S+@\S+|\{\w+\}/g, " ");
-	if (lang !== "uk" && lang !== "ru") return !/[a-z]/i.test(t) && (t.match(/[\u0400-\u04ff]{2,}/g) || []).length >= 3 ? 2 : 0;
-	if (/[\u0400-\u04ff]/.test(t)) return (t.match(lang === "uk" ? /[ыэъё]/gi : /[іїєґ]/gi) || []).length >= 2 ? 2 : 0;
+	const t = String(text).replace(/https?:\/\/\S+|\S+@\S+|\{\w+\}/g, " "), cyr = t.match(/[\u0400-\u04ff]{2,}/g) || [];
+	if (!cyrillic(lang)) {
+		if (cyr.length) return cyr.length >= 3 ? 2 : 1;
+		const own = WORDS[lang], all = [...new Set(t.toLowerCase().match(/\p{L}+/gu) || [])];
+		if (!own) return 0; // мови без списку: латиницю від латиниці не відрізнити
+		const mine = all.filter((w) => own.has(w)).length + (LETTERS[lang] ? all.filter((w) => LETTERS[lang].test(w)).length : 0);
+		const other = Math.max(...Object.keys(WORDS).filter((l) => l !== lang).map((l) => all.filter((w) => !own.has(w) && (WORDS[l].has(w) || LETTERS[l]?.test(w))).length));
+		return other >= 2 && other > mine ? 2 : other && !mine && all.length > 1 ? 1 : 0;
+	}
+	const strange = { uk: /[ыэъё]/gi, ru: /[іїєґ]/gi }[lang];
+	if (/[\u0400-\u04ff]/.test(t)) return strange && (t.match(strange) || []).length >= 2 ? 2 : 0;
 	const words = (t.match(/[a-z][a-z'’-]{2,}/gi) || []).filter((w) => !COMMON.test(w));
 	return !words.length ? 0 : (words.length >= 2 && GLUE.test(t)) || words.length >= 5 ? 2 : 1;
 }
@@ -105,7 +123,7 @@ export default async function initLaunch(ctx) {
 
 	/* ---------- перевірки ---------- */
 	function launchCheck() {
-		const out = [], X = places(), lang = D.site.lang || "uk", langName = { uk: "не українською", ru: "не російською" }[lang] || "не мовою сайту";
+		const out = [], X = places(), lang = D.site.lang || "uk", langName = { uk: "не українською", ru: "не російською", en: "не англійською", pl: "не польською", de: "не німецькою" }[lang] || "не мовою сайту";
 		/** Одна перевірка: знайдене або, коли порожньо, рядок «перевірено». */
 		const check = (area, okMsg, list) => (list.length ? list.forEach((x) => out.push({ area, key: x.msg, ...x })) : okMsg && out.push({ area, level: "ok", key: okMsg, msg: okMsg }));
 		const quotes = (list) => some([...new Set(list.map((x) => `«${cut(x)}»`))]);
@@ -126,6 +144,8 @@ export default async function initLaunch(ctx) {
 			const blocks = [...new Set(bad.map((x) => x.block).filter(Boolean))];
 			return [{ level: strong ? "error" : "warn", key: "lang:" + p.key, href: p.href, msg: `${p.where} — ${langName} (${bad.length}): ${quotes([...bad].sort((a, b) => b.n - a.n).map((x) => x.text))}${blocks.length ? `. Блоки: ${some(blocks, 6)}` : ""}` }];
 		}));
+		const typical = defaultTexts(lang), alien = Object.entries(D.site.texts || {}).filter(([k, v]) => k !== "priceFormat" && has(v) && v !== typical[k] && isDefaultText(k, v)).map(([, text]) => ({ text }));
+		check("text", "", alien.length ? [{ level: alien.length >= 3 ? "error" : "warn", key: "lang:texts", href: "#/settings/texts", msg: `Написи сайту — ${langName} (${alien.length}): ${quotes(alien)}. «Повернути всі типові» внизу екрана поставить написи мовою сайту` }] : []);
 		const others = Sites.list.filter((s) => dataKey(s.github) !== Sites.key).map((s) => Sites.name(s).trim())
 			.filter((n) => n.length >= 5 && !norm(D.site.title).includes(norm(n)) && !norm(n).includes(norm(D.site.title)));
 		check("text", others.length ? "Назв інших ваших сайтів у текстах немає" : "", X.flatMap((p) => others.filter((n) => p.items.some((x) => norm(x.text).includes(norm(n)))).map((n) => ({ level: "error", key: `other:${p.key}:${n}`, href: p.href, msg: `${p.where} — згадано інший ваш сайт «${n}»` }))));

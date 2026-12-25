@@ -41,7 +41,7 @@ const data = () => {
 	return d;
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
-const TAIL = `globalThis.READY = { usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, get LC() { return LC; } };`;
+const TAIL = `globalThis.READY = { usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, toast, price, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, get LC() { return LC; } };`;
 
 const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
@@ -1517,6 +1517,11 @@ const TESTS = [
 		ok("готово до запуску: виправлене зникає зі списку", !now.some((x) => need.some((r) => r.test(x))) && !now.some((x) => /^error/.test(x)), now);
 		const word = await list(`READY.D.admin.launchWords = "вело, розвело"`), clean = await list(`READY.D.products[0].description = "Розвело руками"; READY.D.admin.launchWords = "вело"`);
 		ok("готово до запуску: «Чужі слова» шукає за початком слова", word.filter((x) => /чуже слово «вело» \(1\): «Доставка велосипедів/.test(x)).length === 1 && !clean.some((x) => /чуже слово/.test(x)), [word, clean]);
+		const langs = await t.run(`(() => { const D = READY.D, c = D.pages.find((p) => p.slug === "contact"), was = [D.site.lang, c.blocks[0].values, { ...D.site.texts }], out = {};
+			const say = (lang, texts) => { D.site.lang = lang; Object.assign(D.site.texts, was[2], texts); c.blocks[0].values = { headline: "x", body: { pt: ({ own: { en: "Welcome to our store, we have what you need", de: "Willkommen in unserem Laden, wir sind für Sie da", pl: "Witamy w naszym sklepie, mamy to, czego nie ma nikt" }, en: "Is our data secure? You can ask us for the details", uk: "Ласкаво просимо до нашої крамниці" })[c.say]?.[lang] ?? ({ en: "Is our data secure? You can ask us for the details", uk: "Ласкаво просимо до нашої крамниці" })[c.say] } }; return READY.LC.launchCheck().filter((x) => x.level === "error").map((x) => x.msg); };
+			for (const [lang, not] of [["en", "не англійською"], ["pl", "не польською"], ["de", "не німецькою"]]) for (const s of ["own", "en", "uk"]) { c.say = s; const m = say(lang); out[lang + "/" + s] = [m.some((x) => x.startsWith("Сторінка «Контакти» — " + not)), m.some((x) => x.startsWith("Написи сайту — " + not))]; }
+			delete c.say; [D.site.lang, c.blocks[0].values] = was; Object.assign(D.site.texts, was[2]); out.uk = READY.LC.launchCheck().some((x) => /Написи сайту — не/.test(x.msg)); return out; })()`);
+		ok("готово до запуску: чужу мову видно й на сайті англійською, польською, німецькою; неперекладені написи — теж", ["en", "pl", "de"].every((l) => !langs[l + "/own"][0] && langs[l + "/en"][0] === (l !== "en") && langs[l + "/uk"][0] && langs[l + "/uk"][1]) && !langs.uk, langs);
 		const pics = await list(`{
 			const D = READY.D, m = D.media.find((x) => x.src === (D.products[0].image?.image ?? D.products[0].image)), c = D.categories[0];
 			m.alt = "Office corridor with glass walls and concrete columns"; D.media.push({ id: "x", src: "media/nide.webp", alt: "Rows of solar panels on a roof in warm light" });
@@ -1638,9 +1643,12 @@ const TESTS = [
 		const bad = (name) => t.run(`(async () => { HTMLInputElement.prototype.click = function () { const d = new DataTransfer(); d.items.add(new File(["{"], "${name}", { type: "application/json" })); this.files = d.files; this.onchange(); }; await READY.importJSON(); await new Promise((r) => setTimeout(r, 60)); return [...document.querySelectorAll("#toasts .toast")].map((x) => [x.textContent.trim().slice(0, 12), x.matches(".err")].join()); })()`);
 		await t.run(`(document.querySelectorAll(".toast").forEach((x) => x.remove()), 1)`);
 		await bad("base.json");
-		await t.run(`(document.querySelector("#main").insertAdjacentHTML("beforeend", '<button id="say" data-act="toast" data-msg="Готово">x</button>'), document.getElementById("say").click(), document.getElementById("say").click(), 1)`);
+		await t.run(`(READY.toast("Готово"), READY.toast("Готово"), 1)`);
 		const said = await t.run(`({ list: [...document.querySelectorAll("#toasts .toast")].map((x) => x.matches(".err")), role: document.getElementById("toasts").getAttribute("role") })`);
 		ok("повідомлення: помилка лишається поруч із новим, звичайні не множаться, читач екрана їх чує", said.list.join() === "false,true" && said.role === "status", said);
+
+		const sums = await t.run(`[["UAH"], [undefined], ["USD"], ["EUR"], ["PLN"], ["GBP"], ["??"]].map(([c]) => READY.price(5500.5, c).replace(/\\s/g, " "))`);
+		ok("ціна в адмінці: знак кожної валюти, а не гривня для всіх", sums.join("|") === "5 500,5 ₴|5 500,5 ₴|5 500,5 $|5 500,5 €|5 500,5 zł|5 500,5 £|5 500,5 ??", sums);
 
 		// контраст у темній темі
 		const ratio = await t.run(`(() => { document.documentElement.classList.add("dark"); const L = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).map((x) => (x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; document.getElementById("main").insertAdjacentHTML("beforeend", '<button class="btn btn-primary">x</button><span class="badge badge-info">x</span>'); return [".btn-primary", ".toast.err", ".badge-info"].map((s) => { const c = getComputedStyle([...document.querySelectorAll(s)].at(-1)), [a, b] = [L(c.color), L(c.backgroundColor)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); }); })()`);

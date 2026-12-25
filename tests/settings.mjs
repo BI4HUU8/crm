@@ -67,6 +67,35 @@ const scenario = async (A) => {
 	answer = true; button("Повернути всі типові").click();
 	ok("написи: повернуто типові", JSON.stringify(D.site.texts) === A.saved.texts);
 
+	// ---------- мова ----------
+	const lang = (v) => { go("#/settings/seo"); const el = field("Мова сайту"); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); };
+	D.site.texts.addToCart = "Беру!";
+	lang("en");
+	ok("мова: типові написи перекладено, свій лишився", D.site.texts.cart === "Cart" && D.site.texts.formSubmit === "Send" && D.site.texts.addToCart === "Беру!" && shop().includes(">Беру!</button>"));
+	go("#/settings/texts");
+	ok("мова: над полем — українською, у порожньому полі — мовою сайту", field("Кошик").placeholder === "Cart");
+	lang("de");
+	ok("мова: з англійської на німецьку — теж", D.site.texts.cart === "Warenkorb" && D.site.texts.addToCart === "Беру!");
+	delete D.site.texts.close; A.ensureSeoSchema();
+	ok("мова: новий напис дописується мовою сайту", D.site.texts.close === "Schließen");
+	lang("uk"); delete D.site.lang; D.site.texts.addToCart = "Додати в кошик";
+	ok("мова: назад на українську — усе як було", JSON.stringify(Object.entries(D.site.texts).sort()) === JSON.stringify(Object.entries(JSON.parse(A.saved.texts)).sort()));
+	D.site.texts = JSON.parse(A.saved.texts);
+
+	// ---------- вид сторінки ----------
+	const about = D.pages.find((x) => x.slug === "pro-nas"), aboutSeo = structuredClone(about.seo), ld = () => /"@type":"(\w+Page)"/.exec(site().get("pro-nas/index.html"))?.[1];
+	go(`#/content/pages/${about.id}`);
+	const kindSel = document.getElementById("f-kind");
+	ok("вид сторінки: за адресою — «Про нас»", kindSel.selectedOptions[0].textContent.includes("про нас") && ld() === "AboutPage");
+	kindSel.value = "contact"; kindSel.dispatchEvent(new Event("input", { bubbles: true }));
+	ok("вид сторінки: обраний іде в розмітку", ld() === "ContactPage", ld());
+	const cPage = D.pages.find((x) => x.slug === "contact"), hasContacts = () => A.settings().seoAudit().some((x) => x.msg === "Є сторінка контактів");
+	cPage.slug = "adresa";
+	ok("аудит: контакти — за видом сторінки, а не за адресою", hasContacts());
+	delete about.seo.kind;
+	ok("аудит: сторінки контактів немає — каже", !hasContacts());
+	cPage.slug = "contact"; aboutSeo === undefined ? delete about.seo : (about.seo = aboutSeo);
+
 	// ---------- поля ----------
 	go("#/settings/fields");
 	type(field("Підпис на сайті", panel("compat")), "Підходить до");
@@ -145,7 +174,7 @@ const scenario = async (A) => {
 	ok("без URL сайту: аудит бачить сторінки", !A.settings().seoAudit().some((x) => /Не вдалося зібрати/.test(x.msg)));
 	return out;
 };
-const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, validateSite, settings: () => ST, paths, ensureSeoSchema, SITE_TEXTS, ...(await loadProductsIO()),
+const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, validateSite, settings: () => ST, paths, ensureSeoSchema, SITE_TEXTS: (await import("./generator.js")).SITE_TEXTS, ...(await loadProductsIO()),
 	saved: await fetch("base.json").then((r) => r.json()).then((d) => ({ texts: JSON.stringify(d.site.texts), collections: JSON.stringify(d.collections) })) };`;
 
 const br = await chrome();

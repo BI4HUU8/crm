@@ -38,9 +38,6 @@
 	--danger-bg: #fef2f2;
 	--info-bg: #eff6ff;
 	--info-border: #c7dafb;
-	--shadow-sm: none;
-	--shadow: none;
-	--shadow-lg: none;
 	--radius-sm: 6px;
 	--radius: 8px;
 	--radius-lg: 12px;
@@ -75,7 +72,6 @@
 	--danger-bg: #2a1212;
 	--info-bg: #111b2e;
 	--info-border: #1e3a66;
-	--shadow-lg: none;
 	--serp-link: #8ab4f8;
 	color-scheme: dark;
 }
@@ -133,8 +129,7 @@ svg.i-lg { width: 20px; height: 20px; }
 .nav-sub { padding-inline-start: 16px; display: none; }
 .nav-sub.open { display: block; }
 .sidebar-foot { border-top: 1px solid var(--border); height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 14px; font-size: 11.5px; color: var(--text-2); }
-.sidebar-foot .spacer { flex: 1; }
-.app.collapsed .nav-item span, .app.collapsed .nav-group, .app.collapsed .brand span, .app.collapsed .sidebar-foot .ver, .app.collapsed .nav-item .chev, .app.collapsed .nav-item[data-act="toggle-shop"] { display: none; }
+.app.collapsed .nav-item span, .app.collapsed .nav-group, .app.collapsed .brand span, .app.collapsed .nav-item .chev, .app.collapsed .nav-item[data-act="toggle-shop"] { display: none; }
 .app.collapsed .nav-item { justify-content: center; }
 .app.collapsed .brand { justify-content: center; padding: 0; font-size: 13px; }
 .app.collapsed .brand a + a { display: none; } /* CRM є в меню нижче */
@@ -225,7 +220,6 @@ svg.i-lg { width: 20px; height: 20px; }
 .badge-danger { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
 .badge-info { background: var(--brand-soft); color: var(--brand); border-color: transparent; }
 .tag { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border-radius: 4px; background: var(--bg-muted); border: 1px solid var(--border); }
-.kbd { font-family: var(--mono); font-size: 11px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--text-2); }
 
 /* ---------- Page header ---------- */
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
@@ -441,7 +435,6 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .set-group:first-child { margin-top: 0; }
 .panel { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px; margin-bottom: 18px; }
 .panel h3 { font-size: 15px; font-weight: 600; margin-bottom: 14px; }
-.inline-field { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .logo-box { width: 120px; height: 80px; border: 1px solid var(--border); border-radius: var(--radius); display: grid; place-items: center; overflow: hidden; background: var(--bg-muted); }
 .logo-box img { max-width: 100%; max-height: 100%; }
 
@@ -665,7 +658,7 @@ details.st > .body { padding: 0 10px 10px; }
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import {
 	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, excerpt,
-	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, SITE_TEXTS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK,
+	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, defaultTexts, pageKind,
 } from "./generator.js";
 
 /* ================= Дані: base.json + components.json =================
@@ -1004,7 +997,7 @@ const GH = {
 /** Скільки щонайбільше класти в один запит із деревом: великий GitHub обриває через 10 секунд. */
 const TREE_MAX = { files: 100, bytes: 2e6 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
-const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "starter.json", "README.md", "CNAME", "LICENSE"];
+const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "starter.json", "README.md", "CNAME", "LICENSE"];
 
 const GitHubIO = {
 	kind: "github",
@@ -1568,7 +1561,9 @@ const dims = (v, x = "×") => `${Number(v?.width) || "?"}${x}${Number(v?.height)
 /** Назва файлу медіатеки; у чужих даних її може не бути — тоді з адреси. */
 const mediaName = (m) => String(m.filename || decodeSafe(String(m.src || "").split("/").pop()) || "без назви");
 const ext = (m) => esc((String(m.mime || "").split("/")[1] || "").toUpperCase().replace("JPEG", "JPG"));
-const price = (n, cur) => `${Number(n).toLocaleString("uk-UA")} ${cur === "USD" ? "$" : "₴"}`;
+/** Ціна в адмінці: «5 500 ₴», «20 $», «9,5 zł». Знак дає браузер для будь-якої валюти; невідомий код лишається кодом. */
+const price = (n, cur) => `${Number(n).toLocaleString("uk-UA")} ${curSign(cur || "UAH")}`;
+const curSign = (cur) => { try { return new Intl.NumberFormat("uk-UA", { style: "currency", currency: cur, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((x) => x.type === "currency").value; } catch { return String(cur); } };
 const uid = () => Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 10).toUpperCase();
 function downloadFile(name, content, type = "application/octet-stream") {
 	const a = document.createElement("a");
@@ -3062,10 +3057,8 @@ function renderFieldBody(slug, item, f) {
 			if (slug === "products" && f.slug === "description")
 				return `<div class="field">${label}${rteHtml(v, bind(item, key))}<div class="hint">Заголовки, жирний, курсив, списки, цитати й посилання зберігаються як простий текст (markdown).</div></div>`;
 			return `<div class="field">${label}<textarea class="textarea" id="${id}" rows="${f.slug === "description" ? 9 : 4}" ${bind(item, key)}>${esc(v)}</textarea></div>`;
-		case "number": {
-			const min = f.validation?.min;
+		case "number":
 			return `<div class="field">${label}<input class="input" id="${id}" type="number" step="any" value="${esc(v ?? "")}" ${bind(item, key, key === "price" ? { after: () => { const el = document.getElementById("crm-uah"); if (el) el.textContent = crmUahText(item); const zero = document.getElementById("price-zero"); if (zero) zero.hidden = !zeroPrice(item); } } : {})}>${key === "price" ? `<div class="hint err" id="price-zero" ${zeroPrice(item) ? "" : "hidden"}>${ZERO_PRICE}.</div>` : ""}</div>`;
-		}
 		case "image":
 			return `<div class="field">${label}${imageField(v, (src) => (item[key] = src))}</div>`;
 		case "boolean":
@@ -3098,8 +3091,6 @@ function renderFieldBody(slug, item, f) {
 					: `<div class="rep-empty">Ще немає фото. Перетягніть їх сюди або<br><button class="btn btn-sm" style="margin-top:10px" data-act="media-picker" ${add}>${ic("plus", "i-sm")} Додати перше фото</button></div>`}
 				<div class="rep-foot"><button class="btn btn-ghost btn-sm" data-act="media-picker" ${add}>${ic("plus", "i-sm")} Додати фото</button></div></div></div>`;
 		}
-		case "json":
-			return `<div class="field">${label}<textarea class="textarea mono-input" rows="6">[\n  { "slug": "…", "quantity": 1, "unitPriceMinor": 0 }\n]</textarea></div>`;
 		case "blocks":
 			return blocksField(item, f);
 		default:
@@ -3280,7 +3271,7 @@ function ensureSeoSchema() {
 		if (allowed && !allowed.includes(FORM_BLOCK.type)) allowed.push(FORM_BLOCK.type);
 	}
 	const X = (D.site.texts ??= {});
-	for (const [, list] of SITE_TEXTS) for (const [k, v] of list) X[k] ??= v; // усі тексти сайту — в base.json: їх видно й texts.py
+	for (const [k, v] of Object.entries(defaultTexts(D.site.lang))) X[k] ??= v; // усі тексти сайту — в base.json: їх видно й texts.py
 	const f = COL.products?.fields;
 	if (!f) return;
 	const add = (after, def) => {
@@ -3385,6 +3376,7 @@ async function pubCheck() {
 	pubDraw();
 }
 
+const KIND_NAME = { "": "звичайна", contact: "контакти", about: "про нас" };
 /** Не <form>: у формі Enter у будь-якому полі натискав би першу кнопку панелі — «Зняти з публікації». */
 function viewEditor(slug, id) {
 	const col = COL[slug];
@@ -3452,6 +3444,7 @@ function viewEditor(slug, id) {
 				<div class="field"><label>OG-зображення</label>${imageField(item.seo?.image, (src) => ((item.seo ??= {}).image = src))}<div class="hint">Картинка в прев'ю, коли посилання надсилають у Viber, Telegram, Facebook. Порожньо — головне фото${slug === "products" ? " товару" : ""}. Найкраще 1200×630.</div></div>
 				<div class="field"><label>SEO-заголовок</label><input class="input input-sm" placeholder="${esc(home ? seoTitle(slug, { ...item, seo: null }) : item.title)}" value="${esc(item.seo?.title)}" data-count="60" ${bind(item, "", { ...so("title"), after: refreshSerp })}><div class="count-hint"><span>${(item.seo?.title || "").length}/60 символів</span></div><div class="hint">Заголовок у результатах Google і на вкладці браузера${home ? " — рівно такий, як тут. Порожньо — назва сайту й слоган" : ". Порожньо — назва"}.</div></div>
 				<div class="field"><label>Метаопис</label><textarea class="textarea" style="min-height:76px" data-count="160" ${bind(item, "", { ...so("description"), after: refreshSerp })}>${esc(item.seo?.description)}</textarea><div class="count-hint"><span>${(item.seo?.description || "").length}/160 символів</span></div><div class="hint">Текст під заголовком у Google. Порожньо — перший абзац опису.</div></div>
+				${slug === "pages" && !home && item.slug !== paths().cart ? `<div class="field"><label for="f-kind">Вид сторінки</label><select class="select select-sm" id="f-kind" ${bind(item, "", so("kind"))}>${[["", `Автоматично: ${KIND_NAME[pageKind(item, true)]}`], ["page", "Звичайна"], ["contact", "Контакти"], ["about", "Про нас"]].map(([v, t]) => `<option value="${v}" ${(item.seo?.kind || "") === v ? "selected" : ""}>${t}</option>`).join("")}</select><div class="hint">Каже Google, де на сайті контакти, а де розповідь про вас. Автоматично — за адресою: contact, kontakty, about, pro-nas.</div></div>` : ""}
 				<div class="field"><label>Канонічний URL</label><input class="input input-sm mono-input" placeholder="https://" value="${esc(item.seo?.canonical)}" ${bind(item, "", so("canonical"))}><div class="hint">Головна адреса цього вмісту для Google. Потрібна, лише якщо той самий текст є за іншою адресою (дубль, копія на іншому сайті) — тоді вкажіть адресу оригіналу, і пошук рахуватиме тільки її. Порожньо — береться адреса цієї сторінки, це правильно майже завжди.</div></div>
 				${slug === "pages" && item.slug === paths().cart ? `<div class="hint">Сторінку кошика завжди приховано від пошукових систем.</div>` : `<label class="check-row" style="font-size:13px"><input type="checkbox" class="checkbox" ${item.seo?.noindex ? "checked" : ""} ${bind(item, "", so("noindex"))}> Приховати від пошукових систем</label>
 				<div class="hint" style="margin-top:4px">Сторінка лишається на сайті, але Google її не показує й не включає в sitemap.xml.</div>`}
@@ -3488,7 +3481,7 @@ function crmLoadItem(item) {
 			crmSetRow(st, row);
 			if (row && !item.crmPending && crmApplyRow(item, row)) {
 				Store.touch("base");
-				st.msg = `«В наявності» оновлено зі складу CRM: ${row.stock > 0 ? "є" : "немає"}. Натисніть «Зберегти» й зробіть «Експорт».`;
+				st.msg = `«В наявності» оновлено зі складу CRM: ${row.stock > 0 ? "є" : "немає"}. Натисніть «Зберегти», а потім «Опублікувати сайт».`;
 			}
 		}, (e) => { st.status = "error"; st.error = e.message; })
 		.finally(() => {
@@ -3612,7 +3605,7 @@ async function crmSaveItem(btn) {
 		crmSetRow(st, (r.products || []).find((x) => x.slug === st.slug) || null);
 		st.msgErr = !!c;
 		st.msg = c ? `Залишок у CRM змінився: було ${c.expected}, зараз ${c.actual}. Перевірте й збережіть ще раз` : (r.added || []).length ? "Товар створено в CRM" : (r.updated || []).length ? "Збережено в CRM" : "У CRM уже ці значення";
-		if (res.stock) st.msg += `. «В наявності»: ${item.inStock ? "є" : "немає"} — зробіть «Експорт», щоб це з'явилось на сайті`;
+		if (res.stock) st.msg += `. «В наявності»: ${item.inStock ? "є" : "немає"} — натисніть «Опублікувати сайт», щоб це побачили покупці`;
 		const alone = Store.alone(item), self = res.changed && !alone;
 		if (self) st.msg += `. ${SAVE_SELF}`;
 		toast(st.msg, !!c, self ? 7000 : undefined);
@@ -3820,7 +3813,7 @@ async function crmSyncApply(btn) {
 			${imports.length ? `<p class="hint">Нові товари додано в адмінку чернетками: додайте фото й опис і опублікуйте.</p>` : ""}
 			${res.conflicts.length ? `<div class="notice" style="margin-top:12px"><div><b>Залишок у CRM змінився під час синхронізації</b>${res.conflicts.map((c) => `«${esc(c.slug)}»: було ${c.expected}, зараз ${c.actual}`).join("; ")}. Кількість лишилась «не надіслано» — перевірте її в редакторі товару й синхронізуйте ще раз.</div></div>` : ""}
 			${self ? `<div class="notice" style="margin-top:12px"><div><b>Синхронізоване ще не збережено</b>${SAVE_SELF}.</div></div>` : ""}
-			<div class="notice info" style="margin-top:12px"><div><b>Зробіть «Експорт»</b>щоб наявність з'явилась на сайті.</div><a class="btn btn-sm" href="#/export">Експорт</a></div></div>
+			<div class="notice info" style="margin-top:12px"><div><b>Натисніть «Опублікувати сайт»</b>щоб наявність з'явилась на сайті.</div></div></div>
 		<div class="modal-foot"><button class="btn btn-primary" data-act="close">Готово</button></div></div>`);
 }
 
@@ -4577,7 +4570,7 @@ function dropdown(anchor, items) {
 	el.id = "dropdown";
 	if (!anchor.closest("#main")) el.dataset.shell = "1";
 	el.from = anchor;
-	el.innerHTML = items.map((i) => (i === "-" ? "<hr>" : i.href ? `<a href="${esc(i.href)}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}${i.hint ? ` <small>${esc(i.hint)}</small>` : ""}</a>` : `<button data-act="${i.act || "toast"}" data-msg="${esc(i.msg || i.label)}" ${i.data || ""} class="${i.danger ? "danger" : ""}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}</button>`)).join("");
+	el.innerHTML = items.map((i) => (i === "-" ? "<hr>" : i.href ? `<a href="${esc(i.href)}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}${i.hint ? ` <small>${esc(i.hint)}</small>` : ""}</a>` : `<button data-act="${i.act}" ${i.data || ""} class="${i.danger ? "danger" : ""}">${ic(i.icon || "dot", "i-sm")} ${esc(i.label)}</button>`)).join("");
 	document.body.appendChild(el);
 	const w = el.offsetWidth;
 	el.style.top = `${Math.min(r.bottom + 4, innerHeight - el.offsetHeight - 8)}px`;
@@ -4625,7 +4618,7 @@ function openBlockPicker(at) {
 /** Екран розділу section, чий код ще не завантажено: заглушка, а після load() — сам екран, якщо з розділу не пішли. */
 const lazyView = (section, file, load) => {
 	const here = () => location.hash.split("/")[1] === section;
-	return [`<div class="empty" style="padding:40px;text-align:center;color:var(--muted)">Завантаження…</div>`,
+	return [`<div class="empty" style="padding:40px;text-align:center;color:var(--text-2)">Завантаження…</div>`,
 		() => load().then(() => here() && rerender()).catch((e) => {
 			console.error(file, e);
 			if (here()) document.getElementById("main").innerHTML = `<div class="empty" style="padding:40px">Не вдалося завантажити ${file}: ${esc(e.message)}. Оновіть сторінку.</div>`;
@@ -5250,14 +5243,6 @@ document.addEventListener("click", (e) => {
 			break;
 		case "close":
 			closeModal();
-			break;
-		case "close-toast":
-			closeModal();
-			toast(el.dataset.msg);
-			break;
-		case "toast":
-			closeDropdown();
-			toast(el.dataset.msg || "Готово");
 			break;
 	}
 });
@@ -5964,9 +5949,10 @@ async function buildExport(log, publish = false) {
 	});
 	return files;
 }
-const exportErrorsOk = () => {
+/** Помилки у вмісті: спитати, чи все одно doit («експортувати», «опублікувати»). */
+const exportErrorsOk = (doit) => {
 	const errs = siteErrors();
-	return !errs.length || confirm(`У вмісті є помилки (${errs.length}):\n\n${errs.slice(0, 6).map((x) => "• " + x.msg).join("\n")}${errs.length > 6 ? "\n…" : ""}\n\nВсе одно експортувати?`);
+	return !errs.length || confirm(`У вмісті є помилки (${errs.length}):\n\n${errs.slice(0, 6).map((x) => "• " + x.msg).join("\n")}${errs.length > 6 ? "\n…" : ""}\n\nВсе одно ${doit}?`);
 };
 
 /** Зауваження перевірки для повідомлення після публікації: скільки їх і перше з них. Помилки питають ще до неї. */
@@ -5978,7 +5964,7 @@ function warnNote() {
 
 async function runExport() {
 	const log = [];
-	if (!exportErrorsOk()) return;
+	if (!exportErrorsOk("експортувати")) return;
 	const files = await buildExport(log);
 	if (!files) return;
 	if (!files.length) return toast("Оберіть хоча б один пункт", true);
@@ -6067,7 +6053,7 @@ async function deployGitHub() {
 	if (ghClash()) return toast("Дані адмінки лежать у теці, куди публікується сайт: публікація могла б їх стерти — вкажіть для сайту окрему гілку або теку", true);
 	const other = siteClash();
 	if (other) return toast(clashText(other), true);
-	if (!exportErrorsOk()) return;
+	if (!exportErrorsOk("опублікувати")) return;
 	if (Store.pendingAny && !confirm("Є незбережені зміни. Публікується лише збережене.\n\nЗберегти їх і опублікувати сайт?")) return;
 	const log = [];
 	let ok = false, version = ""; // version — які саме дані пішли на сайт
@@ -6366,7 +6352,7 @@ async function starterFiles(vars, github) {
 	const [starter, shared, comp] = await Promise.all(["starter.json", FILES.base, FILES.comp].map(get));
 	const base = JSON.parse(starter.replace(/\{\{(\w+)\}\}/g, (_, k) => JSON.stringify(vars[k] ?? "").slice(1, -1)));
 	base.blockTypes = JSON.parse(shared).blockTypes;
-	base.site.texts = Object.fromEntries(SITE_TEXTS.flatMap(([, list]) => list.map(([k, v]) => [k, v])));
+	base.site.texts = defaultTexts(base.site.lang);
 	base.admin = { github };
 	return [[FILES.base, JSON.stringify(base, null, 1) + "\n"], [FILES.comp, comp]];
 }

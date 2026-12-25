@@ -7,11 +7,8 @@
  *   bs.mount();                                          // усі стилі, або bs.mount(['hero','btn'])
  *   bs.setToken('--color-accent', '#e11d48');            // тема
  *   bs.setDecl(bs.findRule('btn', '.btn'), 'padding', '12px 20px');
- *   bs.save();                                           // localStorage
- *   bs.exportJSON();                                     // рядок для завантаження як components.json
+ *   bs.exportCSS();                                      // готовий CSS-текст
  */
-
-const KEY = 'blocks-css:v2';
 
 /* ---------- що зламало б решту стилів ---------- */
 const OPEN = { ')': '(', ']': '[', '}': '{' };
@@ -88,13 +85,6 @@ export class BlockStyles {
     return this;
   }
 
-  static async load(url, { restore = true } = {}) {
-    const doc = await (await fetch(url)).json();
-    const bs = new BlockStyles(doc);
-    if (restore) bs.restore();
-    return bs;
-  }
-
   /* ---------- підключення до сторінки ---------- */
   /** names: масив імен стилів; без аргументу — усі (у порядку `order`). */
   mount(names, target = this.win.document) {
@@ -114,11 +104,6 @@ export class BlockStyles {
     }
     target.adoptedStyleSheets = [this.layerSheet, ...this.sheets.values()];
     return this;
-  }
-
-  unmount(name, target = this.win.document) {
-    this.sheets.delete(name);
-    target.adoptedStyleSheets = [this.layerSheet, ...this.sheets.values()];
   }
 
   /** Вставляє вузли в sheet і звʼязує кожен вузол моделі з його CSSRule. */
@@ -167,14 +152,6 @@ export class BlockStyles {
     });
     return hit;
   }
-  /** Усі правила з усіх стилів, що містять клас/селектор (для пошуку в адмінці). */
-  search(text) {
-    const out = [];
-    for (const name of Object.keys(this.doc.styles))
-      this.walk(name, (n) => { if (n.type === 'style' && n.selector.includes(text)) out.push({ style: name, node: n }); });
-    return out;
-  }
-
   /** Місця, які зламали б решту стилів, тож у CSS їх немає: [{ style, text, fault }]. У даних їм узятися хіба з чужого файлу. */
   faults() {
     const out = [];
@@ -206,14 +183,12 @@ export class BlockStyles {
       const [v, prio] = splitImportant(String(value));
       live?.style.setProperty(prop, v, prio);
     }
-    this._dirty = true;
     return this;
   }
   setSelector(node, selector) {
     node.selector = selector;
     const live = this.live.get(node);
     if (live) live.selectorText = selector;
-    this._dirty = true;
   }
   /** Зміна умови @media/@supports/імені keyframes — перебудова одного стилю. */
   setCondition(styleName, node, condition) {
@@ -239,7 +214,6 @@ export class BlockStyles {
   rebuild(styleName) {
     const sheet = this.sheets.get(styleName);
     if (sheet) this._fill(sheet, this.doc.styles[styleName].rules);
-    this._dirty = true;
   }
 
   /* ---------- тема (CSS-змінні з :root у стилі tokens) ---------- */
@@ -250,21 +224,6 @@ export class BlockStyles {
   }
   setToken(name, value) { return this.setDecl(this.tokenNode, name, value); }
 
-  /* ---------- збереження в браузері ---------- */
-  save() {
-    localStorage.setItem(KEY, JSON.stringify(this._stylesOnly()));
-    this._dirty = false;
-  }
-  restore() {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return false;
-    try { Object.assign(this.doc.styles, JSON.parse(raw)); return true; } catch { return false; }
-  }
-  reset() { localStorage.removeItem(KEY); }
-  _stylesOnly() { return this.doc.styles; }
-
-  /** Повний components.json як текст — для кнопки «Завантажити». */
-  exportJSON() { return JSON.stringify(this.doc, null, 1); }
   /** Готовий CSS-текст (для вставки в <style> на продакшні). */
   exportCSS(names) {
     const order = this.doc.layerOrder.join(', ');
@@ -272,11 +231,5 @@ export class BlockStyles {
       .filter(([n]) => !names || names.includes(n))
       .sort((a, b) => a[1].order - b[1].order)
       .map(([, s]) => rulesToCSS(s.rules)).join('\n\n');
-  }
-  /** Завантажити components.json у файл (без сервера). */
-  download(filename = 'components.json') {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([this.exportJSON()], { type: 'application/json' }));
-    a.download = filename; a.click(); URL.revokeObjectURL(a.href);
   }
 }

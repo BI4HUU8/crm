@@ -4,8 +4,8 @@
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadSettings.
  */
 import {
-	DELIVERY_TYPES, ICON_SIZES, PRODUCT_FIELDS, SITE_TEXTS, cleanLD, defaultRobots, deliveryType, esc, fullPaths,
-	has, imgSrc, lines, live, pageFaq, plain, prodFaq, slugify, splitList,
+	DELIVERY_TYPES, ICON_SIZES, PRODUCT_FIELDS, SITE_TEXTS, cleanLD, defaultRobots, defaultTexts, deliveryType, esc, fullPaths,
+	has, imgSrc, isDefaultText, lines, live, pageFaq, pageKind, plain, prodFaq, slugify, splitList,
 } from "./generator.js";
 import { csvCols } from "./products-io.js";
 
@@ -21,13 +21,19 @@ export default function initSettings(ctx) {
 		["Сайт", [["general", "globe", "Загальні", "Ідентичність сайту, логотип, favicon та налаштування читання"], ["texts", "pencil", "Написи сайту", "Кнопки, кошик, підписи полів, повідомлення й вигляд ціни: усе, що сайт каже сам"], ["social", "share", "Соціальні посилання", "Посилання на профілі в соцмережах"]]],
 		["SEO · AEO · GEO", [["audit", "checkCircle", "SEO-аудит", "Перевірка заголовків, розмітки, локації та AI-готовності сайту"], ["seo", "search", "SEO", "Заголовки, шаблони, мови, індексація та верифікація"], ["business", "globe", "Бізнес і локація", "Адреса, телефон, години роботи й координати для Google та AI"], ["ai", "database", "AI-пошук: llms.txt і боти", "llms.txt, правила для AI-ботів у robots.txt, фід товарів"], ["redirects", "link", "Редіректи", "Старі адреси, що ведуть на нові"], ["analytics", "plug", "Аналітика та IndexNow", "GA4, GTM, Meta Pixel й швидка індексація"]]],
 		["Магазин", [["crm", "external", "CRM і замовлення", "Адреса CRM і API, куди кошик надсилає замовлення"], ["checkout", "cart", "Доставка й оплата", "Способи доставки (Нова Пошта, кур'єр, самовивіз) і оплати, які покупець обирає в кошику"], ["fields", "list", "Поля товару", "Характеристики товару: які є, як підписані на сайті й що кажуть Google"], ["paths", "link", "Адреси каталогу й кошика", "Де на сайті каталог, категорії й кошик, напр. /shop і /cart"]]],
-		["Сховище і публікація", [["storage", "database", "Сховище і GitHub", "Де зберігаються файли (сервер, папка на диску чи GitHub), токен GitHub і публікація сайту"]]],
+		["Сховище і публікація", [["storage", "database", "Сховище і GitHub", "Репозиторій GitHub, де лежать дані, токен і публікація сайту"]]],
 	];
 
 	const sfIn = (label, obj, key, o = {}) => `<div class="field"><label>${label}</label><input class="input ${o.mono ? "mono-input" : ""}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ""} ${o.max ? `style="max-width:${o.max}px"` : ""} value="${esc(obj[key])}" ${bind(obj, key)}>${o.hint ? `<div class="hint">${o.hint}</div>` : ""}</div>`;
 	const sfArea = (label, obj, key, o = {}) => `<div class="field"><label>${label}</label><textarea class="textarea ${o.mono ? "code-area" : ""}" style="min-height:${o.h || 90}px" ${o.ph ? `placeholder="${esc(o.ph)}"` : ""} ${bind(obj, key)}>${esc(obj[key])}</textarea>${o.hint ? `<div class="hint">${o.hint}</div>` : ""}</div>`;
-	const sfSel = (label, obj, key, options, o = {}) => `<div class="field"><label>${label}</label><select class="select" style="max-width:${o.max || 260}px" ${bind(obj, key)}>${options.map((x) => { const [v, t] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(v)}" ${(obj[key] ?? o.def ?? "") === v ? "selected" : ""}>${esc(t)}</option>`; }).join("")}</select>${o.hint ? `<div class="hint">${o.hint}</div>` : ""}</div>`;
+	const sfSel = (label, obj, key, options, o = {}) => `<div class="field"><label>${label}</label><select class="select" style="max-width:${o.max || 260}px" ${bind(obj, key, { after: o.after })}>${options.map((x) => { const [v, t] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(v)}" ${(obj[key] ?? o.def ?? "") === v ? "selected" : ""}>${esc(t)}</option>`; }).join("")}</select>${o.hint ? `<div class="hint">${o.hint}</div>` : ""}</div>`;
 	const sfSw = (label, obj, key, def, hint) => `<div class="field"><div class="check-row">${sw(obj[key] ?? def, bind(obj, key))} ${label}</div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+	/** Мову сайту змінено: написи, яких власник не чіпав, стають типовими новою мовою. */
+	function translateTexts() {
+		const X = (D.site.texts ??= {}), own = [];
+		for (const [k, v] of Object.entries(defaultTexts(D.site.lang))) if (!has(X[k]) || isDefaultText(k, X[k])) X[k] = v; else own.push(X[k]);
+		toast(own.length ? `Написи сайту — новою мовою, крім ваших власних: ${own.length}. Перевірте їх у «Написах сайту»` : "Написи сайту — новою мовою", false, 6000);
+	}
 	/** Що курс дасть: приклад під полем. */
 	const usdExample = () => usdRate() ? `Товар за 100 $ піде в CRM за ${price(Math.round(10000 * usdRate()) / 100, "UAH")}.` : has(D.site.usdRate) ? "Впишіть число, наприклад 41,5: зараз товари в USD у CRM не надсилаються." : "Курсу немає: товари в USD у CRM не надсилаються.";
 	const randHex = (n) => [...crypto.getRandomValues(new Uint8Array(n / 2))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -61,7 +67,7 @@ export default function initSettings(ctx) {
 		seo: () => { const S = (D.site.seo ??= {}); return `${settingsHead("SEO", "Заголовки, шаблони, мови, індексація та верифікація")}
 			<div class="panel"><h3>Заголовки й описи</h3>
 				${sfIn("Розділювач у заголовку", S, "titleSeparator", { max: 120, ph: "—", hint: `Між назвою сторінки й назвою сайту: «Контакти ${esc(S.titleSeparator || "—")} ${esc(D.site.title)}»` })}
-				${sfSel("Мова сайту", D.site, "lang", [["uk", "Українська (uk)"], ["ru", "Російська (ru)"], ["en", "Англійська (en)"], ["pl", "Польська (pl)"], ["de", "Німецька (de)"]], { def: "uk", hint: "Іде в <span class=\"tag\">&lt;html lang&gt;</span>, <span class=\"tag\">og:locale</span> і розмітку." })}
+				${sfSel("Мова сайту", D.site, "lang", [["uk", "Українська (uk)"], ["ru", "Російська (ru)"], ["en", "Англійська (en)"], ["pl", "Польська (pl)"], ["de", "Німецька (de)"]], { def: "uk", after: translateTexts, hint: "Іде в <span class=\"tag\">&lt;html lang&gt;</span>, <span class=\"tag\">og:locale</span> і розмітку. Типові «Написи сайту» (кнопки, кошик, повідомлення) перейдуть на цю мову самі; ваші власні й тексти сторінок лишаться як є." })}
 				${sfIn("Шаблон заголовка товару", S, "titleProduct", { ph: "{title} — купити | {site}", hint: "Для товарів без власного SEO-заголовка. Порожньо — «Назва — Сайт».<br>" + TPL_HINT })}
 				${sfIn("Шаблон опису товару", S, "descProduct", { ph: "{title}. Ціна {price}. Відправка по Україні. {site}", hint: "Порожньо — береться початок опису товару." })}
 				${sfIn("Шаблон заголовка категорії", S, "titleCategory", { ph: "{title} — каталог | {site}" })}
@@ -146,16 +152,16 @@ export default function initSettings(ctx) {
 				<div class="btn-row"><button class="btn btn-sm" data-act="indexnow-ping">${ic("upload", "i-sm")} Надіслати всі адреси (${indexNowUrls().length})</button></div></div>`; },
 
 		texts: () => {
-			const X = (D.site.texts ??= {}), over = textOverrides();
+			const X = (D.site.texts ??= {}), over = textOverrides(), typical = defaultTexts(D.site.lang), native = (D.site.lang || "uk") === "uk";
 			// напис, замість якого покупець бачить текст із блоку: де саме і що там
 			const instead = (k) => (over[k] || []).map((o) => `<div class="hint" style="color:var(--warning)" data-over="${esc(k)}">${ic("info", "i-sm")} ${o.where ? `Не діє ${esc(o.where)}: там` : "Не діє: на сайті"} «${esc(o.text)}» — змінюється в <a href="${o.page ? `#/content/pages/${esc(o.page.id)}` : "#/settings/analytics"}" style="text-decoration:underline">«${esc(o.title)}»</a></div>`).join("");
-			const field = ([k, def, hint]) => { const long = def.length > 44; return `<div class="field" data-text="${esc((def + " " + (X[k] ?? "") + " " + (hint || "")).toLowerCase())}" style="margin-bottom:14px${long ? ";grid-column:1/-1" : ""}"><label>${esc(k === "priceFormat" ? "Вигляд ціни" : def)}</label><input class="input input-sm" placeholder="${esc(def)}" value="${esc(X[k])}" ${bind(X, k)}>${hint ? `<div class="hint">${esc(hint)}</div>` : ""}${instead(k)}</div>`; };
+			const field = ([k, def, hint]) => { const long = def.length > 44; return `<div class="field" data-text="${esc((def + " " + typical[k] + " " + (X[k] ?? "") + " " + (hint || "")).toLowerCase())}" style="margin-bottom:14px${long ? ";grid-column:1/-1" : ""}"><label>${esc(k === "priceFormat" ? "Вигляд ціни" : def)}</label><input class="input input-sm" placeholder="${esc(typical[k])}" value="${esc(X[k])}" ${bind(X, k)}>${hint ? `<div class="hint">${esc(hint)}</div>` : ""}${instead(k)}</div>`; };
 			return `${settingsHead("Написи сайту", "Усе, що сайт каже сам: кнопки, кошик, підписи полів, повідомлення. Тексти сторінок — у самих сторінках")}
 			<div class="input-icon" style="margin-bottom:8px">${ic("search", "i-sm")}<input class="input" placeholder="Шукати напис…" data-act-input="filter-texts" aria-label="Шукати напис"></div>
 			${noneHTML("Такого напису немає. Тексти сторінок — у самих сторінках.")}
-			<div class="hint" style="margin:0 0 16px">Над полем — типовий напис, у полі — ваш. Порожнє поле — типовий. Слова у фігурних дужках, як <span class="tag">{price}</span>, сайт підставляє сам. Напис, заданий у самому блоці сторінки, у підвалі чи в банері cookie, має перевагу — під таким полем є позначка. Щоб діяв напис звідси, очистіть поле в блоці.</div>
+			<div class="hint" style="margin:0 0 16px">Над полем — ${native ? "типовий напис" : "що це за напис, українською"}, у полі — ваш. Порожнє поле — типовий${native ? "" : " мовою сайту"}. Слова у фігурних дужках, як <span class="tag">{price}</span>, сайт підставляє сам. Напис, заданий у самому блоці сторінки, у підвалі чи в банері cookie, має перевагу — під таким полем є позначка. Щоб діяв напис звідси, очистіть поле в блоці.</div>
 			${SITE_TEXTS.map(([g, list]) => `<div class="panel" data-texts><h3>${esc(g)}</h3><div class="two-col">${list.map(field).join("")}</div></div>`).join("")}
-			<button class="btn btn-sm" data-act="run" ${pick(() => { if (!confirm("Повернути всі написи до типових? Ваші зміни в цьому розділі зникнуть.")) return CANCEL; for (const [, list] of SITE_TEXTS) for (const [k, v] of list) X[k] = v; })}>${ic("undo", "i-sm")} Повернути всі типові</button>`; },
+			<button class="btn btn-sm" data-act="run" ${pick(() => { if (!confirm("Повернути всі написи до типових? Ваші зміни в цьому розділі зникнуть.")) return CANCEL; Object.assign(X, typical); })}>${ic("undo", "i-sm")} Повернути всі типові</button>`; },
 
 		fields: () => {
 			const all = COL.products.fields, list = all.filter((f) => f.site), spare = PRODUCT_FIELDS.filter((d) => !all.some((f) => f.slug === d.slug));
@@ -291,7 +297,7 @@ export default function initSettings(ctx) {
 		const profiles = [...Object.values(D.site.social || {}), ...lines(b.sameAs)].filter((u) => { try { const x = new URL(u); return x.pathname.replace(/\//g, "").length > 0; } catch { return false; } });
 		add("GEO", profiles.length ? "ok" : "warn", profiles.length ? `Профілі для sameAs: ${profiles.length}` : "Немає реальних посилань на профілі (соцмережі, OLX, Google Business)", "#/settings/social");
 		add("GEO", has(b.type) ? "ok" : "warn", has(b.type) ? `Тип організації: ${b.type}` : "Тип організації визначається автоматично", "#/settings/business");
-		add("GEO", pages.some((p) => p.slug === "contact") ? "ok" : "warn", pages.some((p) => p.slug === "contact") ? "Є сторінка контактів" : "Немає сторінки «Контакти» (slug contact)", "#/content/pages");
+		add("GEO", pages.some((p) => pageKind(p) === "contact") ? "ok" : "warn", pages.some((p) => pageKind(p) === "contact") ? "Є сторінка контактів" : "Немає сторінки контактів. Якщо вона є, оберіть у її редакторі: SEO → «Вид сторінки» → «Контакти»", "#/content/pages");
 		add("GEO", has(b.priceRange) ? "ok" : "warn", has(b.priceRange) ? "Вказано ціновий діапазон" : "Не вказано ціновий діапазон", "#/settings/business");
 		add("GEO", cats.length ? "ok" : "warn", cats.length ? `Категорії каталогу: ${cats.length}` : "Немає категорій каталогу", "#/content/product_categories");
 		return items;
@@ -302,7 +308,7 @@ export default function initSettings(ctx) {
 		const areas = ["SEO", "AEO", "GEO"].map((k) => { const l = items.filter((x) => x.area === k); const ok = l.filter((x) => x.level === "ok").length; return { k, l, ok, score: l.length ? Math.round((100 * ok) / l.length) : 0 }; });
 		const tone = (n) => (n >= 80 ? "badge-success" : n >= 50 ? "badge-warning" : "badge-danger");
 		const order = { error: 0, warn: 1, ok: 2 };
-		return `${settingsHead("SEO-аудит", "Перевірка згенерованого сайту: заголовки, опису, розмітка, локація й AI-готовність", false)}
+		return `${settingsHead("SEO-аудит", "Перевірка згенерованого сайту: заголовки, описи, розмітка, локація й AI-готовність", false)}
 			<div class="btn-row" style="margin-bottom:16px"><button class="btn btn-sm" data-act="run" ${pick(() => { rerender(); return CANCEL; })}>${ic("refresh", "i-sm")} Перевірити знову</button></div>
 			<div class="two-col" style="grid-template-columns:repeat(3,1fr);margin-bottom:18px">${areas.map((a) => `<div class="panel" style="margin:0;padding-inline:8px;text-align:center"><div class="faint" style="font-size:12.5px">${a.k}</div><div style="font-size:30px;font-weight:600;margin:6px 0"><span class="badge ${tone(a.score)}" style="font-size:22px;padding:4px 14px">${a.score}%</span></div><div class="faint" style="font-size:12px">виконано ${a.ok} з ${a.l.length}</div></div>`).join("")}</div>
 			${areas.map((a) => `<div class="card" style="margin-bottom:16px"><div class="card-head">${AREA_NAME[a.k]}</div>
@@ -398,7 +404,7 @@ export default function initSettings(ctx) {
 				${sfIn("Адреса довідника", C, "npApiUrl", { mono: true, ph: npUrl() || "https://…/api/public/np", hint: "Порожньо — береться з «Адреси API замовлень»: <span class=\"tag\">…/order</span> → <span class=\"tag\">…/np</span>. Ключ Нової Пошти не потрібен." })}</div>
 			<div class="panel"><h3>Що отримує CRM</h3>
 				${sfSw("Надсилати окремими полями <span class=\"tag\">delivery</span> і <span class=\"tag\">payment</span>", C, "separateFields", true, "Доставка й оплата завжди дописуються текстом у <span class=\"tag\">notes</span> замовлення. Вимкніть окремі поля, якщо API замовлень відхиляє невідомі поля.")}
-				<div class="hint">Якщо жодного способу не ввімкнено, кошик виглядає як раніше. Вимкнений перемикач ховає спосіб з кошика, не видаляючи його. Після змін зробіть «Експорт».</div></div>`;
+				<div class="hint">Якщо жодного способу не ввімкнено, кошик виглядає як раніше. Вимкнений перемикач ховає спосіб з кошика, не видаляючи його. Після змін збережіть і натисніть «Опублікувати сайт».</div></div>`;
 	}
 
 	return { viewSettings, viewSettingsPage, seoAudit };
