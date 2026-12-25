@@ -4,7 +4,7 @@
  * Підвантажується з index.html (loadTheme) при першому вході в «Тему сайту»; стилі теми для сайту збирає generator.js.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadTheme.
  */
-import { FONT_STACKS, SITE_CSS, THEME_TOKENS, esc } from "./generator.js";
+import { FONT_STACKS, SITE_CSS, THEME_TOKENS, esc, has } from "./generator.js";
 
 export default function initTheme(ctx) {
 	const {
@@ -25,6 +25,14 @@ export default function initTheme(ctx) {
 		["night", "Темні панелі (Stats, виділений тариф, CTA)"],
 		["onNight", "Текст на темних панелях"],
 	];
+	/* Варіанти полів — для екрана й для перевірки файлу теми (THEME_FIELDS): [значення, назва, опис] */
+	const HEADERS = [["glass", "Скляна плаваюча капсула (стандарт)", "Напівпрозора, прилипає зверху з відступом"], ["solid", "Суцільна смуга на всю ширину", "Біла смуга від краю до краю, з тінню"], ["minimal", "Мінімальний, напівпрозорий з розмиттям", "Смуга на всю ширину, фон 50% прозорості з розмиттям, прилипає зверху"], ["dark", "Темна капсула", "Капсула кольору темних панелей"]];
+	const FOOTERS = [["columns", "Колонки з великим логотипом (стандарт)", "Логотип, колонки меню і великий напис внизу"], ["simple", "Простий, в один рядок по центру", "Усе по центру, без заголовків колонок і великого напису"], ["panel", "Темна панель", "Заокруглена темна панель з відступом від країв"]];
+	const BAR_STYLES = [["sunken", "Світла смуга"], ["plain", "Прозора"], ["night", "Темна"], ["brand", "Колір кнопок"]];
+	const RADII = [["", "За замовчуванням"], ["none", "Прямі кути"], ["sm", "Малі заокруглення"], ["lg", "Великі заокруглення"]];
+	const SPACES = [["", "За замовчуванням"], ["compact", "Компактно"], ["spacious", "Просторо"]];
+	const WEIGHTS = [["", "За замовчуванням"], ["300", "300 — тонкий"], ["400", "400 — звичайний"], ["500", "500 — середній"], ["600", "600 — напівжирний"], ["700", "700 — жирний"]];
+	const RANGES = { fontSizeBase: [17, 14, 20, 1], fontSizeNav: [14.5, 12, 18, 0.5], wideWidth: [1200, 960, 1600, 20] }; // типово, від, до, крок
 	/** Піксель, на якому браузер показує, що за колір вийшов. */
 	const px = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
 	/** Непрозорий колір у будь-якому записі CSS → #rrggbb; "" — не колір або прозорий. */
@@ -198,7 +206,7 @@ export default function initTheme(ctx) {
 		const t = D.theme || {};
 		Object.assign(el.style, { fontFamily: navFontFamily(t) || "inherit", fontWeight: t.fontWeightNav || "", fontSize: (t.fontSizeNav || 14.5) + "px", textTransform: t.navUppercase ? "uppercase" : "", letterSpacing: t.navUppercase ? "0.06em" : "" });
 	}
-	const weightOpts = (cur) => [["", "За замовчуванням"], ["300", "300 — тонкий"], ["400", "400 — звичайний"], ["500", "500 — середній"], ["600", "600 — напівжирний"], ["700", "700 — жирний"]].map(([v, l]) => `<option value="${v}" ${String(cur || "") === v ? "selected" : ""}>${l}</option>`).join("");
+	const weightOpts = (cur) => WEIGHTS.map(([v, l]) => `<option value="${v}" ${String(cur || "") === v ? "selected" : ""}>${l}</option>`).join("");
 	function fontBlock(title, sample, key, defFamily = "inherit") {
 		const ck = `font${key}Custom`;
 		const wk = `fontWeight${key}`;
@@ -217,20 +225,18 @@ export default function initTheme(ctx) {
 			${inp("topbarText", "Текст", "Пн–Сб 9:00–18:00")}${inp("topbarPhone", "Телефон", "+380 50 123 45 67")}
 			${inp("topbarEmail", "Пошта", "shop@example.com")}${inp("topbarAddress", "Адреса", "Київ, вул. Хрещатик, 1")}</div>
 			<div class="field"><label>Посилання</label><textarea class="textarea" rows="3" placeholder="Доставка | /dostavka" ${bind(t, "topbarLinks")}>${esc(t.topbarLinks)}</textarea><div class="hint">По одному на рядок: назва | адреса.</div></div>
-			<div class="field"><label>Вигляд</label><select class="select select-sm" style="max-width:220px" ${bind(t, "topbarStyle")}>${[["sunken", "Світла смуга"], ["plain", "Прозора"], ["night", "Темна"], ["brand", "Колір кнопок"]].map(([v, l]) => `<option value="${v}" ${(t.topbarStyle || "sunken") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+			<div class="field"><label>Вигляд</label><select class="select select-sm" style="max-width:220px" ${bind(t, "topbarStyle")}>${BAR_STYLES.map(([v, l]) => `<option value="${v}" ${(t.topbarStyle || "sunken") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
 			<div class="check-row">${sw(t.topbarSocial !== false, bind(t, "topbarSocial"))} <span>Іконки соцмереж (Налаштування → Соціальні посилання)</span></div>`;
 	}
 
 	function viewTheme() {
 		const t = D.theme, palette = currentPalette()?.id, standard = siteColors();
 		shown = siteColors(themeDecls());
-		const headers = [["glass", "Скляна плаваюча капсула (стандарт)", "Напівпрозора, прилипає зверху з відступом"], ["solid", "Суцільна смуга на всю ширину", "Біла смуга від краю до краю, з тінню"], ["minimal", "Мінімальний, напівпрозорий з розмиттям", "Смуга на всю ширину, фон 50% прозорості з розмиттям, прилипає зверху"], ["dark", "Темна капсула", "Капсула кольору темних панелей"]];
-		const footers = [["columns", "Колонки з великим логотипом (стандарт)", "Логотип, колонки меню і великий напис внизу"], ["simple", "Простий, в один рядок по центру", "Усе по центру, без заголовків колонок і великого напису"], ["panel", "Темна панель", "Заокруглена темна панель з відступом від країв"]];
 		const choices = (group, list) => list.map(([id, ti, d]) => {
 			const on = id === (t[group + "Style"] || list[0][0]);
 			return `<div class="choice ${on ? "active" : ""}" data-act="choice" data-group="${group}" data-id="${id}"><button type="button" class="row-btn" aria-pressed="${on}"><b>${ti} <span class="badge badge-info" ${on ? "" : "hidden"}>обрано</span></b><small>${d}</small></button>${frameBox(group, { id })}</div>`;
 		}).join("");
-		const range = (key, label, def, min, max, step = 1) => `<div class="range-row"><span>${label}: ${t[key] ? esc(t[key]) + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${esc(t[key] || def)}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), navSample()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
+		const range = (key, label, [def, min, max, step] = RANGES[key]) => `<div class="range-row"><span>${label}: ${t[key] ? esc(t[key]) + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${esc(t[key] || def)}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), navSample()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
 		const opts = (key, list) => list.map(([v, l]) => `<option value="${v}" ${(t[key] || "") === v ? "selected" : ""}>${l}</option>`).join("");
 		return `<div class="page" style="max-width:1400px">
 			<div class="page-head"><div><h1>Тема сайту</h1><p>Кольори, шрифти, форма, шапка й підвал. Значення накладаються на токени компонентів і потрапляють в експорт <span class="tag">theme.css</span>.</p></div>
@@ -262,9 +268,9 @@ export default function initTheme(ctx) {
 					<div class="panel"><h3>Міні-надменю</h3><div class="check-row">${sw(t.topbarEnabled, bind(t, "topbarEnabled", { after: () => rerender() }))} <span>Показувати міні-надменю над шапкою</span></div>
 						<div class="hint">Тонка смуга з графіком роботи, телефоном, поштою, адресою, посиланнями й соцмережами. Прокручується разом зі сторінкою; на телефоні лишаються текст, телефон та іконки.</div>${t.topbarEnabled ? topbarFields(t) : ""}</div>
 					<h3 style="font-size:14px;margin:0 0 10px">Шапка</h3>
-					<div class="choice-grid ${mobile() ? "" : "wide"}">${choices("header", headers)}</div>
+					<div class="choice-grid ${mobile() ? "" : "wide"}">${choices("header", HEADERS)}</div>
 					<h3 style="font-size:14px;margin:18px 0 10px">Підвал</h3>
-					<div class="choice-grid ${mobile() ? "" : "wide"}">${choices("footer", footers)}</div>
+					<div class="choice-grid ${mobile() ? "" : "wide"}">${choices("footer", FOOTERS)}</div>
 
 					<h2 class="section-title">Шрифти</h2>
 					<p class="hint" style="margin:-6px 0 12px">Системні шрифти не завантажуються з інтернету, тож сторінки відкриваються швидше. Вебшрифт підключайте посиланням на Google Fonts або Bunny Fonts з кирилицею.</p>
@@ -272,21 +278,21 @@ export default function initTheme(ctx) {
 					${fontBlock("Великі заголовки", "<span>Запчастини для японських авто</span>", "Display", "Georgia, serif")}
 					${fontBlock("Малі заголовки", '<span style="font-size:17px;font-weight:500">Двигун і коробка передач</span>', "Heading")}
 					<div class="field"><label>Посилання на вебшрифти</label><input class="input input-sm mono-input" placeholder="https://fonts.googleapis.com/css2?family=…&subset=cyrillic" value="${esc(t.fontStylesheetUrl)}" data-late ${bind(t, "fontStylesheetUrl")}><div class="hint">Наприклад, з Google Fonts або Bunny Fonts. Назву шрифту впишіть у «Власний font-family».</div></div>
-					${range("fontSizeBase", "Розмір основного тексту", 17, 14, 20)}
+					${range("fontSizeBase", "Розмір основного тексту")}
 
 					<h2 class="section-title">Шрифт меню</h2>
 					<p class="hint" style="margin:-6px 0 12px">Пункти меню в шапці та в мобільному меню. Порожні поля — як основний текст.</p>
 					<div class="panel"><div id="nav-sample" style="display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:12px;font-size:14.5px"><span>Головна</span><span>Каталог</span><span>Доставка</span><span>Контакти</span></div>
 						<div class="two-col"><div class="field"><label>Шрифт</label><select class="select select-sm" ${bind(t, "fontNav", { after: navSample })}>${fontOptions("Як основний текст", t.fontNav)}</select></div><div class="field"><label>Насиченість</label><select class="select select-sm" ${bind(t, "fontWeightNav", { after: navSample })}>${weightOpts(t.fontWeightNav)}</select></div></div>
 						<input class="input input-sm mono-input" style="margin-bottom:4px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(t.fontNavCustom)}" ${bind(t, "fontNavCustom", { after: navSample })}><div class="hint" style="margin-bottom:12px">Перекриває вибір вище. Вебшрифт підключіть у «Посилання на вебшрифти».</div>
-						<div style="margin-bottom:12px">${range("fontSizeNav", "Розмір", 14.5, 12, 18, 0.5)}</div>
+						<div style="margin-bottom:12px">${range("fontSizeNav", "Розмір")}</div>
 						<div class="check-row">${sw(t.navUppercase, bind(t, "navUppercase", { after: navSample }))} <div><b style="font-weight:500">Великі літери</b><div class="hint" style="margin:0">ПУНКТИ МЕНЮ ВЕЛИКИМИ ЛІТЕРАМИ з невеликою розрядкою.</div></div></div></div>
 
 					<h2 class="section-title">Форма і відступи</h2>
 					<div class="panel"><div class="two-col">
-						<div class="field"><label>Заокруглення кутів</label><select class="select select-sm" ${bind(t, "radius")}>${opts("radius", [["", "За замовчуванням"], ["none", "Прямі кути"], ["sm", "Малі заокруглення"], ["lg", "Великі заокруглення"]])}</select></div>
-						<div class="field"><label>Відстань між блоками</label><select class="select select-sm" ${bind(t, "sectionSpace")}>${opts("sectionSpace", [["", "За замовчуванням"], ["compact", "Компактно"], ["spacious", "Просторо"]])}</select></div></div>
-						<div style="margin-bottom:14px">${range("wideWidth", "Ширина контенту", 1200, 960, 1600, 20)}</div>
+						<div class="field"><label>Заокруглення кутів</label><select class="select select-sm" ${bind(t, "radius")}>${opts("radius", RADII)}</select></div>
+						<div class="field"><label>Відстань між блоками</label><select class="select select-sm" ${bind(t, "sectionSpace")}>${opts("sectionSpace", SPACES)}</select></div></div>
+						<div style="margin-bottom:14px">${range("wideWidth", "Ширина контенту")}</div>
 						<div class="check-row">${sw(t.glows !== false, bind(t, "glows"))} <div><b style="font-weight:500">Світіння на панелях</b><div class="hint" style="margin:0">Теплі радіальні відблиски на панелях Features і Stats.</div></div></div></div>
 
 					<h2 class="section-title">Додатковий CSS</h2>
@@ -297,19 +303,51 @@ export default function initTheme(ctx) {
 			</div>
 		</div>`;
 	}
+
+	/* ---------- файл теми ----------
+	 * Файл буває з іншого сайту, з іншої версії адмінки або зовсім не темою. Що тема може мати, каже THEME_FIELDS (нове поле теми допиши й сюди):
+	 * поле → перевірка, яка дає значення для теми або undefined, коли воно не підходить. */
+	const listed = (list) => (v) => (list.some(([x]) => x === String(v ?? "")) ? String(v ?? "") : undefined);
+	const string = (v) => (typeof v === "string" ? v : v == null ? "" : undefined), flag = (v) => (typeof v === "boolean" ? v : undefined);
+	const color = (v) => (v === "" || v == null ? "" : (typeof v === "string" && toHex(v)) || undefined);
+	const size = ([, min, max]) => (v) => (!v ? 0 : ["number", "string"].includes(typeof v) && +v >= min && +v <= max ? +v : undefined);
+	const link = (v) => (!has(v) ? "" : typeof v === "string" && /^https?:\/\//i.test(v.trim()) && URL.canParse(v.trim()) ? v.trim() : undefined);
+	/** Вміст міні-надменю — контакти сайту, а не вигляд: з чужим файлом сам не переходить. */
+	const BAR_TEXTS = { topbarText: "Текст", topbarPhone: "Телефон", topbarEmail: "Пошта", topbarAddress: "Адреса", topbarLinks: "Посилання" };
+	const THEME_FIELDS = {
+		...Object.fromEntries(COLORS.flatMap(([k]) => [[k + "Light", color], [k + "Dark", color]])),
+		...Object.fromEntries(["Body", "Display", "Heading", "Nav"].flatMap((k) => [[`font${k}`, listed([[""], ...Object.entries(FONT_STACKS)])], [`font${k}Custom`, string], [`fontWeight${k}`, listed(WEIGHTS)]])),
+		...Object.fromEntries(Object.entries(RANGES).map(([k, r]) => [k, size(r)])),
+		...Object.fromEntries(["enabled", "glows", "navUppercase", "topbarEnabled", "topbarSocial"].map((k) => [k, flag])),
+		...Object.fromEntries(Object.keys(BAR_TEXTS).map((k) => [k, string])),
+		headerStyle: listed(HEADERS), footerStyle: listed(FOOTERS), topbarStyle: listed(BAR_STYLES), radius: listed(RADII), sectionSpace: listed(SPACES),
+		fontStylesheetUrl: link, customCss: string,
+	};
+	/** Файл → { theme: що взяти, bad: поля, значення яких не підходять }; null — це не тема: полів теми в ньому немає або їх менше, ніж чужих. */
+	function readTheme(file) {
+		if (!file || typeof file !== "object" || Array.isArray(file)) return null;
+		const keys = Object.keys(file), known = keys.filter((k) => Object.hasOwn(THEME_FIELDS, k)), theme = {}, bad = [];
+		if (!known.length || known.length * 2 < keys.length) return null;
+		for (const k of known) {
+			const v = THEME_FIELDS[k](file[k]);
+			if (v === undefined) bad.push(k); else theme[k] = v;
+		}
+		return Object.keys(theme).length ? { theme, bad } : null;
+	}
 	async function importTheme() {
 		const [f] = await pickFiles(".json,application/json");
 		if (!f) return;
-		try {
-			const t = JSON.parse(await f.text());
-			if (!t || typeof t !== "object" || Array.isArray(t)) throw new Error();
-			Object.assign(D.theme, t);
-			Store.touch("base");
-			rerender();
-			toast("Тему імпортовано");
-		} catch {
-			toast("Це не JSON теми", true);
-		}
+		let file;
+		try { file = JSON.parse(await f.text()); } catch { return toast("Це не JSON теми", true); }
+		const got = readTheme(file);
+		if (!got) return toast(`${f.name} — не файл теми. Тему зберігає «Ще» → «Експортувати тему» на цьому ж екрані`, true, 6000);
+		const { theme, bad } = got, texts = Object.keys(BAR_TEXTS), other = texts.filter((k) => has(theme[k]) && theme[k] !== (D.theme[k] || ""));
+		const take = other.length > 0 && confirm(`У файлі є вміст міні-надменю, можливо, з іншого сайту:\n\n${other.map((k) => `• ${BAR_TEXTS[k]}: ${theme[k].replace(/\s*\n\s*/g, "; ").slice(0, 120)}`).join("\n")}\n\nПоставити його й на цей сайт? «Скасувати» — лишити свій, а решту теми взяти.`);
+		if (!take) for (const k of texts) delete theme[k];
+		Object.assign(D.theme, theme);
+		Store.touch("base");
+		rerender();
+		toast(`Тему імпортовано${other.length && !take ? ", вміст міні-надменю лишився свій" : ""}${bad.length ? `. Не взято, бо значення не підходять (${bad.length}): ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? "…" : ""}` : ""}`, bad.length > 0, bad.length ? 9000 : undefined);
 	}
 
 	/** Кнопки екрана: data-act; список цих дій — у switch в index.html. */

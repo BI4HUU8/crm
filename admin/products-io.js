@@ -187,6 +187,8 @@ ${offers.join("\n")}
 	}
 	/** Чи можна взяти «ID у CRM» із файлу. Товар уже звʼязаний зі «Складом» — ні, як і у формі: замовлення й залишок лишилися б під старим ID. */
 	const crmFree = (p, id) => !crmIdOf(p) || crmIdOf(p) === String(id).trim() || !crmLocked(p);
+	/** Адреса, яку товар із кошика отримає, коли повернеться: своя або, якщо її вже має інший товар, вільна — як у нового. */
+	const backSlug = (p) => uniqueSlug(D.products, p.slug || slugify(p.title) || uid().toLowerCase());
 	/** План імпорту: що оновити, що створити, які рядки пропустити; names — оновлювані товари з іншою назвою чи адресою. */
 	function planImport(records) {
 		const all = D.products;
@@ -196,6 +198,8 @@ ${offers.join("\n")}
 			if (has(p.slug)) bySlug.set(String(p.slug).toLowerCase(), p);
 		}
 		const plan = { update: [], create: [], skip: [], names: [], back: [], crmKept: [], newCats: new Set() };
+		const fresh = []; // нові товари з файлу: той самий товар двічі не створювати
+		const code = (s) => String(s || "").trim().toLowerCase();
 		const catKey = (s) => String(s || "").trim().toLowerCase();
 		const catFind = (r) => live(D.categories).find((c) => (has(r.categorySlug) && c.slug.toLowerCase() === catKey(r.categorySlug)) || (has(r.category) && (catKey(c.title) === catKey(r.category) || c.slug.toLowerCase() === catKey(r.category))));
 		records.forEach((r, i) => {
@@ -206,6 +210,12 @@ ${offers.join("\n")}
 			if (has(r.currency) && !currencyOf(r.currency)) return plan.skip.push(`рядок ${line}: валюта «${r.currency}» невідома, впишіть код, напр. UAH або USD`);
 			if (!target && !has(r.title)) return plan.skip.push(`рядок ${line}: немає назви`);
 			if (!target && price == null) return plan.skip.push(`рядок ${line}: «${r.title}» — немає ціни`);
+			if (!target) {
+				// однаковий артикул при різних id — різні товари (варіанти в YML); без id товар впізнають за артикулом, як і наявні
+				const twin = fresh.find((x) => (has(r.id) && has(x.r.id) ? code(x.r.id) === code(r.id) : has(r.sku) && code(x.r.sku) === code(r.sku)));
+				if (twin) return plan.skip.push(`рядок ${line}: «${r.title}» — ${has(r.id) && has(twin.r.id) ? `id «${r.id}»` : `артикул «${r.sku}»`} той самий, що в рядку ${twin.line}`);
+				fresh.push({ r, line });
+			}
 			if ((has(r.category) || has(r.categorySlug)) && !catFind(r)) plan.newCats.add(r.category || r.categorySlug);
 			const x = { r, target, catFind, byId: !!same, to: target && renamed(target, r) };
 			(target ? plan.update : plan.create).push(x);
@@ -258,7 +268,10 @@ ${offers.join("\n")}
 			if (names && to.title) target.title = to.title;
 			if (names && to.slug && renamed(target, r).slug) moveSlug(target, to.slug); // ще раз: адресу міг щойно зайняти інший рядок файлу
 			fill(target, r);
-			if (target.deleted && has(r.title)) target.deleted = null;
+			if (target.deleted && has(r.title)) {
+				target.slug = backSlug(target); // без moveSlug: стара адреса й посилання на неї — вже іншого товару
+				target.deleted = null;
+			}
 			target.updated = now;
 			up++;
 		}
@@ -294,7 +307,7 @@ ${offers.join("\n")}
 				<p class="muted" style="margin-top:0">${esc(f.name)} · рядків: ${records.length}${encoding === "utf-8" ? "" : ` · кодування ${esc(encoding)}`}</p>
 				<dl class="dl"><dt>Оновити</dt><dd><b>${plan.update.length}</b> ${plan.update.length ? `<span class="faint">(${esc(titles(plan.update.map((x) => x.target)))})</span>` : ""}</dd>
 					<dt>Створити</dt><dd><b>${plan.create.length}</b></dd>
-					${plan.back.length ? `<dt>Повернути з кошика</dt><dd><b>${plan.back.length}</b> <span class="faint">(${esc(titles(plan.back))})</span></dd>` : ""}
+					${plan.back.length ? `<dt>Повернути з кошика</dt><dd><b>${plan.back.length}</b> <span class="faint">(${esc(titles(plan.back))})</span>${((moved) => (moved.length ? `<div class="hint">Адресу вже має інший товар, тож буде нова: ${moved.slice(0, 5).map((p) => `«${esc(p.title)}» → ${at(p, backSlug(p))}`).join("<br>")}${moved.length > 5 ? "<br>…" : ""}</div>` : ""))(plan.back.filter((p) => backSlug(p) !== p.slug))}</dd>` : ""}
 					${plan.crmKept.length ? `<dt>«ID у CRM» лишиться свій</dt><dd><b>${plan.crmKept.length}</b> <span class="faint">(${esc(titles(plan.crmKept))})</span><div class="hint">Товар уже звʼязаний зі «Складом» CRM: інший ID з файлу розірвав би звʼязок із замовленнями.</div></dd>` : ""}
 					${plan.names.length ? `<dt>Інша назва чи адреса</dt><dd><b>${plan.names.length}</b><div class="hint">${plan.names.slice(0, 5).map(({ target: p, to }) => `«${esc(p.title)}»${to.title ? ` → «${esc(to.title)}»` : ""}${to.slug ? `${to.title ? "; " : ": "}${at(p)} → ${at(p, to.slug)}` : ""}`).join("<br>")}${plan.names.length > 5 ? "<br>…" : ""}</div></dd>` : ""}
 					${plan.newCats.size ? `<dt>Нові категорії</dt><dd>${[...plan.newCats].map((c) => `<span class="tag">${esc(c)}</span>`).join(" ")}</dd>` : ""}

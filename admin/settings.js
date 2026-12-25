@@ -261,7 +261,8 @@ export default function initSettings(ctx) {
 		check("SEO", D.media.filter((m) => m.size > 512000).map((m) => m.filename), "Зображення не важчі за 500 КБ", "Важкі зображення (стисніть до WebP)", "#/media");
 		check("SEO", D.media.filter((m) => !has(m.alt)).map((m) => m.filename), "Усім файлам медіатеки задано alt", "Файли медіатеки без alt-тексту", "#/media");
 		add("SEO", has(S.image) ? "ok" : "warn", has(S.image) ? "Є типове зображення для соцмереж" : "Не задано типове зображення для соцмереж (og:image)", "#/settings/seo");
-		add("SEO", has(D.site.favicon || D.site.logo) ? "ok" : "warn", has(D.site.favicon || D.site.logo) ? "Є favicon" : "Немає favicon і логотипа", "#/settings/general");
+		const icon = D.site.favicon || D.site.logo; // без іконок сайт дає саме зображення: широкий логотип у вкладці й на телефоні не прочитати
+		add("SEO", iconSet() ? "ok" : "warn", iconSet() ? "Є іконки сайту (вкладка, iPhone, Android)" : has(icon) ? `Іконок сайту не створено: у вкладці й на телефоні — ${has(D.site.favicon) ? "сам favicon" : "весь логотип"}. Натисніть «Створити іконки» в «Загальних»` : "Немає favicon і логотипа", "#/settings/general");
 		add("SEO", has(S.google) ? "ok" : "warn", has(S.google) ? "Підтверджено Google Search Console" : "Не підтверджено Google Search Console", "#/settings/seo");
 		add("SEO", has(S.bing) ? "ok" : "warn", has(S.bing) ? "Підтверджено Bing Webmaster" : "Не підтверджено Bing Webmaster", "#/settings/seo");
 		add("SEO", /^[a-f0-9]{16,64}$/i.test(S.indexNowKey || "") ? "ok" : "warn", /^[a-f0-9]{16,64}$/i.test(S.indexNowKey || "") ? "IndexNow налаштовано" : "IndexNow не налаштовано (швидка індексація в Bing)", "#/settings/analytics");

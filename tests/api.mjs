@@ -119,6 +119,17 @@ test("розмов — скільки попросили; старішу за п
 	assert.deepEqual((await call("GET", "/api/conversations?contact=0&id=" + old.id)).body.map((c) => c.id), [old.id]);
 });
 
+test("замовлення одного статусу: нові видно, навіть коли після них сотні інших; решта списків параметра не помічає", async () => {
+	await run("DELETE FROM deals");
+	await run("INSERT INTO deals (id, title, amount, stage) VALUES (1, 'Давнє нове', 1, 'new'), (2, 'Ще нове', 1, 'new')");
+	await run("INSERT INTO deals (title, amount, stage) SELECT 'Виконане', 1, 'won' FROM (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600) SELECT i FROM n)");
+	const list = async (q) => (await call("GET", "/api/" + q)).body;
+	assert.deepEqual((await list("deals?stage=new&limit=5")).map((d) => d.id), [2, 1]);
+	assert.deepEqual((await list("deals?stage=new&limit=1&offset=1")).map((d) => d.id), [1]);
+	assert.deepEqual([(await list("deals?stage=won&limit=1000")).length, (await list("deals?limit=1000")).length, (await list("deals?stage=" + encodeURIComponent("' OR 1=1 --"))).length], [600, 602, 0]);
+	assert.deepEqual((await call("GET", "/api/products?stage=new")).status, 200);
+});
+
 /* ---------- адмінка сайту ---------- */
 test("IndexNow: адреси йдуть одним запитом, відповідь пошуковика видно, чужі адреси не проходять", async () => {
 	const was = network.net, got = [];

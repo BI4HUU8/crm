@@ -250,9 +250,11 @@ async function handleApi(request, env, url, ctx) {
   if (method === "GET") {
     const { limit, offset, fromDeal, before } = pageParams(url);
     const related = fromDeal && FROM_DEAL[resource];
+    const stage = resource === "deals" ? url.searchParams.get("stage") : null; // замовлення одного статусу: останні нові на головній адмінки
+    const where = [...(related ? [related, "id < ?"] : []), ...(stage ? ["stage = ?"] : [])];
     const { results } = await env.DB.prepare(
-      "SELECT * FROM " + resource + (related ? " WHERE " + related + " AND id < ?" : "") + " ORDER BY " + orderBy(resource) + " LIMIT ? OFFSET ?"
-    ).bind(...(related ? [fromDeal, before] : []), limit, offset).all();
+      "SELECT * FROM " + resource + (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY " + orderBy(resource) + " LIMIT ? OFFSET ?"
+    ).bind(...(related ? [fromDeal, before] : []), ...(stage ? [stage] : []), limit, offset).all();
     return json(results);
   }
 

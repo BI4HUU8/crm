@@ -94,6 +94,16 @@ const scenario = async (A) => {
 	ok("аудит: контакти — за видом сторінки, а не за адресою", hasContacts());
 	delete about.seo.kind;
 	ok("аудит: сторінки контактів немає — каже", !hasContacts());
+	const icons = () => A.settings().seoAudit().find((x) => /кон(?:ок|ки) сайту|favicon/.test(x.msg)), had = { logo: D.site.logo, favicon: D.site.favicon, icons: D.site.icons };
+	Object.assign(D.site, { logo: "media/l.png", favicon: null, icons: null });
+	ok("аудит: логотип без іконок — ще не favicon", icons().level === "warn" && icons().msg.includes("Іконок сайту не створено") && icons().msg.includes("логотип"), JSON.stringify(icons()));
+	D.site.icons = { from: "media/l.png", 32: "media/i-32.png", 180: "media/i-180.png", 192: "media/i-192.png", 512: "media/i-512.png" };
+	ok("аудит: іконки з нинішнього логотипа — добре", icons().level === "ok", JSON.stringify(icons()));
+	D.site.logo = "media/inshyi.png";
+	ok("аудит: іконки від попереднього логотипа — не рахуються", icons().level === "warn", JSON.stringify(icons()));
+	Object.assign(D.site, { logo: null, icons: null });
+	ok("аудит: немає ні логотипа, ні favicon — каже", icons().level === "warn" && icons().msg === "Немає favicon і логотипа", JSON.stringify(icons()));
+	Object.assign(D.site, had);
 	cPage.slug = "contact"; aboutSeo === undefined ? delete about.seo : (about.seo = aboutSeo);
 
 	// ---------- поля ----------

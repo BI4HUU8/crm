@@ -15,6 +15,8 @@
  * Також: категорія з товарами й згаданий у блоках запис ідуть у кошик лише після питання, фото записів із кошика не «ніде».
  * І ще: фото в рядку блока можна прибрати, копія не краде «ID секції» й canonical, видалений рядок не розгортає сусіда, логотип з чужого сайту,
  * пошук сторінок за адресою, «назад» у кошик, IndexNow через CRM, позначка зламаного посилання на телефоні.
+ * І ще: однакові адреси в кошику, «Вище»/«Нижче» під час пошуку, вікно, відкрите під час синхронізації з CRM, «Без назви» — не на сайт,
+ * нові замовлення на головній, назва вкладки браузера.
  * Ще: 3000 товарів у списку, пошук без збігів, повідомлення не стирають помилок, ціна 0, «⋯» блока без наведення.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
@@ -1840,6 +1842,98 @@ const TESTS = [
 			if (process.env.SHOT) writeFileSync(`${process.env.SHOT}/menu-${w}.png`, Buffer.from((await t.send("Page.captureScreenshot", {})).data, "base64"));
 		}
 		ok("позначка «зламане посилання»: нічого не накладається й не вилазить за екран", Object.values(got).every((x) => x.wide <= 0 && x.badges && !x.bad.length), got);
+		return t;
+	},
+	async function кошикОднаковіАдреси(br) {
+		const twin = (d, id, title, day) => ({ ...structuredClone(d.products[0]), id, title, slug: "blyznyuk", crmId: "", sku: "", deleted: `2026-12-0${day}T00:00:00Z` });
+		const t = await admin(br, { hash: "#/content/products", mutate: (d) => d.products.push(twin(d, "a1", "Близнюк А", 1), twin(d, "a2", "Близнюк Б", 2), { ...twin(d, "a3", "Інший", 3), slug: "inshyi" }) });
+		await t.run(`(document.querySelector('[data-act="list-tab"][data-tab="trash"]').click(), 1)`, `document.querySelector('[data-tab="trash"]')`);
+		await t.run(`(document.querySelector('[data-act-input="bulk-all"]').click(), document.querySelector('[data-act="bulk"][data-op="restore"]').click(), 1)`, `document.querySelectorAll("#list-rows tr").length === 3`);
+		const r = await t.run(`({ live: READY.D.products.filter((p) => !p.deleted).map((p) => p.slug), left: READY.D.products.filter((p) => p.deleted).length, toast: document.querySelector(".toast").textContent })`);
+		ok("кошик: двоє з однаковою адресою — повертається один, про другого сказано", new Set(r.live).size === r.live.length && r.live.length === 4 && r.left === 1 && /Відновлено: 2\. Пропущено 1.*blyznyuk/.test(r.toast), r);
+		return t;
+	},
+	async function вищеНижче(br) {
+		const t = await admin(br, { hash: "#/content/products", mutate: (d) => { d.products = ["А болт", "Б гайка", "В гайка", "Г болт"].map((title, i) => ({ ...structuredClone(d.products[0]), id: "p" + i, slug: "p-" + i, title, crmId: "", sku: "", crmLinked: false })); } });
+		const input = (sel, v) => t.run(`(() => { const x = document.querySelector('${sel}'); x.value = ${JSON.stringify(v)}; for (const e of ["input", "change"]) x.dispatchEvent(new Event(e, { bubbles: true })); return 1; })()`, `document.querySelector('${sel}')`);
+		const menu = (id) => t.run(`(document.querySelectorAll(".toast").forEach((x) => x.remove()), document.querySelector('[data-act="row-menu"][data-id="${id}"]').click(), [...document.querySelectorAll("#dropdown [data-op]")].map((x) => x.dataset.op))`, `document.querySelector('[data-act="row-menu"][data-id="${id}"]')`);
+		const go = async (id, op) => { await menu(id); await t.run(`(document.querySelector('#dropdown [data-op="${op}"]').click(), 1)`); return t.run(`[[...document.querySelectorAll("#list-rows .title-cell a")].map((x) => x.textContent).join(), READY.D.products.map((p) => p.title[0]).join(""), document.querySelector(".toast").textContent.trim()]`); };
+		await input('[data-act-input="filter-rows"]', "болт");
+		const up = await go("p3", "up");
+		ok("«Вище» під час пошуку: рядок піднявся над видимим сусідом", up[0] === "Г болт,А болт" && up[1] === "ГАБВ" && up[2] === "Піднято вище", up);
+		const top = await go("p3", "up");
+		ok("«Вище» під час пошуку: перший зі знайдених лишається, і про це сказано", top[1] === "ГАБВ" && top[2] === "Це вже перший зі знайдених", top);
+		const down = await go("p3", "down");
+		ok("«Нижче» під час пошуку: опустився під видимого сусіда", down[0] === "А болт,Г болт" && down[1] === "АГБВ", down);
+		await input('[data-act-input="filter-rows"]', "");
+		await input('[data-act-input="list-sort"]', "updated");
+		const ops = await menu("p1");
+		ok("сортування за датою: «Вище» і «Нижче» в меню немає", !ops.includes("up") && !ops.includes("down") && ops.includes("dup"), ops);
+		return t;
+	},
+	async function вікноНеЗникає(br) {
+		const t = await admin(br, { hash: "#/content/products" });
+		const heads = `[...document.querySelectorAll(".modal h3")].map((x) => x.textContent).join()`;
+		await t.run(`(window.REAL = window.fetch, window.LATE = [], window.fetch = async (u, o) => { if (String(u).includes("/api/catalog")) await new Promise((r) => LATE.push(r)); return REAL(u, o); }, 1)`);
+		const price = `(document.querySelector('[data-act-input="bulk-all"]:not(:checked)')?.click(), document.querySelector('[data-act="bulk-price"]').click(), document.querySelector(".modal input").value = "15", 1)`;
+		const sync = async () => { await t.run(`(LATE.length = 0, document.querySelector('[data-act="crm-sync"]').click(), 1)`, `document.querySelector('[data-act="crm-sync"]')`); await t.run("1", "LATE.length"); };
+		await sync();
+		await t.run(`(document.querySelector('.modal [data-act="close"]').click(), 1)`);
+		await t.run(price);
+		await t.run(`(LATE.forEach((f) => f()), 1)`); await sleep(400);
+		const kept = await t.run(`[${heads}, document.querySelector(".modal input")?.value]`);
+		ok("синхронізацію закрили й відкрили «Ціна…»: вікно й вписане лишились", /^Ціна/.test(kept[0]) && kept[1] === "15", kept);
+		await t.run(`(document.querySelector('.modal [data-act="close"]').click(), 1)`);
+		await sync();
+		await t.run(`(document.querySelector('.modal [data-act="close"]').click(), LATE.forEach((f) => f()), 1)`); await sleep(400);
+		ok("синхронізацію закрили: вікно саме не вертається", (await t.run(heads)) === "");
+		await sync();
+		await t.run(`(LATE.forEach((f) => f()), 1)`);
+		ok("синхронізацію не чіпали: план на місці", await t.run(`${heads} === "Синхронізація з CRM"`, `document.querySelector('[data-act="crm-sync-apply"]')`));
+		// те саме, коли вже натиснуто «Застосувати»
+		t.G.crm[0].name = "Стара назва";
+		await t.run(`(document.querySelector('.modal [data-act="close"]').click(), 1)`); await sync(); await t.run(`(LATE.forEach((f) => f()), 1)`);
+		await t.run(`(LATE.length = 0, document.querySelector('[data-act="crm-sync-apply"]').click(), 1)`, `document.querySelector('[data-act="crm-sync-apply"]:enabled')`);
+		await t.run("1", "LATE.length");
+		await t.run(`(document.querySelector('.modal [data-act="close"]').click(), 1)`);
+		await t.run(price);
+		await t.run(`(window.fetch = REAL, LATE.forEach((f) => f()), 1)`);
+		const after = await t.run(`[${heads}, document.querySelector(".modal input")?.value, [...document.querySelectorAll(".toast")].map((x) => x.textContent).join()]`, `/Синхронізацію завершено/.test([...document.querySelectorAll(".toast")].map((x) => x.textContent).join())`);
+		ok("застосування синхронізації теж не закриває іншого вікна, підсумок — повідомленням", /^Ціна/.test(after[0]) && after[1] === "15", after);
+		return t;
+	},
+	async function безНазвиНеНаСайт(br) {
+		const t = await admin(br, { hash: "#/content/pages/nt", mutate: (d) => d.pages.push({ id: "nt", slug: "bez-nazvy", title: "Без назви", status: "draft", blocks: [], updated: "2026-12-01T00:00:00Z" }) });
+		const state = `[READY.D.pages.find((p) => p.id === "nt").status, document.querySelector(".toast")?.textContent.trim(), READY.validateSite().filter((x) => x.level === "error").length]`;
+		await t.run(`(document.querySelector('[data-act="item-publish"]').click(), 1)`, `document.querySelector('[data-act="item-publish"]')`);
+		const one = await t.run(state);
+		ok("«Без назви»: чернетка є, а опублікувати не дає", one[0] === "draft" && one[1] === "Вкажіть назву" && !one[2], one);
+		await t.run(`(document.querySelectorAll(".toast").forEach((x) => x.remove()), location.hash = "#/content/pages", 1)`);
+		await t.run(`(document.querySelector('tr[data-id="nt"] [data-act-input="bulk-one"]').click(), document.querySelector('[data-act="bulk"][data-op="publish"]').click(), 1)`, `document.querySelector('tr[data-id="nt"]')`);
+		const many = await t.run(state);
+		ok("«Без назви»: масова публікація її пропускає й каже чому", many[0] === "draft" && /Пропущено 1.*Вкажіть назву/.test(many[1]), many);
+		await t.run(`(READY.D.pages.find((p) => p.id === "nt").title = "Тепер є", document.querySelector('tr[data-id="nt"] [data-act-input="bulk-one"]').checked || document.querySelector('tr[data-id="nt"] [data-act-input="bulk-one"]').click(), document.querySelector('[data-act="bulk"][data-op="publish"]').click(), 1)`);
+		ok("з назвою — публікується", (await t.run(state))[0] === "published");
+		return t;
+	},
+	async function новіЗамовлення(br) {
+		const asked = [], J = (x) => ({ status: 200, body: JSON.stringify(x) });
+		const t = await admin(br, { web: (q) => {
+			const u = new URL(q.url);
+			if (u.pathname === "/api/shell") return J({ stats: { new_deals: 7 } });
+			if (u.pathname !== "/api/deals") return null;
+			asked.push(u.search);
+			return J(u.searchParams.get("stage") === "new" ? [{ id: 12, stage: "new", title: "Давнє нове", amount: 100, created_at: "2026-12-20 10:00:00" }] : [...Array(100)].map((_, i) => ({ id: 200 - i, stage: "won", title: "Виконане", created_at: "2026-12-20 10:00:00" })));
+		} });
+		const card = await t.run(`[...document.querySelectorAll("#main .card")].find((x) => x.textContent.includes("Нові замовлення")).innerText.replace(/\\s+/g, " ")`, `/Давнє нове|Нових замовлень немає/.test(document.getElementById("main").textContent)`);
+		ok("головна: нові замовлення видно, хоч би скільки інших було після них", card.includes("Давнє нове") && card.includes("7") && !card.includes("Нових замовлень немає"), [card, asked]);
+		return t;
+	},
+	async function назваВкладки(br) {
+		const t = await admin(br), got = {};
+		const want = { "#/": "Панель керування", "#/settings": "Налаштування", "#/settings/seo": "SEO · Налаштування", "#/settings/crm": "CRM і замовлення · Налаштування", "#/settings/storage": "Сховище і GitHub · Налаштування", "#/sites/add": "Підключити сайт", "#/sites": "Сайти", "#/content/nope": "Сторінку не знайдено", "#/content/pages/nope": "Сторінку не знайдено", "#/settings/nope": "Сторінку не знайдено", "#/nope": "Сторінку не знайдено", "#/content/pages": "Сторінки" };
+		for (const h of Object.keys(want)) { await t.run(`(location.hash = ${JSON.stringify(h)}, 1)`); await t.run("1", `!/Завантаження/.test(document.getElementById("main").textContent)`); await sleep(120); got[h] = (await t.run("document.title")).replace(/ · Тест$/, ""); }
+		ok("назва вкладки браузера: у кожного підрозділу своя, неіснуюча адреса — «не знайдено»", JSON.stringify(got) === JSON.stringify(want), got);
 		return t;
 	},
 ];

@@ -125,7 +125,26 @@ const scenario = async (A) => {
 	await open("sku;title;price\nONLY-DEAD;Викинутий;5\n");
 	ok("кошик: єдиний збіг — у кошику, вікно про повернення каже", $(".modal").textContent.includes("Повернути з кошика"));
 	apply(); ok("кошик: повернувся з новою ціною", !dead.deleted && dead.price === 5);
-	D.products.splice(D.products.indexOf(dead), 1);
+	// адресу викинутого тим часом узяв інший
+	Object.assign(dead, { deleted: "2026-12-01T00:00:00.000Z", slug: q.slug, oldSlugs: undefined });
+	const third = { ...structuredClone(dead), id: "DEAD-2", sku: "ONLY-DEAD-2", title: "Викинутий другий" };
+	D.products.push(third);
+	await open("sku;title;price\nONLY-DEAD;Викинутий;6\nONLY-DEAD-2;Викинутий другий;7\n");
+	ok("кошик: адреса зайнята — вікно каже, яка буде", $(".modal").textContent.includes("Адресу вже має інший товар") && $(".modal").textContent.includes(A.itemPath("products", { slug: q.slug + "-2" })), $(".modal").textContent);
+	apply();
+	ok("кошик: повернуті мають вільні адреси, живий лишився при своїй", new Set([q.slug, dead.slug, third.slug]).size === 3 && !dead.deleted && !third.deleted && q.slug === was.slug, [q.slug, dead.slug, third.slug].join());
+	D.products.splice(D.products.indexOf(dead), 1); D.products.splice(D.products.indexOf(third), 1);
+
+	// ---------- той самий новий товар двічі у файлі ----------
+	const news = async (text) => { const n = D.products.length; await open(text); const said = $(".modal").textContent; apply(); return [D.products.splice(n).map((x) => x.title).join(), said]; };
+	const [byIdTwice, saidId] = await news("id;sku;title;price\nNEW-9;;Раз;1\nnew-9;;Два;2\n");
+	ok("двічі новий id: один товар, другий рядок пояснено", byIdTwice === "Раз" && saidId.includes("рядок 3: «Два» — id «new-9» той самий, що в рядку 2"), byIdTwice + saidId);
+	const [bySkuTwice, saidSku] = await news("sku;title;price\nART-9;Раз;1\nБез;Інший;1\n art-9 ;Два;2\n");
+	ok("двічі новий артикул: один товар, другий рядок пояснено", bySkuTwice === "Раз,Інший" && saidSku.includes("той самий, що в рядку 2") && saidSku.includes("рядок 4"), bySkuTwice + saidSku);
+	const [variants] = await news("id;sku;title;price\nV-1;ART-8;Розмір S;1\nV-2;ART-8;Розмір M;1\n;;Без кодів;1\n;;Без кодів;1\n");
+	ok("різні id з одним артикулом і рядки без кодів — різні товари", variants === "Розмір S,Розмір M,Без кодів,Без кодів", variants);
+	const [afterBad] = await news("sku;title;price\nART-7;Без ціни;\nART-7;З ціною;3\n");
+	ok("перший рядок пропущено через помилку — другий створюється", afterBad === "З ціною", afterBad);
 
 	const cp1251 = (s) => Uint8Array.from([...s].map((c) => { const n = c.charCodeAt(0); return n < 128 ? n : n >= 0x410 && n <= 0x44f ? n - 0x350 : { "і": 0xb3, "І": 0xb2, "ї": 0xbf, "є": 0xba, "ґ": 0xb4 }[c]; }));
 	const words = "Опис із її ґатунком, є";

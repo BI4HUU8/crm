@@ -1973,7 +1973,8 @@ const zeroPrice = (p) => has(p.price) && Number(p.price) === 0;
 function validateItem(slug, item, publish = false) {
 	const out = [];
 	const col = COL[slug];
-	if (!String(item.title || "").trim()) out.push({ level: "error", field: "title", msg: "Вкажіть назву" });
+	const title = String(item.title || "").trim();
+	if (!title || (publish && title === NO_TITLE)) out.push({ level: "error", field: "title", msg: "Вкажіть назву" }); // чернетка без назви може почекати, а сайт — ні
 	const sl = String(item.slug ?? "").trim();
 	if (sl) {
 		if (!SLUG_RE.test(sl)) out.push({ level: "error", field: "slug", msg: `Slug «${sl}»: лише літери, цифри й дефіси, без пробілів і «/»` });
@@ -2499,11 +2500,16 @@ function bulkOp(slug, op) {
 		});
 	}
 	if (op === "draft") items = items.filter((it) => it.status === "published");
-	if (op === "restore") items = items.filter((it) => {
-		const clash = validateItem(slug, { ...it, deleted: null }).find((v) => v.field === "slug");
-		if (clash) skipped.push(`«${it.title}»: ${clash.msg}`);
-		return !clash;
-	});
+	if (op === "restore") {
+		const back = new Map(); // адреса → запис, який уже повертається: однакові адреси бувають і в самому кошику
+		items = items.filter((it) => {
+			const sl = String(it.slug ?? "").trim().toLowerCase(), twin = sl && back.get(sl);
+			const clash = twin ? `Slug «${it.slug}» вже використовує «${twin.title}»` : validateItem(slug, { ...it, deleted: null }).find((v) => v.field === "slug")?.msg;
+			if (clash) skipped.push(`«${it.title}»: ${clash}`);
+			else back.set(sl, it);
+			return !clash;
+		});
+	}
 	if (op === "draft" || op === "trash") {
 		const own = items.filter((it) => withoutPage(slug, it));
 		if (own.length && !confirm(`Серед обраних — службові сторінки сайту:\n\n${own.map((it) => `• «${it.title}»: без неї ${withoutPage(slug, it)}`).join("\n")}\n\nПродовжити?`)) return;
@@ -2758,9 +2764,9 @@ async function dashLoad(force = false) {
 			if (!r.ok || !j) throw new Error(r.type === "opaqueredirect" ? "сесія входу закінчилась, перезавантажте сторінку" : `HTTP ${r.status}`);
 			return j;
 		};
-		const [sh, deals, rows] = await Promise.all([get("shell"), get("deals?limit=100"), CRM.fetchAll()]);
+		const [sh, deals, rows] = await Promise.all([get("shell"), get("deals?stage=new&limit=5"), CRM.fetchAll()]);
 		dash.newCount = sh.stats?.new_deals ?? 0;
-		dash.orders = deals.filter((d) => d.stage === "new").slice(0, 5);
+		dash.orders = deals;
 		dash.low = rows.filter((x) => x.track === 1 && x.stock <= x.min_stock);
 		dash.crmErr = "";
 	};
@@ -3788,17 +3794,19 @@ function crmPlanHTML(plan) {
 async function crmSyncOpen() {
 	if (!CRM.ready()) { toast(CRM.notHere(), true); return; }
 	modal(`<div class="modal"><div class="modal-head"><h3>Синхронізація з CRM</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div><div class="modal-body"><p class="muted">Читаю каталог CRM…</p></div></div>`);
+	const own = document.getElementById("overlay"); // поки каталог читався, вікно могли закрити й відкрити інше: його не чіпати
+	let plan;
 	try {
-		S.crmPlan = crmPlan(await CRM.fetchAll());
+		plan = crmPlan(await CRM.fetchAll());
 	} catch (e) {
 		CRM.error = e.message;
-		modal(`<div class="modal"><div class="modal-head"><h3>Синхронізація з CRM</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div><div class="modal-body"><div class="notice" style="margin:0"><div><b>Не вдалося прочитати каталог</b>${esc(e.message)}</div></div></div><div class="modal-foot"><a class="btn" href="#/settings/crm">Налаштування CRM</a><button class="btn btn-primary" data-act="crm-sync">Повторити</button></div></div>`);
+		if (own.isConnected) modal(`<div class="modal"><div class="modal-head"><h3>Синхронізація з CRM</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div><div class="modal-body"><div class="notice" style="margin:0"><div><b>Не вдалося прочитати каталог</b>${esc(e.message)}</div></div></div><div class="modal-foot"><a class="btn" href="#/settings/crm">Налаштування CRM</a><button class="btn btn-primary" data-act="crm-sync">Повторити</button></div></div>`);
 		return;
 	}
-	if (document.getElementById("overlay")) modal(crmPlanHTML(S.crmPlan));
+	if (own.isConnected) modal(crmPlanHTML((S.crmPlan = plan)));
 }
 async function crmSyncApply(btn) {
-	const plan = S.crmPlan;
+	const plan = S.crmPlan, own = document.getElementById("overlay");
 	if (!plan) return;
 	const assign = [...document.querySelectorAll("[data-crm-assign]")].filter((c) => c.checked).map((c) => plan.noId.find((x) => x.p.id === c.dataset.crmAssign)).filter((x) => x?.id);
 	const gone = [...document.querySelectorAll("[data-crm-gone]")].filter((c) => c.checked).map((c) => plan.gone.find((x) => x.p.id === c.dataset.crmGone)).filter(Boolean);
@@ -3836,6 +3844,11 @@ async function crmSyncApply(btn) {
 	if (changed) {
 		Store.touch("base");
 		if (!self) await saveAll({ note: "синхронізація з CRM" });
+	}
+	const busy = document.getElementById("overlay");
+	if (busy && busy !== own) { // поки CRM відповідала, відкрили інше вікно: вписане в ньому не губити
+		rerenderSoon();
+		return toast(`Синхронізацію завершено${res.conflicts.length ? `. Залишок змінився в CRM: ${res.conflicts.length} — перевірте кількість у цих товарах` : ""}${self ? `. ${SAVE_SELF}` : ""}`, !!res.conflicts.length, 6000);
 	}
 	rerender();
 	modal(`<div class="modal"><div class="modal-head"><h3>Синхронізацію завершено</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div>
@@ -4715,7 +4728,7 @@ function render() {
 	else if (p[0] === "content" && p[2]) { html = viewEditor(p[1], p[2]); title = `Редагування: ${COL[p[1]]?.singular || ""}`; }
 	else if (p[0] === "content") { if (S.pageSlug !== p[1]) { S.pageSlug = p[1]; S.page = 1; S.listQ = S.listStatus = S.listCat = S.listSort = ""; } html = viewList(p[1]); title = COL[p[1]]?.label || title; after = applyList; }
 	else if (p[0] === "media") { html = viewMedia(); title = "Медіа"; after = () => filterMedia(); }
-	else if (p[0] === "sites") { html = p[1] === "new" ? viewSiteNew() : p[1] === "add" ? viewSiteAdd() : viewSites(); title = p[1] === "new" ? "Новий сайт" : "Сайти"; }
+	else if (p[0] === "sites") { html = p[1] === "new" ? viewSiteNew() : p[1] === "add" ? viewSiteAdd() : viewSites(); title = { new: "Новий сайт", add: "Підключити сайт" }[p[1]] || "Сайти"; }
 	else if (p[0] === "menus" && p[1]) { html = viewMenu(p[1]); title = "Редагувати меню"; }
 	else if (p[0] === "menus") { html = viewMenus(); title = "Меню & Футер"; }
 	else if (p[0] === "theme") {
@@ -4745,6 +4758,8 @@ function render() {
 	const main = document.getElementById("main");
 	main.innerHTML = html;
 	main.scrollTop = 0;
+	if (html.includes(viewNotFound())) title = "Сторінку не знайдено"; // у налаштуваннях — усередині їхньої обгортки
+	else if (p[0] === "settings" && p[1]) title = [main.querySelector("h1")?.textContent, title].filter(Boolean).join(" · "); // «SEO · Налаштування»: кілька вкладок легко розрізнити
 	document.title = `${title} · ${D.site.title}`;
 	markNav("/" + p.join("/"));
 	main.querySelectorAll("input[data-b]").forEach((el) => linkHint(el));
@@ -4865,7 +4880,7 @@ document.addEventListener("click", (e) => {
 			const d = `data-col="${esc(el.dataset.col)}" data-id="${esc(el.dataset.id)}"`;
 			dropdown(el, it?.deleted
 				? [{ label: "Відновити", icon: "undo", act: "row-op", data: `${d} data-op="restore"` }, "-", { label: "Видалити назавжди", icon: "trash", danger: true, act: "row-op", data: `${d} data-op="purge"` }]
-				: [{ label: "Редагувати", icon: "pencil", href }, ...(el.dataset.col !== "pages" ? [{ label: "Вище", icon: "arrowUp", act: "row-op", data: `${d} data-op="up"` }, { label: "Нижче", icon: "arrowDown", act: "row-op", data: `${d} data-op="down"` }] : []), { label: "Дублювати", icon: "copyPlus", act: "row-op", data: `${d} data-op="dup"` }, "-", { label: "Перемістити в кошик", icon: "trash", danger: true, act: "row-op", data: `${d} data-op="trash"` }]);
+				: [{ label: "Редагувати", icon: "pencil", href }, ...(el.dataset.col !== "pages" && !S.listSort ? [{ label: "Вище", icon: "arrowUp", act: "row-op", data: `${d} data-op="up"` }, { label: "Нижче", icon: "arrowDown", act: "row-op", data: `${d} data-op="down"` }] : []), { label: "Дублювати", icon: "copyPlus", act: "row-op", data: `${d} data-op="dup"` }, "-", { label: "Перемістити в кошик", icon: "trash", danger: true, act: "row-op", data: `${d} data-op="trash"` }]);
 			break;
 		}
 		case "row-op": {
@@ -4882,10 +4897,9 @@ document.addEventListener("click", (e) => {
 				if (clash) { toast("Не відновити: " + clash.msg, true); break; }
 			}
 			if (op === "up" || op === "down") {
-				const live2 = arr.filter((x) => !x.deleted);
-				const k = live2.indexOf(it) + (op === "up" ? -1 : 1);
-				if (k < 0 || k >= live2.length) { toast(op === "up" ? "Це вже перший запис" : "Це вже останній запис"); break; }
-				moveItem(arr, it, live2[k], op === "down");
+				const seen = L.found.map((x) => x.it), k = seen.indexOf(it) + (op === "up" ? -1 : 1); // сусід — той, кого видно: під час пошуку між ними можуть бути й інші
+				if (k < 0 || k >= seen.length) { toast(`Це вже ${op === "up" ? "перший" : "останній"} ${seen.length < L.items.length ? "зі знайдених" : "запис"}`); break; }
+				moveItem(arr, it, seen[k], op === "down");
 			}
 			if (op === "dup") {
 				const copy = { ...structuredClone(it), id: uid(), slug: uniqueSlug(arr, `${it.slug}-copy`), title: `${it.title} (копія)`, status: "draft", created: nowISO(), updated: nowISO(), published: null };

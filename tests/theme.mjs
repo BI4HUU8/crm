@@ -17,8 +17,8 @@ const scenario = async (A) => {
 	const loaded = () => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/theme.js"));
 	const main = () => document.getElementById("main").textContent;
 	const start = structuredClone(T);
-	let answer = true, asked = 0;
-	window.confirm = () => (asked++, answer);
+	let answer = true, asked = 0, question = "";
+	window.confirm = (m) => (asked++, (question = m), answer);
 
 	// ---------- модуль ----------
 	ok("модуль: на старті не вантажиться", !A.theme() && !loaded());
@@ -207,6 +207,31 @@ const scenario = async (A) => {
 	ok("імпорт: чужий файл — повідомлення, тема ціла", await until(() => $$(".toast").some((t) => t.textContent.includes("Це не JSON теми"))) && JSON.stringify(T) === before);
 	pick('{"headerStyle":"solid"}'); more("theme-import");
 	ok("імпорт: «обрано» — шапка з файлу", await until(() => $('.choice[data-group="header"].active')?.dataset.id === "solid") && frames("site").every((d) => d.querySelector(".site-header").classList.contains("header--solid")));
+	// файл з іншого сайту, з іншої версії або зовсім не тема
+	const toasts = () => $$(".toast").map((t) => t.textContent.trim()).join(" | "), clear = () => $$(".toast").forEach((t) => t.remove());
+	const give = async (x) => { clear(); asked = 0; question = ""; pick(typeof x === "string" ? x : JSON.stringify(x)); more("theme-import"); await until(() => $(".toast")); return toasts(); };
+	const whole = structuredClone(T);
+	for (const [name, x] of [["base.json", D], ["товар", D.products[0]], ["список", [1, 2]], ["число", 5], ["null", null], ["порожній", {}], ["одна спільна назва серед чужих", { name: "x", version: 1, scripts: {}, enabled: true }], ["лише непридатні значення", { brandLight: 5, radius: "велике" }]])
+		ok(`імпорт: ${name} — не тема, нічого не змінено`, (await give(x)).includes("не файл теми") && JSON.stringify(T) === JSON.stringify(whole) && !asked, toasts());
+	const mixed = await give({ brandLight: "rgb(10, 20, 30)", brandDark: "не колір", bgLight: "rgba(0,0,0,.5)", headerStyle: "космос", footerStyle: "panel", wideWidth: 99999, fontSizeBase: "16", glows: "так", fontNav: "mono", fontWeightNav: 500, fontStylesheetUrl: "javascript:alert(1)", products: [1] });
+	ok("імпорт: придатне взято", T.brandLight === "#0a141e" && T.footerStyle === "panel" && T.fontSizeBase === 16 && T.fontNav === "mono" && T.fontWeightNav === "500", JSON.stringify(T));
+	ok("імпорт: непридатне й чуже — ні, а повідомлення каже, що саме", ["brandDark", "bgLight", "headerStyle", "wideWidth", "glows", "fontStylesheetUrl"].every((k) => T[k] === whole[k]) && !("products" in T) && /Не взято.*\(6\): brandDark, bgLight/.test(mixed), mixed);
+	const starter = await (await fetch("starter.json")).json();
+	for (const [name, x] of [["цього сайту", whole], ["нового сайту", starter.theme], ["як була", whole]]) {
+		const note = await give(x);
+		ok(`імпорт: ціла тема (${name}) стає без зауважень`, note === "Тему імпортовано" && Object.keys(x).every((k) => /^topbar(Text|Phone|Email|Address|Links)$/.test(k) || String(T[k] ?? "") === String(x[k] ?? "")), note + JSON.stringify(T));
+	}
+	// контакти в міні-надменю — не вигляд: з темою іншого сайту самі не переходять
+	Object.assign(T, { topbarEnabled: true, topbarPhone: "+380 44 111 22 33", topbarText: "Наш графік" });
+	const alien = { headerStyle: "glass", topbarPhone: "+380 99 000 00 00", topbarAddress: "Львів", topbarText: "" };
+	answer = false; let note = await give(alien);
+	ok("імпорт: чужі контакти — питання, відмова лишає свої, решта теми стає", asked === 1 && question.includes("Телефон: +380 99 000 00 00") && T.topbarPhone === "+380 44 111 22 33" && !T.topbarAddress && T.topbarText === "Наш графік" && T.headerStyle === "glass" && note.includes("лишився свій"), question + note);
+	answer = true; await give(alien);
+	ok("імпорт: чужі контакти — на згоду стають", asked === 1 && T.topbarPhone === "+380 99 000 00 00" && T.topbarAddress === "Львів", JSON.stringify([asked, T.topbarPhone]));
+	await give({ headerStyle: "solid", topbarPhone: "", topbarText: "" });
+	ok("імпорт: порожні контакти файлу своїх не стирають і нічого не питають", !asked && T.topbarPhone === "+380 99 000 00 00", T.topbarPhone);
+	for (const k of Object.keys(T)) delete T[k];
+	Object.assign(T, whole); go("#/theme"); clear();
 	HTMLInputElement.prototype.click = inputClick;
 
 	// ---------- інший сайт: інша назва, без логотипа й головної ----------
