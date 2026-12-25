@@ -10,7 +10,8 @@
    "instagram": ""
   },
   "seo": {
-   "titleSeparator": "—"
+   "titleSeparator": "—",
+   "manifest": false
   },
   "orderApiUrl": "https://crm-public.be4huu.workers.dev/api/public/order",
   "turnstileSiteKey": "0x4AAAAAAG31wc9Vb7DhgZAB",

@@ -327,7 +327,6 @@ function link(a, label, url) {
 	a.setAttribute("href", has(url) ? String(url).trim() : "#");
 	return a;
 }
-const CARD_SIZES = "auto, (max-width: 640px) 50vw, 400px"; // картки бувають до ~380 px; auto — справжня ширина (lazy)
 const BLOCK_SIZES = "auto, (max-width: 640px) 100vw, 50vw"; // auto — справжня ширина (Chrome/Edge), далі — запасний варіант
 /** Повторюваний елемент: перший дочірній (або proto) — зразок, по копії на кожен item. */
 function list(box, items, fill, proto) {
@@ -1330,8 +1329,8 @@ export function createGenerator(data, theme) {
 		const v = size && m?.sizes?.[size];
 		return v ? { src: v.src, width: v.width, height: v.height, m } : { src, width: m?.width, height: m?.height, m };
 	}
-	/** Логотип у шапці/підвалі (до 180×40): старий логотип без зменшеної копії (logoSize) — з варіантів 300/800 медіатеки,
-	 * а не оригінал на тисячі пікселів. sizes — ширина при висоті 40 px. */
+	/** Логотип у шапці/підвалі (до 180×40): старий логотип без зменшеної копії (logoSize) — з копії 300 медіатеки,
+	 * а не оригінал на тисячі пікселів. */
 	function logoImg(cls) {
 		const src = D.site.logo, alt = esc(D.site.title);
 		const m = !D.site.logoSize && !isSvg(src) ? mediaOf(src) : null;
@@ -1339,17 +1338,16 @@ export function createGenerator(data, theme) {
 			const sz = D.site.logoSize;
 			return `<img class="${cls}" src="${esc(src)}" alt="${alt}"${sz ? ` width="${sz.width}" height="${sz.height}"` : ""}>`;
 		}
-		const sm = m.sizes.sm, w = Math.min(180, Math.ceil((40 * m.width) / m.height));
-		const set = [sm, m.sizes.md].filter(Boolean).map((v) => `${v.src} ${v.width}w`).join(", ");
-		return `<img class="${cls}" src="${esc(sm.src)}" srcset="${esc(set)}" sizes="${w}px" width="${sm.width}" height="${sm.height}" alt="${alt}">`;
+		const sm = m.sizes.sm;
+		return `<img class="${cls}" src="${esc(sm.src)}" width="${sm.width}" height="${sm.height}" alt="${alt}">`;
 	}
-	/** srcset із наявних варіантів (300w, 800w, оригінал) — браузер бере найменший достатній. */
-	function srcsetOf(src, upTo = "md") {
+	/** srcset із наявних варіантів (300w, 800w, оригінал) — лише для великих фото; картки й мініатюри завжди 300. */
+	function srcsetOf(src) {
 		const m = mediaOf(src);
 		if (!m?.sizes) return "";
 		const out = [];
-		for (const k of ["sm", "md"]) { const v = m.sizes[k]; if (v) out.push(`${v.src} ${v.width}w`); if (k === upTo) break; }
-		if (upTo === "lg" && m.width) out.push(`${m.src} ${m.width}w`);
+		for (const k of ["sm", "md"]) { const v = m.sizes[k]; if (v) out.push(`${v.src} ${v.width}w`); }
+		if (m.width) out.push(`${m.src} ${m.width}w`);
 		return out.length > 1 ? out.join(", ") : "";
 	}
 	const iconSource = () => D.site.favicon || D.site.logoSource || D.site.logo || null;
@@ -1434,7 +1432,7 @@ export function createGenerator(data, theme) {
 		return t.content;
 	}
 
-	/** size: "sm" — картки й мініатюри (300×300, зі srcset до 800), "md" — слайдер (800×800); без size — основний файл. */
+	/** size: "sm" — картки й мініатюри (лише 300×300, без srcset), "md" — слайдер (800×800); без size — основний файл. */
 	function image(img, v, alt, size) {
 		const src = imgSrc(v);
 		if (!img || !src) return false;
@@ -1443,11 +1441,11 @@ export function createGenerator(data, theme) {
 		["style", "srcset", "sizes", "data-emdash-placeholder", "fetchpriority"].forEach((a) => img.removeAttribute(a));
 		if (r.width && r.height) { img.setAttribute("width", r.width); img.setAttribute("height", r.height); }
 		else { img.removeAttribute("width"); img.removeAttribute("height"); }
-		// sm — картки; без size — картинки блоків: усі варіанти (300/800/оригінал), браузер бере найменший достатній
-		const set = size === "sm" ? srcsetOf(src, "md") : !size || size === "full" ? srcsetOf(src, "lg") : "";
+		// без size — картинки блоків: усі варіанти (300/800/оригінал), браузер бере найменший достатній
+		const set = !size || size === "full" ? srcsetOf(src) : "";
 		if (set) {
 			img.setAttribute("srcset", set);
-			img.setAttribute("sizes", size === "sm" ? CARD_SIZES : size === "full" ? "100vw" : BLOCK_SIZES);
+			img.setAttribute("sizes", size === "full" ? "100vw" : BLOCK_SIZES);
 			if (!size && !img.hasAttribute("loading")) img.setAttribute("loading", "lazy"); // sizes=auto працює лише з lazy
 		}
 		img.setAttribute("alt", alt ?? r.m?.alt ?? "");
@@ -1457,8 +1455,7 @@ export function createGenerator(data, theme) {
 		const src = imgSrc(v);
 		if (!src) return "";
 		const r = sizedImg(src, size);
-		const set = size === "sm" ? srcsetOf(src, "md") : "";
-		return `<img src="${esc(r.src)}"${set ? ` srcset="${esc(set)}" sizes="${CARD_SIZES}"` : ""} alt="${esc(alt ?? r.m?.alt ?? "")}" ${first ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"${r.width ? ` width="${r.width}" height="${r.height}"` : ""}${extra}>`;
+		return `<img src="${esc(r.src)}" alt="${esc(alt ?? r.m?.alt ?? "")}" ${first ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"${r.width ? ` width="${r.width}" height="${r.height}"` : ""}${extra}>`;
 	};
 	const checkItem = (li, t) => { li.innerHTML = `<span class="dot dot--sm" aria-hidden="true">${icon("tick")}</span>`; li.append(t); };
 	function byline(bl, name, meta, photo) {
@@ -1467,7 +1464,7 @@ export function createGenerator(data, theme) {
 		const av = q(bl, ".avatar");
 		if (av) {
 			if (imgSrc(photo)) {
-				av.innerHTML = imgTag(photo, "", ' style="width:100%;height:100%;object-fit:cover;border-radius:inherit"');
+				av.innerHTML = imgTag(photo, "", ' style="width:100%;height:100%;object-fit:cover;border-radius:inherit"', "sm");
 			} else av.textContent = initials(name);
 		}
 		const span = av ? av.nextElementSibling : q(bl, "span");
@@ -1525,7 +1522,7 @@ export function createGenerator(data, theme) {
 			q(f, ".marquee")?.setAttribute("style", `--logo-count: ${logos.length}`);
 			for (const ul of qa(f, ".marquee-group"))
 				list(ul, logos, (li, l) => {
-					if (imgSrc(l.logo)) li.innerHTML = imgTag(l.logo, altOf(l.logo, l.name));
+					if (imgSrc(l.logo)) li.innerHTML = imgTag(l.logo, altOf(l.logo, l.name), "", "sm");
 					else li.textContent = l.name;
 				});
 		},
@@ -1605,7 +1602,7 @@ export function createGenerator(data, theme) {
 			head(q(f, ".heading"), v.headline, v.subheadline);
 			list(q(f, "ul.grid"), v.cards, (li, c) => {
 				const m = q(li, ".media");
-				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title))) m.remove();
+				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title), "sm")) m.remove();
 				put(q(li, ".pad > .eyebrow"), c.label);
 				const t = q(li, ".title");
 				const a = q(t, "a");
@@ -1698,7 +1695,7 @@ export function createGenerator(data, theme) {
 				const photo = imgSrc(m.photo) && withPhoto;
 				const li = (photo ? withPhoto : noPhoto || withPhoto)?.cloneNode(true);
 				if (!li) continue;
-				if (photo) image(q(li, "img"), m.photo, altOf(m.photo, m.name));
+				if (photo) image(q(li, "img"), m.photo, altOf(m.photo, m.name), "sm");
 				else {
 					const md = q(li, ".media");
 					if (md && !q(md, ".avatar")) { md.className = "ratio-4x5 media media--initials"; md.innerHTML = '<span class="dot avatar dot--xl"></span>'; md.setAttribute("aria-hidden", "true"); }
@@ -2061,9 +2058,10 @@ ${footerMenus().map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2
 		if (ico) {
 			if (isSvg(D.site.favicon)) out.push(`<link rel="icon" href="${esc(D.site.favicon)}" type="image/svg+xml">`);
 			out.push(`<link rel="icon" href="${esc(ico[32])}" type="image/png" sizes="32x32">`, `<link rel="icon" href="${esc(ico[192])}" type="image/png" sizes="192x192">`, `<link rel="apple-touch-icon" href="${esc(ico[180])}" sizes="180x180">`);
-		} else if (has(fav)) {
-			const type = ICON_TYPE[String(fav).split(/[?#]/)[0].split(".").pop().toLowerCase()];
-			out.push(`<link rel="icon" href="${esc(fav)}"${type ? ` type="${type}"` : ""}>`, `<link rel="apple-touch-icon" href="${esc(fav)}">`);
+		} else if (has(fav)) { // іконок ще не створено: копія 300 з медіатеки, а не оригінал на сотні кілобайтів
+			const small = isSvg(fav) ? fav : sizedImg(fav, "sm").src;
+			const type = ICON_TYPE[String(small).split(/[?#]/)[0].split(".").pop().toLowerCase()];
+			out.push(`<link rel="icon" href="${esc(small)}"${type ? ` type="${type}"` : ""}>`, `<link rel="apple-touch-icon" href="${esc(small)}">`);
 		}
 		if (!seo) return out.join("\n");
 		const canonical = has(seo.canonical) ? seo.canonical : seo.dir != null ? pageURL(seo.dir) : "";
