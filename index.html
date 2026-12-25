@@ -694,7 +694,7 @@ async function api(path, opts) {
     setNet({down:"CRM не підтвердила вхід: дані не завантажуються, зміни не зберігаються.", expired:true});
     throw new Error("вхід у CRM не підтверджено");
   }
-  if (!res.ok) throw Object.assign(new Error(body.error || res.statusText), { body });
+  if (!res.ok) throw Object.assign(new Error(body.error || "помилка " + res.status), { body });
   return body;
 }
 
@@ -714,7 +714,9 @@ async function loadShell() {
   const d = await api("/shell");
   if (!takeTurn("shell", turn)) return;
   if (d.np_later === false && !npLater) await loadNpLater();
+  takeTurn("changes", turn);
   applyStats(d.stats);
+  markShown(state.stats);
   applySettings(d.settings || {});
   state.schemaError = d.schema_error || "";
   state.user = d.user || "";
@@ -735,10 +737,17 @@ async function fetchList(resource, max, extra) {
 }
 const minId = (rows) => rows.reduce((m, r) => Math.min(m, r.id), Infinity);
 
-async function loadLists() {
+/* only — лише ці розділи: товари, завдання, компанії (решта повʼязана із замовленнями, тож тільки разом) */
+const listsLoading = new Set(); // доки списки в дорозі, sync() чекає: інакше старіший список затер би щойно взяту зміну
+async function loadLists(only) {
+  const job = readLists(only);
+  listsLoading.add(job);
+  try { await job; } finally { listsLoading.delete(job); }
+}
+async function readLists(only = LIST_RESOURCES) {
   const turn = nextTurn();
   const max = settings.list_limit === "all" ? Infinity : Number(settings.list_limit);
-  const deals = fetchList("deals", max);
+  const deals = only.includes("deals") ? fetchList("deals", max) : Promise.resolve([]);
   const fromDeal = deals.then(rows => rows.length ? minId(rows) : 0);
   // Клієнти й посилки показаних замовлень, навіть якщо самі вони старіші за ліміт
   const withRelated = async (resource) => {
@@ -748,18 +757,77 @@ async function loadLists() {
     return from ? rows.concat(await fetchList(resource, Infinity, "&from_deal=" + from + "&before=" + minId(rows))) : rows;
   };
   const jobs = {
-    deals,
-    contacts: withRelated("contacts"),
-    shipments: withRelated("shipments"),
-    activities: fetchList("activities", max),
-    companies: fetchList("companies", Infinity),
-    products: fetchList("products", Infinity),
-    deal_items: fromDeal.then(from => from ? fetchList("deal_items", Infinity, "&from_deal=" + from) : []),
+    deals: () => deals,
+    contacts: () => withRelated("contacts"),
+    shipments: () => withRelated("shipments"),
+    activities: () => fetchList("activities", max),
+    companies: () => fetchList("companies", Infinity),
+    products: () => fetchList("products", Infinity),
+    deal_items: () => fromDeal.then(from => from ? fetchList("deal_items", Infinity, "&from_deal=" + from) : []),
   };
   // Не завантажилось — лишаємо попередні дані й кажемо про це в банері
   const failed = [];
-  await Promise.all(LIST_RESOURCES.map(r => jobs[r].then(rows => { if (takeTurn(r, turn)) state.data[r] = rows; }, () => { if (!isStale(r, turn)) failed.push(r); })));
-  if (takeTurn("lists", turn)) setNet({lists: failed});
+  await Promise.all(only.map(r => jobs[r]().then(rows => { if (takeTurn(r, turn)) state.data[r] = rows; }, () => { if (!isStale(r, turn)) failed.push(r); })));
+  if (takeTurn("lists", turn)) setNet({lists: net.lists.filter(r => !only.includes(r)).concat(failed)});
+}
+
+/* Порядок рядків — як у відповідях сервера (ORDER_BY у worker.js); SQLite не зважає на регістр лише латиниці */
+const nocase = (v) => String(v ?? "").replace(/[A-Z]/g, c => c.toLowerCase());
+const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const ROW_ORDER = {
+  products: (a, b) => cmp(nocase(a.name), nocase(b.name)) || a.id - b.id,
+  activities: (a, b) => a.done - b.done || cmp(a.due_date || "", b.due_date || "") || b.id - a.id,
+};
+/* Змінені записи (changes.js) — у вже завантажені списки: видалене зникає, решта стає на своє місце */
+function mergeChanges({ ids, rows }) {
+  for (const [r, found] of Object.entries(rows)) {
+    const gone = new Set([...(ids[r] || []), ...found.map(x => x.id)]);
+    const ofDeals = new Set(r === "deal_items" || r === "shipments" ? ids.deals : []); // позиції й посилки прийшли всі, що є в замовленні
+    const old = state.data[r], kept = old.filter(x => !gone.has(x.id) && !ofDeals.has(x.deal_id));
+    const known = new Set(old.map(x => x.id)), newest = old.reduce((m, x) => Math.max(m, x.id), 0);
+    // Скільки всього записів у базі — для limitNote(). Старий запис, якого не було в списку, не новий: його вже пораховано
+    const added = found.filter(x => x.id > newest).length, removed = old.length - kept.length - found.filter(x => known.has(x.id)).length;
+    if (state.stats[r] !== undefined) state.stats[r] += added - removed;
+    state.data[r] = kept.concat(found).sort(ROW_ORDER[r] || ((a, b) => b.id - a.id));
+  }
+}
+
+/* Докуди вже показано: запис журналу, замовлення й повідомлення з сайту. Згорнута вкладка їх не рухає */
+const shownTo = { since:0, deal:0, note:0 };
+const markShown = (stats) => Object.assign(shownTo, { since: Number(stats.last_change_id) || 0, deal: Number(stats.last_deal_id) || 0, note: Number(stats.last_note_id) || 0 });
+
+/* Узяти лише те, що змінилося: після власної дії й раз на 30 с. Повертає true, коли на екрані вже не те.
+   Усі списки перечитуємо, лише коли їх ще немає, котрийсь не завантажився або зміна зачіпає все.
+   Виклики йдуть по черзі: зміни накладаються на списки в тому порядку, в якому сталися */
+let syncing = Promise.resolve();
+function sync() {
+  return syncing = syncing.catch(() => {}).then(syncNow);
+}
+async function syncNow() {
+  await Promise.allSettled([...listsLoading]);
+  if (!state.ready || net.lists.length) { await loadAll(); return true; }
+  const turn = nextTurn();
+  const d = await api("/poll?" + new URLSearchParams(shownTo), {signal: AbortSignal.timeout(POLL_MS)}); // завислий запит не тримає чергу
+  const ch = d.changes;
+  // Статуси й налаштування теж могли змінити деінде; відкритий розділ «Налаштування» не чіпаємо
+  const fresh = ch && ch.settings && state.tab !== "settings" ? await api("/settings") : null;
+  // Списки тим часом перечитали або змінили — ця відповідь може бути старішою за них: питаємо ще раз
+  if (listsLoading.size || ["changes", ...LIST_RESOURCES].some(r => isStale(r, turn))) return syncNow();
+  takeTurn("changes", turn);
+  if (ch && ch.rows) mergeChanges(ch);
+  applyStats(d);
+  markShown(d);
+  if (!ch) return false;
+  if (fresh) applySettings(fresh);
+  if (ch.full) applyStats((await api("/shell")).stats); // скільки всього записів, із самих змін тут не видно
+  if (ch.full || npLater) await loadLists(); // з токеном статуси посилок міняються й без запису в журналі
+  else if (ch.lists.length) await loadLists(ch.lists);
+  return true;
+}
+/* Після власної дії */
+async function refresh() {
+  await sync();
+  render();
 }
 
 /* Попередження над списком, якщо показано не всі записи */
@@ -772,10 +840,14 @@ function limitNote() {
 }
 
 /* «Завантаження…» — лише вперше. Далі старий список лишається на екрані, доки не прийде новий: сторінка не стрибає вгору */
-async function load() {
+async function loadAll() {
   await loadShell();
   if (!state.ready) { state.loading = true; render(); }
   try { await loadLists(); state.ready = true; } finally { state.loading = false; }
+}
+/* Усе спочатку: відкриття сторінки, «Повторити», зміна налаштувань. Після звичайної дії — refresh() */
+async function load() {
+  await loadAll();
   render();
 }
 
@@ -796,7 +868,7 @@ async function createDeal(body) {
   } finally { ownDeals.pending--; }
 }
 
-/* Нове — завжди нове, хоч би хто перший його помітив: поллер чи load() після власної дії */
+/* Нове — завжди нове, хоч би хто перший його помітив: поллер чи refresh() після власної дії */
 function applyStats(stats) {
   const unread = Number(state.stats.unread_msgs) || 0;
   state.stats = Object.assign({}, state.stats, stats || {});
@@ -879,27 +951,16 @@ function refreshCard() {
   openDealCard(id);
 }
 
-/* Помічені, але ще не показані зміни. У згорнутій вкладці лише дзвонимо й рахуємо нові замовлення: списки (це тисячі рядків бази)
-   перечитуємо, а розмову позначаємо прочитаною, коли вкладку відкриють */
-const behind = { lists:false, settings:false, msgs:false };
+/* Помічені, але ще не показані повідомлення. У згорнутій вкладці лише дзвонимо й рахуємо нові замовлення: зміни беремо,
+   а розмову позначаємо прочитаною, коли вкладку відкриють */
+const behind = { msgs:false };
 async function pollNewOrders() {
   try {
-    const prevShip = Number(state.stats.last_shipment_id) || 0;
-    const prevChange = Number(state.stats.last_change_id);
-    const notes = () => state.stats.open_notes + ":" + state.stats.last_note_id, prevNotes = notes();
-    const d = await api("/poll");
-    const before = state.newOrders;
-    applyStats(d);
-    if (Number(d.last_change_id) !== prevChange) behind.settings = behind.lists = true;
-    if (state.newOrders > before || (prevShip && Number(d.last_shipment_id) > prevShip) || notes() !== prevNotes || net.lists.length) behind.lists = true;
-    if (document.hidden) return renderNav();
-    if (behind.lists) {
-      // Статуси й налаштування теж могли змінити деінде; відкритий розділ «Налаштування» не чіпаємо
-      if (behind.settings && state.tab !== "settings") applySettings(await api("/settings"));
-      behind.lists = behind.settings = false;
-      await loadLists();
-      state.stale = true;
+    if (document.hidden) {
+      applyStats(await api("/poll"));
+      return renderNav();
     }
+    if (await sync()) state.stale = true;
     if (state.stale) {
       state.stale = typingInView(); // зараз не можна — перемалюємо наступного разу
       if (state.stale) renderNav(); else render();
@@ -931,7 +992,7 @@ function renderNav() {
     const n = k === "deals" ? state.newOrders
       : k === "messages" ? (Number(state.stats.unread_msgs) || 0)
       : k === "activities" ? (Number(state.stats.open_notes) || 0) // повідомлення з форми сайту, ще не позначені «Готово»
-      : k === "products" ? (Number(state.stats.low_stock) || 0) : 0;
+      : k === "products" ? state.data.products.filter(isLow).length : 0;
     return n ? '<span class="nav-badge">' + n + '</span>' : '';
   };
   $("#nav").innerHTML = tabs.map(([k,l]) =>
@@ -940,6 +1001,7 @@ function renderNav() {
     if (state.tab !== b.dataset.tab) window.scrollTo(0, 0); // інший розділ — з початку
     state.tab = b.dataset.tab;
     if (b.dataset.tab === "deals") clearNewOrders();
+    if (b.dataset.tab === "reports" && reportsUi.ready) resetReport();
     render();
   });
 }
@@ -1308,7 +1370,7 @@ function bindView() {
     const ttn = res === "deals" ? state.data.shipments.filter(s => s.deal_id === rec.id).map(s => s.number) : [];
     if (!await ask("Видалити" + (res === "deals" ? " замовлення №" + id : "") + (name ? " «" + name + "»" : res === "deals" ? "" : " цей запис") + "?" +
       (ttn.length ? " Разом із ним зникне й посилка: ТТН " + ttn.join(", ") + "." : ""))) return;
-    try { await api("/" + res + "/" + id, {method:"DELETE"}); await load(); toast("Видалено"); }
+    try { await api("/" + res + "/" + id, {method:"DELETE"}); await refresh(); toast("Видалено"); }
     catch (e) { fail("Не вдалося видалити")(e); }
   });
   document.querySelectorAll("[data-erase]").forEach(b => b.onclick = async () => {
@@ -1330,20 +1392,20 @@ function bindView() {
       const label = stageLabel(s.value);
       try { await api("/deals/" + s.dataset.stage, {method:"PUT", body: JSON.stringify({stage: s.value})}); toast("Статус: " + label); }
       catch (e) { fail("Статус не змінено")(e); }
-      load();
+      refresh().catch(fail("Список не оновлено"));
     };
   });
   document.querySelectorAll("[data-done]").forEach(cb => cb.onchange = async () => {
     try { await api("/activities/" + cb.dataset.done, {method:"PUT", body: JSON.stringify({done: cb.checked})}); }
     catch (e) { fail("Не вдалося зберегти")(e); }
-    load();
+    refresh().catch(fail("Список не оновлено"));
   });
 
   /* --- Посилки --- */
   npLater?.bind();
   document.querySelectorAll("[data-np-del]").forEach(b => b.onclick = async () => {
     if (!await ask("Видалити посилку?")) return;
-    try { await api("/shipments/" + b.dataset.npDel, {method:"DELETE"}); await load(); toast("Видалено"); }
+    try { await api("/shipments/" + b.dataset.npDel, {method:"DELETE"}); await refresh(); toast("Видалено"); }
     catch (e) { fail("Не вдалося видалити")(e); }
   });
 }
@@ -1425,7 +1487,7 @@ $("#npSaveBtn").onclick = async () => {
     if (!r) return;
     if (!r.shipment) { $("#npErr").textContent = r.error || "Не вдалося зберегти"; return; }
     closeNpModal();
-    await load();
+    await refresh();
     openDealCard(npCtx.dealId);
     ttnToast(r.client);
   } catch (e) { $("#npErr").textContent = e.message; }
@@ -1534,6 +1596,8 @@ function viewDeals(tab) {
   const showCompany = !!settings.companies;
   const menuKeys = menuStageKeys();
   const f = state.f.deals;
+  // Статус видалили або винесли в меню: у фільтрі його вже немає, тож і відбирати за ним не можна
+  if (f.stage !== "all" && !stages.some(s => s.key === f.stage && !s.menu)) f.stage = "all";
   const contactsBy = new Map(state.data.contacts.map(c => [c.id, c]));
   const itemsBy = groupBy(state.data.deal_items || [], i => i.deal_id);
   const shipBy = groupBy(state.data.shipments || [], s => s.deal_id);
@@ -1864,7 +1928,7 @@ function paintHead() {
     mk.disabled = true;
     try {
       await api("/conversations/" + c.id + "/contact", {method:"POST", body: JSON.stringify({})});
-      await loadLists();
+      await sync();
       await loadConversations();
       paintConvList(); paintHead();
     } catch (e) { err(e.message); mk.disabled = false; }
@@ -2444,7 +2508,7 @@ function bindExtra() {
   document.querySelectorAll("[data-prod-field]").forEach(inp => inp.onchange = async () => {
     const id = Number(inp.dataset.id);
     const field = inp.dataset.prodField;
-    const val = inp.type === "checkbox" ? (inp.checked ? 1 : 0) : (Math.trunc(Number(inp.value)) || 0);
+    const val = inp.type === "checkbox" ? (inp.checked ? 1 : 0) : Number(inp.value);
     try {
       const row = await api("/products/" + id, {method:"PUT", body: JSON.stringify({[field]: val, ...(field === "stock" ? {stock_was: inp.defaultValue} : {})})});
       if (inp.type !== "checkbox") inp.defaultValue = String(row[field]);
@@ -2453,7 +2517,6 @@ function bindExtra() {
       takeTurn("products", nextTurn()); // список, який почали завантажувати раніше, цієї зміни ще не має
       const tr = inp.closest("tr");
       if (tr) tr.classList.toggle("low", isLow(row));
-      state.stats.low_stock = state.data.products.filter(isLow).length;
       renderNav();
       toast("Збережено");
     } catch (e) { if (inp.type === "checkbox") inp.checked = !inp.checked; else inp.value = inp.defaultValue = String((e.body || {}).stock ?? inp.defaultValue); fail("Не вдалося зберегти")(e); }
@@ -2462,7 +2525,7 @@ function bindExtra() {
     b.disabled = true;
     try {
       const r = await api("/products/import", {method:"POST", body: JSON.stringify({})});
-      await load();
+      await refresh();
       toast(r.added ? "Додано товарів: " + r.added + ". Увімкніть «Облік» і вкажіть залишок там, де потрібно." : "Нових товарів у замовленнях немає.");
     } catch (e) { fail("Не вдалося додати")(e); b.disabled = false; }
   });
@@ -2505,6 +2568,9 @@ const itemAddHtml = () => state.data.products.length
     '</div>'
   : '<div class="np-hint">Щоб додати товар, спершу створіть його у «Складі».</div>';
 
+const QTY_ERROR = "Кількість — ціле число від 1";
+const isQty = (v) => Number.isSafeInteger(Number(v)) && Number(v) >= 1;
+
 /* save(позиція) — що зробити з обраним товаром: записати в замовлення (картка) чи запамʼятати до збереження (форма нового).
    Повертає функцію «додати»: true — товар прийнято */
 function bindItemAdd(save) {
@@ -2522,10 +2588,12 @@ function bindItemAdd(save) {
   const add = async () => {
     const p = find();
     if (!p) { err.textContent = "Оберіть товар зі списку «Складу»."; input.focus(); return false; }
+    const wrong = !isQty(qty.value) ? [qty, QTY_ERROR] : Number(price.value) < 0 ? [price, "Ціна — число від 0"] : null;
+    if (wrong) { err.textContent = wrong[1]; wrong[0].focus(); return false; }
     err.textContent = "";
     btn.disabled = true;
     try {
-      await save({ slug: p.slug, name: p.name || p.slug, quantity: Math.max(1, Math.floor(Number(qty.value)) || 1),
+      await save({ slug: p.slug, name: p.name || p.slug, quantity: Number(qty.value),
         unit_price_minor: price.value !== "" ? Math.round(Number(price.value) * 100) : Number(p.price_minor) || 0 });
       return true;
     } catch (e) { err.textContent = e.message; btn.disabled = false; return false; }
@@ -2609,7 +2677,7 @@ function openRecipient(id) {
     const fixed = place ? notes.replace(/^Доставка: .*$/m, () => "Доставка: " + place) : notes;
     if (fixed !== notes) body.notes = fixed;
     await api("/deals/" + id, {method:"PUT", body: JSON.stringify(body)});
-    await load();
+    await refresh();
     openDealCard(id);
     toast("Отримувача збережено");
   } },
@@ -2658,6 +2726,7 @@ function openDealCard(id) {
   const ship0 = (state.data.shipments || []).find(s => s.deal_id === id);
   const totalMinor = items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unit_price_minor) || 0), 0);
   currentDealId = id;
+  editing = { resource:null, id:null }; // картка зберігає кожну дію сама: Enter у ній форму не надсилає
   $("#form").classList.add("detail");
   $("#formTitle").textContent = "Замовлення " + dealName(deal);
   cardShown = cardData(id);
@@ -2723,7 +2792,7 @@ function openDealCard(id) {
   $("#recipientBtn").onclick = () => openRecipient(id);
   bindItemAdd(async (item) => {
     await api("/deal_items", {method:"POST", body: JSON.stringify({ deal_id: id, ...item })});
-    await load();
+    await refresh();
     repaintCard(id);
   });
   document.querySelectorAll("#fields [data-item-del]").forEach(b => b.onclick = async () => {
@@ -2732,18 +2801,18 @@ function openDealCard(id) {
     b.disabled = true;
     try {
       await api("/deal_items/" + item.id, {method:"DELETE"});
-      await load();
+      await refresh();
       repaintCard(id);
     } catch (e) { $("#formErr").textContent = e.message; b.disabled = false; }
   });
 
   document.querySelectorAll("#fields [data-item]").forEach(inp => {
     inp.onchange = async () => {
-      const q = Math.max(1, Math.floor(Number(inp.value)) || 1);
-      inp.value = q;
+      const q = Number(inp.value);
       try {
+        if (!isQty(q)) throw new Error(QTY_ERROR);
         await api("/deal_items/" + inp.dataset.item, {method:"PUT", body: JSON.stringify({quantity: q})});
-        await load();
+        await refresh();
         repaintCard(id);
       } catch (e) { inp.value = inp.defaultValue; fail("Не вдалося зберегти кількість")(e); }
     };
@@ -2842,6 +2911,7 @@ async function send(method, path, body) {
 
 $("#form").onsubmit = async (e) => {
   e.preventDefault();
+  if (!editing.resource) return; // картка замовлення
   const fd = new FormData(e.target);
   const body = {};
   // У наявному записі — лише змінені поля: решту за цей час міг змінити хтось інший
@@ -2874,10 +2944,10 @@ $("#form").onsubmit = async (e) => {
     else {
       const row = await (editing.resource === "deals" ? createDeal(body) : send("POST", "/" + editing.resource, body));
       // Нове замовлення одразу відкриваємо: у картці додають товари
-      if (editing.resource === "deals") { await load(); openDealCard(row.id); return; }
+      if (editing.resource === "deals") { await refresh(); openDealCard(row.id); return; }
     }
     closeForm();
-    load();
+    refresh().catch(fail("Список не оновлено"));
   } catch (err) {
     if (editing.was && err.body && err.body.stock !== undefined) editing.was.stock = String(err.body.stock); // менеджер уже бачить новий залишок
     $("#formErr").textContent = err.message;
@@ -2895,7 +2965,7 @@ $("#nextStageBtn").onclick = async () => {
   btn.disabled = true;
   try {
     await api("/deals/" + id, {method:"PUT", body: JSON.stringify({stage: key})});
-    await load();
+    await refresh();
     repaintCard(id);
   } catch (e) { $("#formErr").textContent = e.message; }
   finally { btn.disabled = false; }

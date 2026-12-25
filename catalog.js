@@ -69,7 +69,7 @@ async function catalogGet(env, url) {
 /* POST /api/catalog — upsert одним пакетом із 4 запитів незалежно від кількості товарів (D1 Free) */
 async function catalogPost(request, env) {
   const body = await request.json().catch(() => null);
-  if (!body) return bad("Invalid JSON");
+  if (!body) return bad("Некоректний запит");
   const { items, error } = parseCatalog(body);
   if (error) return bad(error);
 
@@ -124,5 +124,5 @@ async function catalogPost(request, env) {
 export async function handleCatalog(request, env, url) {
   if (request.method === "GET") return catalogGet(env, url);
   if (request.method === "POST") return catalogPost(request, env);
-  return bad("Method not allowed", 405);
+  return bad("Така дія тут не підтримується", 405);
 }

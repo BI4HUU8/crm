@@ -223,7 +223,7 @@ const stageLabels = (settings) => Object.fromEntries([...stageList({}), ...stage
 export async function exportCsv(env, url) {
   const resource = url.searchParams.get("resource") || "";
   const cfg = EXPORTS[resource];
-  if (!cfg) return bad("Unknown export", 404);
+  if (!cfg) return bad("Такого вивантаження немає", 404);
 
   const settings = await getSettings(env);
   const tz = timeZone(settings);

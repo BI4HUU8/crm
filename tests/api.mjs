@@ -451,3 +451,48 @@ test("сторінка адмінки виконує лише власні ск�
 	assert.equal((await call("GET", "/admin/base.json")).headers.get("content-security-policy"), "frame-ancestors 'self'");
 	assert.match((await call("GET", "/admin/nema")).headers.get("content-security-policy"), /script-src https:\/\/crm\.test\/admin\/ ;/);
 });
+
+/* ---------- перевірка полів ---------- */
+test("хибні числа й порожні обовʼязкові поля: 400 українською, у базі нічого не змінилося", async () => {
+	const { id } = (await call("POST", "/api/deals", { title: "Перевірка", amount: 10 })).body;
+	const p = (await call("POST", "/api/products", { name: "Перевірка", price_minor: 100, stock: 9 })).body;
+	const i = (await call("POST", "/api/deal_items", { deal_id: id, slug: p.slug })).body; // порожні кількість і ціна — 1 шт. зі складу
+	assert.deepEqual([i.quantity, i.unit_price_minor], [1, 100]);
+	const state = () => Promise.all(["deals", "products", "deal_items", "contacts", "activities", "companies"].map((t) => rows("SELECT * FROM " + t)));
+	const before = await state();
+	for (const [method, path, body, text] of [
+		["POST", "deals", { title: "x", amount: -100 }, "Сума"], ["PUT", "deals/" + id, { amount: "-0.01" }, "Сума"], ["PUT", "deals/" + id, { amount: "сто" }, "Сума"],
+		["POST", "deals", { title: "x", items: [{ slug: p.slug, quantity: 1.5 }] }, "Кількість"], ["POST", "deals", { title: "x", items: [{ slug: p.slug, unit_price_minor: -1 }] }, "Ціна"],
+		["POST", "deal_items", { deal_id: id, slug: p.slug, quantity: 0 }, "Кількість"],
+		...[1.5, 0, -2, "", null, "багато"].map((quantity) => ["PUT", "deal_items/" + i.id, { quantity }, "Кількість"]),
+		["PUT", "deal_items/" + i.id, { unit_price_minor: null }, "Ціна"],
+		["PUT", "products/" + p.id, { stock: -3 }, "Залишок"], ["PUT", "products/" + p.id, { stock: 2.5 }, "Залишок"], ["PUT", "products/" + p.id, { min_stock: -1 }, "Мінімальний"], ["PUT", "products/" + p.id, { price_minor: -5 }, "Ціна"],
+		["POST", "deals", { amount: 1 }, "назву замовлення"], ["PUT", "deals/" + id, { title: "  " }, "назву замовлення"],
+		["POST", "contacts", { phone: "0990001122" }, "імʼя"], ["POST", "activities", { subject: "" }, "тему"], ["POST", "companies", { name: null }, "назву компанії"],
+		["PUT", "deals/" + id, { contact_id: 987654 }, "вже немає"], ["PUT", "deals/" + id, { stage: "" }, "обовʼязкові"],
+	]) {
+		const r = await call(method, "/api/" + path, body);
+		assert.deepEqual([r.status, r.body.error.includes(text), /[a-z]/i.test(r.body.error)], [400, true, false], method + " " + path + " " + JSON.stringify(body) + " → " + r.text);
+	}
+	assert.deepEqual(await state(), before);
+	for (const [method, path, status] of [["GET", "/api/nothing", 404], ["PUT", "/api/deals/987654", 404], ["PUT", "/api/deals", 400], ["DELETE", "/api/settings", 405]]) {
+		const r = await call(method, path, method === "PUT" ? { title: "x" } : undefined);
+		assert.deepEqual([r.status, /[a-z]/i.test(r.body.error)], [status, false], r.text);
+	}
+	assert.equal((await call("PUT", "/api/products/" + p.id, { price_minor: "", stock: "" })).body.price_minor, 0); // порожнє число у формі — 0
+});
+
+test("поллер із since: лише змінені записи; без нього й без змін — нічого", async () => {
+	const p = (await call("GET", "/api/poll")).body;
+	assert.equal(p.changes, null);
+	const from = (x) => "/api/poll?since=" + x.last_change_id + "&deal=" + x.last_deal_id + "&note=" + x.last_note_id;
+	assert.equal((await call("GET", from(p))).body.changes, null);
+	const a = (await call("POST", "/api/deals", { title: "Зміна", amount: 1 })).body;
+	const c = (await call("GET", from(p))).body;
+	assert.deepEqual([c.changes.ids.deals, c.changes.rows.deals.map((d) => d.id), c.changes.lists, c.changes.settings], [[a.id], [a.id], [], false]);
+	await call("DELETE", "/api/deals/" + a.id);
+	const d = (await call("GET", from(c))).body.changes;
+	assert.deepEqual([d.ids.deals, d.rows.deals, d.rows.deal_items], [[a.id], [], []]);
+	await run("INSERT INTO deals (title) VALUES ('З сайту')"); // замовлення вже є, а запису в журналі ще немає
+	assert.equal((await call("GET", from(c))).body.changes.rows.deals[0].title, "З сайту");
+});

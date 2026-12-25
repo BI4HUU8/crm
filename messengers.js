@@ -7,7 +7,7 @@
    ============================================================ */
 import { json, bad, getSettings, saveSettings, findContactByPhone } from "./shared.js";
 import { tgNotify, tgEsc, tgChatIds } from "./telegram.js";
-import { note } from "./audit.js";
+import { note, writeAudit } from "./audit.js";
 
 const GRAPH_VERSION = "v23.0"; // версія Graph API; Meta підтримує кожну щонайменше 2 роки
 const TG_API = "https://api.telegram.org/bot";
@@ -114,6 +114,8 @@ async function linkOrderByToken(env, conv, token) {
   const deal = await env.DB.prepare("SELECT id FROM deals WHERE chat_token=?").bind(token).first();
   if (!deal) return null;
   await env.DB.prepare("UPDATE deals SET conversation_id=? WHERE id=?").bind(conv.id, deal.id).run();
+  // Без запису в журналі відкрита CRM не дізналася б, що в замовлення зʼявилася розмова
+  await writeAudit({ ...env, audit: { actor: "Система", ip: null } }, [{ action: "update", entity: "deals", id: deal.id, changes: { conversation_id: [null, conv.id] } }]);
   return deal;
 }
 
@@ -411,7 +413,7 @@ const TG_FILE_TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
   mp4: "video/mp4", oga: "audio/ogg", ogg: "audio/ogg", mp3: "audio/mpeg", pdf: "application/pdf" };
 
 async function tgFile(s, fileId) {
-  if (!s.tgc_token || !/^[\w-]{10,200}$/.test(fileId || "")) return bad("Not found", 404);
+  if (!s.tgc_token || !/^[\w-]{10,200}$/.test(fileId || "")) return bad("Запису не знайдено: його могли видалити", 404);
   let info;
   try { info = await tgCall(s.tgc_token, "getFile", { file_id: fileId }); }
   catch (e) { return bad(e.message, 502); }
@@ -553,11 +555,11 @@ export async function handleMessengersApi(request, env, url, parts) {
   if (parts[1] === "conversations") {
     if (!parts[2]) {
       if (method === "GET") return json(await listConversations(env, url));
-      return bad("Method not allowed", 405);
+      return bad("Така дія тут не підтримується", 405);
     }
     const id = Number(parts[2]);
     const conv = await getConversation(env, id);
-    if (!conv) return bad("Not found", 404);
+    if (!conv) return bad("Запису не знайдено: його могли видалити", 404);
     const sub = parts[3];
 
     if (!sub && method === "GET") {
@@ -594,7 +596,7 @@ export async function handleMessengersApi(request, env, url, parts) {
       note(env, { action: "update", changes: { contact_id: [conv.contact_id, contact.id] } });
       return json({ contact, conversation: await getConversation(env, id) }, 201);
     }
-    return bad("Method not allowed", 405);
+    return bad("Така дія тут не підтримується", 405);
   }
 
   /* /api/messengers… — підключення */
@@ -674,5 +676,5 @@ export async function handleMessengersApi(request, env, url, parts) {
     }
   }
 
-  return bad("Unknown messenger action", 404);
+  return bad("Невідома дія", 404);
 }

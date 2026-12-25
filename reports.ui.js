@@ -13,7 +13,7 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   .chart text{font-size:10px;fill:var(--muted)}
 </style>`);
 
-state.report = { from:"", to:"", data:null, err:"", busy:false, preset:"30d" };
+state.report = { from:"", to:"", data:null, err:"", busy:false, preset:"30d", asked:0 };
 
 /* ====================== Звіти ====================== */
 function setReportPreset(p) {
@@ -27,13 +27,24 @@ function setReportPreset(p) {
   Object.assign(state.report, { preset: p, from, to: today, data: null, err: "" });
 }
 
-async function loadReport() {
+/* Вхід у розділ: звіт рахуємо заново — за цей час могли додатися замовлення або настати новий день */
+function resetReport() {
   const r = state.report;
+  r.asked++; // відповідь на попередній запит уже не потрібна
+  r.busy = false;
+  if (r.preset === "custom") Object.assign(r, { data: null, err: "" });
+  else setReportPreset(r.preset);
+}
+
+async function loadReport() {
+  const r = state.report, asked = ++r.asked;
   r.busy = true; r.err = "";
   render();
-  try { r.data = await api("/reports?from=" + r.from + "&to=" + r.to); }
-  catch (e) { r.err = e.message; }
-  r.busy = false;
+  let data = null, err = "";
+  try { data = await api("/reports?from=" + r.from + "&to=" + r.to); }
+  catch (e) { err = e.message; }
+  if (asked !== r.asked) return; // тим часом обрали інший період
+  Object.assign(r, { data, err, busy: false });
   render();
 }
 

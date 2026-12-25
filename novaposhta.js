@@ -187,7 +187,7 @@ export async function handleNp(request, env, url, parts, ctx, later) {
     const msg = String(e.message || e);
     return json({ error: msg, [action]: [] });
   }
-  return bad("Unknown NP action", 404);
+  return bad("Невідома дія", 404);
 }
 
 export async function handleShipments(request, env, url, parts, ctx, pageParams, later) {
@@ -200,7 +200,7 @@ export async function handleShipments(request, env, url, parts, ctx, pageParams,
   }
   if (request.method === "POST") return saveShipment(request, env, ctx, later);
   const shipId = parts[2] ? Number(parts[2]) : null;
-  if (!shipId) return bad("Missing id");
+  if (!shipId) return bad("Не вказано номер запису");
   if (request.method === "PUT" || request.method === "PATCH") {
     if (!later) return bad(LATER, 404);
     note(env, { skip: true }); // лише питає статус у Новій Пошті; зміну статусу замовлення записує refreshShipments
@@ -212,5 +212,5 @@ export async function handleShipments(request, env, url, parts, ctx, pageParams,
     note(env, row ? { changes: { number: [row.number, null], deal_id: [row.deal_id, null] } } : { skip: true });
     return json({ ok: true });
   }
-  return bad("Method not allowed", 405);
+  return bad("Така дія тут не підтримується", 405);
 }

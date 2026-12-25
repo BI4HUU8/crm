@@ -18,6 +18,7 @@ import { guard } from "./access.js";
 import { overLimit } from "./limits.js";
 import { actorEnv, note, diff, writeAudit, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
 import { eraseContact } from "./privacy.js";
+import { NOT_CHANGE, changeQueries, collectChanges } from "./changes.js";
 
 /* Токен Нової Пошти, ТТН, статуси й друк. Пізніше. Вмикає NOVA_POSHTA = "on" у wrangler.jsonc */
 const npLater = (env) => env.NOVA_POSHTA === "on" ? npLaterCode : null;
@@ -40,7 +41,7 @@ function pick(resource, body) {
     let v = body[f];
     if (v === "" || v === null) {
       // Порожнє число у формі — це 0: ці колонки NOT NULL (сума нового замовлення рахується з товарів)
-      out[f] = ["amount", "stock", "min_stock"].includes(f) ? 0 : null;
+      out[f] = ["amount", "stock", "min_stock", "price_minor"].includes(f) ? 0 : null;
       continue;
     }
     if (["company_id", "contact_id", "deal_id", "conversation_id"].includes(f)) v = Number(v) || null;
@@ -58,24 +59,61 @@ function pick(resource, body) {
   return out;
 }
 
+/* Що не так із надісланим записом — або null. Без цього база мовчки взяла б суму −100 чи 1,5 штуки,
+   а порожню назву відхилила б англійською. create — новий запис: обовʼязкове поле має бути; в наявному — лише не порожнє */
+const REQUIRED = {
+  companies: ["name", "Вкажіть назву компанії"],
+  contacts: ["first_name", "Вкажіть імʼя контакту"],
+  deals: ["title", "Вкажіть назву замовлення"],
+  activities: ["subject", "Вкажіть тему завдання"],
+};
+const isBlank = (v) => v === undefined || v === null || !String(v).trim();
+const NUMBERS = { // поле: [ціле, найменше, що сказати]
+  amount: [false, 0, "Сума — число від 0"],
+  quantity: [true, 1, "Кількість — ціле число від 1"],
+  unit_price_minor: [false, 0, "Ціна — число від 0"],
+  price_minor: [false, 0, "Ціна — число від 0"],
+  stock: [true, 0, "Залишок — ціле число від 0"],
+  min_stock: [true, 0, "Мінімальний залишок — ціле число від 0"],
+};
+function fieldError(resource, body, create) {
+  const [field, message] = REQUIRED[resource] || [];
+  if (field && (create || field in body) && isBlank(body[field])) return message;
+  for (const f of RESOURCES[resource]) {
+    if (!NUMBERS[f] || body[f] === undefined) continue;
+    const [whole, min, error] = NUMBERS[f], v = Number(body[f]);
+    if (isBlank(body[f])) {
+      if (!create && resource === "deal_items") return error; // у новій позиції — 1 шт. за ціною зі складу, решта порожніх чисел — 0
+    } else if (!(whole ? Number.isSafeInteger(v) : Number.isFinite(v)) || v < min) return error;
+  }
+  return null;
+}
+
+/* Відмова бази — словами менеджера; решта помилок — збій, подробиці — у журналі воркера й полі detail */
+function dbError(err) {
+  const detail = String((err && err.message) || err);
+  if (/UNIQUE.*products\.slug/.test(detail)) return bad("Товар із таким ID уже є", 409);
+  if (/FOREIGN KEY/i.test(detail)) return bad("Повʼязаного запису (контакту, компанії чи замовлення) вже немає. Оновіть сторінку");
+  if (/NOT NULL/i.test(detail)) return bad("Заповніть усі обовʼязкові поля");
+  console.error("api:", detail);
+  return json({ error: "CRM не виконала запит через збій. Спробуйте ще раз", detail }, 500);
+}
+
 const DELIVERY_ERROR = "Некоректні дані отримувача";
 
 /* Остання зміна даних — з журналу дій: за нею CRM помічає зроблене в іншій вкладці, на телефоні чи сайтом */
-const LAST_CHANGE = "SELECT COALESCE((SELECT id FROM audit_log WHERE action NOT IN ('login', 'export', 'send') ORDER BY id DESC LIMIT 1), 0) AS v";
+const LAST_CHANGE = "SELECT COALESCE((SELECT id FROM audit_log WHERE " + NOT_CHANGE + " ORDER BY id DESC LIMIT 1), 0) AS v";
 
+/* Лише для каркаса (відкриття сторінки): COUNT(*) читає всю таблицю. Після дій CRM бере зміни з /api/poll */
 const STATS_SQL =
   "SELECT " +
   "(SELECT COUNT(*) FROM contacts) AS contacts, " +
-  "(SELECT COUNT(*) FROM companies) AS companies, " +
   "(SELECT COUNT(*) FROM deals WHERE stage = 'new') AS new_deals, " + // головна адмінки
   "(SELECT COUNT(*) FROM deals) AS deals, " +
   "(SELECT COUNT(*) FROM activities) AS activities, " +
   "(SELECT COUNT(*) FROM activities WHERE type = 'note' AND done = 0) AS open_notes, " + // повідомлення з форми сайту
   "(SELECT COALESCE(MAX(id),0) FROM activities WHERE type = 'note' AND done = 0) AS last_note_id, " +
-  "(SELECT COUNT(*) FROM deal_items) AS deal_items, " +
   "(SELECT COUNT(*) FROM shipments) AS shipments, " +
-  "(SELECT COUNT(*) FROM products) AS products, " +
-  "(SELECT COUNT(*) FROM products WHERE track = 1 AND stock <= min_stock) AS low_stock, " +
   "(SELECT COUNT(*) FROM conversations) AS conversations, " +
   "(SELECT COUNT(*) FROM conversations WHERE unread > 0) AS unread_msgs, " +
   "(SELECT COALESCE(MAX(id),0) FROM messages) AS last_msg_id, " +
@@ -133,7 +171,7 @@ async function handleStages(request, env, key) {
     const { orders } = await env.DB.prepare("SELECT COUNT(*) AS orders FROM deals WHERE stage = ?").bind(key).first();
     return json({ orders, to: { key: to.key, label: to.label }, restock: !stock.holdsStock(to.key) });
   }
-  if (request.method !== "DELETE") return bad("Method not allowed", 405);
+  if (request.method !== "DELETE") return bad("Така дія тут не підтримується", 405);
   if (REQUIRED_STAGES.includes(key)) return bad(REQUIRED_ERROR);
   const next = list.filter((s) => s.key !== key);
   const [count] = await env.DB.batch([
@@ -160,24 +198,25 @@ async function shell(env) {
   return { settings: publicSettings(settings), stats: stats || {}, schema_error: schemaError() || statsError, user: env.audit.actor, np_later: !npLater(env) };
 }
 
-/* Поллінг: лише індексні читання (MAX(id) і часткові індекси непрочитаних розмов та повідомлень із сайту) — майже нуль рядків */
-async function poll(env) {
-  const [d, m, u, c, n, a] = await env.DB.batch([
+/* Поллінг: лише індексні читання (MAX(id) і часткові індекси непрочитаних розмов та повідомлень із сайту) — майже нуль рядків.
+   Із ?since= — ще й самі зміни (changes.js) */
+async function poll(env, url) {
+  const [d, m, u, n, a, ...log] = await env.DB.batch([
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM deals"),
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM messages"),
     env.DB.prepare("SELECT COUNT(*) AS v FROM conversations WHERE unread > 0"),
-    env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM shipments"),
     env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS v FROM activities WHERE type = 'note' AND done = 0"),
     env.DB.prepare(LAST_CHANGE),
+    ...changeQueries(env, url),
   ]);
   return {
     last_deal_id: d.results[0].v,
     last_msg_id: m.results[0].v,
     unread_msgs: u.results[0].v,
-    last_shipment_id: c.results[0].v,
     open_notes: n.results[0].n,
     last_note_id: n.results[0].v,
     last_change_id: a.results[0].v,
+    changes: await collectChanges(env, log),
   };
 }
 
@@ -210,6 +249,8 @@ async function announceDeal(env, ctx, id) {
 const MAX_DEAL_ITEMS = 200;
 async function createDeal(env, data, list) {
   if (list !== undefined && (!Array.isArray(list) || list.length > MAX_DEAL_ITEMS || list.some((i) => !i || typeof i !== "object"))) return bad("Некоректний список товарів");
+  const wrong = (list || []).map((i) => fieldError("deal_items", i, true)).find(Boolean);
+  if (wrong) return bad(wrong);
   const items = (list || []).map((i) => ({ slug: null, name: null, quantity: 1, ...pick("deal_items", i) }));
   await stock.fillItems(env, items);
   for (const i of items) {
@@ -251,7 +292,7 @@ async function handleApi(request, env, url, ctx) {
   if (resource === "catalog") return handleCatalog(request, env, url); // склад для адмінки сайту (/admin/)
   if (resource === "indexnow" && method === "POST") return sendIndexNow(request); // адреси сайту — пошуковикам
   if (resource === "shell") return json(await shell(env));
-  if (resource === "poll") return json(await poll(env));
+  if (resource === "poll") return json(await poll(env, url));
   if (resource === "reports" && method === "GET") return handleReports(env, url);
   if (resource === "export" && method === "GET") return exportCsv(env, url);
   if (resource === "audit" && method === "GET") return listAudit(env, url);
@@ -270,7 +311,7 @@ async function handleApi(request, env, url, ctx) {
     }
     if (action === "check" && method === "POST") return json(await tgCheck(env));
     if (action === "chats" && method === "GET") return json(await tgChats(env));
-    return bad("Unknown Telegram action", 404);
+    return bad("Невідома дія", 404);
   }
 
   if (resource === "stages" && parts[2]) return handleStages(request, env, decodeURIComponent(parts[2]));
@@ -282,7 +323,7 @@ async function handleApi(request, env, url, ctx) {
     if (method === "GET") return json(publicSettings(await getSettings(env)));
     if (method === "PUT" || method === "POST" || method === "PATCH") {
       const body = await request.json().catch(() => null);
-      if (!body || typeof body !== "object") return bad("Invalid JSON");
+      if (!body || typeof body !== "object") return bad("Некоректний запит");
       const values = {};
       for (const [k, v] of Object.entries(body)) {
         if (SERVER_KEYS.includes(k)) continue;
@@ -304,7 +345,7 @@ async function handleApi(request, env, url, ctx) {
       await saveSettings(env, values);
       return json(publicSettings(await getSettings(env)));
     }
-    return bad("Method not allowed", 405);
+    return bad("Така дія тут не підтримується", 405);
   }
 
   if (resource === "products" && parts[2] === "import" && method === "POST") {
@@ -313,7 +354,7 @@ async function handleApi(request, env, url, ctx) {
     return json({ ok: true, added });
   }
 
-  if (!RESOURCES[resource]) return bad("Unknown resource", 404);
+  if (!RESOURCES[resource]) return bad("Такого розділу немає", 404);
 
   const id = parts[2] ? Number(parts[2]) : null;
 
@@ -335,12 +376,18 @@ async function handleApi(request, env, url, ctx) {
 
   if (method === "POST") {
     const body = await request.json().catch(() => null);
-    if (!body) return bad("Invalid JSON");
+    if (!body || typeof body !== "object") return bad("Некоректний запит");
     if (resource === "deals" && body.delivery && cleanDelivery(body.delivery) === undefined) return bad(DELIVERY_ERROR);
+    const wrong = fieldError(resource, body, true);
+    if (wrong) return bad(wrong);
     const data = pick(resource, body);
-    if (resource === "deal_items") await stock.fillItems(env, [data]);
+    if (resource === "deal_items") {
+      await stock.fillItems(env, [data]);
+      data.quantity ??= 1;
+      data.unit_price_minor ??= 0;
+    }
     const keys = Object.keys(data);
-    if (!keys.length) return bad("No fields provided");
+    if (!keys.length) return bad("Немає що зберігати");
     if (resource === "contacts" && !body.allow_duplicate) {
       const same = await duplicatePhone(env, data.phone);
       if (same) return same;
@@ -391,16 +438,18 @@ async function handleApi(request, env, url, ctx) {
   }
 
   if (method === "PUT" || method === "PATCH") {
-    if (!id) return bad("Missing id");
+    if (!id) return bad("Не вказано номер запису");
     const body = await request.json().catch(() => null);
-    if (!body) return bad("Invalid JSON");
+    if (!body || typeof body !== "object") return bad("Некоректний запит");
     if (resource === "deals" && body.delivery && cleanDelivery(body.delivery) === undefined) return bad(DELIVERY_ERROR);
+    const wrong = fieldError(resource, body, false);
+    if (wrong) return bad(wrong);
     const data = pick(resource, body);
     const keys = Object.keys(data);
-    if (!keys.length) return bad("No fields provided");
+    if (!keys.length) return bad("Немає що зберігати");
     if (resource === "products" && "slug" in data && !data.slug) return bad("Вкажіть ID товару");
     const pre = await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first();
-    if (!pre) return bad("Not found", 404);
+    if (!pre) return bad("Запису не знайдено: його могли видалити", 404);
     if (resource === "contacts" && !body.allow_duplicate) {
       const same = await duplicatePhone(env, data.phone, pre);
       if (same) return same;
@@ -428,7 +477,7 @@ async function handleApi(request, env, url, ctx) {
       const now = await env.DB.prepare("SELECT stock FROM products WHERE id = ?").bind(id).first();
       if (now) return json({ error: "Залишок тим часом змінився: зараз " + now.stock + ". Перевірте й збережіть ще раз", stock: now.stock }, 409);
     }
-    if (!row) return bad("Not found", 404);
+    if (!row) return bad("Запису не знайдено: його могли видалити", 404);
     if (resource === "deal_items") await safely("stock", () => stock.onItemUpdated(env, ctx, pre, row));
     if (moves.length) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
     if (resource === "deals" && !pre.notified) await safely("order created", () => announceDeal(env, ctx, id));
@@ -438,7 +487,7 @@ async function handleApi(request, env, url, ctx) {
   }
 
   if (method === "DELETE") {
-    if (!id) return bad("Missing id");
+    if (!id) return bad("Не вказано номер запису");
     const pre = await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first();
     if (!pre) { note(env, { skip: true }); return json({ ok: true }); } // уже видалено
     if (resource === "deals") await safely("stock", () => stock.beforeDealDelete(env, id));
@@ -456,7 +505,7 @@ async function handleApi(request, env, url, ctx) {
     return json({ ok: true });
   }
 
-  return bad("Method not allowed", 405);
+  return bad("Така дія тут не підтримується", 405);
 }
 
 const opened = async (env, actor) => {
@@ -602,11 +651,10 @@ export default {
       try {
         await ensureSchema(env, SCHEMA_SQL);
         const res = await handleApi(request, env, url, ctx);
-        ctx.waitUntil(logRequest(env, request, url, res));
+        await logRequest(env, request, url, res); // до відповіді: одразу після неї CRM питає в журналу, що змінилося
         return res;
       } catch (err) {
-        if (/UNIQUE.*products\.slug/.test(String(err.message))) return bad("Товар із таким ID уже є", 409);
-        return json({ error: String(err.message || err) }, 500);
+        return dbError(err);
       }
     }
 
