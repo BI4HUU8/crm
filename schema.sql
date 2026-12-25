@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS deals (
   delivery        TEXT,                        -- JSON: отримувач і адреса саме цього замовлення (name, phone, email, type, city, cityRef, branch …)
   consent_at      TEXT,                        -- коли покупець погодився на обробку персональних даних (замовлення з сайту)
   consent_text    TEXT,                        -- на що саме погодився: текст біля галочки й адреса політики
+  notified        INTEGER NOT NULL DEFAULT 1,  -- 0 — створене в CRM ще порожнє: сповіщення в Telegram піде з першим товаром або сумою
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -182,6 +183,8 @@ CREATE INDEX IF NOT EXISTS idx_deals_stage          ON deals(stage);
 CREATE INDEX IF NOT EXISTS idx_deals_created        ON deals(created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_deals_order_id ON deals(order_id) WHERE order_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_activities_open      ON activities(done) WHERE done = 0;
+-- Повідомлення з форми сайту, ще не позначені виконаними
+CREATE INDEX IF NOT EXISTS idx_activities_site      ON activities(id) WHERE type = 'note' AND done = 0;
 CREATE INDEX IF NOT EXISTS idx_activities_due       ON activities(due_date);
 CREATE INDEX IF NOT EXISTS idx_activities_contact_id ON activities(contact_id);
 CREATE INDEX IF NOT EXISTS idx_activities_deal_id   ON activities(deal_id);

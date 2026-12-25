@@ -2,7 +2,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import HTML from "./index.html";
 import REPORTS_UI from "./reports.ui.js";
 import SCHEMA_SQL from "./schema.sql";
-import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
+import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, findContactByPhone, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, contactMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
@@ -21,7 +21,7 @@ const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
   contacts: ["first_name", "last_name", "email", "phone", "title", "company_id", "status", "notes",
     "delivery_city", "delivery_warehouse", "delivery_recipient", "delivery_phone"],
-  deals: ["title", "company_id", "contact_id", "amount", "currency", "stage", "close_date", "notes", "payment_method", "conversation_id"],
+  deals: ["title", "company_id", "contact_id", "amount", "currency", "stage", "close_date", "notes", "payment_method", "conversation_id", "delivery"],
   activities: ["type", "subject", "notes", "contact_id", "deal_id", "due_date", "done"],
   deal_items: ["deal_id", "slug", "name", "quantity", "unit_price_minor"],
   products: ["slug", "name", "price_minor", "stock", "min_stock", "track"],
@@ -47,10 +47,13 @@ function pick(resource, body) {
     if (f === "track") v = v === "0" || v === 0 || v === false || v === "false" ? 0 : 1;
     if (f === "done") v = v ? 1 : 0;
     if (f === "slug" && resource === "products") v = String(v).trim();
+    if (f === "delivery") v = cleanDelivery(v) ?? null;
     out[f] = v;
   }
   return out;
 }
+
+const DELIVERY_ERROR = "Некоректні дані отримувача";
 
 const STATS_SQL =
   "SELECT " +
@@ -59,6 +62,8 @@ const STATS_SQL =
   "(SELECT COUNT(*) FROM deals WHERE stage = 'new') AS new_deals, " + // головна адмінки
   "(SELECT COUNT(*) FROM deals) AS deals, " +
   "(SELECT COUNT(*) FROM activities) AS activities, " +
+  "(SELECT COUNT(*) FROM activities WHERE type = 'note' AND done = 0) AS open_notes, " + // повідомлення з форми сайту
+  "(SELECT COALESCE(MAX(id),0) FROM activities WHERE type = 'note' AND done = 0) AS last_note_id, " +
   "(SELECT COUNT(*) FROM deal_items) AS deal_items, " +
   "(SELECT COUNT(*) FROM shipments) AS shipments, " +
   "(SELECT COUNT(*) FROM products) AS products, " +
@@ -146,20 +151,78 @@ async function shell(env) {
   return { settings: publicSettings(settings), stats: stats || {}, schema_error: schemaError() || statsError, user: env.audit.actor };
 }
 
-/* Поллінг: три індексні читання (MAX(id) і частковий індекс непрочитаних) — майже нуль рядків */
+/* Поллінг: лише індексні читання (MAX(id) і часткові індекси непрочитаних розмов та повідомлень із сайту) — майже нуль рядків */
 async function poll(env) {
-  const [d, m, u, c] = await env.DB.batch([
+  const [d, m, u, c, n] = await env.DB.batch([
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM deals"),
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM messages"),
     env.DB.prepare("SELECT COUNT(*) AS v FROM conversations WHERE unread > 0"),
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM shipments"),
+    env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS v FROM activities WHERE type = 'note' AND done = 0"),
   ]);
   return {
     last_deal_id: d.results[0].v,
     last_msg_id: m.results[0].v,
     unread_msgs: u.results[0].v,
     last_shipment_id: c.results[0].v,
+    open_notes: n.results[0].n,
+    last_note_id: n.results[0].v,
   };
+}
+
+/* Телефон (у будь-якому форматі) уже є в іншому контакті — 409 із цим контактом. Це попередження, а не заборона: номер буває
+   один на родину, тож із allow_duplicate контакт збережеться. pre — контакт до зміни */
+async function duplicatePhone(env, phone, pre) {
+  const key = phoneKey(phone);
+  if (!key || (pre && phoneKey(pre.phone) === key)) return null;
+  const c = await findContactByPhone(env, phone);
+  if (!c) return null;
+  const name = [c.first_name, c.last_name].filter(Boolean).join(" ");
+  return json({ error: "Цей телефон уже є в контакті «" + name + "» (№" + c.id + ")", duplicate: { id: c.id, name } }, 409);
+}
+
+/* Замовлення, створене в CRM, — сповіщення в Telegram, коли в ньому вже є товар або сума: одразу або з першим доданим товаром.
+   Шле сервер, тож відкритий браузер не потрібен; notified не дає надіслати двічі */
+async function announceDeal(env, ctx, id) {
+  const deal = await env.DB.prepare(
+    "UPDATE deals SET notified = 1 WHERE id = ?1 AND notified = 0 AND (amount > 0 OR EXISTS (SELECT 1 FROM deal_items WHERE deal_id = ?1)) RETURNING *"
+  ).bind(id).first();
+  if (!deal) return;
+  const [contacts, items] = await env.DB.batch([
+    env.DB.prepare("SELECT * FROM contacts WHERE id = ?").bind(deal.contact_id),
+    env.DB.prepare("SELECT * FROM deal_items WHERE deal_id = ? ORDER BY id").bind(id),
+  ]);
+  tgNotify(env, ctx, orderMessage({ contact: contacts.results[0] || null, deal, items: items.results }), "order");
+}
+
+/* POST /api/deals. Поле items — товари нового замовлення: [{ slug, name, quantity, unit_price_minor }] */
+const MAX_DEAL_ITEMS = 200;
+async function createDeal(env, data, list) {
+  if (list !== undefined && (!Array.isArray(list) || list.length > MAX_DEAL_ITEMS || list.some((i) => !i || typeof i !== "object"))) return bad("Некоректний список товарів");
+  const items = (list || []).map((i) => ({ slug: null, name: null, quantity: 1, ...pick("deal_items", i) }));
+  await stock.fillItems(env, items);
+  for (const i of items) {
+    if (!i.name && !i.slug) return bad("Некоректний список товарів");
+    i.quantity = i.quantity || 1;
+    i.unit_price_minor = i.unit_price_minor || 0;
+  }
+  // Порожня сума — сума товарів; вписана руками (знижка) лишається
+  if (items.length && !data.amount) data.amount = items.reduce((sum, i) => sum + i.quantity * i.unit_price_minor, 0) / 100;
+  data.notified = 0;
+  const keys = Object.keys(data);
+  const insert = env.DB.prepare("INSERT INTO deals (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *").bind(...keys.map((k) => data[k]));
+  if (!items.length) return { row: await insert.first(), items };
+  const stage = data.stage || "new";
+  if (stage !== "lost") {
+    const short = await stock.shortages(env, stock.needFromItems(items));
+    if (short.length) return bad(stock.shortageText(short), 409);
+  }
+  try {
+    return await stock.createDealWithItems(env, insert, items, stage);
+  } catch (e) {
+    if (stock.isStockError(e)) return bad(stock.STOCK_ERROR, 409); // товар щойно забрало інше замовлення
+    throw e;
+  }
 }
 
 /* ---------- Маршрутизація ---------- */
@@ -261,10 +324,15 @@ async function handleApi(request, env, url, ctx) {
   if (method === "POST") {
     const body = await request.json().catch(() => null);
     if (!body) return bad("Invalid JSON");
+    if (resource === "deals" && body.delivery && cleanDelivery(body.delivery) === undefined) return bad(DELIVERY_ERROR);
     const data = pick(resource, body);
-    if (resource === "deal_items") await stock.fillItemFromProduct(env, data);
+    if (resource === "deal_items") await stock.fillItems(env, [data]);
     const keys = Object.keys(data);
     if (!keys.length) return bad("No fields provided");
+    if (resource === "contacts" && !body.allow_duplicate) {
+      const same = await duplicatePhone(env, data.phone);
+      if (same) return same;
+    }
     if (resource === "deal_items") {
       if (!data.deal_id) return bad("Не вказано замовлення");
       const err = await stock.checkItemCreate(env, data);
@@ -285,6 +353,13 @@ async function handleApi(request, env, url, ctx) {
           if (attempt >= 3 || !/UNIQUE/i.test(String(e.message || e))) throw e;
         }
       }
+    } else if (resource === "deals") {
+      const made = await createDeal(env, data, body.items);
+      if (made instanceof Response) return made;
+      row = made.row;
+      await writeAudit(env, made.items.map((i) => ({ action: "create", entity: "deal_items", id: i.id, changes: diff("deal_items", RESOURCES.deal_items, {}, i) })));
+      if (row.stock_applied) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
+      await safely("order created", () => announceDeal(env, ctx, row.id));
     } else {
       const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
       const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]));
@@ -293,15 +368,10 @@ async function handleApi(request, env, url, ctx) {
         : await stmt.first();
     }
 
-    // Нове замовлення з CRM — сповіщення в Telegram (на сервері, не залежить від відкритого браузера)
-    if (resource === "deals" && row) {
-      const contact = row.contact_id
-        ? await env.DB.prepare("SELECT * FROM contacts WHERE id = ?").bind(row.contact_id).first()
-        : null;
-      const itemsRes = await env.DB.prepare("SELECT * FROM deal_items WHERE deal_id = ?").bind(row.id).all();
-      tgNotify(env, ctx, orderMessage({ contact, deal: row, items: (itemsRes && itemsRes.results) || [] }), "order");
+    if (resource === "deal_items" && row) {
+      await safely("stock", () => stock.onItemCreated(env, ctx, row));
+      await safely("order created", () => announceDeal(env, ctx, row.deal_id));
     }
-    if (resource === "deal_items" && row) await safely("stock", () => stock.onItemCreated(env, ctx, row));
 
     note(env, { id: row.id, changes: diff(resource, RESOURCES[resource], {}, row) });
     return json(row, 201);
@@ -311,12 +381,17 @@ async function handleApi(request, env, url, ctx) {
     if (!id) return bad("Missing id");
     const body = await request.json().catch(() => null);
     if (!body) return bad("Invalid JSON");
+    if (resource === "deals" && body.delivery && cleanDelivery(body.delivery) === undefined) return bad(DELIVERY_ERROR);
     const data = pick(resource, body);
     const keys = Object.keys(data);
     if (!keys.length) return bad("No fields provided");
     if (resource === "products" && "slug" in data && !data.slug) return bad("Вкажіть ID товару");
     const pre = await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first();
     if (!pre) return bad("Not found", 404);
+    if (resource === "contacts" && !body.allow_duplicate) {
+      const same = await duplicatePhone(env, data.phone, pre);
+      if (same) return same;
+    }
     const err = resource === "deal_items" ? await stock.checkItemUpdate(env, pre, data)
       : resource === "deals" ? await stock.checkDealUpdate(env, pre, data) : null;
     if (err) return bad(err, 409);
@@ -335,6 +410,7 @@ async function handleApi(request, env, url, ctx) {
     if (!row) return bad("Not found", 404);
     if (resource === "deal_items") await safely("stock", () => stock.onItemUpdated(env, ctx, pre, row));
     if (moves.length) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
+    if (resource === "deals" && !pre.notified) await safely("order created", () => announceDeal(env, ctx, id));
     const changes = diff(resource, keys, pre, row);
     note(env, { changes, skip: !Object.keys(changes).length });
     return json(row);

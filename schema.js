@@ -3,7 +3,7 @@
    settings.schema_version; якщо версія актуальна — більше нічого не виконується (1 рядок читання). */
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -21,6 +21,7 @@ const ADDED_COLUMNS = {
     ["delivery", "TEXT"],
     ["consent_at", "TEXT"],
     ["consent_text", "TEXT"],
+    ["notified", "INTEGER NOT NULL DEFAULT 1"],
   ],
   // Пише crm-public (замовлення з сайту): ідентифікатор і посилання на товар
   deal_items: [
@@ -59,13 +60,21 @@ const BACKFILL_PHONE_KEY =
   "UPDATE contacts SET phone_key = substr(" + digits("phone") + ", -9) " +
   "WHERE phone_key IS NULL AND length(" + digits("phone") + ") >= 9";
 
-/* v7: артикули «AS-0001» → «1» (товари й позиції замовлень) */
-const LEGACY = "GLOB 'AS-[0-9]*' AND SUBSTR(%c, 4) NOT GLOB '*[^0-9]*'";
+/* Старі артикули «AS-0001» → «01» (товари й позиції замовлень; те саме робить crm-public із замовленнями сайту).
+   Нуль попереду не дає збігтися зі звичайними номерами 1, 2, 3…, які CRM призначає сама. Якщо «01» уже зайнято іншим товаром,
+   обидва лишаються як є: оновлення бази через це не падає, а позиції не переходять до чужого товару */
+const legacy = (col) => col + " GLOB 'AS-[0-9]*' AND SUBSTR(" + col + ", 4) NOT GLOB '*[^0-9]*'";
+const short = (col) => col + " = '0' || CAST(SUBSTR(" + col + ", 4) AS INTEGER)";
+const renameItems = (col) => "UPDATE deal_items SET " + short(col) + " WHERE " + legacy(col) +
+  " AND NOT EXISTS (SELECT 1 FROM products WHERE products.slug = deal_items." + col + ")";
 const LEGACY_SKU_RENAME = [
-  "UPDATE products SET slug = CAST(SUBSTR(slug, 4) AS INTEGER) WHERE slug " + LEGACY.replace("%c", "slug"),
-  "UPDATE deal_items SET slug = CAST(SUBSTR(slug, 4) AS INTEGER) WHERE slug " + LEGACY.replace("%c", "slug"),
-  "UPDATE deal_items SET crm_id = CAST(SUBSTR(crm_id, 4) AS INTEGER) WHERE crm_id " + LEGACY.replace("%c", "crm_id"),
+  "UPDATE OR IGNORE products SET " + short("slug") + " WHERE " + legacy("slug"),
+  renameItems("slug"),
+  renameItems("crm_id"),
 ];
+
+/* v16: помилка в типовій назві статусу. Назви, які власник вписав сам, не чіпаємо */
+const STAGE_LABEL_FIX = "UPDATE settings SET value = REPLACE(value, '\"Відправленні\"', '\"Відправлені\"') WHERE key = 'stages'";
 
 /* v13: нові замовлення більше не тримають товар — повертаємо на склад те, що вони вже списали */
 const NEW_STAGE_RESTORE = [
@@ -132,6 +141,7 @@ async function run(env, sql) {
   await env.DB.prepare(BACKFILL_PHONE_KEY).run();
   await env.DB.batch(LEGACY_SKU_RENAME.map((s) => env.DB.prepare(s)));
   if (current < 13) await env.DB.batch(NEW_STAGE_RESTORE.map((s) => env.DB.prepare(s)));
+  if (current < 16) await env.DB.prepare(STAGE_LABEL_FIX).run();
 
   await env.DB.prepare(
     "INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"

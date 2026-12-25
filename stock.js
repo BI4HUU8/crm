@@ -13,16 +13,13 @@ export const holdsStock = (stage) => stage !== "new" && stage !== "lost";
 
 /* Два запити «списати залишки за позиціями замовлення + stock_applied = 1» для одного env.DB.batch
    зі зміною статусу: або все, або нічого. Умова на stock_applied не дає списати двічі. */
-export function applyStockStatements(env, dealId) {
-  return [
-    env.DB.prepare(
-      "UPDATE products SET stock = stock - (SELECT COALESCE(SUM(di.quantity),0) FROM deal_items di WHERE di.deal_id = ?1 AND di.slug = products.slug) " +
-      "WHERE track = 1 AND slug IN (SELECT slug FROM deal_items WHERE deal_id = ?1 AND slug IS NOT NULL) " +
-      "AND EXISTS (SELECT 1 FROM deals WHERE id = ?1 AND stock_applied = 0)"
-    ).bind(dealId),
-    env.DB.prepare("UPDATE deals SET stock_applied = 1 WHERE id = ?").bind(dealId),
-  ];
-}
+const applySql = (id) => [
+  "UPDATE products SET stock = stock - (SELECT COALESCE(SUM(di.quantity),0) FROM deal_items di WHERE di.deal_id = " + id + " AND di.slug = products.slug) " +
+    "WHERE track = 1 AND slug IN (SELECT slug FROM deal_items WHERE deal_id = " + id + " AND slug IS NOT NULL) " +
+    "AND EXISTS (SELECT 1 FROM deals WHERE id = " + id + " AND stock_applied = 0)",
+  "UPDATE deals SET stock_applied = 1 WHERE id = " + id,
+];
+export const applyStockStatements = (env, dealId) => applySql("?1").map((sql) => env.DB.prepare(sql).bind(dealId));
 
 /* Списати залишки за всіма позиціями замовлення і позначити замовлення як «списано» */
 export async function applyDealStock(env, dealId) {
@@ -224,13 +221,34 @@ export const dealAmountStatement = (env, dealId) =>
     "UPDATE deals SET amount = (SELECT COALESCE(SUM(quantity * unit_price_minor),0) / 100.0 FROM deal_items WHERE deal_id = ?1) WHERE id = ?1"
   ).bind(dealId);
 
-/* Позиція з CRM: назву й ціну, яких бракує, беремо зі «Складу» */
-export async function fillItemFromProduct(env, data) {
-  if (!data.slug || (data.name && data.unit_price_minor != null)) return;
-  const p = await env.DB.prepare("SELECT name, price_minor FROM products WHERE slug = ?").bind(data.slug).first();
-  if (!p) return;
-  if (!data.name) data.name = p.name;
-  if (data.unit_price_minor == null) data.unit_price_minor = p.price_minor;
+/* Позиції з CRM: назву й ціну, яких бракує, беремо зі «Складу» — одним запитом на всі */
+export async function fillItems(env, items) {
+  const bare = items.filter((i) => i.slug && !(i.name && i.unit_price_minor != null));
+  if (!bare.length) return;
+  const { results } = await env.DB.prepare("SELECT slug, name, price_minor FROM products WHERE slug IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(bare.map((i) => String(i.slug)))).all();
+  const bySlug = new Map(results.map((p) => [p.slug, p]));
+  for (const i of bare) {
+    const p = bySlug.get(String(i.slug));
+    if (!p) continue;
+    if (!i.name) i.name = p.name;
+    if (i.unit_price_minor == null) i.unit_price_minor = p.price_minor;
+  }
+}
+
+/* Нове замовлення разом із товарами — одним пакетом: або все, або нічого. Статус не «Новий» — товар одразу списується.
+   Щойно створене замовлення в пакеті — те, що має найбільший id: номери лише зростають (AUTOINCREMENT) */
+const CREATED = "(SELECT MAX(id) FROM deals)";
+export async function createDealWithItems(env, insertDeal, items, stage) {
+  const steps = [
+    insertDeal,
+    env.DB.prepare("INSERT INTO deal_items (deal_id, slug, name, quantity, unit_price_minor) SELECT " + CREATED +
+      ", value ->> 'slug', value ->> 'name', value ->> 'quantity', value ->> 'unit_price_minor' FROM json_each(?) RETURNING *").bind(JSON.stringify(items)),
+    ...(holdsStock(stage) ? applySql(CREATED).map((sql) => env.DB.prepare(sql)) : []),
+    env.DB.prepare("SELECT * FROM deals WHERE id = " + CREATED),
+  ];
+  const out = await env.DB.batch(steps);
+  return { row: out[steps.length - 1].results[0], items: out[1].results };
 }
 
 /* Зміна статусу з коду (автоматично за статусом ТТН) */

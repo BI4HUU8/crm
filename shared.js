@@ -63,7 +63,7 @@ const DEFAULT_STAGES = [
   { key: "new", label: "Новий", menu: false, closed: false },
   { key: "contacted", label: "Обговорення", menu: false, closed: false },
   { key: "qualified", label: "Пакування", menu: false, closed: false },
-  { key: "proposal", label: "Відправленні", menu: true, closed: false },
+  { key: "proposal", label: "Відправлені", menu: true, closed: false },
   { key: "won", label: "Виконані", menu: true, closed: true },
   { key: "lost", label: "Відмовлено", menu: true, closed: true },
 ];
@@ -72,6 +72,23 @@ export function stageList(settings) {
   try { list = JSON.parse(settings.stages || "[]"); } catch (e) { /* стандартні */ }
   list = Array.isArray(list) ? list.filter((s) => s && s.key) : [];
   return list.length ? list : DEFAULT_STAGES;
+}
+
+/* Отримувач і адреса одного замовлення (deals.delivery, JSON). Ті самі ключі пише crm-public (orderDelivery).
+   Повертає рядок для бази, null — усі поля порожні, undefined — прислали не те */
+const DELIVERY_KEYS = ["name", "phone", "email", "method", "type", "city", "region", "cityRef", "branch", "branchRef", "street", "streetRef", "building", "flat", "address"];
+export function cleanDelivery(v) {
+  let d = v;
+  if (typeof v === "string") {
+    try { d = JSON.parse(v); } catch (e) { return undefined; }
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d)) return undefined;
+  const out = {};
+  for (const k of DELIVERY_KEYS) {
+    const s = String(d[k] ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+    if (s) out[k] = s;
+  }
+  return Object.keys(out).length ? JSON.stringify(out) : null;
 }
 
 /* Секрети (месенджери, Нова Пошта, Telegram) ніколи не віддаються в браузер — лише ознака, що вони задані (<key>_set).

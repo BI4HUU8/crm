@@ -27,7 +27,7 @@ async function ready() {
 	return db;
 }
 /* База версії 12: бракує полів, артикул старий, а нове замовлення вже списало 3 фари з 13 */
-const LATER = [["deal_items", "client_name"], ["deal_items", "client_price_minor"], ["shipments", "cod_amount"], ["deals", "consent_at"], ["deals", "consent_text"]];
+const LATER = [["deal_items", "client_name"], ["deal_items", "client_price_minor"], ["shipments", "cod_amount"], ["deals", "consent_at"], ["deals", "consent_text"], ["deals", "notified"]];
 async function old() {
 	const db = await ready();
 	for (const [table, col] of LATER) await db.prepare("ALTER TABLE " + table + " DROP COLUMN " + col).run();
@@ -42,7 +42,7 @@ async function old() {
 async function updated(db, copy, why) {
 	const rows = async (sql) => (await db.prepare(sql).all()).results;
 	assert.equal(copy.schemaError(), "", why);
-	assert.deepEqual(await rows("SELECT slug, stock FROM products"), [{ slug: "1", stock: 13 }], why);
+	assert.deepEqual(await rows("SELECT slug, stock FROM products"), [{ slug: "01", stock: 13 }], why);
 	assert.deepEqual(await rows("SELECT value FROM settings WHERE key = 'schema_version'"), [{ value: String(SCHEMA_VERSION) }], why);
 	for (const [table, col] of LATER) assert.ok((await rows("PRAGMA table_info(" + table + ")")).some((c) => c.name === col), why + ": " + table + "." + col);
 }
@@ -101,4 +101,25 @@ test("один із перших запитів упав, інший базу п
 	const late = watched(db, async () => { await new Promise((r) => setTimeout(r, 20)); throw new Error("обірвалося"); });
 	await Promise.all([check(copy, late), check(copy, db)]);
 	assert.equal(copy.schemaError(), "");
+});
+
+test("«AS-0001» стає «01» і не стикається зі звичайним «1»; зайнятий номер не валить оновлення", async () => {
+	const db = await old(), copy = await fresh("schema.js");
+	await db.batch([
+		"INSERT INTO products (slug, name) VALUES ('1', 'Капот'), ('AS-0012', 'Дзеркало'), ('AS-0007', 'Бампер'), ('07', 'Інший бампер'), ('AS-1-B', 'Не номер')",
+		"INSERT INTO deal_items (deal_id, slug, crm_id, name) VALUES (1, 'AS-0012', 'AS-0012', 'Дзеркало'), (1, 'AS-0007', 'AS-0007', 'Бампер'), (1, '1', '1', 'Капот'), (1, 'AS-0099', 'AS-0099', 'Уже немає на складі')",
+	].map((sql) => db.prepare(sql)));
+	await check(copy, db);
+	assert.equal(copy.schemaError(), "");
+	const all = async (sql) => (await db.prepare(sql).all()).results.map((r) => Object.values(r).join(" "));
+	assert.deepEqual(await all("SELECT slug, name FROM products ORDER BY id"), ["01 Фара", "1 Капот", "012 Дзеркало", "AS-0007 Бампер", "07 Інший бампер", "AS-1-B Не номер"]);
+	assert.deepEqual(await all("SELECT slug, COALESCE(crm_id, '-') FROM deal_items ORDER BY id"), ["01 -", "012 012", "AS-0007 AS-0007", "1 1", "099 099"], "позиція лишається зі своїм товаром");
+});
+
+test("помилку в типовій назві статусу виправлено, власні назви — як були", async () => {
+	const db = await old(), copy = await fresh("schema.js");
+	const stages = (label) => JSON.stringify([{ key: "proposal", label }, { key: "s1", label: "Відправленні сьогодні" }]);
+	await db.prepare("INSERT INTO settings (key, value) VALUES ('stages', ?)").bind(stages("Відправленні")).run();
+	await check(copy, db);
+	assert.equal((await db.prepare("SELECT value FROM settings WHERE key = 'stages'").first()).value, stages("Відправлені"));
 });
