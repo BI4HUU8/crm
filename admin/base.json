@@ -2287,7 +2287,7 @@
    "slug": "contact",
    "title": "Контакти",
    "status": "published",
-   "updated": "2026-12-24T17:42:47.836Z",
+   "updated": "2026-12-25T11:26:52.000Z",
    "published": "2026-11-30T10:23:39.154Z",
    "deleted": null,
    "blocks": [
@@ -2304,27 +2304,27 @@
     {
      "_type": "marketing_contact",
      "_key": "contact-options",
-     "summary": "General questions, Customer support і Sales",
+     "summary": "Запчастини, Моє замовлення і Замовити сайт",
      "values": {
       "options": [
        {
         "icon": "email",
-        "title": "General questions",
-        "description": "Ask about Halden, partnerships, press, or a building you’d like us to look at.",
+        "title": "Запчастини",
+        "description": "Підбір деталей за маркою, моделлю чи VIN.",
         "link_label": "",
         "link_url": ""
        },
        {
         "icon": "support",
-        "title": "Customer support",
-        "description": "Get help with your account, a meter integration, or a building that’s already connected.",
+        "title": "Моє замовлення",
+        "description": "Статус, доставка й повернення.",
         "link_label": "",
         "link_url": ""
        },
        {
         "icon": "sales",
-        "title": "Sales",
-        "description": "Talk through pricing, a pilot, procurement or a security review for your portfolio.",
+        "title": "Замовити сайт",
+        "description": "Хочете такий самий інтернет-магазин? Напишіть нам.",
         "link_label": "",
         "link_url": ""
        }
@@ -2362,16 +2362,16 @@
    "slug": "demo",
    "title": "Демо блоків",
    "status": "draft",
-   "updated": "2026-12-24T20:24:46.625Z",
+   "updated": "2026-12-25T11:26:52.000Z",
    "published": "2026-12-12T21:42:41.857Z",
    "deleted": null,
    "blocks": [
     {
      "_type": "marketing_banner",
      "_key": "demo0",
-     "summary": "Нове: щотижневі звіти про енергоспоживання тепер приходять на пошту.",
+     "summary": "Нове: щотижневі надходження запчастин з розібраних авто.",
      "values": {
-      "text": "Нове: щотижневі звіти про енергоспоживання тепер приходять на пошту.",
+      "text": "Нове: щотижневі надходження запчастин з розібраних авто.",
       "link_label": "Детальніше",
       "link_url": "/contact",
       "tone": "night"
@@ -2516,27 +2516,27 @@
     {
      "_type": "marketing_steps",
      "_key": "demo1",
-     "summary": "Від договору до першої економії.",
+     "summary": "Від запиту до деталі.",
      "values": {
       "eyebrow": "Як це працює",
-      "headline": "Від договору до першої економії.",
-      "subheadline": "Чотири кроки, близько шести тижнів.",
+      "headline": "Від запиту до деталі.",
+      "subheadline": "Чотири кроки, зазвичай кілька днів.",
       "steps": [
        {
-        "title": "Аудит",
-        "description": "Знімаємо показники лічильників і план будівлі."
+        "title": "Запит",
+        "description": "Напишіть марку, модель, рік або VIN."
        },
        {
-        "title": "Підключення",
-        "description": "Під'єднуємо датчики до вашої BMS без зупинки роботи."
+        "title": "Перевірка",
+        "description": "Звіряємо номер деталі й оглядаємо її на складі."
        },
        {
-        "title": "Навчання",
-        "description": "Система два тижні вивчає, як будівля поводиться зазвичай."
+        "title": "Підтвердження",
+        "description": "Надсилаємо фото й узгоджуємо доставку."
        },
        {
-        "title": "Економія",
-        "description": "Ви отримуєте сповіщення, впорядковані за вартістю."
+        "title": "Відправка",
+        "description": "Пакуємо й відправляємо Новою поштою."
        }
       ]
      }
@@ -2544,40 +2544,40 @@
     {
      "_type": "marketing_bento",
      "_key": "demo2",
-     "summary": "Усе про будівлю на одному екрані.",
+     "summary": "Усе про деталь в одному місці.",
      "values": {
-      "eyebrow": "Платформа",
-      "headline": "Усе про будівлю на одному екрані.",
+      "eyebrow": "Сервіс",
+      "headline": "Усе про деталь в одному місці.",
       "items": [
        {
-        "title": "Живі дані",
-        "description": "Показники кожні 15 хвилин.",
+        "title": "Фото",
+        "description": "Знімки саме тієї деталі.",
         "image": {
          "image": "media/m14.jpg"
         },
         "size": "wide"
        },
        {
-        "title": "Сповіщення",
-        "description": "Лише ті, що коштують грошей.",
+        "title": "Номер",
+        "description": "OEM-номер для перевірки.",
         "size": "regular"
        },
        {
-        "title": "Звіти",
-        "description": "PDF для бухгалтерії щомісяця.",
+        "title": "Стан",
+        "description": "Чесний опис слідів використання.",
         "image": {
          "image": "media/m15.jpg"
         },
         "size": "tall"
        },
        {
-        "title": "API",
-        "description": "Експорт у ваші системи.",
+        "title": "Ціна",
+        "description": "Без прихованих доплат.",
         "size": "regular"
        },
        {
-        "title": "Доступи",
-        "description": "Ролі для кожного орендаря.",
+        "title": "Доставка",
+        "description": "По всій Україні.",
         "size": "regular"
        }
       ]
@@ -2586,18 +2586,18 @@
     {
      "_type": "marketing_cards",
      "_key": "demo3",
-     "summary": "Кейси клієнтів.",
+     "summary": "Приклади замовлень.",
      "values": {
-      "headline": "Кейси клієнтів.",
-      "subheadline": "Цифри з реальних будівель.",
+      "headline": "Приклади замовлень.",
+      "subheadline": "Блок «Картки».",
       "cards": [
        {
         "image": {
          "image": "media/m14.jpg"
         },
-        "label": "Офіс",
-        "title": "Бізнес-центр на 12 поверхів",
-        "description": "Мінус 18% на опаленні за першу зиму.",
+        "label": "Кузов",
+        "title": "Бампер на Nissan X-Trail",
+        "description": "Підібрали за VIN і відправили наступного дня.",
         "link_label": "Читати",
         "link_url": "/contact"
        },
@@ -2605,9 +2605,9 @@
         "image": {
          "image": "media/m15.jpg"
         },
-        "label": "Склад",
-        "title": "Логістичний комплекс",
-        "description": "Нічне освітлення вимикається автоматично.",
+        "label": "Підвіска",
+        "title": "Стійки на Lexus RX",
+        "description": "Комплект з одного авто-донора.",
         "link_label": "Читати",
         "link_url": "/contact"
        },
@@ -2615,9 +2615,9 @@
         "image": {
          "image": "media/m16.jpg"
         },
-        "label": "Ритейл",
-        "title": "Мережа з 9 магазинів",
-        "description": "Одна панель замість дев'яти таблиць.",
+        "label": "Трансмісія",
+        "title": "КПП на Qashqai",
+        "description": "Перевірена коробка з відомим пробігом.",
         "link_label": "Читати",
         "link_url": "/contact"
        }
@@ -2655,9 +2655,9 @@
     {
      "_type": "marketing_quote",
      "_key": "demo4",
-     "summary": "За пів року ми знайшли чотири системи, які працювали вночі без потреби. Окупилося за три м",
+     "summary": "Знайшли деталь, якої не було в жодному магазині, і вдвічі дешевше за нову.",
      "values": {
-      "quote": "За пів року ми знайшли чотири системи, які працювали вночі без потреби. Окупилося за три місяці.",
+      "quote": "Знайшли деталь, якої не було в жодному магазині, і вдвічі дешевше за нову.",
       "author": "Олена Коваль",
       "role": "Головна інженерка, Riverside Offices"
      }
@@ -2668,28 +2668,28 @@
      "summary": "Чим ми відрізняємось.",
      "values": {
       "headline": "Чим ми відрізняємось.",
-      "left_label": "Halden",
-      "right_label": "Звичайний моніторинг",
+      "left_label": "Auto Save",
+      "right_label": "Випадковий продавець",
       "rows": [
        {
-        "label": "Дані кожні 15 хвилин",
+        "label": "Фото реальної деталі",
         "left": "так",
         "right": "ні"
        },
        {
-        "label": "Сповіщення за вартістю",
+        "label": "Перевірка перед відправкою",
         "left": "так",
         "right": "ні"
        },
        {
-        "label": "Час підключення",
-        "left": "6 тижнів",
-        "right": "3–6 місяців"
+        "label": "Час відправки",
+        "left": "1–2 дні",
+        "right": "як вийде"
        },
        {
-        "label": "Інтеграції з BMS",
-        "left": "400+",
-        "right": "так"
+        "label": "Повернення",
+        "left": "14 днів",
+        "right": "ні"
        }
       ]
      }
@@ -2743,23 +2743,23 @@
       "items": [
        {
         "date": "2019",
-        "title": "Перший клієнт",
-        "description": "Один офіс у Львові."
+        "title": "Перше авто",
+        "description": "Почали з одного донора в гаражі."
        },
        {
         "date": "2021",
-        "title": "100 будівель",
-        "description": "Вихід на ринок складів."
+        "title": "Власний склад",
+        "description": "Переїхали у складське приміщення."
        },
        {
         "date": "2023",
-        "title": "Відкрите API",
-        "description": "Інтеграції з будь-якою BMS."
+        "title": "Інтернет-магазин",
+        "description": "Каталог деталей з фото."
        },
        {
         "date": "2025",
-        "title": "800 будівель",
-        "description": "Шість країн."
+        "title": "120 авто на рік",
+        "description": "Відправляємо по всій Україні."
        }
       ]
      }
@@ -2770,7 +2770,7 @@
      "summary": "Команда.",
      "values": {
       "headline": "Команда.",
-      "subheadline": "Інженери та аналітики.",
+      "subheadline": "Ті, хто розбирає й відправляє.",
       "members": [
        {
         "name": "Андрій Мельник",
@@ -2778,12 +2778,12 @@
         "photo": {
          "image": "media/m14.jpg"
         },
-        "bio": "15 років в енергоаудиті."
+        "bio": "Підбирає деталі за VIN."
        },
        {
         "name": "Ірина Бондар",
         "role": "Технічна директорка",
-        "bio": "Будує платформу даних."
+        "bio": "Приймає замовлення."
        },
        {
         "name": "Тарас Шевчук",
@@ -2799,16 +2799,16 @@
     {
      "_type": "marketing_gallery",
      "_key": "demo8",
-     "summary": "Наші об'єкти.",
+     "summary": "Наш склад.",
      "values": {
-      "headline": "Наші об'єкти.",
+      "headline": "Наш склад.",
       "columns": "3",
       "images": [
        {
         "image": {
          "image": "media/m14.jpg"
         },
-        "caption": "Бізнес-центр"
+        "caption": "Розбірка"
        },
        {
         "image": {
@@ -3017,7 +3017,7 @@
    "slug": "pro-nas",
    "title": "Про нас",
    "status": "published",
-   "updated": "2026-12-22T16:10:46.000Z",
+   "updated": "2026-12-25T11:26:52.000Z",
    "published": "2026-12-14T17:41:21.173Z",
    "deleted": null,
    "blocks": [
@@ -3027,7 +3027,7 @@
      "summary": "",
      "values": {
       "body": {
-       "pt": "Веломагазин. Ми команда любителів велосипедів, яка займається та живе в світі вело з 2016 року. За цей час ми стали офіційними представниками багатьох європейських брендів, таких як Haibike, KTM, ROMET, Marin, Ghost та багато інших.\n\nНаші менеджери допоможуть вам підібрати все: від спиць до гірського електробайку. А веломеханіки завжди готові допомогти з ремонтом та обслуговуванням вашого велосипеда"
+       "pt": "Auto Save — авторозбірка: вживані оригінальні запчастини для японських автомобілів.\n\nМи самі розбираємо авто, перевіряємо кожну деталь і фотографуємо саме те, що відправимо. Маємо запчастини для Nissan, Lexus, Toyota, Suzuki та інших марок.\n\nМенеджер допоможе підібрати деталь за номером або VIN-кодом, а відправимо її Новою поштою чи Delivery по всій Україні."
       }
      }
     }
@@ -3038,7 +3038,7 @@
    "slug": "dostavka-i-oplata",
    "title": "Доставка і оплата",
    "status": "published",
-   "updated": "2026-12-23T09:43:25.000Z",
+   "updated": "2026-12-25T11:26:52.000Z",
    "published": "2026-12-14T17:41:13.675Z",
    "deleted": null,
    "blocks": [
@@ -3049,7 +3049,7 @@
      "values": {
       "headline": "Доставка і оплата",
       "body": {
-       "pt": "Оплата\n\n## Готівкою\n\n• В нашому магазині при самовивозі\n\n• Післяплата при отриманні товару накладним платежем у відділенні Нової Пошти (додатково сплачується комісія 20грн. +2% комісія від суми замовлення)\n\n## Електронні платежі\n\n• Оплата карткою в магазині\n\n• На картковий рахунок (після підтвердження замовлення нашим менеджером)\n\nДоставка велосипедів та велотоварів\n\n## Самовивіз\n\n• Ви можете забрати своє замовлення в нашому магазині. Щоб забрати замовлення вам потрібно звернутися до співробітника магазину і назвати номер замовлення\n\n## Кур'єрська доставка\n\n• По місту ми без проблем можемо доставити ваше замовлення кур’єрською службою Нова Пошта. Доставка велосипедів здійснюється до під’їзду без підняття на поверх\n\n## Доставка по Україні\n\nМи працюємо з транспортними компаніями Нова Пошта, Укрпошта.\n\n• Ми відправляємо велосипеди в коробці із заводською упаковкою зі знятими переднім колесом, кермом, сідлом і педалями\n\n• Для збирання вам знадобиться набір щестигранників та ріжковий ключ на 15мм для педалей\n\nВартість доставки\n\n## По Україні\n\n• Доставка по тарифам перевізника"
+       "pt": "## Оплата\n\n- Накладений платіж при отриманні у відділенні Нової пошти (комісія — за тарифами перевізника)\n\n- На картковий рахунок після підтвердження замовлення менеджером\n\n- Готівкою або карткою при самовивозі\n\nВеликогабаритні деталі (кузов, двигуни, коробки передач) відправляємо за передоплатою.\n\n## Самовивіз\n\nЗаберіть замовлення зі складу після попереднього дзвінка й назвіть номер замовлення.\n\n## Доставка по Україні\n\n- Нова пошта: відділення, поштомат або кур'єр\n\n- Delivery для великогабаритних вантажів\n\nВідправляємо в день замовлення або протягом двох днів. Вартість доставки — за тарифами перевізника."
       }
      }
     }
@@ -3126,52 +3126,52 @@
    "slug": "pricing",
    "title": "Pricing",
    "status": "published",
-   "updated": "2026-12-24T13:00:10.000Z",
+   "updated": "2026-12-25T11:26:52.000Z",
    "published": "2026-11-30T10:23:39.148Z",
    "deleted": null,
    "blocks": [
     {
      "_type": "marketing_hero",
      "_key": "pricing-hero",
-     "summary": "Pricing that pays for itself.",
+     "summary": "Ціни на інтернет-магазин.",
      "values": {
-      "headline": "Pricing that pays for itself.",
-      "subheadline": "Start with one building for free. Every plan includes onboarding, live metering and support from energy engineers.",
+      "headline": "Ціни на інтернет-магазин.",
+      "subheadline": "Без передоплати: сайт, редактор і CRM в одному комплекті.",
       "centered": true
      }
     },
     {
      "_type": "marketing_pricing",
      "_key": "pricing-plans",
-     "summary": "Pilot, Portfolio і Enterprise",
+     "summary": "Інтернет-магазин, Домен .com і Доробки",
      "values": {
       "plans": [
        {
-        "name": "Pilot",
-        "price": "Free",
-        "period": "for 30 days",
-        "description": "Prove the savings on one building before you commit.",
-        "features": "1 building\nLive metering and fault detection\nSavings report at day 30\nEmail support",
-        "cta_label": "Start a pilot",
+        "name": "Інтернет-магазин",
+        "price": "від 500 грн",
+        "period": "за сайт",
+        "description": "Готовий магазин під ваші товари.",
+        "features": "Редактор сайту\nCRM для замовлень\nАвтоматизація",
+        "cta_label": "Замовити",
         "cta_url": "/contact"
        },
        {
-        "name": "Portfolio",
-        "price": "$149",
-        "period": "/building/month",
-        "description": "For owners and operators running 5 to 500 buildings.",
-        "features": "Unlimited buildings and users\nAutomated BMS control\nCSRD, GRESB and ENERGY STAR reporting\nPortfolio benchmarking\nA dedicated energy engineer",
-        "cta_label": "Book a demo",
+        "name": "Домен .com",
+        "price": "$12",
+        "period": "на рік",
+        "description": "Власна адреса вашого сайту.",
+        "features": "Хостинг безкоштовний\nЄ домени від $5 на рік",
+        "cta_label": "Замовити",
         "cta_url": "/contact",
         "highlighted": true,
-        "badge": "Most popular"
+        "badge": "Власна адреса"
        },
        {
-        "name": "Enterprise",
-        "price": "Custom",
-        "description": "For global portfolios with custom integration and security needs.",
-        "features": "Everything in Portfolio\nSSO, SCIM and audit logs\nEU or US data residency\nCustom integrations and API access\n99.9% uptime SLA",
-        "cta_label": "",
+        "name": "Доробки",
+        "price": "Договірна",
+        "description": "Якщо потрібно щось особливе.",
+        "features": "Нові блоки сторінок\nПеренесення товарів\nІнший вигляд сайту",
+        "cta_label": "Обговорити",
         "cta_url": ""
        }
       ]
@@ -3180,26 +3180,26 @@
     {
      "_type": "marketing_faq",
      "_key": "pricing-faq",
-     "summary": "Pricing questions.",
+     "summary": "Запитання про ціни.",
      "values": {
-      "headline": "Pricing questions.",
-      "subheadline": "Still deciding? Talk to an energy engineer before you start a pilot.",
+      "headline": "Запитання про ціни.",
+      "subheadline": "Не знайшли відповіді? Напишіть нам.",
       "items": [
        {
-        "question": "What counts as a building?",
-        "answer": "Any site with its own utility meter or building management system, from a 40-storey office tower to a single retail unit. Several buildings on one shared meter count as one until you add sub-meters to measure them separately."
+        "question": "Що входить у ціну магазину?",
+        "answer": "Сайт із каталогом і кошиком, редактор сторінок та CRM для замовлень."
        },
        {
-        "question": "Are there setup fees?",
-        "answer": "No. Every plan, including the pilot, covers onboarding, connecting your meters and building systems, and training for your team. Clip-on sensors for unmetered sites are supplied at cost."
+        "question": "Чи потрібна передоплата?",
+        "answer": "Ні, працюємо без передоплати."
        },
        {
-        "question": "Is there a discount for annual billing?",
-        "answer": "Yes. Annual billing takes 15% off the Portfolio price and is invoiced on NET 30 terms. You can move from monthly to annual billing at any time."
+        "question": "Чи платити щомісяця за хостинг?",
+        "answer": "Ні, хостинг безкоштовний. Щороку оплачується лише домен."
        },
        {
-        "question": "What happens after the pilot?",
-        "answer": "On day 30 you receive a savings report for the pilot building. Move to the Portfolio plan to keep its data, alerts and automations running, or stop there and we delete the data within 30 days."
+        "question": "Чи можна почати без домену?",
+        "answer": "Так, сайт працюватиме на безкоштовній адресі, а власний домен підключите пізніше."
        }
       ]
      }
@@ -3207,11 +3207,11 @@
     {
      "_type": "marketing_cta",
      "_key": "pricing-cta",
-     "summary": "Start with one building.",
+     "summary": "Почніть із заявки.",
      "values": {
-      "headline": "Start with one building.",
-      "body": "Connect a site in an afternoon and see your first savings report in 30 days.",
-      "primary_cta_label": "Start a pilot",
+      "headline": "Почніть із заявки.",
+      "body": "Напишіть, що продаєте, і ми відповімо, що і за скільки зробимо.",
+      "primary_cta_label": "Замовити",
       "primary_cta_url": "/contact",
       "secondary_cta_label": "",
       "secondary_cta_url": ""
@@ -3287,7 +3287,7 @@
    "slug": "product-template",
    "title": "Товар",
    "status": "published",
-   "updated": "2026-12-22T21:51:33.000Z",
+   "updated": "2026-12-25T11:26:52.000Z",
    "published": "2026-12-11T12:40:00.602Z",
    "deleted": null,
    "blocks": [
@@ -3297,10 +3297,10 @@
      "summary": "В кошик.",
      "values": {
       "button_label": "В кошик.",
-      "back_label": "← Home",
+      "back_label": "← Головна",
       "back_url": "/",
       "payment_note": "",
-      "unavailable_label": "Currently unavailable",
+      "unavailable_label": "Зараз немає в наявності",
       "show_gallery": true,
       "show_description": true
      }
@@ -3338,7 +3338,7 @@
    "slug": "home2",
    "title": "Замовити сайт",
    "status": "published",
-   "updated": "2026-12-24T13:00:10.000Z",
+   "updated": "2026-12-25T11:26:52.000Z",
    "published": "2026-11-30T10:23:39.133Z",
    "deleted": null,
    "blocks": [
@@ -3374,42 +3374,42 @@
     {
      "_type": "marketing_features",
      "_key": "platform",
-     "summary": "One platform for every building.",
+     "summary": "Усе для інтернет-магазину в одному місці.",
      "values": {
       "anchor_id": "platform",
-      "eyebrow": "Platform",
-      "headline": "One platform for every building.",
-      "subheadline": "Meters, controls and reports, finally in one place.",
+      "eyebrow": "Можливості",
+      "headline": "Усе для інтернет-магазину в одному місці.",
+      "subheadline": "Сайт, каталог, замовлення й клієнти без зайвих програм.",
       "features": [
        {
         "icon": "gauge",
-        "title": "Every meter, one view",
-        "description": "Electricity, gas, water and heat from every site, normalised and live."
+        "title": "Редактор сайту",
+        "description": "Тексти, фото, товари й меню змінюєте самі, без програміста."
        },
        {
         "icon": "zap",
-        "title": "Fixes that run themselves",
-        "description": "When a building drifts, Halden adjusts schedules and setpoints, then shows what it saved."
+        "title": "CRM у комплекті",
+        "description": "Замовлення з сайту одразу потрапляють у CRM разом із контактами покупця."
        },
        {
         "icon": "file",
-        "title": "Reports in minutes",
-        "description": "CSRD, GRESB and ENERGY STAR submissions from the same data, ready for your auditor."
+        "title": "Автоматизація",
+        "description": "Сповіщення про нові замовлення та повідомлення з форми приходять без вашої участі."
        },
        {
         "icon": "chart",
-        "title": "Benchmarks that mean something",
-        "description": "Compare buildings by type, climate and occupancy, not just floor area."
+        "title": "Каталог товарів",
+        "description": "Категорії, ціни в кількох валютах, наявність і характеристики товарів."
        },
        {
         "icon": "plug",
-        "title": "Works with what you have",
-        "description": "Connects to your existing BMS, meters and utility accounts. No rip and replace."
+        "title": "Ваші дані з вами",
+        "description": "Товари можна вивантажити й завантажити файлом CSV або YML."
        },
        {
         "icon": "trend",
-        "title": "Budgets you can trust",
-        "description": "Forecast spend and carbon a year ahead, with weather and tariffs built in."
+        "title": "Доставка Новою поштою",
+        "description": "Покупець сам обирає місто й відділення під час замовлення."
        }
       ]
      }
@@ -3417,48 +3417,48 @@
     {
      "_type": "marketing_hero",
      "_key": "hero",
-     "summary": "Every building2, running at its best.",
+     "summary": "Інтернет-магазин, який ви редагуєте самі.",
      "values": {
-      "eyebrow": "New: automated CSRD and GRESB reporting",
+      "eyebrow": "Без передоплати",
       "eyebrow_url": "/home2#planning",
-      "headline": "Every building2, running at its best.",
-      "subheadline": "Halden connects to the meters and systems you already have, finds the waste, and fixes it automatically, across one building or ten thousand.",
-      "primary_cta_label": "Book a demo",
+      "headline": "Інтернет-магазин, який ви редагуєте самі.",
+      "subheadline": "Створимо сайт із каталогом, кошиком і CRM. Далі ви самі міняєте тексти, товари й ціни.",
+      "primary_cta_label": "Замовити",
       "primary_cta_url": "/contact",
-      "secondary_cta_label": "See how it works",
+      "secondary_cta_label": "Як це працює",
       "secondary_cta_url": "/home2#platform",
       "image": {
        "image": "media/m14.jpg"
       },
-      "image_caption": "Riverside Tower · 18% below its 2024 energy baseline",
+      "image_caption": "Приклад магазину: авторозбірка Auto Save",
       "centered": false
      }
     },
     {
      "_type": "marketing_testimonials",
      "_key": "customers",
-     "summary": "Customers",
+     "summary": "Відгуки",
      "values": {
       "anchor_id": "customers",
-      "headline": "Customers",
+      "headline": "Відгуки",
       "testimonials": [
        {
-        "quote": "We found more savings in the first month than in five years of energy audits. Halden paid for itself before the first invoice was due.",
-        "author": "Maya Okafor",
+        "quote": "Приклад відгуку: товари додаю з телефона, замовлення бачу одразу в CRM.",
+        "author": "Олександр",
         "role": "Director of Facilities",
-        "company": "Calder University"
+        "company": "Київ"
        },
        {
-        "quote": "Our GRESB submission used to take a quarter. Now it is a week of review, and the numbers hold up.",
-        "author": "Daniel Reyes",
+        "quote": "Приклад відгуку: ціни міняю сама, чекати на програміста не треба.",
+        "author": "Ірина",
         "role": "Head of Sustainability",
-        "company": "Oakline"
+        "company": "Львів"
        },
        {
-        "quote": "Guests never notice, which is the point. Our hotels use 19% less energy and nobody had to change how they work.",
-        "author": "Priya Nair",
+        "quote": "Приклад відгуку: каталог перенесли з файлу, нічого не набирали вручну.",
+        "author": "Сергій",
         "role": "VP Operations",
-        "company": "Arden Hotels"
+        "company": "Одеса"
        }
       ]
      }
@@ -3466,27 +3466,27 @@
     {
      "_type": "marketing_logos",
      "_key": "logos",
-     "summary": "Trusted by property, hospitality and campus teams",
+     "summary": "Кому підійде",
      "values": {
-      "headline": "Trusted by property, hospitality and campus teams",
+      "headline": "Кому підійде",
       "logos": [
        {
-        "name": "Oakline"
+        "name": "Авторозбірки"
        },
        {
-        "name": "Arden Hotels"
+        "name": "Веломагазини"
        },
        {
-        "name": "Calder"
+        "name": "Крамниці одягу"
        },
        {
-        "name": "Westmere"
+        "name": "Майстерні"
        },
        {
-        "name": "Kestrel"
+        "name": "Фермерські крамниці"
        },
        {
-        "name": "Northfield"
+        "name": "Салони краси"
        }
       ]
      }
@@ -3494,64 +3494,64 @@
     {
      "_type": "marketing_split",
      "_key": "monitoring",
-     "summary": "See every kilowatt, room by room.",
+     "summary": "Кожне замовлення на виду.",
      "values": {
       "anchor_id": "monitoring",
-      "eyebrow": "Monitoring",
-      "headline": "See every kilowatt, room by room.",
-      "body": "Halden reads your meters every fifteen minutes and learns how each building should behave. When a chiller runs overnight or a floor heats an empty office, you know before the bill does.",
-      "points": "Live data from 400+ meter and BMS integrations\nAlerts ranked by cost, not by noise\nEvery fix logged with the saving it made",
-      "cta_label": "Book a walkthrough",
+      "eyebrow": "Замовлення",
+      "headline": "Кожне замовлення на виду.",
+      "body": "Замовлення з сайту з'являється в CRM із сумою, товарами, контактами та доставкою. Ви ведете його від дзвінка до відправлення.",
+      "points": "Етапи замовлення на одному екрані\nКонтакти й історія покупця\nЗавдання, щоб не забути передзвонити",
+      "cta_label": "Замовити",
       "cta_url": "/contact",
       "image": {
        "image": "media/m15.jpg"
       },
-      "image_caption": "Floor 3 · 21.4 °C · CO₂ 612 ppm",
+      "image_caption": "CRM: замовлення за етапами",
       "image_first": false
      }
     },
     {
      "_type": "marketing_split",
      "_key": "planning",
-     "summary": "Plan the path to net zero.",
+     "summary": "Від заявки до готового магазину.",
      "values": {
       "anchor_id": "planning",
-      "eyebrow": "Planning",
-      "headline": "Plan the path to net zero.",
-      "body": "Model retrofits, solar and electrification against how your buildings really run, then track every project against the plan.",
-      "points": "Scenario plans for every building\nPayback and carbon side by side\nBoard-ready progress reports",
-      "cta_label": "See pricing",
+      "eyebrow": "Запуск",
+      "headline": "Від заявки до готового магазину.",
+      "body": "Ви розповідаєте, що продаєте, ми налаштовуємо сайт і показуємо, як ним користуватися.",
+      "points": "Назва, меню й сторінки під ваш бізнес\nПерші товари та категорії\nКоротке навчання роботі з адмінкою",
+      "cta_label": "Дивитися ціни",
       "cta_url": "/pricing",
       "image": {
        "image": "media/m16.jpg"
       },
-      "image_caption": "Rooftop solar · 312 MWh generated this year",
+      "image_caption": "Адмінка: редагування сторінки",
       "image_first": true
      }
     },
     {
      "_type": "marketing_stats",
      "_key": "results",
-     "summary": "What customers see in their first year.",
+     "summary": "Скільки це коштує.",
      "values": {
-      "headline": "What customers see in their first year.",
-      "subheadline": "Measured across 4,800 connected buildings.",
+      "headline": "Скільки це коштує.",
+      "subheadline": "Коротко про головне.",
       "stats": [
        {
-        "value": "23%",
-        "label": "Lower energy spend, on average"
+        "value": "від 500 грн",
+        "label": "Інтернет-магазин"
        },
        {
-        "value": "4,800",
-        "label": "Buildings connected across 14 countries"
+        "value": "0 грн",
+        "label": "Хостинг"
        },
        {
-        "value": "9 mo",
-        "label": "Average payback period"
+        "value": "$12",
+        "label": "Домен .com на рік"
        },
        {
-        "value": "99.98%",
-        "label": "Data uptime over the last 12 months"
+        "value": "0 грн",
+        "label": "Передоплата"
        }
       ]
      }
@@ -3559,31 +3559,31 @@
     {
      "_type": "marketing_faq",
      "_key": "faq",
-     "summary": "Questions, answered.",
+     "summary": "Запитання й відповіді.",
      "values": {
       "anchor_id": "faq",
-      "headline": "Questions, answered.",
-      "subheadline": "Something else on your mind? Our building engineers reply within one working day.",
+      "headline": "Запитання й відповіді.",
+      "subheadline": "Залишилися запитання? Напишіть нам через форму на сторінці «Контакти».",
       "items": [
        {
-        "question": "Do we need new hardware?",
-        "answer": "Usually not. Halden connects to the meters, building management systems and utility accounts you already have. Where a site has no metering, we ship clip-on sensors that take an hour to fit."
+        "question": "Чи потрібен програміст?",
+        "answer": "Ні. Тексти, товари, фото й меню ви міняєте в адмінці, а потім натискаєте «Опублікувати сайт»."
        },
        {
-        "question": "How quickly will we see savings?",
-        "answer": "Most teams act on their first findings within two weeks of connecting a building. The early fixes are usually schedule and setpoint changes, such as plant that runs overnight or heating in empty rooms. The savings report at day 30 measures each change against the building's own baseline."
+        "question": "Скільки коштує хостинг?",
+        "answer": "Хостинг безкоштовний. Окремо оплачується лише домен, якщо ви хочете власну адресу."
        },
        {
-        "question": "Which reporting frameworks do you support?",
-        "answer": "Halden prepares CSRD, GRESB, ENERGY STAR, SECR and NABERS reports from the same metered data, so the figures agree across every submission. Your auditor can have read-only access to the readings behind each number."
+        "question": "Чи є онлайн-оплата?",
+        "answer": "Ні. Покупець платить при отриманні або на картку після підтвердження замовлення."
        },
        {
         "question": "Is our data secure?",
         "answer": "The order database is open only to approved accounts through Cloudflare Access, every change is written to an action log, and all traffic is encrypted with HTTPS. The site never asks for card details. We follow ISO 27001 and SOC 2 practices, but we do not hold either certificate."
        },
        {
-        "question": "Can Halden change settings on its own?",
-        "answer": "Only inside limits you set, such as comfort bands, occupancy hours and equipment you mark as off limits. Every change is logged with the reason it was made, and anyone on your team can roll it back."
+        "question": "Чи можна перенести мої товари?",
+        "answer": "Так, товари завантажуються файлом CSV або YML."
        }
       ]
      }
@@ -3591,11 +3591,11 @@
     {
      "_type": "marketing_cta",
      "_key": "cta",
-     "summary": "See what your buildings could save.",
+     "summary": "Хочете такий самий магазин?",
      "values": {
-      "headline": "See what your buildings could save.",
-      "body": "Book a 30-minute walkthrough with a building engineer. Bring a utility bill and we will bring the numbers.",
-      "primary_cta_label": "Book a demo",
+      "headline": "Хочете такий самий магазин?",
+      "body": "Напишіть, що продаєте, і ми запропонуємо, з чого почати.",
+      "primary_cta_label": "Замовити",
       "primary_cta_url": "/contact",
       "secondary_cta_label": "",
       "secondary_cta_url": "",
