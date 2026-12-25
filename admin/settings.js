@@ -376,10 +376,10 @@ export default function initSettings(ctx) {
 		const C = (D.site.checkout ??= {}), DL = (C.delivery ??= []), PL = (C.payment ??= []);
 		const move = (list, i, d) => { const j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; };
 		const row = (list, x, i, kind) => `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px">
-			<div class="btn-row" style="align-items:center;flex-wrap:nowrap">
+			<div class="way-row">
 				<span title="Показувати в кошику">${sw(x.enabled !== false, `aria-label="Показувати в кошику: ${esc(x.label)}" ${bind(x, "enabled")}`)}</span>
-				<input class="input" style="flex:1;min-width:0" placeholder="Назва, яку бачить покупець" value="${esc(x.label)}" ${bind(x, "label")}>
-				${kind === "delivery" ? `<select class="select" style="max-width:240px" title="Які поля питати в покупця" ${bind(x, "type")}>${DELIVERY_TYPES.map(([v, t]) => `<option value="${v}" ${deliveryType(x.type)[0] === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
+				<input class="input" placeholder="Назва, яку бачить покупець" value="${esc(x.label)}" ${bind(x, "label")}>
+				${kind === "delivery" ? `<select class="select" title="Які поля питати в покупця" ${bind(x, "type")}>${DELIVERY_TYPES.map(([v, t]) => `<option value="${v}" ${deliveryType(x.type)[0] === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
 				<button class="btn btn-ghost btn-sm btn-icon" title="Вище" data-act="run" ${pick(() => move(list, i, -1))} ${i ? "" : "disabled"}>${ic("arrowUp", "i-sm")}</button>
 				<button class="btn btn-ghost btn-sm btn-icon" title="Нижче" data-act="run" ${pick(() => move(list, i, 1))} ${i < list.length - 1 ? "" : "disabled"}>${ic("arrowDown", "i-sm")}</button>
 				<button class="btn btn-ghost btn-sm btn-icon" title="Видалити" data-act="run" ${pick(() => list.splice(i, 1))}>${ic("x", "i-sm")}</button>

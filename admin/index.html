@@ -381,13 +381,18 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .bf-grid .k { color: var(--text-2); }
 .bf-grid input { width: 100%; border: 0; background: none; padding: 4px 0; outline: none; font-size: 13px; border-bottom: 1px solid transparent; }
 .bf-grid input:focus { border-bottom-color: var(--brand); }
+/* Спосіб доставки чи оплати: перемикач, назва, вид, кнопки */
+.way-row { display: flex; align-items: center; gap: 8px; }
+.way-row > .input { flex: 1 1 0; min-width: 0; }
+.way-row > .select { flex: 0 1 240px; min-width: 0; }
+.way-row > .btn { flex: none; }
 .block-add { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; color: var(--text-2); font-size: 13.5px; width: 100%; border: 0; background: none; border-top: 1px solid var(--border); }
 .block-add:hover { color: var(--text); background: var(--bg-hover); }
 .rt-toolbar { display: flex; gap: 2px; padding: 4px; border: 1px solid var(--border-strong); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--bg-subtle); }
 .rt-area { border: 1px solid var(--border-strong); border-radius: var(--radius); min-height: 120px; padding: 10px 12px; outline: none; font-size: 14.5px; }
 
 /* ---------- Modals and menus ---------- */
-.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: grid; place-items: center; z-index: 50; padding: 24px; animation: fade 0.06s; }
+.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; z-index: 50; padding: 24px; animation: fade 0.06s; } /* minmax: вікно не ширше за екран, хоч би що було всередині */
 @keyframes fade { from { opacity: 0; } }
 .modal { background: var(--bg); border-radius: 14px; width: min(640px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; border: 1px solid var(--border); }
 .modal:focus { outline: none; }
@@ -479,11 +484,22 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 
 @media (max-width: 1360px) {
 	.list-table th, .list-table td { padding-inline: 8px; }
+	/* Підпис кнопки — над її текстом і посиланням: поруч полям не лишалося місця */
+	.bf-grid { grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+	.bf-grid .k { grid-column: 1 / -1; }
+	.bf-grid .k:not(:first-child) { margin-top: 10px; }
+	.bf-grid .link-bad { grid-column: 1 / -1; }
 }
 @media (max-width: 1100px) {
 	.grid-dash, .theme-layout, .media-split, .editor { grid-template-columns: minmax(0, 1fr); } /* саме лише 1fr розтягується під найдовший рядок */
 	.side { border-inline-start: 0; border-top: 1px solid var(--border); }
 	.editor-main { padding: 24px 20px; }
+	/* Вид доставки й кнопки — під назвою: інакше назві не лишається місця */
+	.way-row { flex-wrap: wrap; }
+	.way-row > .input { flex-basis: calc(100% - 60px); }
+	.way-row > .select { flex: 1 1 0; }
+	.way-row > .input + .btn { margin-inline-start: auto; }
+	.bots-table .select { min-width: 144px; }
 }
 @media (max-width: 940px) { /* і телефон боком: перегляд і макет у панелі редактора — лише іконки */
 	.editor-bar .btn-ghost { font-size: 0; gap: 0; }
@@ -525,6 +541,11 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 	.block-row .sum, .rep-item .row-btn .grow { flex: 1 1 70px; }
 	.rep-item .badge { height: auto; min-height: 22px; white-space: normal; }
 	.block-body { padding: 6px 12px 18px; }
+	.bf-grid { grid-template-columns: minmax(0, 1fr); }
+	.bf-grid > span:empty { display: none; }
+	.overlay { padding: 24px 12px; }
+	.modal .tabs { flex-wrap: wrap; }
+	.modal .check-row .mono { min-width: 0; overflow-wrap: anywhere; }
 	.picker-grid, .choice-grid, .two-col, .bulk-form { grid-template-columns: 1fr; }
 	.notice { flex-wrap: wrap; }
 	/* Таблиці з полями — теж картками. Кольори теми: назва над парою полів; боти: хто це — ліворуч, правило — праворуч */
@@ -650,6 +671,17 @@ details.st > .body { padding: 0 10px 10px; }
 @media (max-width: 1100px) {
 	.cx { grid-template-columns: 180px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 	.cx-nav { grid-row: 1 / 3; }
+	/* Властивість стилю: назва, під нею значення на всю ширину */
+	.decl { grid-template-columns: minmax(0, 1fr) auto; margin-top: 6px; }
+	.decl .v { grid-area: 2 / 1 / 3 / -1; }
+	.grp > .hd input { flex-basis: 140px; }
+}
+/* Телефон: список компонентів, редактор і перегляд — одне під одним */
+@media (max-width: 760px) {
+	.cx { display: block; height: auto; }
+	.cx > * { border-inline-end: 0; border-bottom: 1px solid var(--border); overflow: visible; }
+	.cx-nav { max-height: 34vh; overflow: auto; }
+	.cx-stage { height: 70vh; }
 }
 </style>
 </head>
@@ -2061,9 +2093,11 @@ function linkHint(el, typing = false) {
 const linkIn = (input, kind = "") => `<span class="link-in">${input}<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="link-pick" data-kind="${kind}" title="Обрати зі списку" aria-label="Обрати зі списку">${ic("list", "i-sm")}</button></span>`;
 /** Поле блока: посиланню й slug товару чи категорії — кнопка списку, решті — нічого. Відео вставляють адресою ролика. */
 const linkField = (f, input) => f.slug === "video_url" ? input : LINK_KEY.test(f.slug) ? linkIn(input) : SLUG_FIELD[f.slug] ? linkIn(input, SLUG_FIELD[f.slug]) : input;
+/** Чому покупець запису не побачить: "чернетка", "приховано"; "" — побачить. */
+const offSite = (it) => (it.status !== "published" ? "чернетка" : it.active === false ? "приховано" : "");
 /** Куди можна вести: [[розділ, [{ label, url, slug, icon, note }]], …]. note — чому покупець туди поки не потрапить. */
 function linkTargets(kind = "") {
-	const row = (col) => (it) => ({ label: it.title || it.slug, url: itemPath(col, it), slug: it.slug, icon: COL_ICON[col], note: it.status !== "published" ? "чернетка" : it.active === false ? "приховано" : "" });
+	const row = (col) => (it) => ({ label: it.title || it.slug, url: itemPath(col, it), slug: it.slug, icon: COL_ICON[col], note: offSite(it) });
 	const goods = ["Товари", live(D.products).map(row("products"))], cats = ["Категорії товарів", live(D.categories).map(row("product_categories"))];
 	if (kind) return kind === "products" ? [goods] : [cats];
 	const spots = menuPages().filter((p) => p.status === "published").flatMap((p) => (p.blocks || []).filter((b) => has(b.values?.anchor_id)).map((b) => ({ label: `${p.title} → ${b.values.headline || BT[b._type]?.label || b._type}`, url: `${itemPath("pages", p)}#${b.values.anchor_id.trim()}`, icon: "hash" })));
@@ -2789,9 +2823,10 @@ function dashStateCard() {
 	// час — лише GitHub проти GitHub: годинник браузера буває неточним. Публікація «без змін» нового коміту не дає — її видно за версією даних
 	const fresh = dash.same || (siteApart() && !!dash.site && (Date.parse(dash.site) || 0) >= (Date.parse(dash.saved) || 0));
 	const when = pub ? `Остання публікація: ${fmtLong(new Date(pub).toISOString())}` : "Сайт ще не публікували";
-	const wait = !dash.at;
+	const wait = !dash.at, lost = lostPhotos();
 	const site = wait ? '<span class="badge">перевіряю…</span>' : dash.siteErr ? `<span class="badge badge-warning" title="${esc(dash.siteErr)}">не вдалося перевірити</span>`
 		: Store.dirtyAny ? '<span class="badge badge-warning">спершу збережіть зміни</span>'
+		: fresh && lost.length ? `<a class="badge badge-warning" href="#/export" title="GitHub їх не віддав: ${esc(lost.slice(0, 5).join(", "))}${lost.length > 5 ? "…" : ""}. Натисніть «Опублікувати сайт» ще раз">опубліковано без фото: ${lost.length}</a>`
 		: fresh ? '<span class="badge badge-success">усе опубліковано</span>'
 		: !pub ? '<span class="badge badge-warning" title="Натисніть «Опублікувати сайт», щоб його побачили покупці">ще не опубліковано</span>'
 		: '<span class="badge badge-warning" title="Після останньої публікації дані зберігали. Натисніть «Опублікувати сайт», щоб покупці побачили зміни">збережено після публікації</span>';
@@ -3377,12 +3412,23 @@ const onView = (it) => !!it && it.status === "published" && it.active !== false 
 const siteApart = () => !GH.sameRepo || GH.siteBranch !== GH.branch || !`${GH.dir}/`.startsWith(GH.siteDir && GH.siteDir + "/");
 /** Коли сайт востаннє публікували: з цього браузера або, за GitHub, з іншого. */
 const sitePublished = () => Math.max(...[siteApart() && dash.site, siteApart() && pub.site, localStorage.getItem(Sites.at("checked"))].map((d) => Date.parse(d) || 0));
+/** Фото, яких остання публікація не прочитала, тож на сайті їх немає або вони старі (Sites.at("lost") = { at, paths }; at — час того коміту за GitHub).
+ * Новіша публікація, хоч би й з іншого браузера, це скасовує. */
+function lostPhotos() {
+	const { at = "", paths = [] } = readJSON(Sites.at("lost"));
+	return Date.parse(dash.site || pub.site) > Date.parse(at) ? [] : paths;
+}
 const PUB_WAIT = 3 * 60 * 1000; // стільки хостинг розкладає щойно опубліковане
 const pub = { at: 0, busy: false, err: "", site: "" }; // коли питали GitHub про останню публікацію і що він відповів
+/** Чи показує запис фото, якого публікація не прочитала (саме фото чи його зменшену копію). */
+function hasLost(item) {
+	const lost = lostPhotos();
+	return lost.length > 0 && mediaIn(item).some((src) => [src, ...ownFiles(D.media.find((m) => decodeSafe(m.src) === src) || {})].some((p) => lost.includes(decodeSafe(p))));
+}
 /** was — запис, яким він лежить у сховищі; unsaved — у редакторі вже інший; out — збережене вже опубліковано. */
 function pubFacts(slug, item) {
 	const was = savedBase()[COL_KEY[slug]]?.find((x) => x.id === item.id), at = sitePublished();
-	return { was, at, unsaved: Store.dirty.base && (!was || was.status !== item.status || revKey(was) !== revKey(item)), out: at > 0 && at >= (Date.parse((was || item).updated) || 0) };
+	return { was, at, unsaved: Store.dirty.base && (!was || was.status !== item.status || revKey(was) !== revKey(item)), out: at > 0 && at >= (Date.parse((was || item).updated) || 0) && !hasLost(was || item) };
 }
 function pubState(slug, item) {
 	const box = (icon, title, text) => `${ic(icon, icon === "checkCircle" ? "ok" : "")}<div><b>${title}</b><small>${text}</small></div>`;
@@ -4571,15 +4617,16 @@ function viewMenu(name) {
 }
 
 function openMenuAdd(name) {
-	const row = (label, url, type, extra = "") => `<label class="check-row" style="padding:6px 0"><input type="checkbox" class="checkbox" data-item="${esc(JSON.stringify({ label, url, type }))}"> ${esc(label)} ${extra}</label>`;
+	/** it — запис, на який веде пункт: якщо покупець його не бачить, поруч позначка. */
+	const row = (label, url, type, it = null, extra = "") => `<label class="check-row" style="padding:6px 0"><input type="checkbox" class="checkbox" data-item="${esc(JSON.stringify({ label, url, type }))}"> ${esc(label)} ${extra}${it && offSite(it) ? `<span class="badge badge-warning" title="Покупець за цим пунктом нічого не відкриє, доки запис не опубліковано">${offSite(it)}</span>` : ""}</label>`;
 	modal(`
 		<div class="modal">
 			<div class="modal-head"><h3>Додати пункти меню</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div>
 			<div class="modal-body">
 				<div class="tabs"><button class="tab active" data-act="modal-tab" data-tab="t-pages">Сторінки</button><button class="tab" data-act="modal-tab" data-tab="t-cats">Категорії товарів</button><button class="tab" data-act="modal-tab" data-tab="t-goods">Товари</button><button class="tab" data-act="modal-tab" data-tab="t-link">Власне посилання</button></div>
-				<div id="t-pages" class="mtab">${menuPages().map((p) => row(p.title, p.slug === "home" ? "/" : `/${p.slug}`, "page", `<span class="mono faint">/${p.slug === "home" ? "" : esc(p.slug)}</span>`)).join("")}${shopProducts().length ? row("Каталог", shopURL(), "custom", `<span class="mono faint">${esc(shopURL())}</span>`) : ""}</div>
-				<div id="t-cats" class="mtab" hidden>${live(D.categories).map((p) => row(p.title, itemPath("product_categories", p), "collection")).join("")}</div>
-				<div id="t-goods" class="mtab" hidden>${live(D.products).map((p) => row(p.title, itemPath("products", p), "collection")).join("") || '<div class="hint">Товарів ще немає.</div>'}</div>
+				<div id="t-pages" class="mtab">${menuPages().map((p) => row(p.title, p.slug === "home" ? "/" : `/${p.slug}`, "page", p, `<span class="mono faint">/${p.slug === "home" ? "" : esc(p.slug)}</span>`)).join("")}${shopProducts().length ? row("Каталог", shopURL(), "custom", null, `<span class="mono faint">${esc(shopURL())}</span>`) : ""}</div>
+				<div id="t-cats" class="mtab" hidden>${live(D.categories).map((p) => row(p.title, itemPath("product_categories", p), "collection", p)).join("")}</div>
+				<div id="t-goods" class="mtab" hidden>${live(D.products).map((p) => row(p.title, itemPath("products", p), "collection", p)).join("") || '<div class="hint">Товарів ще немає.</div>'}</div>
 				<div id="t-link" class="mtab" hidden><div class="field"><label>Мітка</label><input class="input" id="ml-label" placeholder="Наприклад, Телефон"></div><div class="field"><label>URL</label><input class="input mono-input" id="ml-url" placeholder="https://, /шлях, tel: або mailto:"></div></div>
 			</div>
 			<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="menu-add-ok" data-menu="${esc(name)}">Додати до меню</button></div>
@@ -6112,7 +6159,7 @@ const siteClash = (cfg = GH.cfg, key = Sites.key) => Sites.list.find((s) => data
 const clashText = (s) => `Туди ж записує свої файли сайт «${Sites.name(s)}»: публікація затерла б їх. Вкажіть для цього сайту інший репозиторій, гілку або теку`;
 
 function deployCard() {
-	const last = ghLast();
+	const last = ghLast(), lost = lostPhotos();
 	if (!GH.ready()) return `<div class="card" style="margin-top:16px"><div class="card-head">Публікація на GitHub <span class="badge">не налаштовано</span></div>
 		<div class="card-body" style="display:grid;gap:10px"><div class="hint" style="margin:0">Сайт можна запушити в репозиторій GitHub (наприклад, для GitHub Pages) прямо з браузера, без сервера й git. Потрібні токен і репозиторій.</div>
 		<div><a class="btn btn-sm" href="#/settings/storage">${ic("github", "i-sm")} Налаштувати GitHub</a></div></div></div>`;
@@ -6124,6 +6171,7 @@ function deployCard() {
 			${ghClash() ? `<div class="notice"><div><b>Дані адмінки лежать у теці, куди публікується сайт (гілка «${esc(GH.branch)}»)</b>Публікація могла б перезаписати або стерти їх. Вкажіть для сайту окрему гілку (gh-pages) або теку (docs).</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${siteClash() ? `<div class="notice"><div><b>Місце публікації зайняте</b>${esc(clashText(siteClash()))}.</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${last ? `<div class="hint" style="margin:0">Остання публікація: ${fmtLong(last.at)} · <a href="${esc(last.url)}" target="_blank" rel="noopener">${esc(String(last.sha).slice(0, 7))}</a> · ${esc(last.target)}${last.pages ? ` · сайт: <a href="${esc(last.pages)}" target="_blank" rel="noopener">${esc(last.pages)}</a>` : ""}</div>` : ""}
+			${lost.length ? `<div class="hint err">Остання публікація пройшла без фото (${lost.length}), бо GitHub їх не віддав: ${esc(lost.slice(0, 10).join(", "))}${lost.length > 10 ? "…" : ""}. Опублікуйте ще раз, і вони з'являться на сайті.</div>` : ""}
 			<div class="btn-row"><button class="btn btn-primary" data-act="gh-deploy" ${S.deploying ? "disabled" : ""}>${ic("github", "i-sm")} ${S.deploying ? "Публікую…" : "Опублікувати на GitHub"}</button><a class="btn btn-ghost btn-sm" href="#/settings/storage">Налаштування</a><span class="hint" id="gh-progress" style="margin:0"></span></div>
 		</div></div>`;
 }
@@ -6153,7 +6201,7 @@ async function deployGitHub() {
 	if (!exportErrorsOk("опублікувати")) return;
 	if (Store.pendingAny && !confirm("Є незбережені зміни. Публікується лише збережене.\n\nЗберегти їх і опублікувати сайт?")) return;
 	const log = [];
-	let ok = false, version = ""; // version — які саме дані пішли на сайт
+	let ok = false, sent = false, version = ""; // sent — коміт є, ok — і на сайті справді все; version — які саме дані туди пішли
 	setDeploy("busy");
 	if (location.hash.startsWith("#/export")) rerender();
 	const prog = (t) => { const el = document.getElementById("gh-progress"); if (el) el.textContent = t; };
@@ -6186,6 +6234,11 @@ async function deployGitHub() {
 		});
 		const lost = r.failed.length, note = r.cancelled ? "" : warnNote(), noteMs = note ? 9000 : undefined; // зауваження треба встигнути прочитати
 		for (const x of r.failed) log.push(`✗ ${x.path}: ${x.error}`);
+		if (lost && !r.cancelled) { // цих фото на сайті немає: «усе опубліковано» було б неправдою, доки публікація їх не прочитає
+			const at = await siteCommit().catch(() => ""), cut = GH.siteDir ? GH.siteDir.length + 1 : 0;
+			if (at) [pub.site, pub.at] = [at, Date.now()];
+			localStorage.setItem(Sites.at("lost"), JSON.stringify({ at, paths: r.failed.map((x) => decodeSafe(x.path.slice(cut))) }));
+		}
 		if (r.cancelled) log.push("Публікацію скасовано");
 		else if (!r.commit && lost) toast(`Не вдалося прочитати фото: ${lost}. Решта сайту без змін. Спробуйте опублікувати ще раз`, true);
 		else if (!r.commit) { log.push(`✓ Без змін: у ${ghTarget()} уже ця версія сайту`); toast(`Без змін: сайт на GitHub уже актуальний${note}`, false, noteMs); ok = true; }
@@ -6197,7 +6250,8 @@ async function deployGitHub() {
 			try { pages = (await GH.api("/{repo}/pages", { repo: GH.siteRepo })).html_url || ""; } catch {}
 			localStorage.setItem(Sites.at("last"), JSON.stringify({ sha: r.commit, url: r.url, at: nowISO(), target: ghTarget(), pages }));
 			toast(lost ? `Сайт опубліковано, але без фото: ${lost}. Які саме — в «Експорті»` : `Сайт опубліковано на GitHub${note}`, !!lost, lost ? undefined : noteMs);
-			ok = true;
+			sent = true;
+			ok = !lost;
 		}
 	} catch (e) {
 		log.push(`✗ ${e.message}`);
@@ -6206,11 +6260,14 @@ async function deployGitHub() {
 		if (ok) { // «без змін» нового коміту не дає, але сайт актуальний
 			localStorage.setItem(Sites.at("checked"), nowISO());
 			localStorage.setItem(Sites.at("published"), version);
+			localStorage.removeItem(Sites.at("lost"));
+		}
+		if (ok || sent) {
 			pubDraw();
 			setTimeout(pubDraw, PUB_WAIT + 1000);
 		}
 		setDeploy(ok ? "ok" : "");
-		if (ok && (location.hash || "#/") === "#/") dashLoad(true);
+		if ((ok || sent) && (location.hash || "#/") === "#/") dashLoad(true);
 		S.exportLog = log.map(esc).join("<br>");
 		if (location.hash.startsWith("#/export")) rerender();
 	}

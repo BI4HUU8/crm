@@ -18,6 +18,7 @@
  * І ще: однакові адреси в кошику, «Вище»/«Нижче» під час пошуку, вікно, відкрите під час синхронізації з CRM, «Без назви» — не на сайт,
  * нові замовлення на головній, назва вкладки браузера.
  * Ще: 3000 товарів у списку, пошук без збігів, повідомлення не стирають помилок, ціна 0, «⋯» блока без наведення.
+ * І ще: публікація без непрочитаного фото — не «усе опубліковано», чернетки у вікні меню позначено, поля не стиснуті на жодній ширині.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
@@ -45,7 +46,7 @@ const data = () => {
 	return d;
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
-const TAIL = `globalThis.READY = { usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, toast, price, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, reading, fmtDate, get LC() { return LC; } };`;
+const TAIL = `globalThis.READY = { usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, toast, price, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, openMenuAdd, reading, fmtDate, get LC() { return LC; } };`;
 
 const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
@@ -1576,6 +1577,70 @@ const TESTS = [
 			if (w > 375) wide.push([hash, w]);
 		}
 		ok("телефон: жоден екран не ширший за 375 px", !wide.length, wide);
+		return t;
+	},
+	async function публікаціяБезФото(br) {
+		const src = data().products[0].image, name = src.split("/").pop();
+		let broken = true;
+		const t = await admin(br, { web: (q) => (broken && q.url.host === "api.github.com" && decodeURIComponent(q.url.pathname).endsWith("/contents/admin/" + src) ? { status: 500, body: '{"message":"збій"}' } : null) });
+		t.G.date = "2026-12-23T11:00:00Z";
+		const badge = async () => (await sleep(400), t.run(`[...document.querySelectorAll("#main .badge")].map((x) => x.textContent).find((x) => /опубліковано|публікації/.test(x))`));
+		await t.run("READY.deployGitHub()");
+		ok("без фото: головна каже, скількох бракує, а не «усе опубліковано»", (await badge()) === "опубліковано без фото: 1" && !t.G.files("me/shop").includes(src), await badge());
+		await t.run(`(location.hash = "#/export", 1)`);
+		await sleep(300);
+		ok("без фото: «Експорт» називає файл", (await t.run(`document.getElementById("main").innerText`)).includes(`пройшла без фото (1), бо GitHub їх не віддав: ${src}`), name);
+		const state = async (id) => (await t.run(`(location.hash = "#/content/products/${id}", 1)`), await sleep(400), t.run(`document.getElementById("pub-state")?.innerText.replace(/\\s+/g, " ")`));
+		const [a, b] = [await state(product), await state(data().products[1].id)];
+		ok("без фото: у товару з цим фото — не «Опублікована версія», в іншого — вона", !a.includes("Опублікована версія") && b.includes("Опублікована версія"), [a, b]);
+		await t.open("index.html?again=1#/");
+		await t.run("1", "READY.crmAuto.last && !READY.crmAuto.busy");
+		ok("без фото: після перезавантаження памʼятає", (await badge()) === "опубліковано без фото: 1", await badge());
+		broken = false;
+		await t.run(`(window.confirm = () => true, READY.deployGitHub())`);
+		ok("фото прочиталося: воно на сайті, і тоді «усе опубліковано»", (await badge()) === "усе опубліковано" && t.G.files("me/shop").includes(src), await badge());
+		// хтось опублікував з іншого браузера вже з фото: наша стара позначка більше не діє
+		await t.run(`(localStorage.setItem(READY.Sites.at("lost"), JSON.stringify({ at: "2026-12-23T11:00:00Z", paths: ["${src}"] })), READY.dashLoad(true))`);
+		const mine = await badge();
+		t.G.dates["me/shop"] = "2026-12-23T11:30:00Z";
+		await t.run("READY.dashLoad(true)");
+		ok("новіша публікація з іншого браузера знімає позначку", mine === "опубліковано без фото: 1" && (await badge()) === "усе опубліковано", [mine, await badge()]);
+		return t;
+	},
+	async function чернеткиУМеню(br) {
+		const t = await admin(br, { hash: `#/menus/${base.menus[0].name}`, mutate: (d) => {
+			d.products[0].status = "draft"; d.products[1].active = false;
+			d.pages.push({ id: "PG-D", slug: "chernetka", title: "Сторінка-чернетка", status: "draft", blocks: [] }, { id: "PG-P", slug: "hotova", title: "Готова сторінка", status: "published", blocks: [] });
+		} });
+		const rows = await t.run(`(READY.openMenuAdd("${base.menus[0].name}"), [...document.querySelectorAll("#overlay .check-row")].map((x) => [JSON.parse(x.querySelector("input").dataset.item).label, x.querySelector(".badge")?.textContent || ""]))`);
+		const of = (label) => rows.find(([l]) => l === label)?.[1];
+		ok("пункти меню: чернетку й приховане позначено, опубліковане — ні", of("Сторінка-чернетка") === "чернетка" && of("Готова сторінка") === "" && of("Товар 1") === "чернетка" && of("Товар 2") === "приховано", rows);
+		const wide = [];
+		for (const w of [320, 375, 768]) {
+			await t.send("Emulation.setDeviceMetricsOverride", { width: w, height: 700, deviceScaleFactor: 1, mobile: w < 700 });
+			await sleep(100);
+			const x = await t.run(`(() => { const m = document.querySelector("#overlay .modal").getBoundingClientRect(), b = document.querySelector("#overlay .modal-body"); return [Math.round(m.left), Math.round(m.right), b.scrollWidth - b.clientWidth]; })()`);
+			if (x[0] < 0 || x[1] > w || x[2] > 0) wide.push([w, x]);
+		}
+		ok("пункти меню: вікно вміщається на телефоні", !wide.length, wide);
+		return t;
+	},
+	async function поляНеСтиснуті(br) {
+		const t = await admin(br, { mutate: (d) => { d.pages.find((p) => p.slug === "home").blocks = [{ _type: "marketing_hero", _key: "h", values: { headline: "Банер" } }]; } });
+		const bad = [];
+		for (const w of [320, 375, 768, 1024, 1120, 1280]) {
+			await t.send("Emulation.setDeviceMetricsOverride", { width: w, height: 800, deviceScaleFactor: 1, mobile: w < 700 });
+			for (const hash of ["#/settings/checkout", "#/settings/ai", `#/content/pages/${page}`, "#/components/tokens", "#/components/block/hero"]) {
+				await t.run(`(document.getElementById("main").innerHTML = "", location.hash = "${hash}", 1)`);
+				await t.run("1", `document.getElementById("main").innerText.length > 40 && !/Завантажую/.test(document.getElementById("main").innerText)`);
+				await t.run(`(document.querySelector(".block:not(.open) .block-row")?.click(), 1)`);
+				await sleep(120);
+				const x = await t.run(`[...document.querySelectorAll("#main :is(input:not([type=checkbox], [type=color], [type=radio], [type=range]), select, textarea):not(.cx-bar *)")].filter((e) => e.checkVisibility()).map((e) => [e.placeholder || e.ariaLabel || e.value, Math.round(e.getBoundingClientRect().width)]).filter(([, n]) => n < 90)`);
+				const btn = await t.run(`[...document.querySelectorAll("#main .way-row .btn")].filter((e) => e.getBoundingClientRect().width < 24).length`);
+				if (x.length || btn) bad.push([w, hash, x.slice(0, 3), btn]);
+			}
+		}
+		ok("поля доставки, кнопок у блоках, стилів і правил для ботів не вужчі за 90 px на жодній ширині", !bad.length, bad);
 		return t;
 	},
 	async function зручність(br) {

@@ -1,6 +1,7 @@
 /*
  * Імпорт і експорт товарів (CSV, YML): справжня адмінка в Chrome — products-io.js вантажиться лише при першому використанні,
- * кнопки списку товарів працюють, файл читається назад без втрат, чужий файл не шкодить і не міняє назв та адрес без згоди.
+ * кнопки списку товарів працюють, файл читається назад без втрат, чужий файл не шкодить і не міняє назв та адрес без згоди,
+ * кілька рядків про один товар не вгадують йому ціну, товар без змін лишається зі своєю датою.
  * Запуск: node tests/products-io.mjs   (файли — з робочої папки; потрібен Google Chrome, шлях — CHROME)
  */
 import { adminFiles, chrome, inPage, work } from "./chrome.mjs";
@@ -56,7 +57,7 @@ const scenario = async (A) => {
 	const apply = () => click('[data-act="import-apply"]');
 	const clean = () => JSON.stringify(D.products.map(({ updated, ...p }) => p));
 	for (const [f, text] of [["t.csv", csv], ["t.yml", yml]]) {
-		const before = JSON.parse(clean());
+		const before = JSON.parse(clean()), dates = () => D.products.map((p) => p.updated).join(), was = dates();
 		ok(`${f}: вікно з планом`, await open(text, f) && $(".modal .dl b").textContent === String((f === "t.csv" ? alive() : onSale()).length) && $("#imp-create").disabled && !$("#imp-names"), $(".modal")?.textContent);
 		apply();
 		const after = JSON.parse(clean());
@@ -64,7 +65,7 @@ const scenario = async (A) => {
 		const src = (v) => (typeof v === "object" && v?.image) || v || null, norm = (v) => JSON.stringify(Array.isArray(v) ? v.map(src) : src(v));
 		const diff = before.flatMap((p, i) => keys.filter((k) => norm(p[k]) !== norm(after[i][k])).map((k) => [p.slug, k, p[k], after[i][k]]));
 		ok(`${f}: свій файл назад нічого не міняє`, before.length === after.length && !diff.length, JSON.stringify(diff));
-		ok(`${f}: вікно закрито, стало незбереженим`, !$("#overlay") && Store.dirty.base);
+		ok(`${f}: без змін — дати «Оновлено» ті самі, зберігати нічого, і про це сказано`, !$("#overlay") && !Store.dirty.base && dates() === was && await toasted("Імпорт: змін немає"), [Store.dirty.base, dates() === was, $(".toast")?.textContent]);
 	}
 
 	const p = alive().find((x) => x.sku), title = p.title, count = D.products.length, cats = D.categories.length;
@@ -79,6 +80,7 @@ const scenario = async (A) => {
 	ok("чужий CSV: ціну оновлено за артикулом, порожні комірки нічого не стерли", p.price === 777 && p.title === title);
 	ok("чужий CSV: новий товар — чернетка в новій категорії", D.products.length === count + 1 && n.title === "Новий" && n.price === 12.5 && n.status === "draft" && /^nov/.test(n.slug) && D.categories.length === cats + 1 && n.category === D.categories.at(-1).id && n.description === "два; рядки\nопису", JSON.stringify(n));
 	ok("чужий CSV: небезпечні id і фото відкинуто", /^[\w-]+$/.test(n.id) && !n.image, n.id + " " + n.image);
+	ok("чужий CSV: стало незбереженим", Store.dirty.base);
 	ok("чужий CSV: повідомлення з підсумком", await toasted("оновлено 1, створено 1"));
 	ok("екрани після імпорту відкриваються", (go(`#/content/products/${n.id}`), $("#main").textContent.length > 50));
 	go("#/content/products");
@@ -145,6 +147,55 @@ const scenario = async (A) => {
 	ok("різні id з одним артикулом і рядки без кодів — різні товари", variants === "Розмір S,Розмір M,Без кодів,Без кодів", variants);
 	const [afterBad] = await news("sku;title;price\nART-7;Без ціни;\nART-7;З ціною;3\n");
 	ok("перший рядок пропущено через помилку — другий створюється", afterBad === "З ціною", afterBad);
+
+	// ---------- кілька рядків файлу про один наявний товар: ціна не вгадується ----------
+	const keep = [...D.products], make = (id, title, sku = "TS", price = 1) => { const x = { ...structuredClone(q), id, slug: "t-" + id.toLowerCase(), title, sku, price, updated: "2026-01-01T00:00:00.000Z", crmId: "" }; delete x.oldSlugs; delete x.crmLinked; D.products.push(x); return x; };
+	const load = async (text, f) => { const n = D.products.length; await open(text, f); const said = $(".modal").textContent.replace(/\s+/g, " "), dis = $('[data-act="import-apply"]').disabled; if (dis) click('#overlay [data-act="close"]'); else apply(); return { said, added: D.products.slice(n), dis }; };
+	const reset = () => D.products.splice(0, D.products.length, ...keep);
+
+	const one = make("ONE", "Футболка");
+	let r = await load("sku;title;price\nTS;Розмір S;11\nTS;Розмір M;22\n");
+	ok("один товар, два рядки з його артикулом: ціну не вгадано, причину названо", one.price === 1 && r.dis && !r.added.length && /рядок 2: «Розмір S» — артикул «TS» у файлі мають кілька рядків \(2\)/.test(r.said) && r.said.includes("рядок 3: «Розмір M»"), [one.price, r.said]);
+	r = await load("sku;price\nts;11\nTS;22\n");
+	ok("те саме без назв (прайс «артикул; ціна»)", one.price === 1 && r.dis && r.said.includes("рядок 2: артикул «ts»"), [one.price, r.said]);
+	r = await load("sku;title;price\nTS;Розмір S;11\nTS;футболка;22\n");
+	ok("назва показала, котрий рядок про цей товар", one.price === 22 && !r.added.length && r.said.includes("рядок 2: «Розмір S» — артикул «TS» той самий, що в рядку 3"), [one.price, r.said]);
+	r = await load("id;sku;title;price\nV-1;TS;Футболка;33\nV-2;TS;Футболка M;44\n");
+	ok("варіанти з різними id: свій оновлено, другий — новий товар", one.price === 33 && r.added.map((x) => x.id + x.price).join() === "V-244", [one.price, r.added]);
+	reset();
+
+	const two1 = make("TW-1", "Розмір S"), two2 = make("TW-2", "Розмір M");
+	r = await load("sku;title;price\nTS;Розмір M;22\nTS;Розмір S;11\n");
+	ok("два товари з одним артикулом: кожен дістав свою ціну", two1.price === 11 && two2.price === 22 && !r.said.includes("Пропущено"), [two1.price, two2.price, r.said]);
+	r = await load("sku;price\nTS;99\n");
+	ok("два товари з одним артикулом, рядок без назви: пропущено з поясненням", two1.price === 11 && two2.price === 22 && r.dis && r.said.includes("артикул «TS» мають кілька товарів (2)"), r.said);
+	r = await load(`id;sku;title;price\n;TS;Розмір S;12\nTW-1;TS;Розмір S;13\n`);
+	ok("id важливіший за артикул, хоч рядок із ним і нижче", two1.price === 13 && two2.price === 22 && !r.added.length && r.said.includes("ті самі, що в рядку 3"), [two1.price, two2.price, r.said]);
+	r = await load("id;price\nTW-1;14\nTW-1;15\n");
+	ok("той самий id двічі: другий рядок пояснено", two1.price === 14 && r.said.includes("рядок 3: id «TW-1» той самий, що в рядку 2"), [two1.price, r.said]);
+	r = await load("sku;title;price\nTS;Розмір S;погано\nTS;Розмір M;23\n");
+	ok("рядок з помилкою нічого не забирає", two1.price === 14 && two2.price === 23, [two1.price, two2.price]);
+	r = await load("slug;price\nt-tw-1;16\nt-tw-1;17\n");
+	ok("та сама адреса двічі: другий рядок пояснено", two1.price === 16 && r.said.includes("адреса «t-tw-1» та сама, що в рядку 2"), [two1.price, r.said]);
+	reset();
+
+	const variantsYML = (s, m) => `<yml_catalog><shop><offers>${[["x.1", s], ["роз/2", m]].map(([id, price]) => `<offer id="${id}"><name>Кепка</name><vendorCode>KEP</vendorCode><price>${price}</price></offer>`).join("")}</offers></shop></yml_catalog>`;
+	r = await load(variantsYML(10, 20), "v.yml");
+	const caps = r.added;
+	ok("YML, варіанти з однаковою назвою й незвичними id: два товари з безпечними id", caps.length === 2 && caps.every((x) => /^[\w-]{1,64}$/.test(x.id)) && caps[0].id !== caps[1].id, caps.map((x) => x.id));
+	r = await load(variantsYML(11, 22), "v.yml");
+	ok("YML удруге: кожен варіант дістав свою ціну, нових немає", caps.map((x) => x.price).join() === "11,22" && !r.added.length && !r.said.includes("Пропущено"), [caps.map((x) => x.price), r.said]);
+	reset();
+
+	// ---------- без змін: дата товару лишається ----------
+	const calm = make("CALM", "Спокійний", "CALM", 100), stirred = make("STIR", "Змінений", "STIR", 100), then = calm.updated;
+	calm.description = "**Жирний** опис\n\n- пункт";
+	calm.image = { image: "media/a.webp" };
+	r = await load(`sku;title;price;наявність;фото\nCALM;Спокійний;100,00;${calm.inStock ? "є" : "немає"};media/a.webp\nSTIR;Змінений;101;;\n`);
+	ok("дату міняє лише змінений товар", calm.updated === then && stirred.updated !== then && stirred.price === 101 && calm.image.image === "media/a.webp" && await toasted("оновлено 1, створено 0, без змін 1"), [calm, $(".toast")?.textContent]);
+	await load(A.io().productsYML([calm]), "own.yml");
+	ok("свій YML не стирає оформлення опису", calm.description === "**Жирний** опис\n\n- пункт" && calm.updated === then, calm);
+	reset();
 
 	const cp1251 = (s) => Uint8Array.from([...s].map((c) => { const n = c.charCodeAt(0); return n < 128 ? n : n >= 0x410 && n <= 0x44f ? n - 0x350 : { "і": 0xb3, "І": 0xb2, "ї": 0xbf, "є": 0xba, "ґ": 0xb4 }[c]; }));
 	const words = "Опис із її ґатунком, є";
