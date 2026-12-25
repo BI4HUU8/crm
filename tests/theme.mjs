@@ -62,6 +62,7 @@ const scenario = async (A) => {
 	const wrongs = ["червоненький", "#12", "#ff000080", "transparent", "currentcolor", "inherit", "var(--x)"].map((v) => { document.querySelector(".toast")?.remove(); done(hex(), v); return [v, T.brandLight === "#000080" && hex().value === "#000080" && !!document.querySelector(".toast.err")]; });
 	ok("колір: не колір — пояснення, а в полі знову попередній", wrongs.every(([, x]) => x), JSON.stringify(wrongs));
 	done(hex(), "");
+	const standard = hex().value; // з components.json: власник його міняє, тож сюди не зашивати
 	ok("колір: порожнє поле — стандартний колір", T.brandLight === "" && /^#[0-9a-f]{6}$/.test(hex().value), hex().value);
 	type(hex(), "#123456");
 	const cart = (doc) => doc.defaultView.getComputedStyle(doc.querySelector(".nav__cart-count")).backgroundColor;
@@ -76,7 +77,7 @@ const scenario = async (A) => {
 	const night = $('[data-act="color-reset"][data-key="night"]');
 	ok("колір: «Скинути» й «змінено» — одразу після зміни", !night.disabled && !night.closest("tr").querySelector(".badge").hidden);
 	click('[data-act="color-reset"][data-key="brand"]');
-	ok("колір: скидання одного", T.brandLight === "" && T.brandDark === "" && hex().value === "#080706" && $('[data-act="color-reset"][data-key="brand"]').disabled);
+	ok("колір: скидання одного", T.brandLight === "" && T.brandDark === "" && hex().value === standard && standard !== "#123456" && $('[data-act="color-reset"][data-key="brand"]').disabled);
 
 	// ---------- палітра, пристрій, шапка й підвал ----------
 	const colors = () => Object.fromEntries(Object.entries(T).filter(([k]) => /(Light|Dark)$/.test(k))), active = () => $$(".preset.active").map((b) => b.dataset.id).join();

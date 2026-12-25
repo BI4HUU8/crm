@@ -35,6 +35,12 @@ export default function initComponents(ctx) {
 	const headFault = (text) => (text.trim() ? cssFault(text) : "порожньо");
 	const xBtn = (title, onclick) => h("button", { type: "button", className: "btn btn-ghost btn-sm btn-icon x", title, innerHTML: ic("x", "i-sm"), onclick });
 
+	/** Чому властивість не назвати name: така вже є (own — її нинішня назва), і одне зі значень зникло б. */
+	const nameTaken = (node, name, own) => {
+		const key = (k) => (k.startsWith("--") ? k : k.toLowerCase()), same = Object.keys(node.decls).find((k) => k !== own && key(k) === key(name));
+		return same ? `«${same}» тут уже є` : "";
+	};
+
 	function declRow(styleName, node, prop) {
 		const row = h("div", { className: "decl" });
 		const draw = () => {
@@ -69,7 +75,7 @@ export default function initComponents(ctx) {
 			};
 			name.onchange = () => { // перейменування зі збереженням порядку
 				const nn = name.value.trim();
-				if (!judge(row, name, cssNameFault(nn)) || !nn || nn === prop) return;
+				if (!judge(row, name, cssNameFault(nn) || nameTaken(node, nn, prop)) || !nn || nn === prop) return;
 				node.decls = Object.fromEntries(Object.entries(node.decls).map(([k, v]) => [k === prop ? nn : k, v]));
 				prop = nn;
 				bs.rebuild(styleName);
@@ -93,7 +99,7 @@ export default function initComponents(ctx) {
 				const row = h("div", { className: "decl" }, n, h("div", { className: "v" }, v), h("span"));
 				const commit = () => {
 					const p = n.value.trim();
-					if (!judge(row, n, cssNameFault(p)) || !judge(row, v, cssFault(v.value)) || !p || !v.value.trim()) return;
+					if (!judge(row, n, cssNameFault(p) || nameTaken(node, p)) || !judge(row, v, cssFault(v.value)) || !p || !v.value.trim()) return;
 					bs.setDecl(node, p, v.value.trim());
 					touchComp();
 					row.replaceWith(declRow(styleName, node, p));

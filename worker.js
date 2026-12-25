@@ -10,6 +10,7 @@ import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers
 import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
 import { handleCatalog } from "./catalog.js";
+import { sendIndexNow } from "./indexnow.js";
 import { placeOrder, saveMessage } from "./weborders.js";
 import { guard } from "./access.js";
 import { overLimit } from "./limits.js";
@@ -173,6 +174,7 @@ async function handleApi(request, env, url, ctx) {
   const method = request.method;
 
   if (resource === "catalog") return handleCatalog(request, env, url); // склад для адмінки сайту (/admin/)
+  if (resource === "indexnow" && method === "POST") return sendIndexNow(request); // адреси сайту — пошуковикам
   if (resource === "shell") return json(await shell(env));
   if (resource === "poll") return json(await poll(env));
   if (resource === "reports" && method === "GET") return handleReports(env, url);

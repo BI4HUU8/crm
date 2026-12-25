@@ -13,6 +13,8 @@
  * І ще: залишок після помилки CRM, завислий запит до CRM, «усе опубліковано» з неточним годинником, порожні блоки й фото, яких немає,
  * адреса фото для копіювання, фото відкинутих змін не лишаються в репозиторії.
  * Також: категорія з товарами й згаданий у блоках запис ідуть у кошик лише після питання, фото записів із кошика не «ніде».
+ * І ще: фото в рядку блока можна прибрати, копія не краде «ID секції» й canonical, видалений рядок не розгортає сусіда, логотип з чужого сайту,
+ * пошук сторінок за адресою, «назад» у кошик, IndexNow через CRM, позначка зламаного посилання на телефоні.
  * Ще: 3000 товарів у списку, пошук без збігів, повідомлення не стирають помилок, ціна 0, «⋯» блока без наведення.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
@@ -41,15 +43,15 @@ const data = () => {
 	return d;
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
-const TAIL = `globalThis.READY = { usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, toast, price, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, get LC() { return LC; } };`;
+const TAIL = `globalThis.READY = { usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, toast, price, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, reading, fmtDate, get LC() { return LC; } };`;
 
 const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Адмінка з товарами; crm — рядки складу, mutate(d) — змінити дані до запуску, shop — що вже лежить на сайті.
+/** Адмінка з товарами; crm — рядки складу, mutate(d) — змінити дані до запуску, shop — що вже лежить на сайті, web(запит) — відповіді інших сайтів.
  * t.G — підроблений GitHub; питання confirm — у ASKED, відповідь на них — ANSWER. */
-async function admin(br, { hash = "#/", crm = [row("t1", 1), row("t2", 1)], mutate = () => {}, shop = {} } = {}) {
+async function admin(br, { hash = "#/", crm = [row("t1", 1), row("t2", 1)], mutate = () => {}, shop = {}, web = () => null } = {}) {
 	const G = gitHub(), d = data();
 	mutate(d);
 	const photos = new Set(JSON.stringify(d).match(/media\/[^"?#\\]+/g)); // усі фото з даних лежать у репозиторії
@@ -57,7 +59,7 @@ async function admin(br, { hash = "#/", crm = [row("t1", 1), row("t2", 1)], muta
 	G.create("me/shop", { "index.html": "старий сайт", ...shop });
 	G.crm = crm;
 	const files = adminFiles(work, d, JSON.parse(comp), TAIL);
-	const t = await newTab(br, (f) => (f === "blank.html" ? "<!doctype html>" : files(f)), { net: G.net });
+	const t = await newTab(br, (f) => (f === "blank.html" ? "<!doctype html>" : files(f)), { net: async (q) => (await web(q)) || G.net(q) });
 	await t.open("blank.html");
 	await t.run(`(localStorage.setItem("admin:github:token", "t"), localStorage.setItem("admin:sites", ${JSON.stringify(JSON.stringify({ last: KEY, list: [{ name: "Тест", github: REPO }] }))}), 1)`, 'location.pathname === "/blank.html"');
 	await t.open("index.html" + hash);
@@ -1653,6 +1655,191 @@ const TESTS = [
 		// контраст у темній темі
 		const ratio = await t.run(`(() => { document.documentElement.classList.add("dark"); const L = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).map((x) => (x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; document.getElementById("main").insertAdjacentHTML("beforeend", '<button class="btn btn-primary">x</button><span class="badge badge-info">x</span>'); return [".btn-primary", ".toast.err", ".badge-info"].map((s) => { const c = getComputedStyle([...document.querySelectorAll(s)].at(-1)), [a, b] = [L(c.color), L(c.backgroundColor)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); }); })()`);
 		ok("темна тема: написи на кольоровому тлі читаються (≥ 4,5)", ratio.every((x) => x >= 4.5), ratio);
+		return t;
+	},
+	async function рядкиБлоків(br) {
+		const words = ["Перший", "Другий", "Третій"];
+		const t = await admin(br, { hash: `#/content/pages/${page}`, mutate: (d) => {
+			const photo = { image: d.media[0].src };
+			d.pages.find((p) => p.slug === "home").blocks = [
+				{ _type: "marketing_testimonials", _key: "tm", values: { headline: "Відгуки", anchor_id: "vidhuky", testimonials: words.map((author) => ({ quote: "Дякую", author, avatar: photo })) } },
+				{ _type: "marketing_gallery", _key: "gl", values: { images: [{ image: photo, caption: "Фото" }] } }];
+			d.menus[0].items = words.map((label, i) => ({ label, url: "/" + i, type: "custom" }));
+		} });
+		const B = `READY.D.pages.find((p) => p.slug === "home").blocks`;
+		/** Які рядки розгорнуто: підписи видимих. */
+		const open = () => t.run(`[...document.querySelectorAll(".rep-wrap")].filter((x) => !x.querySelector(".rep-sub").hidden && x.offsetParent).map((x) => x.querySelector(".row-btn .grow, .row-btn b").textContent.trim()).join()`);
+		const click = (sel, i = 0) => t.run(`(document.querySelectorAll(${JSON.stringify(sel)})[${i}].click(), 1)`, `document.querySelectorAll(${JSON.stringify(sel)})[${i}]`);
+		const del = '.rep-item [title="Видалити елемент"]';
+		await click(".block-row"); await click(".rep-item", 1);
+		const one = await open(); await click(del, 1);
+		const two = [await open(), await t.run(`${B}[0].values.testimonials.map((x) => x.author).join()`)];
+		await click(".rep-item", 1); await click(del, 0);
+		const three = await open();
+		ok("рядки: видалили розгорнутий — сусід згорнутий; видалили інший — розгорнутий лишився", one === "Другий" && two.join("|") === "|Перший,Третій" && three === "Третій", [one, two, three]);
+		await click(".block .repeater .rep-foot button");
+		await click('.rep-wrap:last-child [title="Вище"], .rep-wrap [title="Вище"]', 1);
+		ok("рядки: новий відкрито, після «Вище» розгорнуті ті самі", (await open()) === "Елемент 1,Третій", await open());
+
+		// фото в рядку
+		const drop = '.rep-sub .btn-row [data-act="run"]';
+		await click(drop);
+		const kept = await t.run(`({ v: ${B}[0].values.testimonials.map((x) => x.avatar ?? null), dirty: READY.Store.dirtyAny, html: READY.buildSite().find(([p]) => p === "index.html")[1].includes("Третій") })`);
+		ok("фото відгуку прибирається, рядок лишається, сайт збирається", kept.v.every((x) => x === null) && kept.dirty && kept.html && (await open()).includes("Третій"), kept);
+		await t.run(`(document.querySelectorAll(".block-row")[1].click(), 1)`);
+		await click(".block:nth-child(2) .rep-item"); await click(".block:nth-child(2) " + drop);
+		ok("фото галереї прибирається, на місці — вибір нового", await t.run(`${B}[1].values.images[0].image === null && ${B}[1].values.images[0].caption === "Фото" && !!document.querySelector(".block:nth-child(2) .rep-sub .image-pick")`));
+
+		// копія блоку
+		await click('[data-act="block-menu"]'); await click('[data-op="dup"]');
+		const copy = await t.run(`({ ids: ${B}.map((b) => b.values.anchor_id || ""), keys: new Set(${B}.map((b) => b._key)).size, warn: READY.validateSite().some((x) => /ID секції/.test(x.msg)) })`);
+		ok("копія блоку: «ID секції» лишився в оригіналу", copy.ids.join() === "vidhuky,," && copy.keys === 3 && !copy.warn, copy);
+		const twice = await t.run(`(${B}[1].values.anchor_id = " vidhuky", READY.validateSite().filter((x) => /«ID секції» «vidhuky» має не один блок/.test(x.msg)).length)`);
+		ok("однакові «ID секції» — у зауваженнях перевірки", twice === 1, twice);
+
+		// меню
+		await t.run(`(location.hash = "#/menus/" + READY.D.menus[0].name, 1)`);
+		await click(".rep-item", 1);
+		const menu = [await open()]; await click(".rep-sub .btn-danger", 1); menu.push(await open(), await t.run(`READY.D.menus[0].items.map((x) => x.label).join()`));
+		ok("меню: після видалення пункту сусідній не розгортається", menu.join("|") === "Другий||Перший,Третій", menu);
+		return t;
+	},
+	async function копіяЗапису(br) {
+		const t = await admin(br, { hash: "#/content/pages", mutate: (d) => Object.assign(d.pages.find((p) => p.slug === "home"), { seo: { title: "Свій", canonical: "https://example.org/a" } }) });
+		await t.run(`(document.querySelector('[data-act="row-menu"][data-id="${page}"]').click(), 1)`, `document.querySelector('[data-act="row-menu"]')`);
+		await t.run(`(document.querySelector('[data-act="row-op"][data-op="dup"]').click(), 1)`, `document.querySelector('[data-act="row-op"][data-op="dup"]')`);
+		const [src, copy] = await t.run(`[READY.D.pages.find((p) => p.id === "${page}").seo, READY.D.pages.find((p) => p.slug === "home-copy").seo]`);
+		ok("копія запису: canonical — лише в оригіналу, решта SEO та сама", src.canonical === "https://example.org/a" && !("canonical" in copy) && copy.title === "Свій", [src, copy]);
+		return t;
+	},
+	async function наявнаВластивість(br) {
+		const t = await admin(br, { hash: "#/components/style/btn" });
+		const name = (i) => `document.querySelectorAll(".cx-ed .rule")[0].querySelectorAll(".decl")[${i}].querySelector("input")`;
+		const put = (el, v) => t.run(`((el) => { el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event("change", { bubbles: true })); return el.closest(".decl").querySelector(".hint")?.textContent || ""; })(${el})`, el.replace(/\.querySelector\("input"\)$/, ""));
+		const css = () => t.run(`JSON.stringify(READY.C.styles.btn)`), [a, b] = [await t.run(`${name(0)}.value`, `document.querySelectorAll(".cx-ed .rule .decl")[1]`), await t.run(`${name(1)}.value`)], was = await css();
+		const said = [await put(name(0), b), await put(name(0), b.toUpperCase())], same = (await css()) === was;
+		ok("компоненти: назва, яка вже є, не стирає значення — про неї сказано", said.every((x) => x.includes(`«${b}» тут уже є`)) && same, [a, b, said]);
+		const back = await put(name(0), a);
+		await t.run(`(document.querySelector(".cx-ed .rule .tools button").click(), 1)`);
+		const row = `document.querySelector('.cx-ed [placeholder="property"]')`;
+		await t.run(`(${row}.value = "${b}", ${row}.closest(".decl").querySelector('[placeholder="value"]').value = "0", 1)`);
+		ok("компоненти: «+ властивість» наявну теж не перезаписує", !back && (await put(row, b)).includes("тут уже є") && (await css()) === was, back);
+		await put(row, "outline-offset");
+		ok("компоненти: нова властивість записується", (await css()).includes('"outline-offset":"0"'));
+		return t;
+	},
+	async function чужийЛоготип(br) {
+		const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+		const t = await admin(br, { hash: "#/settings/general", mutate: (d) => { d.site.logo = d.site.logoSource = d.site.favicon = null; delete d.site.icons; }, web: ({ url }) => url.host === "ok.test" ? { type: "image/png", body: Buffer.from(PNG, "base64") } : url.host === "shut.test" ? { fail: true } : null });
+		const pickUrl = async (text) => {
+			await t.run(`(window.prompt = () => ${JSON.stringify(text)}, document.querySelectorAll(".toast").forEach((x) => x.remove()), document.querySelector('[data-act="media-picker"]').click(), 1)`, `document.querySelector('[data-act="media-picker"]')`);
+			await t.run(`(document.querySelector('[data-act="pick-url"]').click(), 1)`);
+			await sleep(400);
+			return t.run(`({ logo: READY.D.site.logo, icons: !!READY.D.site.icons, open: !!document.getElementById("overlay"), said: [...document.querySelectorAll(".toast.err")].map((x) => x.textContent.trim()) })`);
+		};
+		const wrong = [];
+		for (const x of ["лого", "javascript:alert(1)", "http://ok.test/a.png", "media/nema-takoho.png"]) wrong.push(await pickUrl(x));
+		ok("«За URL»: не адреса зображення — пояснення, а поле не міняється", wrong.every((x) => x.logo === null && x.open && x.said.length === 1) && /https:\/\//.test(wrong[0].said[0]) && /немає файлу nema-takoho/.test(wrong[3].said[0]), wrong);
+		const shut = await pickUrl("https://shut.test/logo.png");
+		ok("логотип із сайту, що не дає його обробити: стоїть, а чому немає іконок — українською й один раз", shut.logo === "https://shut.test/logo.png" && !shut.icons && shut.said.length === 1 && /без зменшеної копії та іконок: shut\.test не дає/.test(shut.said[0]), shut);
+		await pickUrl("https://ok.test/img/Лого%20нове.png?v=2");
+		const icons = await t.run("READY.D.site.icons", "READY.D.site.icons");
+		ok("логотип із сайту, що дозволяє: іконки створено в media/", icons.from.startsWith("https://ok.test/") && [32, 180, 192, 512].every((n) => icons[n] === `media/loho-nove-icon-${n}.png` && t.G.files("me/crm").includes("admin/" + icons[n])), icons);
+		return t;
+	},
+	async function пошукІНазад(br) {
+		const t = await admin(br, { hash: "#/content/pages", mutate: (d) => {
+			d.pages.push({ id: "PRV", slug: "privacy", title: "Політика", status: "published", blocks: [], updated: "2026-12-01T00:00:00.000Z" });
+			d.pages = d.pages.filter((p, i, a) => a.findLastIndex((x) => x.slug === p.slug) === i);
+			d.products.push({ ...structuredClone(d.products[0]), id: "GONE", slug: "vykynutyi", title: "Викинутий", crmId: "", deleted: "2026-12-02T00:00:00.000Z" });
+			d.products[1].price = null;
+			d.site.reading = { dateFormat: "<img src=x onerror=window.XSS=1>yyyy" };
+		} });
+		const type = (sel, v) => t.run(`((el) => { el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event("input", { bubbles: true })); return 1; })(document.querySelector(${JSON.stringify(sel)}))`, `document.querySelector(${JSON.stringify(sel)})`);
+		const titles = () => t.run(`[...document.querySelectorAll("#list-rows .title-cell a")].map((x) => x.textContent).join()`);
+		const found = [];
+		for (const q of ["privacy", "/PRIV", "політ"]) { await type('[data-act-input="filter-rows"]', q); found.push(await titles()); }
+		ok("сторінки: пошук знає й адресу", found.join("|") === "Політика|Політика|Політика", found);
+		const html = await t.run(`({ img: document.querySelectorAll(".c-date img").length, xss: !!window.XSS, date: document.querySelector(".c-date").textContent })`);
+		ok("формат дати з чужого файлу — не розмітка", !html.img && !html.xss && html.date.includes("2026"), html);
+
+		await t.run(`(location.hash = "#/content/products", 1)`);
+		const prices = await t.run(`[...document.querySelectorAll(".c-price")].map((x) => x.textContent.trim())`, `document.querySelectorAll(".c-price").length === 2`);
+		ok("товар без ціни — «—», а не 0", prices[1] === "—" && /100/.test(prices[0]), prices);
+		await t.run(`(document.querySelector('[data-act="list-tab"][data-tab="trash"]').click(), document.querySelector("#list-rows .title-cell a").click(), 1)`);
+		await t.run(`(document.querySelector(".editor-bar a").click(), 1)`, `document.querySelector(".editor-bar")`);
+		const back = await t.run(`document.querySelector(".tabs .active").dataset.tab`, `document.querySelector(".tabs .active")`), shown = await titles();
+		await t.run(`(document.querySelector("#list-rows .title-cell a").click(), 1)`);
+		await t.run(`(document.querySelector('.editor-bar [data-op="restore"]').click(), document.querySelector(".editor-bar a").click(), 1)`, `document.querySelector('.editor-bar [data-op="restore"]')`);
+		const live = await t.run(`document.querySelector(".tabs .active").dataset.tab`, `document.querySelector(".tabs .active")`);
+		ok("«назад» із запису в кошику веде в кошик, а з відновленого — в «Усі»", back === "trash" && shown === "Викинутий" && live === "all" && (await titles()).includes("Викинутий"), [back, shown, live]);
+		await t.run(`(document.querySelector('[data-tab="trash"]').click(), location.hash = "#/content/pages", 1)`);
+		ok("інший розділ відкривається з «Усі»", (await t.run(`document.querySelector(".tabs .active").dataset.tab`, `document.querySelector("h1")?.textContent === READY.D.collections.find((c) => c.slug === "pages").label`)) === "all");
+
+		await t.run(`(location.hash = "#/media", 1)`);
+		const q = await t.run(`document.querySelector(".media-tile").dataset.name`, `document.querySelector(".media-tile")`);
+		await type('[data-act-input="filter-media"]', q);
+		const M = `({ q: document.querySelector('[data-act-input="filter-media"]').value, n: [...document.querySelectorAll(".media-tile")].filter((x) => !x.hidden).length })`;
+		const before = await t.run(M), after = await t.run(`(READY.rerender(), ${M})`);
+		await t.run(`(document.querySelector('[data-act="media-view"][data-v="list"]').click(), 1)`);
+		const list = await t.run(`[...document.querySelectorAll("#main tr[data-name]")].filter((x) => !x.hidden).length`);
+		ok("медіатека: пошук переживає перемалювання й зміну вигляду", before.n >= 1 && JSON.stringify(after) === JSON.stringify(before) && list === before.n, [before, after, list]);
+		await t.run(`(location.hash = "#/menus", 1)`); await t.run("1", `document.querySelector('[data-act="new-menu"]')`); await t.run(`(location.hash = "#/media", 1)`);
+		ok("медіатека: після іншого розділу — знову всі", (await t.run(`document.querySelector('[data-act-input="filter-media"]').value`, `document.querySelector('[data-act-input="filter-media"]')`)) === "");
+		return t;
+	},
+	async function вибірБезВаріантів(br) {
+		const t = await admin(br, { hash: `#/content/products/${product}`, mutate: (d) => {
+			d.collections.find((c) => c.slug === "products").fields.push(...["kolir", "rozmir"].map((slug) => ({ slug, label: slug, type: "select", required: false, validation: null, site: { label: slug, place: "specs", role: "" } })));
+			d.products[0].kolir = "Синій";
+		} });
+		const got = await t.run(`["kolir", "rozmir"].map((x) => { const el = document.getElementById("f-" + x); return [el.value, el.closest(".field").textContent.includes("Варіантів ще немає")]; })`, `document.getElementById("f-rozmir")`);
+		ok("вибір зі списку без варіантів: записане видно, про варіанти сказано", JSON.stringify(got) === '[["Синій",true],["",true]]', got);
+		return t;
+	},
+	async function indexNow(br) {
+		let answer = [200, { sent: 1, status: 200 }]; const asked = [];
+		const t = await admin(br, { mutate: (d) => { d.site.url = "https://shop.test"; (d.site.seo ??= {}).indexNowKey = "a".repeat(32); for (let i = 0; i < 300; i++) d.products.push({ ...structuredClone(d.products[0]), id: "N" + i, slug: "n" + i, crmId: "" }); },
+			web: ({ url, body }) => url.pathname === "/api/indexnow" ? (asked.push(JSON.parse(body)), answer && { status: answer[0], type: "application/json", body: JSON.stringify(answer[1]) }) : null });
+		await t.run(`(location.hash = "#/settings/analytics", 1)`);
+		const send = async (a) => { answer = a; await t.run(`(document.querySelectorAll(".toast").forEach((x) => x.remove()), document.querySelector('[data-act="indexnow-ping"]').click(), 1)`, `document.querySelector('[data-act="indexnow-ping"]')`); return t.run(`[document.querySelector(".toast").textContent.trim(), document.querySelector(".toast").matches(".err")]`, `document.querySelector(".toast")`); };
+		const said = [await send([200, { sent: 1, status: 200 }]), await send([502, { error: "ключ не підійшов (403)" }]), await send(null)];
+		/** Адреси sitemap.xml і посилання на категорії в llms.txt. */
+		const map = () => t.run(`(() => { const m = new Map(READY.buildSite()); return { urls: [...m.get("sitemap.xml").matchAll(/<loc>(.*?)<.loc>/g)].map((x) => x[1]), cats: READY.D.categories.filter((c) => m.get("llms.txt").includes("/" + c.slug + "/")).length }; })()`);
+		const full = await map(), same = (a, b) => [...a].sort().join() === [...b].sort().join();
+		await t.run(`(READY.D.products.forEach((p) => (p.status = "draft")), 1)`);
+		await send([200, { sent: 1, status: 200 }]);
+		const none = await map();
+		ok("IndexNow: рівно адреси sitemap.xml — і з товарами, і без них; llms.txt без товарів не веде в категорії", same(asked[0].urls, full.urls) && full.cats > 0 && same(asked.at(-1).urls, none.urls) && none.cats === 0 && none.urls.length < full.urls.length, [asked.at(-1).urls, none]);
+		ok("IndexNow: ідуть усі адреси, а не перші 200", asked[0].urls.length > 300 && asked[0].site === "https://shop.test" && new Set(asked[0].urls).size === asked[0].urls.length, asked[0].urls.length);
+		ok("IndexNow: успіх — лише коли його прийнято, інакше сказано чому", /прийняв/.test(said[0][0]) && !said[0][1] && /403/.test(said[1][0]) && said[1][1] && /відкритій у CRM/.test(said[2][0]) && said[2][1], said);
+		return t;
+	},
+	async function позначкаНаТелефоні(br) {
+		const t = await admin(br, { hash: `#/content/pages/${page}`, mutate: (d) => {
+			const bad = { cta_label: "Взяти", cta_url: "/nema", primary_cta_label: "Купити", primary_cta_url: "/nema" };
+			d.pages.find((p) => p.slug === "home").blocks = d.blockTypes.map((b, i) => ({ _type: b.type, _key: "k" + i, summary: "Довгий підсумок цього блока на сторінці", values: b.fields.some((f) => f.slug === "primary_cta_url") ? { ...bad } : b.type === "marketing_pricing" ? { plans: [{ name: "Найдовша назва тарифу для перевірки", ...bad }] } : { ...bad } }));
+			d.menus[0].items = [{ label: "Дуже довга назва пункту меню", url: "/nemaie-takoi-storinky-zovsim", type: "custom", classes: "button", children: [{ label: "а", url: "/tezh" }] }];
+		} });
+		/** Вихід за край і накладання: видимі частини рядка не перетинаються й не вилазять із нього. */
+		const LOOK = `(() => { const m = document.getElementById("main"), bad = [];
+			for (const row of document.querySelectorAll(".block-row, .rep-item")) { if (!row.offsetParent) continue;
+				const R = row.getBoundingClientRect(), parts = [...row.querySelectorAll("b, .sum, .grow, .badge, .tag, .btn, .mono")].filter((x) => x.offsetWidth).map((x) => [x.className || x.tagName, x.getBoundingClientRect()]);
+				for (const [n, r] of parts) if (r.right > R.right + 1 || r.bottom > R.bottom + 1 || r.top < R.top - 1) bad.push([row.textContent.trim().slice(0, 30), n, "за краєм"]);
+				parts.forEach(([n, a], i) => parts.slice(i + 1).forEach(([k, b]) => { if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) bad.push([row.textContent.trim().slice(0, 30), n, k]); })); }
+			return { wide: Math.max(m.scrollWidth - m.clientWidth, document.documentElement.scrollWidth - innerWidth), badges: [...document.querySelectorAll(".badge-warning")].filter((x) => x.offsetWidth).length, bad: bad.slice(0, 4) }; })()`;
+		const got = {};
+		for (const w of [320, 375, 1280]) {
+			await t.send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 761 });
+			await t.run(`(location.hash = "#/content/pages/${page}", 1)`);
+			await t.run(`(document.querySelectorAll(".block:not(.open)").forEach((b) => b.querySelector(".rep-wrap") && b.querySelector(".block-row").click()), 1)`, `document.querySelector(".block-row")`);
+			got["сторінка " + w] = await t.run(LOOK);
+			if (process.env.SHOT) writeFileSync(`${process.env.SHOT}/page-${w}.png`, Buffer.from((await t.send("Page.captureScreenshot", {})).data, "base64"));
+			await t.run(`(location.hash = "#/menus/" + READY.D.menus[0].name, 1)`);
+			got["меню " + w] = await t.run(LOOK, `document.querySelector(".crumbs") && document.querySelector(".rep-item")`);
+			if (process.env.SHOT) writeFileSync(`${process.env.SHOT}/menu-${w}.png`, Buffer.from((await t.send("Page.captureScreenshot", {})).data, "base64"));
+		}
+		ok("позначка «зламане посилання»: нічого не накладається й не вилазить за екран", Object.values(got).every((x) => x.wide <= 0 && x.badges && !x.bad.length), got);
 		return t;
 	},
 ];

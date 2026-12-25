@@ -2403,7 +2403,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 	function indexable() {
 		const pages = pubOf(D.pages).filter((p) => !SERVICE_PAGES.has(p.slug) && p.slug !== paths().cart && !p.seo?.noindex);
 		const products = shopProducts().filter((p) => !p.seo?.noindex);
-		const cats = pubOf(D.categories).filter((c) => !c.seo?.noindex);
+		const cats = shopProducts().length ? pubOf(D.categories).filter((c) => !c.seo?.noindex) : []; // без товарів каталогу й категорій на сайті немає
 		return { pages, products, cats };
 	}
 	function bizLines() {
@@ -2487,12 +2487,13 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 	function webManifest() {
 		const icon = D.site.favicon || D.site.logo;
 		const type = ICON_TYPE[String(icon || "").split(/[?#]/)[0].split(".").pop().toLowerCase()];
-		return JSON.stringify({ name: D.site.title, short_name: excerpt(D.site.title, 12), description: D.site.tagline || undefined, lang: siteLang(), start_url: "/", display: "browser", background_color: D.site.seo?.themeColor || undefined, theme_color: D.site.seo?.themeColor || undefined, icons: iconSet() ? [192, 512].map((n) => ({ src: "/" + iconSet()[n].replace(/^\/+/, ""), sizes: `${n}x${n}`, type: "image/png" })) : has(icon) ? [{ src: "/" + String(icon).replace(/^\/+/, ""), sizes: "any", type: type || undefined }] : [] }, null, 1) + "\n";
+		return JSON.stringify({ name: D.site.title, short_name: excerpt(D.site.title, 12), description: D.site.tagline || undefined, lang: siteLang(), start_url: "/", display: "browser", background_color: D.site.seo?.themeColor || undefined, theme_color: D.site.seo?.themeColor || undefined, icons: iconSet() ? [192, 512].map((n) => ({ src: "/" + iconSet()[n].replace(/^\/+/, ""), sizes: `${n}x${n}`, type: "image/png" })) : has(icon) ? [{ src: /^https?:/i.test(icon) ? icon : "/" + String(icon).replace(/^\/+/, ""), sizes: "any", type: type || undefined }] : [] }, null, 1) + "\n";
 	}
 	/** Усі адреси для IndexNow (ті самі, що в sitemap.xml). */
 	function indexNowUrls() {
 		const { pages, products, cats } = indexable();
-		return [...pages.map((p) => pageURL(p.slug === "home" ? "" : safeSlug(p.slug) + "/")), ...cats.map((c) => pageURL(categoryDir(c))), ...products.map((p) => pageURL(productDir(p))), pageURL(shopDir())].filter(Boolean);
+		const dirOf = (p) => (p.slug === "home" ? "" : safeSlug(p.slug) + "/"), own = new Set(sitePages().map(dirOf)); // головна й каталог без своєї сторінки збираються самі
+		return [...(own.has("") ? [] : [""]), ...pages.map(dirOf), ...cats.map(categoryDir), ...products.map(productDir), ...(shopProducts().length && !own.has(shopDir()) ? [shopDir()] : [])].map(pageURL).filter(Boolean);
 	}
 
 	const siteBase = () => String(D.site.url || "").trim().replace(/\/+$/, "");

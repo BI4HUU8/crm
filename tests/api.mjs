@@ -120,6 +120,30 @@ test("розмов — скільки попросили; старішу за п
 });
 
 /* ---------- адмінка сайту ---------- */
+test("IndexNow: адреси йдуть одним запитом, відповідь пошуковика видно, чужі адреси не проходять", async () => {
+	const was = network.net, got = [];
+	let status = 200;
+	network.net = async (url, init) => url.host === "api.indexnow.org" ? (got.push([url.href, JSON.parse(init.body)]), new Response("", { status })) : was(url, init);
+	try {
+		const key = "a".repeat(32), site = "https://shop.test/sub/", urls = ["https://shop.test/sub/", "https://shop.test/sub/shop/"];
+		const send = (o) => call("POST", "/api/indexnow", { site, key, urls, ...o });
+		const count = async () => (await rows("SELECT COUNT(*) AS n FROM audit_log"))[0].n, before = await count();
+		assert.deepEqual((await send()).body, { sent: 2, status: 200 });
+		assert.deepEqual(got, [["https://api.indexnow.org/indexnow", { host: "shop.test", key, keyLocation: `https://shop.test/sub/${key}.txt`, urlList: urls }]]);
+		for (const [code, text] of [[403, /ключ не підійшов.*403/], [429, /пізніше/], [500, /помилкою \(500\)/]]) {
+			status = code;
+			const r = await send();
+			assert.equal(r.status, 502);
+			assert.match(r.body.error, text);
+		}
+		got.length = 0;
+		for (const o of [{ urls: ["https://evil.test/"] }, { urls: [] }, { urls: "x" }, { key: "../x" }, { site: "ftp://shop.test" }, { site: "" }]) assert.equal((await send(o)).status, 400, JSON.stringify(o));
+		assert.equal(got.length, 0);
+		assert.equal(await count(), before, "у журнал дій не пишеться: даних не змінено");
+		assert.notEqual((await call("GET", "/api/indexnow")).status, 200);
+	} finally { network.net = was; }
+});
+
 test("сторінка адмінки виконує лише власні скрипти — і свіжа, і з памʼяті браузера (304)", async () => {
 	const codes = [...page.matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
 	assert.equal(codes.length, 2);

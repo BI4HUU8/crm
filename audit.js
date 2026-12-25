@@ -48,7 +48,7 @@ export async function writeAudit(env, rows) {
 
 const ACTIONS = { POST: "create", PUT: "update", PATCH: "update", DELETE: "delete" };
 /* Тут більшість запитів — довідники, перевірки й тести: пишемо лише те, про що сказав обробник */
-const QUIET = ["np", "telegram"];
+const QUIET = ["np", "telegram", "indexnow"];
 
 export function logRequest(env, request, url, res) {
   const [, entity, id] = url.pathname.split("/").filter(Boolean);
