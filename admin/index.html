@@ -1000,7 +1000,7 @@ const GH = {
 /** Скільки щонайбільше класти в один запит із деревом: великий GitHub обриває через 10 секунд. */
 const TREE_MAX = { files: 100, bytes: 2e6 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
-const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "README.md", "CNAME", "LICENSE"];
+const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "starter.json", "README.md", "CNAME", "LICENSE"];
 
 const GitHubIO = {
 	kind: "github",
@@ -2093,7 +2093,7 @@ const linkBadge = (list) => { const n = list.filter(Boolean).length; return n ? 
 /** Зламані посилання всього, що бачить покупець: сторінки (і службові), описи товарів, меню, верхня смуга, соцмережі. */
 function linkIssues() {
 	const out = [];
-	const add = (where, href, { label, url }, bad) => { if (bad) out.push({ level: "warn", link: true, msg: `${where} — ${label ? `«${label}»` : "посилання"}${url ? ` → ${url}` : ""}: ${bad}`, href }); };
+	const add = (where, href, { label, url }, bad) => { if (bad) out.push({ level: "warn", link: true, at: `${where}${label ? ` — «${label}»` : ""}${url ? ` → ${url}` : ""}`, msg: `${where} — ${label ? `«${label}»` : "посилання"}${url ? ` → ${url}` : ""}: ${bad}`, href }); };
 	for (const p of live(D.pages)) if (p.status === "published") for (const l of blockLinks(p.blocks)) add(`Сторінка «${p.title || p.slug}»`, `#/content/pages/${p.id}`, l, linkBad(l, p));
 	for (const p of live(D.products)) if (p.status === "published") for (const l of mdLinks(p.description)) add(`Опис товару «${p.title || p.slug}»`, `#/content/products/${p.id}`, l, linkProblem(l.url));
 	for (const m of D.menus) for (const { it, parent } of flatItems(m)) {
@@ -2258,17 +2258,32 @@ const issuesHTML = (list, limit = 50) => list.slice(0, limit).map((x) => `<a cla
 /** Посилання на запис з меню: чи не зламаємо його, прибравши запис. */
 /** Пункти меню разом із підпунктами (один рівень вкладеності: item.children) */
 const flatItems = (m) => (m.items || []).flatMap((it) => [{ it, parent: null }, ...(it.children || []).map((c) => ({ it: c, parent: it }))]);
-function menuRefs(slug, it) {
-	const p = itemPath(slug, it);
-	return D.menus.flatMap((m) => flatItems(m).filter(({ it: x }) => String(x.url || "").replace(/\/+$/, "") === p.replace(/\/+$/, "") || (p === "/" && x.url === "/home")).map(({ it: x, parent }) => `меню «${m.label || m.name}» → ${parent ? `«${parent.label}» → ` : ""}«${x.label}»`));
+/** Що станеться на сайті, коли записи items зникнуть (op: trash — у кошик, draft — знято з публікації): абзаци для питання; "" — нічого.
+ * Зламані посилання — різниця перевірки сайту до і після: так видно меню, верхню смугу, блоки й описи товарів. */
+function lossText(slug, items, op) {
+	const some = (list) => `${list.slice(0, 12).map((x) => "• " + x).join("\n")}${list.length > 12 ? `\n…і ще ${list.length - 12}` : ""}`;
+	const was = new Set(linkIssues().map((x) => x.at)), old = items.map((it) => [it, it.deleted, it.status]);
+	let links;
+	try {
+		for (const it of items) if (op === "trash") it.deleted = nowISO(); else it.status = "draft";
+		links = uniq(linkIssues().map((x) => x.at)).filter((x) => !was.has(x));
+	} finally {
+		for (const [it, deleted, status] of old) { if (deleted === undefined) delete it.deleted; else it.deleted = deleted; it.status = status; }
+	}
+	const ids = new Set(slug === "product_categories" ? items.map((it) => it.id) : []), goods = live(D.products).filter((p) => ids.has(p.category));
+	return [
+		goods.length && `Товари ${items.length > 1 ? "цих категорій" : "цієї категорії"} (${goods.length}) лишаться, але на сайті будуть без категорії — лише в загальному каталозі:\n\n${some(goods.map((p) => `«${p.title || p.slug}»`))}`,
+		links.length && `Зламаються посилання:\n\n${some(links)}`,
+	].filter(Boolean).join("\n\n");
 }
 /** Що сайт покаже замість службової сторінки, коли її прибрати; звичайна сторінка — "". */
 const withoutPage = (slug, it) => slug !== "pages" || it.status !== "published" ? "" : it.slug === paths().cart ? "кошик лишиться, але з типовими написами" : { home: "на головній будуть автоматичні категорії й товари", footer: "підвал стане типовим", "product-template": "сторінки товарів стануть типовими" }[it.slug] || "";
-const unpublishGuard = (slug, it, verb) => {
+/** Спитати, перш ніж запис зникне із сайту; false — лишити. */
+const unpublishGuard = (slug, it, op) => {
 	const instead = withoutPage(slug, it);
 	if (instead) return confirm(`«${it.title}» — службова сторінка сайту. Без неї ${instead}. Продовжити?`);
-	const refs = slug === "pages" && special(it.slug) ? [] : menuRefs(slug, it); // замість службової сторінки є типова: посилання на неї не ламаються
-	return !refs.length || confirm(`«${it.title}» використовується:\n\n${refs.map((r) => "• " + r).join("\n")}\n\nПісля цього ${verb} посилання стануть зламаними. Продовжити?`);
+	const loss = lossText(slug, [it], op);
+	return !loss || confirm(`${op === "trash" ? "Перемістити в кошик" : "Зняти з публікації"} «${it.title}»?\n\n${loss}`);
 };
 
 /** Службова сторінка за slug: її роль на сайті, інакше undefined. */
@@ -2429,8 +2444,8 @@ function bulkOp(slug, op) {
 	if (op === "draft" || op === "trash") {
 		const own = items.filter((it) => withoutPage(slug, it));
 		if (own.length && !confirm(`Серед обраних — службові сторінки сайту:\n\n${own.map((it) => `• «${it.title}»: без неї ${withoutPage(slug, it)}`).join("\n")}\n\nПродовжити?`)) return;
-		const refs = items.filter((it) => !(slug === "pages" && special(it.slug))).flatMap((it) => menuRefs(slug, it));
-		if (refs.length && !confirm(`Обрані записи використовуються:\n\n${refs.slice(0, 12).map((r) => "• " + r).join("\n")}${refs.length > 12 ? `\n…і ще ${refs.length - 12}` : ""}\n\nПісля цього посилання стануть зламаними. Продовжити?`)) return;
+		const loss = lossText(slug, items, op);
+		if (loss && !confirm(`${op === "trash" ? "Перемістити в кошик" : "Зняти з публікації"} обрані записи: ${items.length}?\n\n${loss}`)) return;
 	}
 	if (op === "purge" && items.length && !confirm(`Видалити назавжди записів: ${items.length}? Це не можна скасувати після збереження.`)) return;
 	const now = nowISO();
@@ -4070,14 +4085,15 @@ function viewMedia() {
 		${S.mediaView === "grid" ? `<div class="media-grid">${tiles}</div>` : `<div class="card">${list}</div>`}
 	</div>`;
 }
-/** Де використано файл: записи base.json і HTML компонентів */
+/** Де використано файл: { use: [підписи], trash: [назви записів у кошику — на сайті їх немає, але їх можна відновити] } */
+function usesOf(src) {
+	const needle = JSON.stringify(src).slice(1, -1), inside = (o) => (JSON.stringify(o) || "").includes(needle);
+	const items = [...D.pages, ...D.products, ...D.categories].filter(inside), trash = items.filter((x) => x.deleted);
+	const comps = C.blocks.filter((b) => b.html.includes(src)).length, content = items.length - trash.length;
+	return { use: [content && `записи: ${content}`, comps && `компоненти: ${comps}`, inside(D.site) && "налаштування сайту"].filter(Boolean), trash: trash.map((x) => x.title || x.slug) };
+}
 function usedIn(src) {
-	const needle = JSON.stringify(src).slice(1, -1);
-	const count = (s) => s.split(needle).length - 1;
-	const content = [...live(D.pages), ...live(D.products), ...live(D.categories)].filter((x) => count(JSON.stringify(x))).length;
-	const comps = C.blocks.filter((b) => b.html.includes(src)).length;
-	const site = count(JSON.stringify(D.site)) ? 1 : 0;
-	const parts = [content && `записи: ${content}`, comps && `компоненти: ${comps}`, site && "налаштування сайту"].filter(Boolean);
+	const { use, trash } = usesOf(src), parts = [...use, ...(trash.length ? [`у кошику: ${trash.length}`] : [])];
 	return parts.length ? parts.map((p) => `<span class="badge">${p}</span>`).join(" ") : '<span class="faint">ніде</span>';
 }
 /* ---------- Розміри зображень ----------
@@ -4323,7 +4339,9 @@ function deleteMedia(id) {
 	if (!m) return;
 	const [rel, ...copies] = ownFiles(m); // copies — 800 / 300
 	const onDisk = Store.canWrite && rel && !D.media.some((x) => x !== m && ownFiles(x)[0] === rel);
-	const warn = usedIn(m.src).includes("badge") ? "\n\nФайл ще використовується на сайті — ці зображення зникнуть." : "";
+	const { use, trash } = usesOf(m.src);
+	const warn = (use.length ? "\n\nФайл ще використовується на сайті — ці зображення зникнуть." : "")
+		+ (trash.length ? `\n\nФото є в записах у кошику: ${trash.slice(0, 5).map((x) => `«${x}»`).join(", ")}${trash.length > 5 ? ` і ще ${trash.length - 5}` : ""}. Якщо їх відновити, цього фото в них не буде.` : "");
 	if (!confirm(onDisk ? `Видалити «${mediaName(m)}»?\n\nПісля «Зберегти» файл буде стерто з media/ (${Store.where()}), і повернути його можна буде лише з історії git. До того його поверне «Відкинути незбережені зміни».${warn}` : `Прибрати файл із медіатеки? Сам файл лишиться в папці media/${Store.canWrite ? "" : " (стерти його можна лише з підключеним GitHub)"}.${warn}`)) return;
 	D.media.splice(D.media.indexOf(m), 1);
 	if (onDisk) Store.drop([rel, ...copies]);
@@ -4749,7 +4767,7 @@ document.addEventListener("click", (e) => {
 			const op = el.dataset.op;
 			closeDropdown();
 			if (op === "purge" && !confirm(`Видалити «${it.title}» назавжди? Це не можна скасувати після збереження.`)) break;
-			if (op === "trash" && !unpublishGuard(el.dataset.col, it, "перемістивши в кошик,")) break;
+			if (op === "trash" && !unpublishGuard(el.dataset.col, it, "trash")) break;
 			if (op === "restore") {
 				const clash = validateItem(el.dataset.col, { ...it, deleted: null }).find((v) => v.field === "slug");
 				if (clash) { toast("Не відновити: " + clash.msg, true); break; }
@@ -5057,7 +5075,7 @@ document.addEventListener("click", (e) => {
 			if (on) {
 				const errs = validateItem(S.current.slug, it, true).filter((v) => v.level === "error");
 				if (errs.length) { toast(errs.map((v) => v.msg).slice(0, 3).join(" · "), true); break; }
-			} else if (!unpublishGuard(S.current.slug, it, "знявши з публікації,")) break;
+			} else if (!unpublishGuard(S.current.slug, it, "draft")) break;
 			it.status = on ? "published" : "draft";
 			it.updated = nowISO();
 			if (on) it.published = it.updated;
@@ -5133,7 +5151,7 @@ document.addEventListener("click", (e) => {
 		case "item-trash": {
 			const { slug, item: it } = S.current || {};
 			if (!it) break;
-			if (!unpublishGuard(slug, it, "перемістивши в кошик,")) break;
+			if (!unpublishGuard(slug, it, "trash")) break;
 			it.deleted = nowISO();
 			Store.touch("base");
 			location.hash = `#/content/${slug}`;
@@ -5938,13 +5956,17 @@ async function deployKeep(p) {
 /** Остання публікація з цього браузера; Sites.at("checked") — коли вона востаннє завершилась успішно (навіть «без змін»), Sites.at("published") — з якої версії даних. */
 const ghLast = () => { const l = readJSON(Sites.at("last")); return l.sha ? l : null; };
 const ghTarget = () => `${GH.siteRepo} → ${GH.siteBranch}${GH.siteDir ? " /" + GH.siteDir : " (корінь)"}`;
-/** Сайт і дані адмінки в одній теці однієї гілки одного репозиторію: mirror стер би файли проєкту. */
-const ghClash = () => pubKey(GH.cfg) === dataKey(GH.cfg);
 /** Чи перетинаються два місця в GitHub: та сама тека або одна всередині іншої. */
 function overlap(k1, k2) {
 	const a = parseKey(k1), b = parseKey(k2), x = a.dir ? a.dir + "/" : "", y = b.dir ? b.dir + "/" : "";
 	return a.repo === b.repo && a.branch === b.branch && (x.startsWith(y) || y.startsWith(x));
 }
+/** Дані адмінки (або їхні media/ чи revisions/) — у теці, куди публікується сайт: публікація перезаписала б їх, а mirror — стер.
+ * Навпаки можна: сайт у docs/ поруч із даними в корені нічого чужого не зачіпає. */
+const ghClash = () => {
+	const site = parseKey(pubKey(GH.cfg)), data = parseKey(dataKey(GH.cfg)), dir = (x) => (x ? x + "/" : "");
+	return overlap(pubKey(GH.cfg), dataKey(GH.cfg)) && ["", "media", "revisions"].some((x) => dir(joinPath(data.dir, x)).startsWith(dir(site.dir)));
+};
 /** Інший сайт зі списку, який публікується або тримає дані там, куди публікується цей: публікація зачепила б його файли. */
 const siteClash = (cfg = GH.cfg, key = Sites.key) => Sites.list.find((s) => dataKey(s.github) !== key && [pubKey(s.github), dataKey(s.github)].some((k) => overlap(k, pubKey(cfg))));
 const clashText = (s) => `Туди ж записує свої файли сайт «${Sites.name(s)}»: публікація затерла б їх. Вкажіть для цього сайту інший репозиторій, гілку або теку`;
@@ -5959,7 +5981,7 @@ function deployCard() {
 			<div class="hint" style="margin:0">Викладає весь сайт із фото одним комітом у <span class="tag">${esc(GH.siteRepo)}</span>, гілка <span class="tag">${esc(GH.siteBranch)}</span>, тека <span class="tag">/${esc(GH.siteDir)}</span> — так само, як «Опублікувати сайт» у шапці. Позначки вище стосуються лише ZIP-архіву. Незмінені файли повторно не завантажуються.</div>
 			<div><div class="check-row">${sw(GH.cfg.mirror !== false, bind(GH.cfg, "mirror", { after: () => { GH.saveCfg(); rerender(); } }))} Видаляти й решту файлів, яких немає в збірці</div>
 				<div class="hint">Сторінки знятих і видалених товарів, категорій і сторінок публікація прибирає завжди. З цією позначкою — ще й старі фото, стилі та все інше зайве. Зачіпає лише теку сайту; README.md, CNAME, LICENSE, .github/ і файли адмінки не чіпаються. Перед видаленням адмінка покаже список.</div></div>
-			${ghClash() ? `<div class="notice"><div><b>Сайт і дані адмінки в одній теці гілки «${esc(GH.branch)}»</b>Публікація перезаписала б index.html адмінки (і могла б стерти файли проєкту). Вкажіть для сайту окрему гілку (gh-pages) або теку (docs).</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
+			${ghClash() ? `<div class="notice"><div><b>Дані адмінки лежать у теці, куди публікується сайт (гілка «${esc(GH.branch)}»)</b>Публікація могла б перезаписати або стерти їх. Вкажіть для сайту окрему гілку (gh-pages) або теку (docs).</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${siteClash() ? `<div class="notice"><div><b>Місце публікації зайняте</b>${esc(clashText(siteClash()))}.</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${last ? `<div class="hint" style="margin:0">Остання публікація: ${fmtLong(last.at)} · <a href="${esc(last.url)}" target="_blank" rel="noopener">${esc(String(last.sha).slice(0, 7))}</a> · ${esc(last.target)}${last.pages ? ` · сайт: <a href="${esc(last.pages)}" target="_blank" rel="noopener">${esc(last.pages)}</a>` : ""}</div>` : ""}
 			<div class="btn-row"><button class="btn btn-primary" data-act="gh-deploy" ${S.deploying ? "disabled" : ""}>${ic("github", "i-sm")} ${S.deploying ? "Публікую…" : "Опублікувати на GitHub"}</button><a class="btn btn-ghost btn-sm" href="#/settings/storage">Налаштування</a><span class="hint" id="gh-progress" style="margin:0"></span></div>
@@ -5985,7 +6007,7 @@ function setDeploy(state, note = "") {
 async function deployGitHub() {
 	if (S.deploying) return;
 	if (!GH.ready()) { location.hash = "#/settings/storage"; return toast("Спершу вкажіть токен і репозиторій GitHub", true); }
-	if (ghClash()) return toast("Сайт і адмінка в одній теці однієї гілки: index.html сайту перезаписав би адмінку — вкажіть для сайту окрему гілку або теку", true);
+	if (ghClash()) return toast("Дані адмінки лежать у теці, куди публікується сайт: публікація могла б їх стерти — вкажіть для сайту окрему гілку або теку", true);
 	const other = siteClash();
 	if (other) return toast(clashText(other), true);
 	if (!exportErrorsOk()) return;
@@ -6083,7 +6105,7 @@ function viewStorage() {
 			<div class="hint" style="margin:-6px 0 14px">Якщо гілки ще немає в репозиторії сайту, вона створюється порожньою (без історії проєкту) і містить лише сайт.</div>
 			${gsw("Додавати .nojekyll", "nojekyll", "Вимикає обробку Jekyll на GitHub Pages: сайт віддається як є.")}
 			${gin("Повідомлення коміту", "message", "Публікація сайту з адмінки · дата")}
-			${ghClash() ? `<div class="notice"><div><b>Сайт і дані адмінки в одній теці однієї гілки</b>Вкажіть для сайту окрему гілку (gh-pages) або теку (docs), інакше публікація з видаленням стерла б файли проєкту.</div></div>` : ""}
+			${ghClash() ? `<div class="notice"><div><b>Дані адмінки лежать у теці, куди публікується сайт</b>Вкажіть для сайту окрему гілку (gh-pages) або теку (docs), інакше публікація могла б перезаписати або стерти їх.</div></div>` : ""}
 			<div class="btn-row"><button class="btn btn-sm" data-act="gh-check">${ic("checkCircle", "i-sm")} Перевірити доступ</button><button class="btn btn-sm" data-act="gh-pages">${ic("globe", "i-sm")} Увімкнути GitHub Pages</button><a class="btn btn-sm btn-ghost" href="#/export">${ic("folderOut", "i-sm")} До публікації</a></div>
 			<div class="hint" id="gh-check"></div>
 		</div>`;

@@ -12,13 +12,14 @@
  * загублена дужка в стилях не роздягає сайт, усі екрани вміщаються на телефоні, сірий текст читається.
  * І ще: залишок після помилки CRM, завислий запит до CRM, «усе опубліковано» з неточним годинником, порожні блоки й фото, яких немає,
  * адреса фото для копіювання, фото відкинутих змін не лишаються в репозиторії.
+ * Також: категорія з товарами й згаданий у блоках запис ідуть у кошик лише після питання, фото записів із кошика не «ніде».
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
  * Справжня адмінка з робочої теки в Google Chrome, GitHub і склад CRM — підробка в памʼяті (github.mjs): у мережу нічого не йде.
  * Текст набирається справжніми клавішами, бо розмітку створює сам браузер.
  */
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { work, chrome, newTab, adminFiles } from "./chrome.mjs";
@@ -39,7 +40,7 @@ const data = () => {
 	return d;
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
-const TAIL = `globalThis.READY = { D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, get LC() { return LC; } };`;
+const TAIL = `globalThis.READY = { usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, get LC() { return LC; } };`;
 
 const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
@@ -819,6 +820,56 @@ const TESTS = [
 		const kept = await t.run("READY.Store.gone.length");
 		await t.run("READY.saveAll()", idle);
 		ok("видалене фото: переживає перезавантаження і стирається після збереження", kept > 0 && !has() && !t.saved().media.some((m) => m.id === id) && !(await t.run("READY.Store.gone.length")), [kept, has()]);
+		return t;
+	},
+	async function зникнення(br) {
+		const [c1, c2] = base.categories.filter((c) => !c.deleted && c.status === "published"), cat = `READY.D.categories.find((c) => c.id === "${c1.id}")`;
+		const t = await admin(br, { hash: "#/content/product_categories", mutate: (d) => {
+			d.pages = d.pages.filter((p) => p.slug === "home");
+			d.pages[0].blocks = [
+				{ _type: "marketing_hero", _key: "h", values: { headline: "Г", primary_cta_label: "До категорії", primary_cta_url: `/shop/category/${c1.slug}` } },
+				{ _type: "marketing_text", _key: "x", values: { headline: "Т", body: { pt: `Дивись [другий товар](/shop/${d.products[1].slug}/)` } } }];
+			d.menus = [{ id: "m1", name: "primary", label: "Головне", items: [{ id: "a", label: "Мотори", url: `/shop/category/${c1.slug}/` }] }];
+			d.theme.topbarEnabled = true; d.theme.topbarLinks = `Смуга|/shop/category/${c1.slug}`;
+			d.products.forEach((p) => Object.assign(p, { category: c1.id, description: "" }));
+			d.categories.forEach((c) => (c.description = ""));
+		} });
+		const trash = (id, answer, col = "product_categories") => t.run(`(() => { window.ASKED = []; window.ANSWER = ${answer}; const b = document.createElement("button"); Object.assign(b.dataset, { act: "row-op", op: "trash", col: "${col}", id: "${id}" }); document.getElementById("main").append(b); b.click(); return ASKED; })()`);
+		const no = await trash(c1.id, false), state = await t.run(`[${cat}.deleted || null, ${cat}.status]`);
+		ok("зникнення: категорія з товарами — питає про товари й посилання в меню, смузі та блоках", no.length === 1 && ["(2)", "«Товар 1»", "«Товар 2»", "«Мотори»", "«До категорії»", "«Смуга»"].every((x) => no[0].includes(x)), no);
+		ok("зникнення: відмова нічого не змінює", state.join() === ",published" && !(await t.run("READY.Store.dirtyAny")), state);
+		const free = await trash(c2.id, false);
+		ok("зникнення: порожня й ніде не згадана категорія — без питань", free.length === 0 && (await t.run(`!!READY.D.categories.find((c) => c.id === "${c2.id}").deleted`)), free);
+		const yes = await trash(c1.id, true);
+		ok("зникнення: згода — у кошику, товари цілі", yes.length === 1 && (await t.run(`!!${cat}.deleted && READY.D.products.every((p) => !p.deleted)`)), yes);
+		const goods = await trash(await t.run("READY.D.products[1].id"), false, "products");
+		ok("зникнення: товар, згаданий у тексті сторінки, — питає; уже зламаного не повторює", goods.length === 1 && goods[0].includes("«другий товар»") && !goods[0].includes("Мотори"), goods);
+		return t;
+	},
+	async function фотоЗКошика(br) {
+		const src = base.media.find((m) => m.src?.startsWith("media/")).src, id = base.media.find((m) => m.src === src).id;
+		const t = await admin(br, { hash: "#/media", mutate: (d) => {
+			const clean = (o) => JSON.parse(JSON.stringify(o).replaceAll(JSON.stringify(src).slice(1, -1), "media/insha.webp"));
+			for (const k of ["pages", "products", "categories", "site"]) d[k] = clean(d[k]);
+			Object.assign(d.products[1], { image: src, deleted: "2026-12-20T00:00:00.000Z" });
+		} });
+		const used = await t.run(`READY.usedIn(${JSON.stringify(src)}).replace(/<[^>]+>/g, "")`);
+		ok("фото з кошика: не «ніде», а «у кошику: 1»", used === "у кошику: 1", used);
+		const asked = await t.run(`(window.ASKED = [], window.ANSWER = false, READY.deleteMedia("${id}"), ASKED)`);
+		ok("фото з кошика: перед видаленням названо товар, про сайт — ні", asked.length === 1 && asked[0].includes("у кошику: «Товар 2»") && !asked[0].includes("використовується на сайті"), asked);
+		return t;
+	},
+	async function даніВТеціСайту(br) {
+		const t = await admin(br, { hash: "#/export" });
+		// [тека даних, тека сайту, гілка сайту, чи заважає]
+		const cases = [["admin", "", "main", true], ["admin", "admin", "main", true], ["", "", "main", true], ["", "media", "main", true], ["", "docs", "main", false], ["admin", "docs", "main", false], ["admin", "adm", "main", false], ["admin", "", "gh-pages", false]];
+		const got = await t.run(`(() => { const c = READY.GH.cfg, was = { ...c }; const r = ${JSON.stringify(cases)}.map(([dir, siteDir, siteBranch]) => (Object.assign(c, { siteRepo: "me/crm", dir, siteDir, siteBranch }), READY.ghClash())); Object.assign(c, was); return [...r, READY.ghClash()]; })()`);
+		ok("дані в теці сайту: сайт у корінь над admin/ — не можна, docs/ поруч чи окрема гілка — можна", got.join() === [...cases.map((x) => x[3]), false].join(), got);
+		const before = t.G.files("me/crm").join();
+		const said = await t.run(`(Object.assign(READY.GH.cfg, { siteRepo: "me/crm", siteBranch: "main", siteDir: "", mirror: true }), window.ASKED = [], READY.deployGitHub().then(() => [ASKED.length, document.querySelector(".toast")?.textContent.trim()]))`);
+		ok("дані в теці сайту: публікація зупиняється, у репозиторії нічого не змінилось", said[0] === 0 && /Дані адмінки лежать у теці/.test(said[1]) && t.G.files("me/crm").join() === before, said);
+		const own = readdirSync(new URL("../admin/", import.meta.url)).filter((f) => /\.js$/.test(f) || ["index.html", "base.json", "components.json", "starter.json"].includes(f)), safe = await t.run("READY.PROTECTED");
+		ok("дані в теці сайту: усі файли адмінки захищено від стирання", own.length > 10 && own.every((f) => safe.includes(f)), own.filter((f) => !safe.includes(f)));
 		return t;
 	},
 	async function enterНічогоНеНатискає(br) {

@@ -1,6 +1,6 @@
 /*
  * Зібраний сайт очима покупця: лічильник кошика, межа кількості, підказки Нової Пошти з клавіатури, посилання підвалу під палець,
- * категорія-чернетка, своя сторінка кошика без блока «Кошик».
+ * повтор замовлення після обриву звʼязку, категорія-чернетка, своя сторінка кошика без блока «Кошик».
  *
  *   node tests/shop.mjs
  *
@@ -28,13 +28,14 @@ try {
 
 	/* ---------- сторінки в браузері ---------- */
 	const asked = [], sent = [];
+	let reply = null; // відповідь сервера на замовлення; null — прийнято
 	const net = ({ url, method, body }) => {
 		if (/\/np\//.test(url.pathname)) {
 			asked.push(url.pathname.split("/").pop() + "?" + decodeURIComponent(url.search.slice(1)));
 			const q = url.searchParams.get("q"), items = /cities/.test(url.pathname) ? (q === "Ніде" ? [] : [["Київ", "a"], ["Київець", "b"], ["Київка", "c"]]) : [["Відділення №1", "d"], ["Відділення №2", "e"]];
 			return { status: 200, body: JSON.stringify({ items: items.map(([name, ref]) => ({ name, label: name + ", обл.", ref, region: "Обл." })) }) };
 		}
-		if (/\/order$/.test(url.pathname) && method === "POST") { sent.push(JSON.parse(body)); return { status: 201, body: '{"ok":true,"orderNumber":"7"}' }; }
+		if (/\/order$/.test(url.pathname) && method === "POST") { sent.push(JSON.parse(body)); if (reply) return reply; return { status: 201, body: '{"ok":true,"orderNumber":"7"}' }; }
 		return null;
 	};
 	const s = await newTab(br, (f) => files.get(f) ?? files.get(f.replace(/\/?$/, "/index.html")) ?? null, { net });
@@ -86,6 +87,44 @@ try {
 	ok("підказки НП: нічого не знайдено — про це каже role=status, а не порожній список", !none.shown && none.note.length > 5, none);
 	await s.run(`(() => { const r = [...document.querySelectorAll("[name=delivery]")].find((x) => !/^np_/.test(x.dataset.type || "")); r?.click(); return 1; })()`);
 	ok("інший спосіб доставки: поле міста — звичайне", !(await s.run(`document.querySelector("[name=city]").hasAttribute("role")`)));
+
+	/* ---------- повтор замовлення ---------- */
+	const cartNow = await s.run(`localStorage["${cartKey}"]`);
+	const fresh = async (keep) => { if (!keep) await s.run(`(localStorage["${cartKey}"] = ${JSON.stringify(cartNow)}, 1)`); await go("cart/index.html"); };
+	/** Заповнити форму й надіслати; answer — що станеться із запитом. Повертає orderId цього запиту. */
+	const order = async (answer, { name = "Іван Тест", phone = "+380000000050" } = {}) => {
+		reply = answer;
+		const n = sent.length;
+		await s.run(`(() => { const f = document.querySelector("[data-cart-form]"); const form = f.matches("form") ? f : f.querySelector("form") || f.closest("form");
+			[...form.querySelectorAll("[name=delivery]")].find((x) => !/^np_/.test(x.dataset.type || "")).click();
+			for (const i of form.querySelectorAll("input:not([type=radio]):not([type=checkbox]):not([name=website])")) if (i.name && !i.value) i.value = "1";
+			form.elements.name.value = ${JSON.stringify(name)}; form.elements.phone.value = ${JSON.stringify(phone)}; form.elements.email && (form.elements.email.value = "");
+			form.elements.consent.checked = true; form.noValidate = true; form.requestSubmit(); return 1; })()`);
+		await s.run("1", `!document.querySelector("[data-cart-form] [type=submit], form[data-cart-form] [type=submit]").disabled`);
+		if (sent.length !== n + 1) throw new Error("замовлення не надіслано: " + (await s.run(`document.querySelector("[data-cart-status]").textContent`)));
+		return sent.at(-1).orderId;
+	};
+	const LOST = { fail: true }, DOWN = { status: 502, body: "" }, BUSY = { status: 429, body: '{"error":"Забагато запитів"}' };
+	await fresh();
+	const ids = [await order(LOST), await order(DOWN), await order(BUSY)];
+	await fresh(true);
+	ids.push(await order(LOST, { phone: "+38 000 000 00 50" }));
+	ok("замовлення: обрив, збій сервера, відмова й оновлення сторінки — номер той самий", ids[0]?.length > 10 && new Set(ids).size === 1, ids);
+	const kept = await s.run(`localStorage["site-order"]`);
+	ok("замовлення: даних покупця браузер не зберігає", kept && !/Іван|0000050/.test(kept), kept);
+	const other = await order(LOST, { name: "Інша Людина" });
+	ok("замовлення: інші дані — інше замовлення", other !== ids[0], other);
+	await qty(3);
+	await fresh(true);
+	const more = await order(LOST, { name: "Інша Людина" });
+	ok("замовлення: змінили кошик — інше замовлення", more !== other, more);
+	const last = await order(null, { name: "Інша Людина" }), left = await s.run(`[localStorage["site-order"] ?? null, JSON.parse(localStorage["${cartKey}"]).length]`);
+	ok("замовлення: сервер прийняв повтор — номер той самий, кошик порожній", last === more && left.join() === ",0", [last, more, left]);
+	await fresh();
+	const again = await order(LOST);
+	await fresh();
+	await s.run(`(() => { const o = JSON.parse(localStorage["site-order"]); o.at -= 25 * 36e5; localStorage["site-order"] = JSON.stringify(o); return 1; })()`);
+	ok("замовлення: таке саме після прийнятого чи через добу — нове", !ids.includes(again) && (await order(null)) !== again, [ids[0], again]);
 
 	/* ---------- підвал ---------- */
 	await go("index.html");

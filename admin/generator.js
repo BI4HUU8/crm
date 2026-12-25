@@ -808,6 +808,17 @@ const RUNTIME = [
 		syncForm();
 	});
 	syncForm();
+	/* Номер замовлення — той самий, доки сервер не підтвердив: коли відповідь загубилася, повтор не створить другого замовлення.
+	   Змінили кошик чи дані — це вже інше замовлення. Памʼятаємо добу, і після оновлення сторінки; дані покупця не зберігаємо, лише їхній відбиток */
+	let sent = null;
+	const orderId = (data) => {
+		let key = 5381;
+		for (const ch of JSON.stringify(data)) key = (key * 33 + ch.codePointAt(0)) % 9007199254740;
+		try { sent = JSON.parse(localStorage.getItem("site-order")) || sent; } catch (e) {}
+		if (sent?.key !== key || !(Date.now() - sent.at < 864e5)) sent = { key, at: Date.now(), id: crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2) };
+		try { localStorage.setItem("site-order", JSON.stringify(sent)); } catch (e) {}
+		return sent.id;
+	};
 	form?.addEventListener("submit", async (e) => {
 		e.preventDefault();
 		const L = cart.dataset, st = cart.querySelector("[data-cart-status]"), btn = form.querySelector("[type=submit]");
@@ -868,7 +879,10 @@ const RUNTIME = [
 				siteCurrency: x.currency, sitePriceMinor: x.price,
 			};
 		});
-		payload.orderId = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
+		payload.orderId = orderId([
+			c.map((x) => [x.crmId || x.slug, x.qty]),
+			[...fd].filter(([k]) => !/^(website|consent|cf-)/.test(k)).map(([k, v]) => [k, k === "phone" ? phone.replace(/\D/g, "") : String(v).trim()]),
+		]);
 		payload.checkPrices = true; // ціна на складі інша — сервер відповість 409 price_changed, а не створить замовлення
 		payload.createdAt = new Date().toISOString();
 		payload.locale = document.documentElement.lang || "";
@@ -900,6 +914,8 @@ const RUNTIME = [
 			if (r.status >= 400 && r.status < 500 && j.error) { st.textContent = j.error; return; }
 			if (r.status === 409) { st.textContent = L.priceChanged; return; }
 			if (!r.ok) throw new Error(r.status);
+			sent = null; // замовлення є: наступне, навіть таке саме, — вже нове
+			try { localStorage.removeItem("site-order"); } catch (e) {}
 			const ref = j.reference || j.orderNumber || j.number || j.id || "";
 			const done = cart.querySelector("[data-cart-done]");
 			done.textContent = L.success + (ref ? " " + L.ref + " " + ref : "");
