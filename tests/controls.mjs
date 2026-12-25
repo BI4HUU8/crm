@@ -136,7 +136,7 @@ const scenario = async (A) => {
 	answer = false;
 	ok("кошик: головна питає", trash("home")[0]?.includes("службова сторінка") && page("home"), asked);
 	ok("кошик: сторінка кошика питає", trash("cart")[0]?.includes("типовими написами") && page("cart"), asked);
-	go("#/content/pages"); $$("tr[data-row]").forEach((tr) => { if ([home.id, page("cart").id].includes(tr.dataset.id)) $('[data-act-input="bulk-one"]', tr).checked = true; });
+	go("#/content/pages"); $$("tr[data-row]").forEach((tr) => { if ([home.id, page("cart").id].includes(tr.dataset.id)) $('[data-act-input="bulk-one"]', tr).click(); });
 	asked = []; act("bulk", '[data-op="trash"]').click();
 	ok("кошик: масове переміщення теж питає", asked.length === 1 && asked[0].includes("категорії й товари") && page("home") && page("cart"), asked);
 	answer = true;

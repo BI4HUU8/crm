@@ -13,6 +13,7 @@
  * І ще: залишок після помилки CRM, завислий запит до CRM, «усе опубліковано» з неточним годинником, порожні блоки й фото, яких немає,
  * адреса фото для копіювання, фото відкинутих змін не лишаються в репозиторії.
  * Також: категорія з товарами й згаданий у блоках запис ідуть у кошик лише після питання, фото записів із кошика не «ніде».
+ * Ще: 3000 товарів у списку, пошук без збігів, повідомлення не стирають помилок, ціна 0, «⋯» блока без наведення.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
@@ -241,7 +242,7 @@ const TESTS = [
 		const t = await admin(br);
 		const set = (v) => t.run(`(READY.D.site.tagline = ${JSON.stringify(v)}, READY.Store.touch("base"), 1)`);
 		const limit = (o) => t.run(`(Object.assign(READY.GH.timeout, ${JSON.stringify(o)}), 1)`);
-		const state = () => t.run(`({ toast: [...document.querySelectorAll(".toast")].at(-1)?.textContent.trim() || "", saving: READY.S.saving, dirty: READY.Store.dirty.base, btn: !document.getElementById("save-btn").disabled })`);
+		const state = () => t.run(`({ toast: document.querySelector(".toast")?.textContent.trim() || "", saving: READY.S.saving, dirty: READY.Store.dirty.base, btn: !document.getElementById("save-btn").disabled })`);
 		const usual = await t.run("READY.GH.timeout");
 		await limit({ reply: 1, body: 1 });
 
@@ -1566,6 +1567,84 @@ const TESTS = [
 			if (w > 375) wide.push([hash, w]);
 		}
 		ok("телефон: жоден екран не ширший за 375 px", !wide.length, wide);
+		return t;
+	},
+	async function зручність(br) {
+		const old = "2026-12-01T10:00:00.000Z", first = base.categories.find((c) => !c.deleted).id;
+		const t = await admin(br, { mutate: (d) => {
+			const p = d.products[0];
+			d.products = Array.from({ length: 3000 }, (_, i) => ({ ...p, id: `Z-${i}`, slug: `tovar-${i}`, title: `Товар ${i + 1}`, sku: `ZX-${i + 1}`, price: 100, compareAt: null, category: i ? null : first, crmId: "", crmLinked: false, crmSeen: undefined, updated: old, created: old }));
+			Object.assign(d.products[0], { title: "Свіжа чернетка", status: "draft", published: old });
+		} });
+		const go = (hash, ready) => t.run(`(location.hash = "${hash}", 1)`, "true").then(() => t.run("1", ready));
+		const type = (sel, v) => t.run(`((el) => { el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event("input", { bubbles: true })); return 1; })(document.querySelector('${sel}'))`);
+
+		// головна й бічна панель
+		await t.run(`(READY.D.products[0].updated = new Date(Date.now() - 5 * 6e4 - 5e3).toISOString(), READY.rerender(), 1)`); // запуск адмінки ставить свою дату
+		const dash = await t.run(`(() => { const a = [...document.querySelectorAll(".rows a")].find((x) => x.textContent.includes("Свіжа чернетка")); return { row: a.textContent.replace(/\\s+/g, " "), green: !!a.querySelector(".ok"), add: [...document.querySelectorAll(".page-head a")].map((x) => x.textContent.trim()), groups: [...document.querySelectorAll(".nav-group")].map((x) => x.textContent), cur: [...document.querySelectorAll('.nav [aria-current="page"]')].map((x) => x.textContent) }; })()`);
+		ok("головна: чернетка без зеленої галочки, час — у хвилинах", !dash.green && /Чернетка/.test(dash.row) && /5 хвилин тому/.test(dash.row), dash);
+		ok("головна: «Товар» — одразу кнопкою; «Експорт» і «Налаштування» — під «Система»", dash.add[0] === "Товар" && dash.groups.at(-1) === "Система" && !dash.groups.includes("Admin"), dash);
+		ok("бічна панель: активний розділ позначено для читача екрана", dash.cur.join() === "Панель керування", dash.cur);
+
+		// великий список
+		await go("#/content/products", `document.querySelector("tr[data-row]")`);
+		const big = await t.run(`(() => { const ms = Array.from({ length: 5 }, () => { const s = performance.now(); READY.rerender(); document.body.offsetHeight; return performance.now() - s; }).sort((a, b) => a - b)[2]; return { ms, rows: document.querySelectorAll("tr[data-row]").length, all: document.getElementById("pager").textContent.includes("з 3000"), cur: document.querySelector('.nav [aria-current="page"]')?.textContent }; })()`);
+		console.log(`  3000 товарів: список за ${Math.round(big.ms)} мс`);
+		ok("3000 товарів: у розмітці лише сторінка списку, малюється швидше за пів секунди", big.rows === 20 && big.all && big.ms < 500 && big.cur === "Товари", big);
+		await type('[data-act-input="filter-rows"]', "zx2999");
+		ok("3000 товарів: пошук знаходить і той, що на останній сторінці", (await t.run(`[...document.querySelectorAll("tr[data-row] .title-cell")].map((x) => x.textContent.trim()).join()`)) === "Товар 2999");
+		await type('[data-act-input="filter-rows"]', "такого немає");
+		const none = () => t.run(`({ none: !document.getElementById("list-none").hidden, table: !document.querySelector(".table-scroll").hidden, rows: document.querySelectorAll("tr[data-row]").length })`);
+		const no = await none();
+		await t.run(`(document.querySelector('[data-act="list-reset"]').click(), 1)`);
+		const back = await none();
+		ok("список: пошук без збігів так і каже, «Скинути» повертає все", no.none && !no.table && !no.rows && !back.none && back.table && back.rows === 20 && (await t.run(`document.querySelector('[data-act-input="filter-rows"]').value`)) === "", [no, back]);
+
+		// форма товару
+		const side = async (id) => { await go(`#/content/products/${id}`, `document.querySelector(".pub-box") && location.hash.endsWith("${id}")`); return t.run(`document.querySelector(".pub-box").textContent`); };
+		const draft = await side("Z-0"), live = await side("Z-1");
+		ok("товар: у чернетки немає «Дати публікації», дата створення є", !/Дата публікації/.test(draft) && /Дата публікації/.test(live) && /Створено: \d/.test(live), [draft, live]);
+		const zero = async (v) => { await type("#f-price_uah", v); return t.run(`[!document.getElementById("price-zero").hidden, READY.validateSite().filter((x) => /Ціна 0/.test(x.msg)).map((x) => x.level).join()]`); };
+		const free = await zero("0"), paid = await zero("5");
+		ok("товар: про ціну 0 сказано під полем і в перевірці", free[0] && free[1] === "warn" && !paid[0] && !paid[1], [free, paid]);
+
+		// вікна: блоки, фото, меню
+		await go(`#/content/pages/${page}`, `document.querySelector(".block-row")`);
+		const dots = await t.run(`getComputedStyle(document.querySelector('.block-row [data-act="block-menu"]')).opacity`);
+		ok("блок: «⋯» видно без наведення", dots === "1", dots);
+		const seen = (sel) => `[...document.querySelectorAll('#overlay ${sel}')].filter((x) => x.offsetParent).length`;
+		await t.run(`(document.querySelector(".block-add, [data-act='add-block']").click(), 1)`);
+		await t.run("1", `document.querySelector("#overlay .picker-item")`);
+		const LOOK = `({ items: ${seen(".picker-item")}, cats: ${seen(".picker-cat")}, none: ${seen("[data-none] > span")} })`;
+		const start = await t.run(LOOK); await type('[data-act-input="filter-blocks"]', "йцукен"); const empty = await t.run(LOOK);
+		await type('[data-act-input="filter-blocks"]', ""); const again = await t.run(LOOK);
+		ok("вибір блока: без збігів — слова, а не самі заголовки груп", start.items && start.cats && !start.none && !empty.items && !empty.cats && empty.none === 1 && JSON.stringify(again) === JSON.stringify(start), [start, empty, again]);
+		await go("#/media", `document.querySelector(".media-tile")`);
+		await type('[data-act-input="filter-media"]', "йцукен");
+		ok("медіатека: без збігів — слова", await t.run(`!document.querySelector("#main [data-none] > span").hidden && ![...document.querySelectorAll(".media-tile")].some((x) => x.offsetParent)`));
+		await go("#/menus", `document.querySelector('[data-act="new-menu"]')`);
+		await t.run(`(document.querySelector('[data-act="new-menu"]').click(), 1)`);
+		const at = await t.run("document.activeElement.id");
+		await t.type("Покупцям"); await t.key(...ENTER);
+		ok("«Створити меню»: курсор у назві, Enter створює", at === "nm-label" && await t.run(`READY.D.menus.at(-1).label === "Покупцям" && !document.getElementById("overlay") && location.hash.startsWith("#/menus/")`), at);
+
+		// «Живий сайт»
+		await go("#/settings/general", `document.querySelector('input[placeholder="https://shop.example.com"]')`);
+		const LINK = `(() => { const a = document.getElementById("live-link"); return a.hidden ? "" : a.getAttribute("href"); })()`, urls = [];
+		for (const u of ["https://nova.example", "", "javascript:alert(1)", "https://insha.example"]) { await type('input[placeholder="https://shop.example.com"]', u); urls.push(await t.run(LINK)); }
+		ok("«Живий сайт» іде за адресою одразу, без оновлення сторінки", urls.join("|") === "https://nova.example|||https://insha.example", urls);
+
+		// повідомлення: на місці справжні, з відкиданням JSON
+		const bad = (name) => t.run(`(async () => { HTMLInputElement.prototype.click = function () { const d = new DataTransfer(); d.items.add(new File(["{"], "${name}", { type: "application/json" })); this.files = d.files; this.onchange(); }; await READY.importJSON(); await new Promise((r) => setTimeout(r, 60)); return [...document.querySelectorAll("#toasts .toast")].map((x) => [x.textContent.trim().slice(0, 12), x.matches(".err")].join()); })()`);
+		await t.run(`(document.querySelectorAll(".toast").forEach((x) => x.remove()), 1)`);
+		await bad("base.json");
+		await t.run(`(document.querySelector("#main").insertAdjacentHTML("beforeend", '<button id="say" data-act="toast" data-msg="Готово">x</button>'), document.getElementById("say").click(), document.getElementById("say").click(), 1)`);
+		const said = await t.run(`({ list: [...document.querySelectorAll("#toasts .toast")].map((x) => x.matches(".err")), role: document.getElementById("toasts").getAttribute("role") })`);
+		ok("повідомлення: помилка лишається поруч із новим, звичайні не множаться, читач екрана їх чує", said.list.join() === "false,true" && said.role === "status", said);
+
+		// контраст у темній темі
+		const ratio = await t.run(`(() => { document.documentElement.classList.add("dark"); const L = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).map((x) => (x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; document.getElementById("main").insertAdjacentHTML("beforeend", '<button class="btn btn-primary">x</button><span class="badge badge-info">x</span>'); return [".btn-primary", ".toast.err", ".badge-info"].map((s) => { const c = getComputedStyle([...document.querySelectorAll(s)].at(-1)), [a, b] = [L(c.color), L(c.backgroundColor)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); }); })()`);
+		ok("темна тема: написи на кольоровому тлі читаються (≥ 4,5)", ratio.every((x) => x >= 4.5), ratio);
 		return t;
 	},
 ];

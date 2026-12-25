@@ -13,7 +13,7 @@ export default function initSettings(ctx) {
 	const {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
-		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP,
+		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
 		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn,
 	} = ctx;
 
@@ -151,7 +151,8 @@ export default function initSettings(ctx) {
 			const instead = (k) => (over[k] || []).map((o) => `<div class="hint" style="color:var(--warning)" data-over="${esc(k)}">${ic("info", "i-sm")} ${o.where ? `Не діє ${esc(o.where)}: там` : "Не діє: на сайті"} «${esc(o.text)}» — змінюється в <a href="${o.page ? `#/content/pages/${esc(o.page.id)}` : "#/settings/analytics"}" style="text-decoration:underline">«${esc(o.title)}»</a></div>`).join("");
 			const field = ([k, def, hint]) => { const long = def.length > 44; return `<div class="field" data-text="${esc((def + " " + (X[k] ?? "") + " " + (hint || "")).toLowerCase())}" style="margin-bottom:14px${long ? ";grid-column:1/-1" : ""}"><label>${esc(k === "priceFormat" ? "Вигляд ціни" : def)}</label><input class="input input-sm" placeholder="${esc(def)}" value="${esc(X[k])}" ${bind(X, k)}>${hint ? `<div class="hint">${esc(hint)}</div>` : ""}${instead(k)}</div>`; };
 			return `${settingsHead("Написи сайту", "Усе, що сайт каже сам: кнопки, кошик, підписи полів, повідомлення. Тексти сторінок — у самих сторінках")}
-			<div class="input-icon" style="margin-bottom:8px">${ic("search", "i-sm")}<input class="input" placeholder="Шукати напис…" data-act-input="filter-texts"></div>
+			<div class="input-icon" style="margin-bottom:8px">${ic("search", "i-sm")}<input class="input" placeholder="Шукати напис…" data-act-input="filter-texts" aria-label="Шукати напис"></div>
+			${noneHTML("Такого напису немає. Тексти сторінок — у самих сторінках.")}
 			<div class="hint" style="margin:0 0 16px">Над полем — типовий напис, у полі — ваш. Порожнє поле — типовий. Слова у фігурних дужках, як <span class="tag">{price}</span>, сайт підставляє сам. Напис, заданий у самому блоці сторінки, у підвалі чи в банері cookie, має перевагу — під таким полем є позначка. Щоб діяв напис звідси, очистіть поле в блоці.</div>
 			${SITE_TEXTS.map(([g, list]) => `<div class="panel" data-texts><h3>${esc(g)}</h3><div class="two-col">${list.map(field).join("")}</div></div>`).join("")}
 			<button class="btn btn-sm" data-act="run" ${pick(() => { if (!confirm("Повернути всі написи до типових? Ваші зміни в цьому розділі зникнуть.")) return CANCEL; for (const [, list] of SITE_TEXTS) for (const [k, v] of list) X[k] = v; })}>${ic("undo", "i-sm")} Повернути всі типові</button>`; },
@@ -320,7 +321,7 @@ export default function initSettings(ctx) {
 				<div class="panel"><h3>Ідентичність сайту</h3>
 					<div class="field"><label>Назва сайту</label><input class="input" value="${esc(D.site.title)}" ${bind(D.site, "title")}><div class="hint">Назва вашого сайту, що використовується в заголовку та метаданих</div></div>
 					<div class="field"><label>Слоган</label><input class="input" value="${esc(D.site.tagline)}" ${bind(D.site, "tagline")}><div class="hint">Короткий опис вашого сайту</div></div>
-					<div class="field"><label>URL сайту</label><input class="input mono-input" placeholder="https://shop.example.com" value="${esc(D.site.url)}" ${bind(D.site, "url")}><div class="hint">Публічна адреса сайту: для sitemap.xml, canonical і абсолютних URL у метаданих</div></div>
+					<div class="field"><label>URL сайту</label><input class="input mono-input" placeholder="https://shop.example.com" value="${esc(D.site.url)}" ${bind(D.site, "url", { after: liveLink })}><div class="hint">Публічна адреса сайту: для sitemap.xml, canonical і абсолютних URL у метаданих</div></div>
 					<div class="two-col"><div class="field" data-drop="one"><label>Логотип</label><div class="btn-row"><div class="logo-box">${D.site.logo ? `<img src="${esc(D.site.logo)}" alt="">` : ""}</div><div style="display:grid;gap:6px"><button class="btn btn-sm" data-act="media-picker" ${pick((src) => setLogo(src))}>Змінити логотип</button><button class="btn btn-sm btn-danger" data-act="run" ${pick(() => setLogo(null))}>Видалити</button></div></div>
 						<div class="hint">${D.site.logo && D.site.logo !== D.site.logoSource && D.site.logoSize ? `Зменшено до ${esc(D.site.logoSize.width)}×${esc(D.site.logoSize.height)} (з <span class="tag">${esc(D.site.logoSource)}</span>). ` : ""}Растровий логотип при виборі вписується в ${LOGO_BOX.join("×")} px (WebP). SVG лишається як є.</div></div>
 					<div class="field" data-drop="one"><label>Favicon</label><div class="btn-row"><div class="logo-box" style="width:56px;height:56px">${D.site.favicon || D.site.logo ? `<img src="${esc(D.site.favicon || D.site.logo)}" alt="">` : ""}</div><div style="display:grid;gap:6px"><button class="btn btn-sm" data-act="media-picker" ${pick((src) => setFavicon(src))}>Змінити favicon</button><button class="btn btn-sm btn-danger" data-act="run" ${pick(() => setFavicon(null))}>Видалити</button></div></div>
