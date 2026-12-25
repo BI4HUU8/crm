@@ -3172,7 +3172,7 @@
         "description": "Якщо потрібно щось особливе.",
         "features": "Нові блоки сторінок\nПеренесення товарів\nІнший вигляд сайту",
         "cta_label": "Обговорити",
-        "cta_url": ""
+        "cta_url": "/contact"
        }
       ]
      }
@@ -3632,12 +3632,6 @@
        "pt": "gfgfghgfh"
       }
      }
-    },
-    {
-     "_type": "marketing_code",
-     "_key": "dd8099d6-c350-4b99-8a5a-3c0f2b0d2e5a",
-     "summary": "",
-     "values": {}
     }
    ]
   },
@@ -4406,7 +4400,7 @@
    "size": 686938,
    "width": 2400,
    "height": 1350,
-   "alt": "Concrete atrium with round skylights, seen from below",
+   "alt": "Бетонний дах із круглими отворами в небо, вигляд знизу",
    "created": "2026-11-30T10:23:39.114Z",
    "sizes": {
     "md": {
@@ -4431,7 +4425,7 @@
    "size": 258654,
    "width": 1200,
    "height": 1500,
-   "alt": "Office corridor with glass walls and concrete columns",
+   "alt": "Коридор офісу зі скляними стінами та бетонними колонами",
    "created": "2026-11-30T10:23:38.912Z",
    "sizes": {
     "md": {
@@ -4456,7 +4450,7 @@
    "size": 375196,
    "width": 1200,
    "height": 1500,
-   "alt": "Rows of solar panels on a roof in warm light",
+   "alt": "Ряди сонячних панелей на даху в теплому світлі",
    "created": "2026-11-30T10:23:38.905Z",
    "sizes": {
     "md": {
@@ -4481,7 +4475,7 @@
    "size": 255244,
    "width": 2400,
    "height": 1350,
-   "alt": "Timber-lined atrium opening to the sky",
+   "alt": "Обшиті деревом стіни з вікном у даху, крізь яке видно небо",
    "created": "2026-11-30T10:23:38.618Z",
    "sizes": {
     "md": {
