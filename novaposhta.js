@@ -116,11 +116,20 @@ export async function persistShipment(env, data) {
   return row;
 }
 
+/* body.replace — id посилки цього замовлення, у якій виправляють номер: друга посилка не зʼявляється */
 async function saveShipment(request, env, ctx, later) {
   const body = await request.json().catch(() => null);
   if (!body || !body.number) return bad("Вкажіть номер посилки");
-  const number = String(body.number).trim();
+  // Номер одразу йде клієнту, а копіюють його й з пробілами: «2045 0000 0000 63»
+  const number = String(body.number).replace(/[\s-]/g, "");
+  if (!/^\d{14}$/.test(number)) return bad("Номер ТТН Нової Пошти — 14 цифр" + (/^\d+$/.test(number) ? ", а тут " + number.length : ""));
   const known = await env.DB.prepare("SELECT deal_id, status_code FROM shipments WHERE number = ?").bind(number).first();
+  const old = body.replace ? await env.DB.prepare("SELECT id, number FROM shipments WHERE id = ? AND deal_id = ?").bind(Number(body.replace) || 0, Number(body.deal_id) || 0).first() : null;
+  const fixed = old && old.number !== number;
+  if (fixed) {
+    if (known) return bad("ТТН " + number + " уже внесено" + (known.deal_id ? " в замовлення №" + known.deal_id : ""), 409);
+    await env.DB.prepare("UPDATE shipments SET number = ?, status = NULL, status_code = NULL WHERE id = ?").bind(number, old.id).run();
+  }
   const { tracked = null, error: trackError = null } = later ? await later.trackSaved(env, ctx, number, Number(body.deal_id) || (known && known.deal_id), known) : {};
   const row = await persistShipment(env, {
     deal_id: body.deal_id,
@@ -136,7 +145,7 @@ async function saveShipment(request, env, ctx, later) {
   // Лише нова для замовлення посилка, ще не отримана й без відмови
   const fresh = !(known && known.deal_id) && !(tracked && FINAL.includes(String(tracked.status_code)));
   const client = fresh ? await sendTtnToClient(env, row.deal_id, row.number) : null;
-  note(env, { id: row.id, changes: { number: [null, row.number], deal_id: [null, row.deal_id] } });
+  note(env, { id: row.id, ...(fixed ? { action: "update", changes: { number: [old.number, row.number] } } : { changes: { number: [null, row.number], deal_id: [null, row.deal_id] } }) });
   return json({ shipment: row, tracked, error: trackError, client }, 201);
 }
 

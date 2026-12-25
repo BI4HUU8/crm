@@ -831,7 +831,17 @@ function playDrop() {
 /* Поки в розділі щось набирають (залишок на складі, повідомлення), фонове оновлення його не перемальовує: введене зникло б */
 function typingInView() {
   const el = document.activeElement;
-  return $("#view").contains(el) && el.matches("textarea, input:not([type=checkbox])");
+  return $("#view").contains(el) && el.matches("textarea, select, input:not([type=checkbox])") || !!$("#view .menu:popover-open");
+}
+
+/* Відкрита картка показує те саме, що й список. Не чіпаємо її, коли в ній щось набирають або поверх неї інше вікно */
+const cardData = (id) => JSON.stringify([state.data.deals.find(d => d.id === id), ...["deal_items", "shipments"].map(r => (state.data[r] || []).filter(x => x.deal_id === id))]);
+let cardShown = "";
+function refreshCard() {
+  const win = $("#modal"), id = currentDealId;
+  if (!win.open || !id || cardData(id) === cardShown || !state.data.deals.some(d => d.id === id)) return;
+  if (dealChat.draft || document.querySelectorAll("dialog[open]").length > 1 || [...typed].some(el => win.contains(el) && unsaved(el))) return;
+  openDealCard(id);
 }
 
 async function pollNewOrders() {
@@ -840,13 +850,22 @@ async function pollNewOrders() {
     const prevMsg = Number(state.stats.last_msg_id) || 0;
     const prevUnread = Number(state.stats.unread_msgs) || 0;
     const prevShip = Number(state.stats.last_shipment_id) || 0;
+    const prevChange = Number(state.stats.last_change_id);
     const notes = () => state.stats.open_notes + ":" + state.stats.last_note_id, prevNotes = notes();
     const d = await api("/poll");
     const before = state.newOrders;
     applyStats(d, { alert: true });
-    if (state.newOrders > before || (prevShip && Number(d.last_shipment_id) > prevShip) || notes() !== prevNotes || net.lists.length) {
+    const changed = Number(d.last_change_id) !== prevChange;
+    if (state.newOrders > before || changed || (prevShip && Number(d.last_shipment_id) > prevShip) || notes() !== prevNotes || net.lists.length) {
+      // Статуси й налаштування теж могли змінити деінде; відкритий розділ «Налаштування» не чіпаємо
+      if (changed && state.tab !== "settings") applySettings(await api("/settings"));
       await loadLists();
-      if (typingInView()) renderNav(); else render();
+      state.stale = true;
+    }
+    if (state.stale) {
+      state.stale = typingInView(); // зараз не можна — перемалюємо наступного разу
+      if (state.stale) renderNav(); else render();
+      refreshCard();
     }
     const msgChanged = (Number(d.last_msg_id) || 0) !== prevMsg || (Number(d.unread_msgs) || 0) !== prevUnread;
     if (msgChanged) {
@@ -1248,7 +1267,9 @@ function bindView() {
     const [res, id] = b.dataset.del.split(":");
     const rec = state.data[res].find(x => x.id === Number(id)) || {};
     const name = rec.title || rec.name || rec.subject || [rec.first_name, rec.last_name].filter(Boolean).join(" ");
-    if (!await ask("Видалити" + (name ? " «" + name + "»" : " цей запис") + "?")) return;
+    const ttn = res === "deals" ? state.data.shipments.filter(s => s.deal_id === rec.id).map(s => s.number) : [];
+    if (!await ask("Видалити" + (res === "deals" ? " замовлення №" + id : "") + (name ? " «" + name + "»" : res === "deals" ? "" : " цей запис") + "?" +
+      (ttn.length ? " Разом із ним зникне й посилка: ТТН " + ttn.join(", ") + "." : ""))) return;
     try { await api("/" + res + "/" + id, {method:"DELETE"}); await load(); toast("Видалено"); }
     catch (e) { fail("Не вдалося видалити")(e); }
   });
@@ -1257,10 +1278,11 @@ function bindView() {
     if (!await ask("Видалити персональні дані контакту «" + contactName(id) + "»?\n\nІмʼя, телефон, email, адреси, нотатки й листування зникнуть назавжди: у контакті, " +
       "його замовленнях, посилках і завданнях. Суми, товари, номери ТТН і назви замовлень лишаться для обліку: якщо імʼя є в самій назві, спершу виправте її.", "Видалити дані")) return;
     try {
-      await api("/contacts/" + id + "/erase", {method:"POST"});
+      const r = await api("/contacts/" + id + "/erase", {method:"POST"});
       Object.assign(state.conv, { list:[], active:null, msgs:[], loaded:false });
       await load();
-      toast("Персональні дані видалено");
+      if (r.shared_with) toast("Дані видалено, але листування з тим самим номером лишилося: цей номер є ще в контакті «" + contactName(r.shared_with) + "». Видаліть розмову в «Повідомленнях», якщо вона цього клієнта.", true);
+      else toast("Персональні дані видалено");
     } catch (e) { fail("Дані не видалено")(e); }
   });
   document.querySelectorAll("[data-stage]").forEach(s => {
@@ -1309,7 +1331,7 @@ function openNpModal(dealId) {
   if (!deal) return;
   const existing = (state.data.shipments || []).find(s => s.deal_id === dealId);
   const buyer = dealBuyer(deal), place = placeText(buyer);
-  npCtx = { dealId, contactId: deal.contact_id };
+  npCtx = { dealId, contactId: deal.contact_id, shipment: existing };
 
   $("#npTitle").textContent = "Нова Пошта · " + (buyer.name || deal.title || "замовлення");
   $("#npErr").textContent = "";
@@ -1317,7 +1339,8 @@ function openNpModal(dealId) {
     (place ? '<div class="np-hint">Покупець обрав: ' + esc(place) + '</div>' : '') +
     '<div id="npPaneExisting">' +
       '<div class="field" style="margin-top:4px"><label for="npNumber">Номер посилки (ТТН)</label>' +
-        '<input type="text" id="npNumber" placeholder="20450000000000" value="' + esc(existing ? existing.number : "") + '"></div>' +
+        '<input type="text" id="npNumber" placeholder="20450000000000" value="' + esc(existing ? existing.number : "") + '" inputmode="numeric"></div>' +
+      (existing ? '<label class="np-hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="npSecond"> Це ще одна посилка, а не виправлення номера</label>' : '') +
       '<div class="row">' +
         '<div class="field"><label for="npCity">Місто</label><input type="text" id="npCity" value="' + esc(existing ? existing.city || "" : "") + '"></div>' +
         '<div class="field"><label for="npWarehouse">Відділення</label><input type="text" id="npWarehouse" value="' + esc(existing ? existing.warehouse || "" : "") + '"></div>' +
@@ -1352,6 +1375,7 @@ $("#npSaveBtn").onclick = async () => {
     warehouse: $("#npWarehouse").value.trim(),
     recipient: $("#npRecipient").value.trim(),
     phone: $("#npPhone").value.trim(),
+    replace: npCtx.shipment && !$("#npSecond").checked ? npCtx.shipment.id : undefined,
   };
   $("#npSaveBtn").disabled = true;
   try {
@@ -1385,6 +1409,8 @@ function groupBy(arr, fn) {
 }
 
 /* Пошук: за текстом і за цифрами телефону / ТТН (0501234567 знайде і 380501234567) */
+const dealName = (d) => "№" + d.id + (d.title ? " · " + d.title : "");
+
 function matchQ(text, digitsText, q) {
   if (!q) return true;
   if (String(text).toLowerCase().includes(q)) return true;
@@ -1484,18 +1510,22 @@ function viewDeals(tab) {
   deals.sort((a,b) => stageIndex(a.stage) - stageIndex(b.stage) || b.id - a.id);
 
   const q = state.q.trim().toLowerCase();
-  if (q) deals = deals.filter(d => {
+  const [, hash, no] = /^([№#]?)\s*(\d+)$/.exec(q) || []; // «№63» — лише це замовлення, «63» — воно перше, а далі телефони, ТТН і товари
+  if (hash) deals = deals.filter(d => d.id === Number(no));
+  else if (q) deals = deals.filter(d => {
     const c = contactsBy.get(d.contact_id) || {};
     const its = itemsBy.get(d.id) || [];
     const ships = shipBy.get(d.id) || [];
     const b = dealBuyer(d, c);
-    const text = Object.values({ ...d, delivery: "" }).concat([c.first_name, c.last_name, c.email, c.phone, b.name, b.phone, b.email, b.city, b.region, b.branch, b.address],
+    if (d.id === Number(no)) return true;
+    const text = [d.title, d.notes, d.amount, d.payment_method].concat([c.first_name, c.last_name, c.email, c.phone, b.name, b.phone, b.email, b.city, b.region, b.branch, b.address],
       its.map(i => (i.name || "") + " " + (i.slug || "")), ships.map(s => s.number + " " + (s.recipient || ""))).join(" ");
     const digits = onlyDigits(b.phone) + " " + onlyDigits(c.phone) + " " + onlyDigits(c.delivery_phone) + " " + ships.map(s => s.number).join(" ");
     return matchQ(text, digits, q);
   });
+  if (no) deals.sort((a,b) => (b.id === Number(no)) - (a.id === Number(no)));
 
-  const head = '<th>Товар</th><th>Повне ім&#39;я</th>' + (showCompany ? '<th>Компанія</th>' : '') +
+  const head = '<th>№</th><th>Товар</th><th>Повне ім&#39;я</th>' + (showCompany ? '<th>Компанія</th>' : '') +
     '<th>Сума</th><th>Оплата</th><th>ТТН</th><th class="col-status">Статус</th><th>Створено</th><th></th>';
 
   const dash = '<span class="muted">—</span>';
@@ -1509,6 +1539,7 @@ function viewDeals(tab) {
         (items.length > 1 ? '<span class="it-s">' + num(qty * (Number(it.unit_price_minor) || 0) / 100) + '</span>' : '') + '</div>';
     };
     return '<tr class="row-deal" data-open="' + d.id + '"' + stageRowStyle(d.stage) + '>' +
+      '<td><b>' + d.id + '</b></td>' +
       '<td>' + (items.length ? items.slice(0, MAX_ROW_ITEMS).map(line).join("") : esc(d.title || "—")) +
         (items.length > MAX_ROW_ITEMS ? '<div class="it muted">+ ще ' + (items.length - MAX_ROW_ITEMS) + '</div>' : '') + '</td>' +
       '<td>' + (esc(buyer.name) || dash) + (buyer.saved ? '<div class="it muted">контакт: ' + esc(buyer.saved) + '</div>' : '') + '</td>' +
@@ -1574,7 +1605,7 @@ function viewShipments() {
     const deal = state.data.deals.find(d => d.id === s.deal_id);
     return '<tr>' +
       '<td><b>' + esc(s.number) + '</b>' + (s.service_type === "WarehouseDoors" ? ' <span class="muted">· кур&#39;єр</span>' : s.service_type === "WarehousePostomat" ? ' <span class="muted">· поштомат</span>' : '') + '</td>' +
-      '<td>' + (deal ? esc(deal.title) : '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (deal ? esc(dealName(deal)) : s.deal_id ? "№" + s.deal_id : '<span class="muted">—</span>') + '</td>' +
       '<td>' + (esc(s.recipient) || '<span class="muted">—</span>') + '</td>' +
       '<td>' + (esc(s.city) || '<span class="muted">—</span>') + '</td>' +
       '<td>' + (esc(s.warehouse) || '<span class="muted">—</span>') + '</td>' +
@@ -2338,7 +2369,8 @@ function bindExtra() {
     const field = inp.dataset.prodField;
     const val = inp.type === "checkbox" ? (inp.checked ? 1 : 0) : (Math.trunc(Number(inp.value)) || 0);
     try {
-      const row = await api("/products/" + id, {method:"PUT", body: JSON.stringify({[field]: val})});
+      const row = await api("/products/" + id, {method:"PUT", body: JSON.stringify({[field]: val, ...(field === "stock" ? {stock_was: inp.defaultValue} : {})})});
+      if (inp.type !== "checkbox") inp.defaultValue = String(row[field]);
       const i = state.data.products.findIndex(p => p.id === id);
       if (i >= 0) state.data.products[i] = row;
       const tr = inp.closest("tr");
@@ -2346,7 +2378,7 @@ function bindExtra() {
       state.stats.low_stock = state.data.products.filter(isLow).length;
       renderNav();
       toast("Збережено");
-    } catch (e) { if (inp.type === "checkbox") inp.checked = !inp.checked; else inp.value = inp.defaultValue; fail("Не вдалося зберегти")(e); }
+    } catch (e) { if (inp.type === "checkbox") inp.checked = !inp.checked; else inp.value = inp.defaultValue = String((e.body || {}).stock ?? inp.defaultValue); fail("Не вдалося зберегти")(e); }
   });
   document.querySelectorAll("[data-prod-import]").forEach(b => b.onclick = async () => {
     b.disabled = true;
@@ -2543,7 +2575,8 @@ function openDealCard(id) {
   const totalMinor = items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unit_price_minor) || 0), 0);
   currentDealId = id;
   $("#form").classList.add("detail");
-  $("#formTitle").textContent = "Замовлення: " + deal.title;
+  $("#formTitle").textContent = "Замовлення " + dealName(deal);
+  cardShown = cardData(id);
   $("#formErr").textContent = "";
   draft = [];
   // Адреса — з даних замовлення; того самого рядка в нотатках удруге не показуємо, а інший (виправлений там руками) — видно
@@ -2688,7 +2721,7 @@ function openForm(resource, record, defaults) {
       input = '<select' + id + '>' + opts.map(o => '<option value="' + esc(o) + '" ' + (o===String(val)?"selected":"") + '>' + esc(labels[o] || o) + '</option>').join("") + '</select>';
     } else if (f.type === "select" && f.src) {
       const opts = state.data[f.src].map(o => {
-        const label = f.src === "contacts" ? [o.first_name, o.last_name].filter(Boolean).join(" ") : o[f.labelKey];
+        const label = f.src === "contacts" ? [o.first_name, o.last_name].filter(Boolean).join(" ") : f.src === "deals" ? dealName(o) : o[f.labelKey];
         return '<option value="' + o.id + '" ' + (o.id===val?"selected":"") + '>' + esc(label) + '</option>';
       }).join("");
       // Запис старіший за ліміт списку: лишаємо зв'язок, щоб «Зберегти» його не стерло
@@ -2704,8 +2737,9 @@ function openForm(resource, record, defaults) {
     return '<div class="field"><label for="f_' + f.k + '">' + f.l + '</label>' + input + '</div>';
   }).join("");
   const isNewDeal = resource === "deals" && !record;
-  openSheet((record ? "Редагувати: " : "Новий: ") + cfg.singular, { resource, id: record ? record.id : null },
+  openSheet((record ? "Редагувати: " : "Новий: ") + cfg.singular + (record && resource === "deals" ? " №" + record.id : ""), { resource, id: record ? record.id : null },
     html + (isNewDeal ? '<div class="deal-card-items"><h4>Товари</h4><div id="draftItems"></div></div>' : ''));
+  if (record) editing.was = Object.fromEntries(new FormData($("#form")));
   if (resource === "deals") $("#f_contact_id").onchange = () => { $("#newClient").hidden = $("#f_contact_id").value !== "new"; };
   if (isNewDeal) paintDraft();
 }
@@ -2726,14 +2760,17 @@ $("#form").onsubmit = async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
   const body = {};
-  for (const [k, v] of fd.entries()) body[k] = v;
+  // У наявному записі — лише змінені поля: решту за цей час міг змінити хтось інший
+  for (const [k, v] of fd.entries()) if (!editing.was || editing.was[k] !== v) body[k] = v;
+  if (editing.was && !Object.keys(body).length) return closeForm();
   if (editing.resource === "contacts" && body.full_name !== undefined) {
     const parts = String(body.full_name).trim().split(/\s+/);
     body.first_name = parts.shift() || "";
     body.last_name = parts.join(" ");
     delete body.full_name;
   }
-  if (editing.resource === "products") {
+  if (editing.resource === "products" && body.stock !== undefined && editing.was) body.stock_was = editing.was.stock;
+  if (editing.resource === "products" && body.price !== undefined) {
     body.price_minor = Math.round((Number(String(body.price || "0").replace(",", ".")) || 0) * 100);
     delete body.price;
   }
@@ -2758,6 +2795,7 @@ $("#form").onsubmit = async (e) => {
     closeForm();
     load();
   } catch (err) {
+    if (editing.was && err.body && err.body.stock !== undefined) editing.was.stock = String(err.body.stock); // менеджер уже бачить новий залишок
     $("#formErr").textContent = err.message;
   } finally { btn.disabled = false; }
 };

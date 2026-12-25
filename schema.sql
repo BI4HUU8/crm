@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS deal_items (
   full_slug         TEXT,                        -- crm-public: посилання на товар
   client_price_minor INTEGER,                    -- ціна, яку надіслав сайт (копійки); відрізняється від unit_price_minor — сайт не оновив ціну
   client_name       TEXT,                        -- назва на сайті, якщо вона інша, ніж у «Складі»
+  taken             INTEGER,                     -- скільки штук справді списано зі складу (товар без обліку — 0); саме стільки й повертається
   created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -159,6 +160,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE TABLE IF NOT EXISTS media (
   id          TEXT PRIMARY KEY,
   data        TEXT NOT NULL,
+  conversation_id INTEGER,                       -- кому надіслано: зникає разом із розмовою
   created_at  TEXT DEFAULT CURRENT_TIMESTAMP
 );
 

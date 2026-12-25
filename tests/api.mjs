@@ -75,20 +75,20 @@ test("обовʼязковий статус не видаляється, нев�
 test("ТТН, внесена вже отриманою, одразу міняє статус замовлення", async () => {
 	await set({ np_token: "np", stages: JSON.stringify([["new", "Новий"], ["qualified", "Пакування"], ["proposal", "Відправлені"], ["won", "Виконані"], ["lost", "Відмовлено"]].map(([key, label]) => ({ key, label }))) });
 	for (const [id, code, stage] of [[10, "9", "won"], [11, "102", "lost"], [12, "5", "proposal"], [13, "1", "new"]]) {
-		const number = "2045000000000" + id;
+		const number = "204500000000" + id;
 		ttn[number] = code;
 		const { status, body } = await call("POST", "/api/shipments", { deal_id: id, number });
 		assert.deepEqual([status, body.shipment.status_code, await stageOf(id)], [201, code, stage], code);
 	}
 	const log = await rows("SELECT changes FROM audit_log WHERE entity = 'deals' AND entity_id = '10' ORDER BY id DESC LIMIT 1");
-	assert.deepEqual(JSON.parse(log[0].changes), { stage: ["new", "won"], number: [null, "204500000000010"] });
+	assert.deepEqual(JSON.parse(log[0].changes), { stage: ["new", "won"], number: [null, "20450000000010"] });
 });
 
 test("та сама ТТН удруге не перебиває статус, зміненого руками; інше замовлення — рухає", async () => {
 	await call("PUT", "/api/deals/12", { stage: "new" });
-	await call("POST", "/api/shipments", { deal_id: 12, number: "204500000000012", city: "Київ" });
+	await call("POST", "/api/shipments", { deal_id: 12, number: "20450000000012", city: "Київ" });
 	assert.equal(await stageOf(12), "new");
-	await call("POST", "/api/shipments", { deal_id: 14, number: "204500000000012" });
+	await call("POST", "/api/shipments", { deal_id: 14, number: "20450000000012" });
 	assert.equal(await stageOf(14), "proposal");
 });
 
@@ -229,6 +229,129 @@ test("повідомлення з форми сайту видно в полле
 	assert.deepEqual(await seen(), [1, note.id, 1, note.id]);
 	await call("PUT", "/api/activities/" + note.id, { done: true });
 	assert.deepEqual(await seen(), [0, 0, 0, 0]);
+});
+
+/* ---------- склад, сума, ТТН і персональні дані ---------- */
+const amountOf = async (id) => (await rows("SELECT amount FROM deals WHERE id = " + id))[0].amount;
+const stockOf = async (slug) => (await rows("SELECT stock FROM products WHERE slug = '" + slug + "'"))[0].stock;
+
+test("вписана руками знижка чи доплата лишається після зміни товарів", async () => {
+	await shop();
+	const { body: d } = await call("POST", "/api/deals", { title: "Зі знижкою", amount: "250", items: [{ slug: "1", quantity: 2 }] }); // товарів на 301
+	const { body: added } = await call("POST", "/api/deal_items", { deal_id: d.id, slug: "01", quantity: 1, unit_price_minor: 5000 });
+	assert.equal(await amountOf(d.id), 300);
+	await call("PUT", "/api/deal_items/" + added.id, { quantity: 3 });
+	assert.equal(await amountOf(d.id), 400);
+	await call("DELETE", "/api/deal_items/" + added.id);
+	assert.equal(await amountOf(d.id), 250);
+	const [first] = await rows("SELECT id FROM deal_items WHERE deal_id = " + d.id);
+	await call("DELETE", "/api/deal_items/" + first.id);
+	assert.equal(await amountOf(d.id), 0, "без позицій знижувати нічого");
+	const { body: plain } = await call("POST", "/api/deals", { title: "Попередня сума", amount: "500" });
+	await call("POST", "/api/deal_items", { deal_id: plain.id, slug: "1", quantity: 1 });
+	assert.equal(await amountOf(plain.id), 150.5, "перший товар замінює попередню суму");
+	await call("PUT", "/api/deals/" + plain.id, { amount: 10 });
+	await call("PUT", "/api/deal_items/" + (await rows("SELECT id FROM deal_items WHERE deal_id = " + plain.id))[0].id, { unit_price_minor: 1000 });
+	assert.equal(await amountOf(plain.id), 0, "сума не йде в мінус");
+});
+
+test("новий ID товару: замовлення списує й повертає той самий товар; зайнятий ID — 409", async () => {
+	await shop();
+	const { body: d } = await call("POST", "/api/deals", { title: "Фара", items: [{ slug: "1", quantity: 2 }] });
+	const [p] = await rows("SELECT id FROM products WHERE slug = '1'");
+	const taken = await call("PUT", "/api/products/" + p.id, { slug: "01" });
+	assert.deepEqual([taken.status, taken.body.error], [409, "Товар із таким ID уже є"]);
+	assert.deepEqual(await rows("SELECT slug FROM deal_items"), [{ slug: "1" }]);
+	assert.equal((await call("PUT", "/api/products/" + p.id, { slug: "F-1" })).status, 200);
+	await call("PUT", "/api/deals/" + d.id, { stage: "contacted" });
+	assert.equal(await stockOf("F-1"), 3);
+	await call("PUT", "/api/products/" + p.id, { slug: "F-2" });
+	await call("PUT", "/api/deals/" + d.id, { stage: "lost" });
+	assert.equal(await stockOf("F-2"), 5);
+});
+
+test("«Облік» увімкнули після списання: повертається лише те, що справді списано", async () => {
+	await shop();
+	await run("UPDATE products SET track = 0 WHERE slug = '1'");
+	const { body: d } = await call("POST", "/api/deals", { title: "Фара", stage: "contacted", items: [{ slug: "1", quantity: 2 }, { slug: "01", quantity: 1 }] });
+	assert.deepEqual([await stockOf("1"), await stockOf("01")], [5, 4]);
+	const [p] = await rows("SELECT id FROM products WHERE slug = '1'");
+	await call("PUT", "/api/products/" + p.id, { track: 1 });
+	const [item] = await rows("SELECT id FROM deal_items WHERE slug = '1'");
+	await call("PUT", "/api/deal_items/" + item.id, { quantity: 3 });
+	assert.equal(await stockOf("1"), 4, "списано лише додану штуку");
+	await call("PUT", "/api/deals/" + d.id, { stage: "new" });
+	assert.deepEqual([await stockOf("1"), await stockOf("01")], [5, 5]);
+	await call("PUT", "/api/deals/" + d.id, { stage: "contacted" });
+	assert.equal(await stockOf("1"), 2);
+	await call("DELETE", "/api/deals/" + d.id);
+	assert.deepEqual([await stockOf("1"), await stockOf("01")], [5, 5]);
+});
+
+test("залишок, який менеджер уже не бачить актуальним, не перезаписується", async () => {
+	await shop();
+	const [p] = await rows("SELECT id FROM products WHERE slug = '1'");
+	await run("UPDATE products SET stock = 3 WHERE slug = '1'");
+	const no = await call("PUT", "/api/products/" + p.id, { stock: 10, stock_was: "5" });
+	assert.deepEqual([no.status, no.body.stock, await stockOf("1")], [409, 3, 3]);
+	assert.equal((await call("PUT", "/api/products/" + p.id, { stock: 10, stock_was: "3" })).status, 200);
+	assert.equal(await stockOf("1"), 10);
+});
+
+test("ТТН: лише 14 цифр; виправлений номер не створює другої посилки", async () => {
+	await shop();
+	await run("DELETE FROM shipments");
+	const [a, b] = [await call("POST", "/api/deals", { title: "А", amount: 1 }), await call("POST", "/api/deals", { title: "Б", amount: 1 })].map((r) => r.body.id);
+	const save = (o) => call("POST", "/api/shipments", { deal_id: a, ...o });
+	for (const number of ["тест помилка", "2045000000006", "204500000000633", "2045000000006O"]) assert.equal((await save({ number })).status, 400, number);
+	assert.equal((await rows("SELECT COUNT(*) AS n FROM shipments"))[0].n, 0);
+	const { body: { shipment } } = await save({ number: "2045 0000 0000 63" });
+	assert.equal(shipment.number, "20450000000063");
+	const fixed = await save({ number: "20450000000064", replace: shipment.id });
+	assert.deepEqual([fixed.status, fixed.body.shipment.id], [201, shipment.id]);
+	assert.deepEqual(JSON.parse((await rows("SELECT changes FROM audit_log WHERE entity = 'shipments' ORDER BY id DESC LIMIT 1"))[0].changes), { number: ["20450000000063", "20450000000064"] });
+	await save({ number: "20450000000065", deal_id: b });
+	assert.equal((await save({ number: "20450000000065", replace: shipment.id })).status, 409, "номер іншого замовлення");
+	await save({ number: "20450000000066" });
+	assert.deepEqual((await rows("SELECT deal_id, number FROM shipments ORDER BY id")), [{ deal_id: a, number: "20450000000064" }, { deal_id: b, number: "20450000000065" }, { deal_id: a, number: "20450000000066" }]);
+	await call("DELETE", "/api/deals/" + a);
+	assert.deepEqual(await rows("SELECT deal_id FROM shipments"), [{ deal_id: b }], "посилки зникають разом із замовленням");
+});
+
+test("персональні дані: ТТН у виконаному замовленні не заважає; фото й розмова з тим самим номером зникають", async () => {
+	await shop();
+	for (const t of ["shipments", "conversations", "messages", "media"]) await run("DELETE FROM " + t);
+	env.NOVA_POSHTA = "later";
+	try {
+		const client = async (phone) => (await call("POST", "/api/contacts", { first_name: "Оля", phone, allow_duplicate: true })).body.id;
+		const c = await client("+38 (067) 123-45-67"), twin = await client("0509998877"), twin2 = await client("050 999 88 77");
+		const deal = (await call("POST", "/api/deals", { title: "Фара", amount: 1, contact_id: c, stage: "contacted" })).body.id;
+		await call("POST", "/api/shipments", { deal_id: deal, contact_id: c, number: "20450000000070", recipient: "Оля", phone: "0671234567" });
+		await run("INSERT INTO conversations (id, channel, external_id, phone) VALUES (901, 'telegram', '901', '380671234567'), (902, 'telegram', '902', '0509998877'), (903, 'telegram', '903', '0631112233')");
+		const uuid = (n) => "00000000-0000-4000-8000-00000000000" + n;
+		await run("INSERT INTO media (id, data, conversation_id) VALUES (?, 'x', 901), (?, 'x', NULL), (?, 'x', 902)", uuid(1), uuid(2), uuid(3));
+		await run("INSERT INTO messages (conversation_id, direction, text, attachments) VALUES (901, 'out', '', ?)", JSON.stringify([{ type: "image", url: "https://pub.test/webhook/media/" + uuid(2) + ".jpeg" }]));
+		assert.equal((await call("POST", "/api/contacts/" + c + "/erase")).status, 409, "замовлення ще в роботі");
+		await call("PUT", "/api/deals/" + deal, { stage: "won" });
+		assert.deepEqual((await call("POST", "/api/contacts/" + c + "/erase")).body, { ok: true });
+		assert.deepEqual(await rows("SELECT id FROM conversations ORDER BY id"), [{ id: 902 }, { id: 903 }]);
+		assert.deepEqual(await rows("SELECT id FROM media"), [{ id: uuid(3) }], "і нові фото, і надіслані до появи conversation_id");
+		assert.deepEqual(await rows("SELECT number, recipient, phone FROM shipments"), [{ number: "20450000000070", recipient: null, phone: null }]);
+		assert.deepEqual((await call("POST", "/api/contacts/" + twin + "/erase")).body, { ok: true, shared_with: twin2 }, "номер є ще в когось — розмова лишається, і про це сказано");
+		await call("DELETE", "/api/conversations/902");
+		assert.deepEqual([(await rows("SELECT id FROM conversations")).length, (await rows("SELECT id FROM media")).length], [1, 0]);
+	} finally { env.NOVA_POSHTA = "on"; }
+});
+
+test("зміну з іншої вкладки видно в поллері, а вхід і вивантаження CSV — не зміна", async () => {
+	await shop();
+	const seen = async () => (await call("GET", "/api/poll")).body.last_change_id;
+	const { body: d } = await call("POST", "/api/deals", { title: "Х", amount: 1 }), a = await seen();
+	assert.equal((await call("GET", "/api/shell")).body.stats.last_change_id, a);
+	await call("GET", "/api/export?resource=deals");
+	assert.equal(await seen(), a);
+	await call("PUT", "/api/deals/" + d.id, { notes: "інша вкладка" });
+	assert.ok(await seen() > a);
 });
 
 /* ---------- адмінка сайту ---------- */

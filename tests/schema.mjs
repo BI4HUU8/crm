@@ -27,7 +27,7 @@ async function ready() {
 	return db;
 }
 /* База версії 12: бракує полів, артикул старий, а нове замовлення вже списало 3 фари з 13 */
-const LATER = [["deal_items", "client_name"], ["deal_items", "client_price_minor"], ["shipments", "cod_amount"], ["deals", "consent_at"], ["deals", "consent_text"], ["deals", "notified"]];
+const LATER = [["deal_items", "client_name"], ["deal_items", "client_price_minor"], ["shipments", "cod_amount"], ["deals", "consent_at"], ["deals", "consent_text"], ["deals", "notified"], ["deal_items", "taken"], ["media", "conversation_id"]];
 async function old() {
 	const db = await ready();
 	for (const [table, col] of LATER) await db.prepare("ALTER TABLE " + table + " DROP COLUMN " + col).run();
@@ -122,4 +122,16 @@ test("помилку в типовій назві статусу виправл�
 	await db.prepare("INSERT INTO settings (key, value) VALUES ('stages', ?)").bind(stages("Відправленні")).run();
 	await check(copy, db);
 	assert.equal((await db.prepare("SELECT value FROM settings WHERE key = 'stages'").first()).value, stages("Відправлені"));
+});
+
+test("списане раніше: за позицією з обліком — уся кількість, без обліку — нуль, а в «Новому» — нічого", async () => {
+	const db = await old(), copy = await fresh("schema.js");
+	await db.batch([
+		"INSERT INTO products (slug, name, track) VALUES ('5', 'Без обліку', 0)",
+		"INSERT INTO deals (id, title, stage, stock_applied) VALUES (2, 'У роботі', 'contacted', 1)",
+		"INSERT INTO deal_items (deal_id, slug, name, quantity) VALUES (2, 'AS-0001', 'Фара', 4), (2, '5', 'Без обліку', 2)",
+	].map((sql) => db.prepare(sql)));
+	await check(copy, db);
+	assert.equal(copy.schemaError(), "");
+	assert.deepEqual((await db.prepare("SELECT deal_id, slug, taken FROM deal_items ORDER BY id").all()).results, [{ deal_id: 1, slug: "01", taken: 0 }, { deal_id: 2, slug: "01", taken: 4 }, { deal_id: 2, slug: "5", taken: 0 }]);
 });

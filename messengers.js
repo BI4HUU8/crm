@@ -464,9 +464,14 @@ async function serveMedia(env, file) {
 /* Стиснутий браузером JPEG у base64, до ~600 КБ */
 const validPhoto = (v) => typeof v === "string" && v.length <= 800000 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
 
-async function savePhoto(env, data) {
+/* Видалити фото, надіслані в розмови chats (підзапит з id): за адресою вони відкриваються без входу.
+   У надісланих до появи media.conversation_id розмова відома лише з адреси в повідомленні, тож викликати до видалення повідомлень */
+export const dropPhotosSql = (chats) => "DELETE FROM media WHERE conversation_id IN " + chats + " OR id IN " +
+  "(SELECT substr(a.value ->> 'url', -41, 36) FROM messages m, json_each(m.attachments) a WHERE m.direction = 'out' AND m.conversation_id IN " + chats + ")";
+
+async function savePhoto(env, conv, data) {
   const id = crypto.randomUUID();
-  await env.DB.prepare("INSERT INTO media (id, data) VALUES (?, ?)").bind(id, data).run();
+  await env.DB.prepare("INSERT INTO media (id, data, conversation_id) VALUES (?, ?, ?)").bind(id, data, conv.id).run();
   return env.PUBLIC_ORIGIN + "/webhook/media/" + id + ".jpeg";
 }
 
@@ -475,11 +480,11 @@ async function sendToConversation(env, conv, text, photo) {
   let externalId = null, imageUrl = "";
   if (conv.channel === "instagram") {
     if (!s.ig_token) throw new Error("Не задано токен Instagram");
-    if (photo) imageUrl = await savePhoto(env, photo);
+    if (photo) imageUrl = await savePhoto(env, conv, photo);
     externalId = await igSend(s, conv, text, imageUrl);
   } else if (conv.channel === "telegram") {
     if (!s.tgc_token) throw new Error("Не задано токен бота Telegram для клієнтів");
-    if (photo) imageUrl = await savePhoto(env, photo);
+    if (photo) imageUrl = await savePhoto(env, conv, photo);
     externalId = await tgSend(s, conv, text, imageUrl, null);
   } else {
     throw new Error("Невідомий канал");
@@ -567,9 +572,8 @@ export async function handleMessengersApi(request, env, url, parts) {
       return json(await env.DB.prepare("UPDATE conversations SET contact_id=? WHERE id=? RETURNING *").bind(contactId, id).first());
     }
     if (!sub && method === "DELETE") {
-      await env.DB.prepare("DELETE FROM messages WHERE conversation_id=?").bind(id).run();
-      await env.DB.prepare("DELETE FROM conversations WHERE id=?").bind(id).run();
-      await env.DB.prepare("UPDATE deals SET conversation_id=NULL WHERE conversation_id=?").bind(id).run();
+      await env.DB.batch([dropPhotosSql("(?1)"), "DELETE FROM messages WHERE conversation_id=?1", "DELETE FROM conversations WHERE id=?1",
+        "UPDATE deals SET conversation_id=NULL WHERE conversation_id=?1"].map((sql) => env.DB.prepare(sql).bind(id)));
       return json({ ok: true });
     }
     if (sub === "messages" && method === "POST") {

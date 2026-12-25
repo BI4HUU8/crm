@@ -2,6 +2,7 @@
  * Нова Пошта в CRM у двох режимах NOVA_POSHTA (wrangler.jsonc).
  * "later" — Пізніше.: токена, створення ТТН, статусів і друку немає, а довідник адрес, отримувач замовлення й номер ТТН, внесений
  * руками, працюють і пишуться в базу. "on" — novaposhta-later.js і novaposhta-later.ui.js справні й чекають свого часу.
+ * Там само — картка й форма замовлення: номер, збереження лише змінених полів, зміни з іншої вкладки, виправлення ТТН.
  * Справжній воркер і справжній index.html у Google Chrome (див. chrome.mjs); база — у памʼяті, Нова Пошта — підробка.
  *
  *   node tests/novaposhta.mjs
@@ -104,6 +105,45 @@ try {
 		const token = asked.filter((x) => x.includes("токен") || x === "getStatusDocuments");
 		ok("later: із токеном Нову Пошту ніхто не питав, і cron теж", asked.length > 0 && !token.length, asked);
 		ok("later: помилок на сторінці немає", !p.tab.errors.length, p.tab.errors);
+		await p.tab.close();
+	}
+
+	/* ---------- Картка, форма й зміни з іншої вкладки ---------- */
+	{
+		const s = await site("later"), id = s.deal.id;
+		for (let i = 0; i < 4; i++) await s.api("POST", "/api/deals", { title: "Інше", amount: 10 + id });
+		await s.api("POST", "/api/products", { slug: "7", name: "Фара" });
+		const p = await page(s);
+		const put = (o) => s.api("PUT", "/api/deals/" + id, o), deal = async () => (await s.rows("SELECT stage, amount, notes FROM deals WHERE id = " + id))[0];
+		await p.go("deals");
+		ok("форма: номер замовлення видно в списку, а «№" + id + "» знаходить лише його", await p.run(`(() => { const q = (v) => { const e = document.querySelector("#q"); e.value = v; e.oninput({ target: e }); return [...document.querySelectorAll("tr[data-open]")].map((r) => Number(r.dataset.open)); };
+			const one = q("№${id}"), many = q("${id}"), text = document.querySelector("tr[data-open] td").innerText; q(""); return one.join() === "${id}" && many[0] === ${id} && text === "${id}"; })()`));
+
+		await p.run(`(openForm("deals", state.data.deals.find((d) => d.id === ${id})), 1)`);
+		await put({ stage: "contacted", amount: 700 }); // інша вкладка
+		await p.run('(document.querySelector("#f_notes").value = "Подзвонити", document.querySelector("#saveBtn").click(), 1)');
+		ok("форма: правка нотатки не повертає старий статус і суму", await p.until("!document.querySelector('#modal').open") && JSON.stringify(await deal()) === JSON.stringify({ stage: "contacted", amount: 700, notes: "Подзвонити" }), await deal());
+
+		await p.run("load().then(() => 1)");
+		await p.run(`(openDealCard(${id}), 1)`);
+		await put({ amount: 650 });
+		await p.run("pollNewOrders().then(() => 1)");
+		ok("картка: зміну з іншої вкладки видно і в списку, і у відкритій картці", await p.run(`state.data.deals.find((d) => d.id === ${id}).amount === 650 && /650/.test(document.querySelector("#fields").innerText) && /№${id}/.test(document.querySelector("#formTitle").textContent)`));
+		await p.run('(() => { const e = document.querySelector("#itemProduct"); e.value = "Фа"; e.dispatchEvent(new Event("input", { bubbles: true })); return 1; })()');
+		await put({ amount: 640 });
+		await p.run("pollNewOrders().then(() => 1)");
+		ok("картка: набране в ній фонове оновлення не стирає", await p.run('document.querySelector("#itemProduct").value === "Фа"'));
+
+		const ttn = async (number, second) => {
+			await p.run(`(openNpModal(${id}), document.querySelector("#npNumber").value = "${number}", ${second ? 'document.querySelector("#npSecond").checked = true' : 0}, document.querySelector("#npSaveBtn").click(), 1)`);
+			await p.until('!document.querySelector("#npModal").open || document.querySelector("#npErr").textContent');
+			return (await s.rows("SELECT number FROM shipments ORDER BY id")).map((r) => r.number).join();
+		};
+		ok("ТТН: хибний номер не збережено, причину видно", await ttn("2045000000") === "" && await p.run('/14 цифр/.test(document.querySelector("#npErr").textContent)'));
+		ok("ТТН: номер із пробілами", await ttn("2045 0000 0000 01") === "20450000000001");
+		ok("ТТН: інший номер виправляє посилку", await ttn("20450000000002") === "20450000000002");
+		ok("ТТН: «ще одна посилка» додає другу", await ttn("20450000000003", true) === "20450000000002,20450000000003");
+		ok("картка: помилок на сторінці немає", !p.tab.errors.length, p.tab.errors);
 		await p.tab.close();
 	}
 

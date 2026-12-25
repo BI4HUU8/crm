@@ -60,6 +60,9 @@ function pick(resource, body) {
 
 const DELIVERY_ERROR = "Некоректні дані отримувача";
 
+/* Остання зміна даних — з журналу дій: за нею CRM помічає зроблене в іншій вкладці, на телефоні чи сайтом */
+const LAST_CHANGE = "SELECT COALESCE((SELECT id FROM audit_log WHERE action NOT IN ('login', 'export', 'send') ORDER BY id DESC LIMIT 1), 0) AS v";
+
 const STATS_SQL =
   "SELECT " +
   "(SELECT COUNT(*) FROM contacts) AS contacts, " +
@@ -76,7 +79,8 @@ const STATS_SQL =
   "(SELECT COUNT(*) FROM conversations) AS conversations, " +
   "(SELECT COUNT(*) FROM conversations WHERE unread > 0) AS unread_msgs, " +
   "(SELECT COALESCE(MAX(id),0) FROM messages) AS last_msg_id, " +
-  "(SELECT COALESCE(MAX(id),0) FROM deals) AS last_deal_id";
+  "(SELECT COALESCE(MAX(id),0) FROM deals) AS last_deal_id, " +
+  "(" + LAST_CHANGE + ") AS last_change_id";
 
 /* ---------- Пагінація списків ---------- */
 
@@ -158,12 +162,13 @@ async function shell(env) {
 
 /* Поллінг: лише індексні читання (MAX(id) і часткові індекси непрочитаних розмов та повідомлень із сайту) — майже нуль рядків */
 async function poll(env) {
-  const [d, m, u, c, n] = await env.DB.batch([
+  const [d, m, u, c, n, a] = await env.DB.batch([
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM deals"),
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM messages"),
     env.DB.prepare("SELECT COUNT(*) AS v FROM conversations WHERE unread > 0"),
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM shipments"),
     env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS v FROM activities WHERE type = 'note' AND done = 0"),
+    env.DB.prepare(LAST_CHANGE),
   ]);
   return {
     last_deal_id: d.results[0].v,
@@ -172,6 +177,7 @@ async function poll(env) {
     last_shipment_id: c.results[0].v,
     open_notes: n.results[0].n,
     last_note_id: n.results[0].v,
+    last_change_id: a.results[0].v,
   };
 }
 
@@ -340,6 +346,7 @@ async function handleApi(request, env, url, ctx) {
       if (same) return same;
     }
     if (resource === "deal_items") {
+      keys.push("taken"); data.taken = 0; // списане записує onItemCreated
       if (!data.deal_id) return bad("Не вказано замовлення");
       const err = await stock.checkItemCreate(env, data);
       if (err) return bad(err, 409);
@@ -370,7 +377,7 @@ async function handleApi(request, env, url, ctx) {
       const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
       const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]));
       row = resource === "deal_items"
-        ? (await env.DB.batch([stmt, stock.dealAmountStatement(env, data.deal_id)]))[0].results[0]
+        ? await stock.changeItem(env, data.deal_id, stmt)
         : await stmt.first();
     }
 
@@ -401,18 +408,26 @@ async function handleApi(request, env, url, ctx) {
     const err = resource === "deal_items" ? await stock.checkItemUpdate(env, pre, data)
       : resource === "deals" ? await stock.checkDealUpdate(env, pre, data) : null;
     if (err) return bad(err, 409);
-    const sql = "UPDATE " + resource + " SET " + keys.map((k) => k + " = ?").join(", ") + " WHERE id = ? RETURNING *";
-    const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]), id);
+    // stock_was — залишок, який бачив менеджер: доки він вписував новий, товар могли продати
+    const was = resource === "products" && "stock" in data && body.stock_was !== undefined ? [Number(body.stock_was) || 0] : [];
+    const sql = "UPDATE " + resource + " SET " + keys.map((k) => k + " = ?").join(", ") + " WHERE id = ?" + (was.length ? " AND stock = ?" : "") + " RETURNING *";
+    const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]), id, ...was);
+    const renamed = resource === "products" && "slug" in data && data.slug !== pre.slug;
     // Кількість або ціна позиції змінилась — разом із нею міняється й сума замовлення
     const reprice = resource === "deal_items" && ("quantity" in data || "unit_price_minor" in data);
     // Зміна статусу і склад — одним пакетом: не вистачило товару (одночасне замовлення) — статус теж не міняється
     const moves = resource === "deals" ? stock.stageStockStatements(env, pre, data.stage) : [];
     const stockFail = (e) => { if (stock.isStockError(e)) return false; throw e; };
     const row = reprice
-      ? (await env.DB.batch([stmt, stock.dealAmountStatement(env, pre.deal_id)]))[0].results[0]
+      ? await stock.changeItem(env, pre.deal_id, stmt)
+      : renamed ? (await env.DB.batch([stmt, stock.renameItemsStatement(env, id, pre.slug, data.slug)]))[0].results[0]
       : moves.length ? await env.DB.batch([...moves, stmt]).then((r) => r[moves.length].results[0], stockFail)
       : await stmt.first();
     if (row === false) return bad(stock.STOCK_ERROR, 409);
+    if (!row && was.length) {
+      const now = await env.DB.prepare("SELECT stock FROM products WHERE id = ?").bind(id).first();
+      if (now) return json({ error: "Залишок тим часом змінився: зараз " + now.stock + ". Перевірте й збережіть ще раз", stock: now.stock }, 409);
+    }
     if (!row) return bad("Not found", 404);
     if (resource === "deal_items") await safely("stock", () => stock.onItemUpdated(env, ctx, pre, row));
     if (moves.length) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
@@ -428,11 +443,16 @@ async function handleApi(request, env, url, ctx) {
     if (!pre) { note(env, { skip: true }); return json({ ok: true }); } // уже видалено
     if (resource === "deals") await safely("stock", () => stock.beforeDealDelete(env, id));
     const del = env.DB.prepare("DELETE FROM " + resource + " WHERE id = ?").bind(id);
+    const changes = diff(resource, RESOURCES[resource], pre, {});
     if (resource === "deal_items") {
-      await env.DB.batch([del, stock.dealAmountStatement(env, pre.deal_id)]);
+      await stock.changeItem(env, pre.deal_id, del);
       await safely("stock", () => stock.onItemDeleted(env, pre));
+    } else if (resource === "deals") {
+      // Посилка без замовлення — лише імʼя й телефон, яких уже ніхто не знеособить
+      const [ships] = await env.DB.batch([env.DB.prepare("DELETE FROM shipments WHERE deal_id = ? RETURNING number").bind(id), del]);
+      if (ships.results.length) changes.number = [ships.results.map((s) => s.number).join(", "), null];
     } else await del.run();
-    note(env, { changes: diff(resource, RESOURCES[resource], pre, {}) });
+    note(env, { changes });
     return json({ ok: true });
   }
 
@@ -585,6 +605,7 @@ export default {
         ctx.waitUntil(logRequest(env, request, url, res));
         return res;
       } catch (err) {
+        if (/UNIQUE.*products\.slug/.test(String(err.message))) return bad("Товар із таким ID уже є", 409);
         return json({ error: String(err.message || err) }, 500);
       }
     }

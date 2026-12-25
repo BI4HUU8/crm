@@ -3,7 +3,7 @@
    settings.schema_version; якщо версія актуальна — більше нічого не виконується (1 рядок читання). */
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -29,7 +29,9 @@ const ADDED_COLUMNS = {
     ["full_slug", "TEXT"],
     ["client_price_minor", "INTEGER"],
     ["client_name", "TEXT"],
+    ["taken", "INTEGER"],
   ],
+  media: [["conversation_id", "INTEGER"]],
   shipments: [
     ["service_type", "TEXT"],
     ["cod_amount", "REAL"],
@@ -82,6 +84,10 @@ const NEW_STAGE_RESTORE = [
     "WHERE d.stage = 'new' AND d.stock_applied = 1 AND di.slug = products.slug) WHERE track = 1",
   "UPDATE deals SET stock_applied = 0 WHERE stage = 'new' AND stock_applied = 1",
 ];
+
+/* v17: скільки штук кожної позиції справді списано. Для старих замовлень — за нинішнім «Обліком» товару */
+const TAKEN_BACKFILL = "UPDATE deal_items SET taken = CASE WHEN deal_id IN (SELECT id FROM deals WHERE stock_applied = 1) " +
+  "AND slug IN (SELECT slug FROM products WHERE track = 1) THEN quantity ELSE 0 END WHERE taken IS NULL";
 
 /* Між запитами памʼятаємо лише те, що базу перевірено, а не проміс перевірки: запит, який його створив, можуть
    обірвати (закрили сторінку), і решта чекала б на відповідь, якої вже не буде. Тому, доки перевірки немає,
@@ -142,6 +148,7 @@ async function run(env, sql) {
   await env.DB.batch(LEGACY_SKU_RENAME.map((s) => env.DB.prepare(s)));
   if (current < 13) await env.DB.batch(NEW_STAGE_RESTORE.map((s) => env.DB.prepare(s)));
   if (current < 16) await env.DB.prepare(STAGE_LABEL_FIX).run();
+  if (current < 17) await env.DB.prepare(TAKEN_BACKFILL).run();
 
   await env.DB.prepare(
     "INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
