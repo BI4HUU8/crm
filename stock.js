@@ -81,8 +81,8 @@ export async function shortages(env, need) {
   const slugs = [...need.keys()].filter((k) => k && need.get(k) > 0);
   if (!slugs.length) return [];
   const { results } = await env.DB.prepare(
-    "SELECT slug, name, stock FROM products WHERE track = 1 AND slug IN (" + slugs.map(() => "?").join(",") + ")"
-  ).bind(...slugs).all();
+    "SELECT slug, name, stock FROM products WHERE track = 1 AND slug IN (SELECT value FROM json_each(?))" // D1 бере до 100 параметрів, а товарів буває більше
+  ).bind(JSON.stringify(slugs)).all();
   return results
     .filter((p) => p.stock < need.get(p.slug))
     .map((p) => ({ slug: p.slug, name: p.name, stock: p.stock, need: need.get(p.slug) }));
@@ -94,7 +94,7 @@ export function shortageText(list) {
 }
 
 const addNeed = (need, slug, qty) => {
-  if (slug && qty > 0) need.set(slug, (need.get(slug) || 0) + qty);
+  if (slug && qty > 0) need.set(String(slug), (need.get(String(slug)) || 0) + qty);
   return need;
 };
 
@@ -125,16 +125,16 @@ export async function checkItemCreate(env, data) {
   return null;
 }
 
-/* Перед PUT /api/deal_items/:id (pre — рядок до зміни, data — нові поля) */
+/* Перед PUT /api/deal_items/:id (pre — рядок до зміни, data — нові поля). Зменшити кількість можна завжди */
 export async function checkItemUpdate(env, pre, data) {
-  const deal = await env.DB.prepare("SELECT stock_applied FROM deals WHERE id = ?").bind(pre.deal_id).first();
-  if (!deal || !deal.stock_applied) return null;
+  const deal = await env.DB.prepare("SELECT stage, stock_applied FROM deals WHERE id = ?").bind(pre.deal_id).first();
+  if (!deal || (!deal.stock_applied && deal.stage === "lost")) return null;
   const row = { ...pre, ...data };
-  const qty = Number(row.quantity) || 0;
-  const need = (row.slug || null) === (pre.slug || null)
-    ? addNeed(new Map(), row.slug, qty - (Number(pre.quantity) || 0))
-    : addNeed(new Map(), row.slug, qty);
-  return verdict(env, need);
+  const more = (Number(row.quantity) || 0) - ((row.slug || null) === (pre.slug || null) ? Number(pre.quantity) || 0 : 0);
+  if (!row.slug || more <= 0) return null;
+  // Нове замовлення ще нічого не списало: рахуємо весь цей товар у ньому, а не лише додане
+  const had = deal.stock_applied ? 0 : (await dealNeed(env, pre.deal_id)).get(String(row.slug)) || 0;
+  return verdict(env, addNeed(new Map(), row.slug, had + more));
 }
 
 /* Перед PUT /api/deals/:id: вихід із «Новий» або «Відмовлено» списує все замовлення */
@@ -157,9 +157,8 @@ export async function lowStockFor(env, slugs) {
   const list = [...new Set((slugs || []).filter(Boolean))];
   if (!list.length) return [];
   const { results } = await env.DB.prepare(
-    "SELECT slug, name, stock, min_stock FROM products WHERE track = 1 AND stock <= min_stock AND slug IN (" +
-    list.map(() => "?").join(",") + ")"
-  ).bind(...list).all();
+    "SELECT slug, name, stock, min_stock FROM products WHERE track = 1 AND stock <= min_stock AND slug IN (SELECT value FROM json_each(?))"
+  ).bind(JSON.stringify(list)).all();
   return results;
 }
 

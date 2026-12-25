@@ -1,6 +1,7 @@
 /* Замовлення й повідомлення з сайту: усе, що їм треба від бази.
    Запити з інтернету приймає crm-public (CORS, ліміти, Turnstile, згода, перевірка полів); бази він не бачить і кличе
-   клас Orders (worker.js) через service binding CRM_ORDERS. Кожна функція повертає { status, body } — готову відповідь сайту. */
+   клас Orders (worker.js) через service binding CRM_ORDERS. Кожна функція повертає { status, body } — готову відповідь сайту.
+   Номера контакта в ній бути не має: за ним сторонній дізнався б, чи є чужий телефон або email у базі. */
 import { getSettings, findContactByPhone, phoneKey, money } from "./shared.js";
 import { STOCK_ERROR } from "./stock.js";
 
@@ -80,10 +81,10 @@ export async function placeOrder(env, order) {
   /* Повторна відправка того самого orderId не створює дубль */
   const duplicate = async () => {
     if (!orderRef) return null;
-    const dup = await env.DB.prepare("SELECT id, contact_id, chat_token FROM deals WHERE order_id = ?").bind(orderRef).first();
+    const dup = await env.DB.prepare("SELECT id, chat_token FROM deals WHERE order_id = ?").bind(orderRef).first();
     if (!dup) return null;
     const chat = chatLinks(await getSettings(env), dup.chat_token);
-    return { status: 200, body: { ok: true, duplicate: true, orderNumber: String(dup.id), deal_id: dup.id, contact_id: dup.contact_id, chat } };
+    return { status: 200, body: { ok: true, duplicate: true, orderNumber: String(dup.id), deal_id: dup.id, chat } };
   };
   const dup = await duplicate();
   if (dup) return dup;
@@ -174,7 +175,7 @@ export async function placeOrder(env, order) {
   }));
   return {
     status: 201, dealId: deal.id,
-    body: { ok: true, orderNumber: String(deal.id), deal_id: deal.id, contact_id: contact.id, amountMinor, items: outItems, chat: chatLinks(await getSettings(env), chatToken) },
+    body: { ok: true, orderNumber: String(deal.id), deal_id: deal.id, amountMinor, items: outItems, chat: chatLinks(await getSettings(env), chatToken) },
   };
 }
 
@@ -203,5 +204,5 @@ export async function saveMessage(env, message) {
   await env.DB.prepare(
     "INSERT INTO activities (type, subject, notes, contact_id, done) VALUES ('note', ?, ?, ?, 0)"
   ).bind(subject, text, id).run();
-  return { status: 201, known, body: { ok: true, contact_id: id } };
+  return { status: 201, known, body: { ok: true } };
 }

@@ -31,7 +31,10 @@ export const fresh = (file) => import(new URL("../" + file, import.meta.url).hre
 const plain = (v) => typeof v === "boolean" ? Number(v) : v;
 class Statement {
 	constructor(db, sql, args = []) { Object.assign(this, { db, sql, args }); }
-	bind(...args) { return new Statement(this.db, this.sql, args.map(plain)); }
+	bind(...args) {
+		if (args.length > 100) throw new Error("D1_ERROR: too many SQL variables"); // межа D1; у самого SQLite вона значно вища
+		return new Statement(this.db, this.sql, args.map(plain));
+	}
 	exec() {
 		const st = this.db.prepare(this.sql);
 		if (st.columns().length) return { success: true, results: st.all(...this.args).map((r) => ({ ...r })) };

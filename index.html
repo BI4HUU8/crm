@@ -333,7 +333,7 @@ const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",emai
 let settings = { companies:false, delete_buttons:false, card_headers:false, tg_token:"", tg_chat_id:"", x:{} };
 let stages = DEFAULT_STAGES.map(s => ({...s}));
 
-const state = { tab:"deals", q:"", editingStage:null, loading:false, newOrders:0, lastDealId:0, lastMsgId:null, lastNoteId:null, ready:false, schemaError:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[],products:[]}, stats:{} };
+const state = { tab:"deals", q:"", editingStage:null, loading:false, newOrders:0, lastDealId:null, lastMsgId:null, lastNoteId:null, ready:false, schemaError:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[],products:[]}, stats:{} };
 
 /* Списки, які фронтенд довантажує окремими запитами (фаза 2) */
 const LIST_RESOURCES = ["companies", "contacts", "deals", "activities", "deal_items", "shipments", "products"];
@@ -698,9 +698,21 @@ async function api(path, opts) {
   return body;
 }
 
+/* Кілька оновлень водночас відповідають у довільному порядку. Номер беремо до запиту, і відповідь, старшу за вже показану, відкидаємо */
+const turns = { last:0, shown:{} };
+const nextTurn = () => ++turns.last;
+const isStale = (what, turn) => turn < (turns.shown[what] || 0);
+function takeTurn(what, turn) {
+  if (isStale(what, turn)) return false;
+  turns.shown[what] = turn;
+  return true;
+}
+
 /* Фаза 1: каркас — settings + агрегати. Фіксована вартість, не залежить від обсягу бази. */
 async function loadShell() {
+  const turn = nextTurn();
   const d = await api("/shell");
+  if (!takeTurn("shell", turn)) return;
   if (d.np_later === false && !npLater) await loadNpLater();
   applyStats(d.stats);
   applySettings(d.settings || {});
@@ -724,6 +736,7 @@ async function fetchList(resource, max, extra) {
 const minId = (rows) => rows.reduce((m, r) => Math.min(m, r.id), Infinity);
 
 async function loadLists() {
+  const turn = nextTurn();
   const max = settings.list_limit === "all" ? Infinity : Number(settings.list_limit);
   const deals = fetchList("deals", max);
   const fromDeal = deals.then(rows => rows.length ? minId(rows) : 0);
@@ -745,8 +758,8 @@ async function loadLists() {
   };
   // Не завантажилось — лишаємо попередні дані й кажемо про це в банері
   const failed = [];
-  await Promise.all(LIST_RESOURCES.map(r => jobs[r].then(rows => { state.data[r] = rows; }, () => { failed.push(r); })));
-  setNet({lists: failed});
+  await Promise.all(LIST_RESOURCES.map(r => jobs[r].then(rows => { if (takeTurn(r, turn)) state.data[r] = rows; }, () => { if (!isStale(r, turn)) failed.push(r); })));
+  if (takeTurn("lists", turn)) setNet({lists: failed});
 }
 
 /* Попередження над списком, якщо показано не всі записи */
@@ -772,32 +785,54 @@ const POLL_MS = 30000;
 let pollTimer = null;
 let audioCtx = null;
 
-/* alert=true — тільки з поллера. Після власних мутацій (load()) базовий id
-   оновлюється мовчки, інакше власне замовлення виглядало б як нове. */
-function applyStats(stats, opts) {
-  const shouldAlert = !!(opts && opts.alert);
+/* Замовлення, створені в цій вкладці: про них не дзвонимо. pending — запит ще йде, і номера замовлення не знаємо */
+const ownDeals = { ids:new Set(), pending:0 };
+async function createDeal(body) {
+  ownDeals.pending++;
+  try {
+    const row = await send("POST", "/deals", body);
+    ownDeals.ids.add(row.id);
+    return row;
+  } finally { ownDeals.pending--; }
+}
+
+/* Нове — завжди нове, хоч би хто перший його помітив: поллер чи load() після власної дії */
+function applyStats(stats) {
+  const unread = Number(state.stats.unread_msgs) || 0;
   state.stats = Object.assign({}, state.stats, stats || {});
-  const last = Number(state.stats.last_deal_id) || 0;
   let ding = false;
-  if (shouldAlert && state.lastDealId && last > state.lastDealId) {
-    state.newOrders += last - state.lastDealId;
-    document.body.classList.add("new-orders");
-    ding = true;
+  if (!ownDeals.pending) {
+    const last = Number(state.stats.last_deal_id) || 0, from = state.lastDealId;
+    const own = [...ownDeals.ids].filter(id => id > from && id <= last).length;
+    if (from !== null && last - from > own) {
+      state.newOrders += last - from - own;
+      ding = true;
+    }
+    state.lastDealId = Math.max(from || 0, last);
   }
-  state.lastDealId = last;
-  const lastMsg = Number(state.stats.last_msg_id) || 0;
-  if (shouldAlert && state.lastMsgId !== null && lastMsg > state.lastMsgId && Number(state.stats.unread_msgs) > 0) ding = true;
-  state.lastMsgId = lastMsg;
-  // Повідомлення з форми сайту: сам менеджер їх не створює, тож нове — завжди нове, хоч би хто перший його помітив, поллер чи load()
+  const lastMsg = Number(state.stats.last_msg_id) || 0, nowUnread = Number(state.stats.unread_msgs) || 0;
+  if (state.lastMsgId !== null) {
+    if (lastMsg > state.lastMsgId && nowUnread > 0) ding = true;
+    if (lastMsg !== state.lastMsgId || nowUnread !== unread) behind.msgs = true;
+  }
+  state.lastMsgId = Math.max(state.lastMsgId || 0, lastMsg);
+  // Повідомлення з форми сайту
   const lastNote = Number(state.stats.last_note_id) || 0;
   if (state.lastNoteId !== null && lastNote > state.lastNoteId) ding = true;
   state.lastNoteId = Math.max(state.lastNoteId || 0, lastNote);
   if (ding) playDrop();
+  markNewOrders();
 }
 
+/* Лічильник — і в заголовку вкладки: у згорнутій іншого не видно */
+const PAGE_TITLE = document.title;
+function markNewOrders() {
+  document.body.classList.toggle("new-orders", state.newOrders > 0);
+  document.title = (state.newOrders ? "(" + state.newOrders + ") " : "") + PAGE_TITLE;
+}
 function clearNewOrders() {
   state.newOrders = 0;
-  document.body.classList.remove("new-orders");
+  markNewOrders();
 }
 
 /* Звук «капельки» — синтез через Web Audio, без зовнішніх файлів */
@@ -844,21 +879,24 @@ function refreshCard() {
   openDealCard(id);
 }
 
+/* Помічені, але ще не показані зміни. У згорнутій вкладці лише дзвонимо й рахуємо нові замовлення: списки (це тисячі рядків бази)
+   перечитуємо, а розмову позначаємо прочитаною, коли вкладку відкриють */
+const behind = { lists:false, settings:false, msgs:false };
 async function pollNewOrders() {
-  if (document.hidden) return;
   try {
-    const prevMsg = Number(state.stats.last_msg_id) || 0;
-    const prevUnread = Number(state.stats.unread_msgs) || 0;
     const prevShip = Number(state.stats.last_shipment_id) || 0;
     const prevChange = Number(state.stats.last_change_id);
     const notes = () => state.stats.open_notes + ":" + state.stats.last_note_id, prevNotes = notes();
     const d = await api("/poll");
     const before = state.newOrders;
-    applyStats(d, { alert: true });
-    const changed = Number(d.last_change_id) !== prevChange;
-    if (state.newOrders > before || changed || (prevShip && Number(d.last_shipment_id) > prevShip) || notes() !== prevNotes || net.lists.length) {
+    applyStats(d);
+    if (Number(d.last_change_id) !== prevChange) behind.settings = behind.lists = true;
+    if (state.newOrders > before || (prevShip && Number(d.last_shipment_id) > prevShip) || notes() !== prevNotes || net.lists.length) behind.lists = true;
+    if (document.hidden) return renderNav();
+    if (behind.lists) {
       // Статуси й налаштування теж могли змінити деінде; відкритий розділ «Налаштування» не чіпаємо
-      if (changed && state.tab !== "settings") applySettings(await api("/settings"));
+      if (behind.settings && state.tab !== "settings") applySettings(await api("/settings"));
+      behind.lists = behind.settings = false;
       await loadLists();
       state.stale = true;
     }
@@ -867,8 +905,8 @@ async function pollNewOrders() {
       if (state.stale) renderNav(); else render();
       refreshCard();
     }
-    const msgChanged = (Number(d.last_msg_id) || 0) !== prevMsg || (Number(d.unread_msgs) || 0) !== prevUnread;
-    if (msgChanged) {
+    if (behind.msgs) {
+      behind.msgs = false;
       if (state.tab === "messages") await refreshMessages();
       else renderNav();
       if (dealChat.conv && currentDealId && $("#modal").open) refreshDealChat();
@@ -1379,7 +1417,12 @@ $("#npSaveBtn").onclick = async () => {
   };
   $("#npSaveBtn").disabled = true;
   try {
-    const r = await api("/shipments", {method:"POST", body: JSON.stringify(body)});
+    const save = (b) => api("/shipments", {method:"POST", body: JSON.stringify(b)});
+    const r = await save(body).catch(async (e) => {
+      if (!(e.body && e.body.taken)) throw e;
+      return await ask(e.message + ". Перенести посилку в замовлення №" + body.deal_id + "? У замовленні №" + e.body.taken + " її вже не буде.", "Перенести") ? save({ ...body, move:true }) : null;
+    });
+    if (!r) return;
     if (!r.shipment) { $("#npErr").textContent = r.error || "Не вдалося зберегти"; return; }
     closeNpModal();
     await load();
@@ -1707,8 +1750,10 @@ const activeConv = () => state.conv.list.find(c => c.id === state.conv.active) |
    інакше лишається число з бази, а відкрита розмова його зменшує */
 const CONV_PAGE = 300;
 async function loadConversations() {
-  const limit = state.conv.limit || CONV_PAGE;
-  state.conv.list = await api("/conversations?limit=" + limit);
+  const limit = state.conv.limit || CONV_PAGE, turn = nextTurn();
+  const list = await api("/conversations?limit=" + limit);
+  if (!takeTurn("conversations", turn)) return;
+  state.conv.list = list;
   state.conv.full = state.conv.list.length < limit;
   state.conv.loaded = true;
   countUnread();
@@ -1795,7 +1840,7 @@ function paintConvList() {
 function paintMsgs() {
   const el = $("#convMsgs");
   if (!el) return;
-  el.innerHTML = msgsHtml(state.conv.msgs);
+  el.innerHTML = state.conv.msgs ? msgsHtml(state.conv.msgs) : '<div class="empty">Завантаження…</div>';
   scrollMsgs();
 }
 
@@ -1877,6 +1922,12 @@ async function photoBase64(file) {
   throw new Error("Фото завелике");
 }
 
+/* Помилка надсилання: у розмові id або, якщо вже відкрито іншу, — окремим повідомленням */
+function convFail(id, e) {
+  if (state.conv.active === id && $("#convErr")) $("#convErr").textContent = e.message;
+  else fail("Повідомлення не надіслано")(e);
+}
+
 async function sendPhoto(file) {
   const id = state.conv.active, btn = $("#convPhoto"), err = $("#convErr");
   if (!id) return;
@@ -1884,28 +1935,35 @@ async function sendPhoto(file) {
   try {
     await api("/conversations/" + id + "/messages", {method:"POST", body: JSON.stringify({photo: await photoBase64(file)})});
     await refreshMessages();
-  } catch (e) { err.textContent = e.message; }
+  } catch (e) { convFail(id, e); }
   finally { btn.disabled = false; btn.textContent = "Фото"; }
 }
 
 async function openConversation(id) {
-  state.conv.active = id;
-  state.conv.draft = "";
-  try {
-    const r = await api("/conversations/" + id);
-    state.conv.msgs = r.messages || [];
-    markRead(activeConv());
-  } catch (e) { state.conv.msgs = []; }
+  if (state.conv.active !== id) Object.assign(state.conv, { active:id, msgs:null, draft:"" });
+  // Одразу, ще без повідомлень: інакше набране під попередньою розмовою пішло б уже в нову
   paintConvList();
   paintThread();
+  try {
+    const r = await api("/conversations/" + id);
+    if (state.conv.active !== id) return; // тим часом відкрили іншу
+    state.conv.msgs = r.messages || [];
+    markRead(activeConv());
+  } catch (e) {
+    if (state.conv.active === id && $("#convMsgs")) $("#convMsgs").innerHTML = '<div class="empty">Повідомлення не завантажено: ' + esc(e.message) + '</div>';
+    return;
+  }
+  paintConvList();
+  paintMsgs();
   renderNav();
 }
 
 async function refreshMessages() {
   try {
-    if (state.conv.active) {
-      const r = await api("/conversations/" + state.conv.active);   // відкрита розмова позначається прочитаною
-      state.conv.msgs = r.messages || [];
+    const id = state.conv.active;
+    if (id) {
+      const r = await api("/conversations/" + id);   // відкрита розмова позначається прочитаною
+      if (state.conv.active === id) state.conv.msgs = r.messages || [];
     }
     await loadConversations();
     paintConvList();
@@ -1925,17 +1983,18 @@ async function sendConv() {
   $("#convErr").textContent = "";
   try {
     await api("/conversations/" + id + "/messages", {method:"POST", body: JSON.stringify({text})});
-    ta.value = "";
-    state.conv.draft = "";
+    if (state.conv.active === id) ta.value = state.conv.draft = "";
     await refreshMessages();
-  } catch (e) { $("#convErr").textContent = e.message; }
+  } catch (e) { convFail(id, e); }
   finally { btn.disabled = false; }
 }
 
 /* ---------- Листування в картці замовлення ----------
    Розмова: deals.conversation_id; якщо не привʼязано (замовлення з сайту) — розмова того самого контакту
    або розмова з тим самим номером (останні 9 цифр, як contacts.phone_key) */
-const dealChat = { conv:null, msgs:[], draft:"" };
+const dealChat = { deal:null, conv:null, msgs:[], draft:"", turn:0, sending:false };
+/* Де в полі повідомлення курсор (null — пишуть не там): картку перемальовує кожна зміна в замовленні */
+const chatCaret = () => { const a = document.activeElement; return a && a.id === "dcText" ? [a.selectionStart, a.selectionEnd] : null; };
 const phoneTail = (p) => String(p || "").replace(/\D/g, "").slice(-9);
 
 function dealConvFor(deal) {
@@ -1984,10 +2043,11 @@ function insertText(ta, text) {
   ta.focus();
 }
 
-async function openDealChat(deal) {
-  const box = $("#dealChatBox");
-  if (!box) return;
-  dealChat.conv = null; dealChat.msgs = []; dealChat.draft = "";
+async function openDealChat(deal, caret) {
+  if (!$("#dealChatBox")) return;
+  const turn = ++dealChat.turn;
+  if (dealChat.deal !== deal.id) Object.assign(dealChat, { deal:deal.id, conv:null, msgs:[], draft:"" });
+  else if (dealChat.conv) paintDealChat(deal, caret); // та сама картка: розмова й набране лишаються на місці
   if (!state.conv.loaded) { try { await loadConversations(); } catch (e) {} }
   // Розмова замовлення може бути старіша за показані — просимо саме її
   if (state.conv.loaded && !state.conv.full && !dealConvFor(deal) && (deal.conversation_id || deal.contact_id)) {
@@ -1996,18 +2056,21 @@ async function openDealChat(deal) {
       state.conv.list = state.conv.list.concat(found.filter(c => !state.conv.list.some(x => x.id === c.id)));
     } catch (e) {}
   }
-  if (currentDealId !== deal.id) return;   // картку вже закрили або відкрили іншу
-  dealChat.conv = dealConvFor(deal);
-  if (dealChat.conv) {
-    try { dealChat.msgs = (await api("/conversations/" + dealChat.conv.id)).messages || []; } catch (e) {}
-    if (currentDealId !== deal.id) return;
-    markRead(state.conv.list.find(x => x.id === dealChat.conv.id));
+  const late = () => turn !== dealChat.turn || currentDealId !== deal.id;   // картку вже закрили, перемалювали або відкрили іншу
+  if (late()) return;
+  const conv = dealConvFor(deal);
+  let msgs = conv && dealChat.conv && conv.id === dealChat.conv.id ? dealChat.msgs : [];
+  if (conv) {
+    try { msgs = (await api("/conversations/" + conv.id)).messages || []; } catch (e) {}
+    if (late()) return;
+    markRead(state.conv.list.find(x => x.id === conv.id));
     renderNav();
   }
+  Object.assign(dealChat, { conv, msgs });
   paintDealChat(deal);
 }
 
-function paintDealChat(deal) {
+function paintDealChat(deal, caret = chatCaret()) {
   const box = $("#dealChatBox");
   if (!box) return;
   const list = state.conv.list || [];
@@ -2032,12 +2095,16 @@ function paintDealChat(deal) {
     try {
       await api("/deals/" + deal.id, {method:"PUT", body: JSON.stringify({conversation_id: v})});
       deal.conversation_id = v;
+      dealChat.conv = null;
       openDealChat(deal);
     } catch (er) { $("#dcErr").textContent = er.message; }
   };
   if (!c) return;
   const ta = $("#dcText");
   ta.value = dealChat.draft;
+  if (dealChat.draft) typed.add(ta); // вікно спитає, перш ніж закритися
+  if (caret) { ta.focus({ preventScroll:true }); ta.setSelectionRange(...caret); }
+  lockDealSend();
   ta.oninput = () => { dealChat.draft = ta.value; };
   ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendDealChat({text: ta.value.trim()}); } };
   bindTemplates($("#dcTpl"), deal, $("#dcErr"), (text) => insertText(ta, text));
@@ -2060,9 +2127,10 @@ function paintDealMsgs() {
 async function refreshDealChat() {
   const c = dealChat.conv;
   if (!c) return;
+  const turn = ++dealChat.turn;
   try {
     const r = await api("/conversations/" + c.id);
-    if (dealChat.conv !== c) return;
+    if (turn !== dealChat.turn) return;
     dealChat.msgs = r.messages || [];
     paintDealMsgs();
     await loadConversations();
@@ -2070,17 +2138,26 @@ async function refreshDealChat() {
   } catch (e) {}
 }
 
+/* Доки повідомлення йде, картку можуть перемалювати: кнопки мають лишитися вимкненими, інакше воно піде двічі */
+function lockDealSend() {
+  for (const b of [$("#dcSend"), $("#dcPhoto")]) if (b) b.disabled = dealChat.sending;
+}
 async function sendDealChat(body) {
-  const c = dealChat.conv;
-  if (!c || (!body.text && !body.photo)) return;
-  const btn = body.photo ? $("#dcPhoto") : $("#dcSend");
-  btn.disabled = true; $("#dcErr").textContent = "";
+  const c = dealChat.conv, id = dealChat.deal;
+  if (!c || dealChat.sending || (!body.text && !body.photo)) return;
+  dealChat.sending = true; lockDealSend(); $("#dcErr").textContent = "";
   try {
     await api("/conversations/" + c.id + "/messages", {method:"POST", body: JSON.stringify(body)});
-    if (body.text) { dealChat.draft = ""; $("#dcText").value = ""; }
+    if (body.text && dealChat.deal === id && dealChat.draft.trim() === body.text) { // дописане тим часом лишається
+      dealChat.draft = "";
+      if ($("#dcText")) $("#dcText").value = "";
+    }
+    dealChat.sending = false; lockDealSend();
     await refreshDealChat();
-  } catch (e) { $("#dcErr").textContent = e.message; }
-  finally { btn.disabled = false; }
+  } catch (e) {
+    if (dealChat.deal === id && $("#dcErr")) $("#dcErr").textContent = e.message;
+    else fail("Повідомлення не надіслано")(e);
+  } finally { dealChat.sending = false; lockDealSend(); }
 }
 
 function viewMessages() {
@@ -2373,6 +2450,7 @@ function bindExtra() {
       if (inp.type !== "checkbox") inp.defaultValue = String(row[field]);
       const i = state.data.products.findIndex(p => p.id === id);
       if (i >= 0) state.data.products[i] = row;
+      takeTurn("products", nextTurn()); // список, який почали завантажувати раніше, цієї зміни ще не має
       const tr = inp.closest("tr");
       if (tr) tr.classList.toggle("low", isLow(row));
       state.stats.low_stock = state.data.products.filter(isLow).length;
@@ -2566,9 +2644,15 @@ function openRecipient(id) {
   sync();
 }
 
+/* Після зміни в картці: показати нове, але не відкривати її знову, якщо тим часом закрили чи відкрили іншу */
+function repaintCard(id) {
+  if ($("#modal").open && currentDealId === id) openDealCard(id);
+}
+
 function openDealCard(id) {
   const deal = state.data.deals.find(d => d.id === id);
   if (!deal) return;
+  const caret = chatCaret();
   const items = (state.data.deal_items || []).filter(item => item.deal_id === id);
   const buyer = dealBuyer(deal);
   const ship0 = (state.data.shipments || []).find(s => s.deal_id === id);
@@ -2629,7 +2713,7 @@ function openDealCard(id) {
     '<button type="button" class="np-wide" id="createTaskBtn">+ Створити завдання</button></div>');
   $("#npOpenBtn").onclick = () => openNpModal(id);
   $("#fields").insertAdjacentHTML("beforeend", '<div id="dealChatBox"></div>');
-  openDealChat(deal);
+  openDealChat(deal, caret);
   $("#createTaskBtn").onclick = () => openForm("activities", null, {
     contact_id: deal.contact_id || "",
     deal_id: deal.id,
@@ -2640,7 +2724,7 @@ function openDealCard(id) {
   bindItemAdd(async (item) => {
     await api("/deal_items", {method:"POST", body: JSON.stringify({ deal_id: id, ...item })});
     await load();
-    openDealCard(id);
+    repaintCard(id);
   });
   document.querySelectorAll("#fields [data-item-del]").forEach(b => b.onclick = async () => {
     const item = items.find(i => i.id === Number(b.dataset.itemDel));
@@ -2649,7 +2733,7 @@ function openDealCard(id) {
     try {
       await api("/deal_items/" + item.id, {method:"DELETE"});
       await load();
-      openDealCard(id);
+      repaintCard(id);
     } catch (e) { $("#formErr").textContent = e.message; b.disabled = false; }
   });
 
@@ -2660,7 +2744,7 @@ function openDealCard(id) {
       try {
         await api("/deal_items/" + inp.dataset.item, {method:"PUT", body: JSON.stringify({quantity: q})});
         await load();
-        openDealCard(id);
+        repaintCard(id);
       } catch (e) { inp.value = inp.defaultValue; fail("Не вдалося зберегти кількість")(e); }
     };
   });
@@ -2788,7 +2872,7 @@ $("#form").onsubmit = async (e) => {
     }
     if (editing.id) await send("PUT", "/" + editing.resource + "/" + editing.id, body);
     else {
-      const row = await send("POST", "/" + editing.resource, body);
+      const row = await (editing.resource === "deals" ? createDeal(body) : send("POST", "/" + editing.resource, body));
       // Нове замовлення одразу відкриваємо: у картці додають товари
       if (editing.resource === "deals") { await load(); openDealCard(row.id); return; }
     }
@@ -2801,18 +2885,18 @@ $("#form").onsubmit = async (e) => {
 };
 
 $("#nextStageBtn").onclick = async () => {
-  const key = $("#nextStageBtn").dataset.nextStage;
-  if (!key || !currentDealId) return;
-  const deal = state.data.deals.find(d => d.id === currentDealId);
+  const key = $("#nextStageBtn").dataset.nextStage, id = currentDealId;
+  if (!key || !id) return;
+  const deal = state.data.deals.find(d => d.id === id);
   if (deal && (key === "lost" || closedStageKeys().includes(deal.stage)) &&
     !await ask("Перевести замовлення №" + deal.id + " зі статусу «" + stageLabel(deal.stage) + "» у «" + stageLabel(key) + "»?" +
       (key === "lost" && deal.stock_applied ? " Товар повернеться на склад." : ""), "Перевести")) return;
   const btn = $("#nextStageBtn");
   btn.disabled = true;
   try {
-    await api("/deals/" + currentDealId, {method:"PUT", body: JSON.stringify({stage: key})});
+    await api("/deals/" + id, {method:"PUT", body: JSON.stringify({stage: key})});
     await load();
-    openDealCard(currentDealId);
+    repaintCard(id);
   } catch (e) { $("#formErr").textContent = e.message; }
   finally { btn.disabled = false; }
 };

@@ -69,13 +69,13 @@ async function npStreets(cityRef, q) {
 
 /* ---------- Запис посилки ---------- */
 
-/* Запис посилки в БД + збереження адреси доставки в контакті */
+/* Запис посилки в БД + збереження адреси доставки в контакті. Адреса й отримувач: немає значення — лишається записане, "" — стерти */
 export async function persistShipment(env, data) {
   const number = String(data.number).trim();
-  const city = data.city || null;
-  const warehouse = data.warehouse || null;
-  const recipient = data.recipient || null;
-  const phone = data.phone || null;
+  const existing = await env.DB.prepare("SELECT * FROM shipments WHERE number = ?").bind(number).first();
+  const [city, warehouse, recipient, phone] = ["city", "warehouse", "recipient", "phone"].map((k) => (data[k] ?? (existing && existing[k])) || null);
+  // Перенесена з іншого замовлення посилка не тягне за собою його клієнта
+  const moved = existing && existing.deal_id && Number(data.deal_id) && existing.deal_id !== Number(data.deal_id);
   const tracked = data.tracked || null;
   const status = tracked ? tracked.status : null;
   const statusCode = tracked ? tracked.status_code : null;
@@ -83,7 +83,6 @@ export async function persistShipment(env, data) {
   const service = data.service_type || null;
   const cod = data.cod_amount == null || data.cod_amount === "" ? null : Number(data.cod_amount) || null;
 
-  const existing = await env.DB.prepare("SELECT * FROM shipments WHERE number = ?").bind(number).first();
   let row;
   if (existing) {
     row = await env.DB.prepare(
@@ -91,7 +90,7 @@ export async function persistShipment(env, data) {
       "service_type=COALESCE(?,service_type), cod_amount=COALESCE(?,cod_amount), raw=?, updated_at=CURRENT_TIMESTAMP WHERE id=? RETURNING *"
     ).bind(
       Number(data.deal_id) || existing.deal_id,
-      Number(data.contact_id) || existing.contact_id,
+      Number(data.contact_id) || (moved ? null : existing.contact_id),
       status, statusCode, city, warehouse, recipient, phone, service, cod, raw, existing.id
     ).first();
   } else {
@@ -104,19 +103,20 @@ export async function persistShipment(env, data) {
   }
 
   const contactId = Number(data.contact_id) || (row && row.contact_id);
-  if (contactId && (city || warehouse || recipient || phone)) {
+  if (contactId && (data.city || data.warehouse || data.recipient || data.phone)) { // лише внесене зараз: записане раніше могло бути про іншого клієнта
     await env.DB.prepare(
       "UPDATE contacts SET " +
       "delivery_city=COALESCE(NULLIF(?,''),delivery_city), " +
       "delivery_warehouse=COALESCE(NULLIF(?,''),delivery_warehouse), " +
       "delivery_recipient=COALESCE(NULLIF(?,''),delivery_recipient), " +
       "delivery_phone=COALESCE(NULLIF(?,''),delivery_phone) WHERE id=?"
-    ).bind(city || "", warehouse || "", recipient || "", phone || "", contactId).run();
+    ).bind(data.city || "", data.warehouse || "", data.recipient || "", data.phone || "", contactId).run();
   }
   return row;
 }
 
-/* body.replace — id посилки цього замовлення, у якій виправляють номер: друга посилка не зʼявляється */
+/* body.replace — id посилки цього замовлення, у якій виправляють номер: друга посилка не зʼявляється.
+   ТТН уже в іншому замовленні — 409 з його номером (taken); перенести її можна лише з body.move */
 async function saveShipment(request, env, ctx, later) {
   const body = await request.json().catch(() => null);
   if (!body || !body.number) return bad("Вкажіть номер посилки");
@@ -130,22 +130,30 @@ async function saveShipment(request, env, ctx, later) {
     if (known) return bad("ТТН " + number + " уже внесено" + (known.deal_id ? " в замовлення №" + known.deal_id : ""), 409);
     await env.DB.prepare("UPDATE shipments SET number = ?, status = NULL, status_code = NULL WHERE id = ?").bind(number, old.id).run();
   }
-  const { tracked = null, error: trackError = null } = later ? await later.trackSaved(env, ctx, number, Number(body.deal_id) || (known && known.deal_id), known) : {};
+  const dealId = Number(body.deal_id) || null;
+  const taken = known && known.deal_id && dealId && known.deal_id !== dealId ? known.deal_id : null;
+  if (taken && !body.move) return json({ error: "ТТН " + number + " уже внесено в замовлення №" + taken, taken }, 409);
+  const { tracked = null, error: trackError = null } = later ? await later.trackSaved(env, ctx, number, dealId || (known && known.deal_id), known) : {};
+  // Порожнє поле стирає записане, лише якщо менеджер бачив його у вікні: посилка вже була в цьому замовленні
+  const seen = fixed || (known && known.deal_id === dealId);
+  const field = (k) => body[k] || (tracked && tracked[k]) || (seen ? body[k] : null);
   const row = await persistShipment(env, {
     deal_id: body.deal_id,
     contact_id: body.contact_id,
     number,
-    city: body.city || (tracked && tracked.city),
-    warehouse: body.warehouse || (tracked && tracked.warehouse),
-    recipient: body.recipient || (tracked && tracked.recipient),
-    phone: body.phone || (tracked && tracked.phone),
+    city: field("city"),
+    warehouse: field("warehouse"),
+    recipient: field("recipient"),
+    phone: field("phone"),
     cod_amount: body.cod_amount,
     tracked,
   });
   // Лише нова для замовлення посилка, ще не отримана й без відмови
-  const fresh = !(known && known.deal_id) && !(tracked && FINAL.includes(String(tracked.status_code)));
+  const fresh = !(known && known.deal_id && !taken) && !(tracked && FINAL.includes(String(tracked.status_code)));
   const client = fresh ? await sendTtnToClient(env, row.deal_id, row.number) : null;
-  note(env, { id: row.id, ...(fixed ? { action: "update", changes: { number: [old.number, row.number] } } : { changes: { number: [null, row.number], deal_id: [null, row.deal_id] } }) });
+  note(env, { id: row.id, ...(fixed ? { action: "update", changes: { number: [old.number, row.number] } }
+    : taken ? { action: "update", changes: { deal_id: [taken, row.deal_id] } }
+    : { changes: { number: [null, row.number], deal_id: [null, row.deal_id] } }) });
   return json({ shipment: row, tracked, error: trackError, client }, 201);
 }
 

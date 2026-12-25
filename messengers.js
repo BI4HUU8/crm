@@ -325,6 +325,9 @@ function tgAttachment(m) {
   return { type, url: "tgfile:" + f.file_id, name: f.file_name || "" };
 }
 
+/* Номери повідомлень у кожного бота свої, з одиниці: без часу після заміни бота нове повідомлення здалося б повтором старого й зникло */
+const tgMessageId = (m) => m.message_id + "-" + m.date;
+
 async function tgSend(s, conv, text, imageUrl, keyboard) {
   if (!imageUrl && text.length > 4096) throw new Error("Задовге повідомлення: Telegram приймає до 4096 символів");
   const body = { chat_id: conv.external_id };
@@ -332,7 +335,7 @@ async function tgSend(s, conv, text, imageUrl, keyboard) {
   const r = imageUrl
     ? await tgCall(s.tgc_token, "sendPhoto", { ...body, photo: imageUrl })
     : await tgCall(s.tgc_token, "sendMessage", { ...body, text });
-  return r && r.message_id ? "out-" + r.message_id : null;
+  return r && r.message_id ? "out-" + tgMessageId(r) : null;
 }
 
 async function tgWebhook(request, env, s, ctx) {
@@ -369,7 +372,7 @@ async function tgWebhook(request, env, s, ctx) {
     const deal = start[1] ? await linkOrderByToken(env, conv, start[1]) : null;
     const first = deal
       ? await addLinkNote(env, ctx, s, conv, deal)
-      : await addMessage(env, conv, { direction: "in", text: "▶️ Запустив бота", externalId: m.message_id });
+      : await addMessage(env, conv, { direction: "in", text: "▶️ Запустив бота", externalId: tgMessageId(m) });
     if (first && !deal) notifyInbound(env, ctx, s, conv, "▶️ Запустив бота", null);
     const welcome = deal ? orderWelcome(s, deal) : String(s.tgc_welcome || "");
     if (first && welcome) {
@@ -397,7 +400,7 @@ async function tgWebhook(request, env, s, ctx) {
     if (a) attachments.push(a);
     if (!text && m.sticker) text = m.sticker.emoji || "[стікер]";
   }
-  const added = await addMessage(env, conv, { direction: "in", text, attachments, externalId: m.message_id });
+  const added = await addMessage(env, conv, { direction: "in", text, attachments, externalId: tgMessageId(m) });
   if (added) notifyInbound(env, ctx, s, conv, text, attachments);
   return new Response("OK");
 }

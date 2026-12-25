@@ -2,7 +2,8 @@
  * Нова Пошта в CRM у двох режимах NOVA_POSHTA (wrangler.jsonc).
  * "later" — Пізніше.: токена, створення ТТН, статусів і друку немає, а довідник адрес, отримувач замовлення й номер ТТН, внесений
  * руками, працюють і пишуться в базу. "on" — novaposhta-later.js і novaposhta-later.ui.js справні й чекають свого часу.
- * Там само — картка й форма замовлення: номер, збереження лише змінених полів, зміни з іншої вкладки, виправлення ТТН.
+ * Там само — картка й форма замовлення: номер, збереження лише змінених полів, зміни з іншої вкладки, виправлення ТТН;
+ * швидкі дії поспіль: недописане повідомлення, відповіді не в тому порядку, дзвінок про нове замовлення, дві розмови.
  * Справжній воркер і справжній index.html у Google Chrome (див. chrome.mjs); база — у памʼяті, Нова Пошта — підробка.
  *
  *   node tests/novaposhta.mjs
@@ -54,7 +55,7 @@ async function site(mode) {
 	await api("GET", "/api/shell");
 	const contact = (await api("POST", "/api/contacts", { first_name: "Оля", last_name: "Коваль", phone: "0501112233" })).body;
 	const deal = (await api("POST", "/api/deals", { title: "Фара", amount: 900, contact_id: contact.id, delivery: DELIVERY })).body;
-	return { call, api, rows, cron, deal };
+	return { call, api, rows, cron, deal, DB };
 }
 const br = await chrome();
 async function page(s) {
@@ -144,6 +145,89 @@ try {
 		ok("ТТН: інший номер виправляє посилку", await ttn("20450000000002") === "20450000000002");
 		ok("ТТН: «ще одна посилка» додає другу", await ttn("20450000000003", true) === "20450000000002,20450000000003");
 		ok("картка: помилок на сторінці немає", !p.tab.errors.length, p.tab.errors);
+		await p.tab.close();
+	}
+
+	/* ---------- Швидкі дії поспіль ---------- */
+	{
+		const s = await site("later"), id = s.deal.id;
+		await s.api("POST", "/api/products", { slug: "7", name: "Фара", price_minor: 100, stock: 5 });
+		const item = (await s.api("POST", "/api/deal_items", { deal_id: id, slug: "7", quantity: 1 })).body.id;
+		const other = (await s.api("POST", "/api/deals", { title: "Інше", amount: 10 })).body.id;
+		await s.DB.batch(["INSERT INTO conversations (id, channel, external_id, name) VALUES (1, 'telegram', '101', 'Перша'), (2, 'telegram', '102', 'Друга')",
+			"INSERT INTO messages (conversation_id, direction, text) VALUES (1, 'in', 'текст-першої'), (2, 'in', 'текст-другої')", "UPDATE deals SET conversation_id = 1 WHERE id = " + id].map((q) => s.DB.prepare(q)));
+		const p = await page(s), js = (code) => p.run(`(async () => { ${code} })()`), text = (sel) => p.run(`document.querySelector("${sel}").innerText`);
+		// hold(частина адреси) — відповідь уже є, але дійде до сторінки лише після free()
+		await js(`window.dings = 0; playDrop = () => { dings++; };
+			const real = window.fetch; let held = null;
+			window.hold = (part) => { let go; held = { part, gate: new Promise((r) => { go = r; }) }; window.free = go; };
+			window.fetch = async (u, o) => { const h = held && String(u).includes(held.part) ? held : null; if (h) held = null; const r = await real(u, o); if (h) await h.gate; return r; };
+			window.rest = (ms) => new Promise((r) => setTimeout(r, ms)); return 1;`);
+
+		await p.run(`(openDealCard(${id}), 1)`);
+		await p.until('document.querySelector("#dcText")');
+		const draft = () => p.run('(() => { const t = document.querySelector("#dcText"); return t && [t.value, document.activeElement === t, t.selectionStart]; })()');
+		const type = (v) => js(`const t = document.querySelector("#dcText"); t.focus(); t.value = "${v}"; t.setSelectionRange(3, 3); t.dispatchEvent(new Event("input", { bubbles: true })); return 1;`);
+		await type("Добрий день");
+		await js(`const q = document.querySelector('[data-item="${item}"]'); q.value = 2; q.onchange(); return 1;`);
+		await p.until(`state.data.deal_items.find((i) => i.id === ${item}).quantity === 2 && document.querySelector('[data-item="${item}"]').defaultValue === "2"`);
+		await js("await rest(400); return 1;");
+		ok("картка: недописане повідомлення й курсор лишаються після зміни кількості", JSON.stringify(await draft()) === '["Добрий день",true,3]', await draft());
+		await p.run('(document.querySelector("#nextStageBtn").click(), 1)');
+		await p.until(`state.data.deals.find((d) => d.id === ${id}).stage === "contacted"`);
+		await js("await rest(400); return 1;");
+		ok("картка: і після зміни статусу", (await draft())[0] === "Добрий день", await draft());
+		await js(`openDealCard(${other}); await rest(400); return 1;`);
+		const alien = await draft();
+		ok("картка: в інше замовлення недописане не переходить", !alien || alien[0] === "", alien);
+		await p.run('(document.querySelector("#modal").close(), 1)');
+
+		const amount = () => p.run(`state.data.deals.find((d) => d.id === ${id}).amount`);
+		await s.api("PUT", "/api/deals/" + id, { amount: 111 });
+		await js('hold("/api/deals?"); window.first = load(); await rest(500); return 1;');
+		await s.api("PUT", "/api/deals/" + id, { amount: 222 });
+		await js("await load(); free(); await first; return 1;");
+		ok("два оновлення поспіль: пізня відповідь першого не повертає старі дані", await amount() === 222, await amount());
+
+		const bell = () => p.run("[dings, state.newOrders, document.title.slice(0, 4)]");
+		await js("dings = 0; clearNewOrders(); return 1;");
+		await s.api("POST", "/api/deals", { title: "З сайту", amount: 5 });
+		await js("await load(); await pollNewOrders(); return 1;");
+		ok("нове замовлення, помічене після власної дії: звук і позначка, один раз", JSON.stringify(await bell()) === '[1,1,"(1) "]', await bell());
+		await js(`dings = 0; clearNewOrders(); openForm("deals", null); document.querySelector("#f_title").value = "Своє"; document.querySelector("#saveBtn").click(); return 1;`);
+		await p.until('/Своє/.test(document.querySelector("#modal").innerText) && currentDealId');
+		await js("await pollNewOrders(); document.querySelector('#modal').close(); return 1;");
+		ok("власне замовлення — без звуку й позначки", (await bell()).slice(0, 2).join() === "0,0", await bell());
+		await js('Object.defineProperty(document, "hidden", { get: () => window.away, configurable: true }); window.away = true; return 1;');
+		await s.api("POST", "/api/deals", { title: "Уночі", amount: 5 });
+		const seen = () => p.run('state.data.deals.some((d) => d.title === "Уночі")');
+		await js("await pollNewOrders(); return 1;");
+		ok("згорнута вкладка: звук і лічильник у заголовку є, списки не перечитано", JSON.stringify(await bell()) === '[1,1,"(1) "]' && !await seen(), await bell());
+		await js("window.away = false; await pollNewOrders(); return 1;");
+		ok("вкладку відкрили: замовлення в списку, вдруге не дзвонить", await seen() && (await bell())[0] === 1, await bell());
+
+		await p.go("messages");
+		await p.until("state.conv.loaded");
+		await js('hold("/api/conversations/1"); window.one = openConversation(1); await rest(200); return 1;');
+		await js('document.querySelector("#convText").value = "для першої"; document.querySelector("#convText").oninput(); window.two = openConversation(2); return 1;');
+		ok("дві розмови: набране для першої в другу не переходить", await p.run('document.querySelector("#convText").value') === "");
+		await js("await two; free(); await one; return 1;");
+		ok("дві розмови: під шапкою другої — її повідомлення", /Друга/.test(await text("#convHead")) && /текст-другої/.test(await text("#convMsgs")) && !/текст-першої/.test(await text("#convMsgs")), [await text("#convHead"), await text("#convMsgs")]);
+
+		await s.api("POST", "/api/shipments", { deal_id: id, number: "20450000000091", city: "Умань" });
+		const where = async () => (await s.rows("SELECT deal_id, city FROM shipments"))[0];
+		const move = async (answer) => {
+			await js(`openNpModal(${other}); document.querySelector("#npNumber").value = "20450000000091"; document.querySelector("#npSaveBtn").click(); return 1;`);
+			if (!await p.until('document.querySelector("dialog.ask")')) return "питання немає";
+			await p.run(`(document.querySelector('dialog.ask button[value="${answer}"]').click(), 1)`);
+			await js("await rest(500); return 1;");
+		};
+		const no = await move("");
+		ok("ТТН іншого замовлення: «Скасувати» нічого не міняє", !no && (await where()).deal_id === id, [no, await where()]);
+		await p.run('(document.querySelector("#npModal").close(), 1)');
+		await move("1");
+		ok("ТТН іншого замовлення: після згоди переходить разом з адресою", JSON.stringify(await where()) === JSON.stringify({ deal_id: other, city: "Умань" }), await where());
+		ok("швидкі дії: помилок на сторінці немає", !p.tab.errors.length, p.tab.errors);
 		await p.tab.close();
 	}
 

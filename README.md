@@ -33,7 +33,7 @@
 | `tests/github.mjs` | Спільне для тестів адмінки: підробка GitHub і складу CRM у памʼяті |
 | `tests/access.mjs` | Вхід у CRM: `node --test tests/access.mjs` (після `npm install`) |
 | `tests/api.mjs` | API для інтерфейсу: видалення статусу разом із замовленнями, ТТН, внесена вже отриманою, вебхук Telegram, список розмов, CSP адмінки; замовлення з товарами, отримувач, дублі телефонів, лічильник повідомлень із сайту: `node --test tests/api.mjs` |
-| `tests/novaposhta.mjs` | Нова Пошта: «later» — токена, ТТН і друку немає, а адреси й номер, внесений руками, пишуться в базу; «on» — файли «Пізніше» справні: `node tests/novaposhta.mjs` (Chrome) |
+| `tests/novaposhta.mjs` | Нова Пошта: «later» — токена, ТТН і друку немає, а адреси й номер, внесений руками, пишуться в базу; картка, дзвінок про замовлення й розмови під час швидких дій; «on» — файли «Пізніше» справні: `node tests/novaposhta.mjs` (Chrome) |
 | `tests/media.mjs` | Адреси фото для клієнтів не вгадати: `node --test tests/media.mjs` |
 | `tests/orders.mjs` | Методи `Orders`: `node --test tests/orders.mjs` |
 | `tests/schema.mjs` | Перевірка й оновлення бази на перших запитах: обірваний запит, одночасні запити, стара база, збій: `node --test tests/schema.mjs` |

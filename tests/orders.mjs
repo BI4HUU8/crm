@@ -29,6 +29,7 @@ test("замовлення: ціна зі складу, журнал і Telegram
 	const { status, body, ...rest } = await orders.place(order({ orderRef: "A1", item: { quantity: 2, clientPriceMinor: 1 } }));
 	await ctx.settle();
 	assert.deepEqual([status, body.amountMinor, rest], [201, 300100, {}]);
+	assert.ok(!("contact_id" in body), "номер контакта видав би, чи є телефон у базі");
 	assert.deepEqual(await rows("SELECT amount, stage, consent_text FROM deals"), [{ amount: 3001, stage: "new", consent_text: "Згоден" }]);
 	assert.deepEqual(await rows("SELECT actor, action, entity FROM audit_log"), [{ actor: "Сайт", action: "create", entity: "deals" }]);
 	assert.deepEqual(await rows("SELECT stock FROM products"), [{ stock: 5 }]);
@@ -36,7 +37,8 @@ test("замовлення: ціна зі складу, журнал і Telegram
 });
 
 test("той самий orderId — без дубля, навіть коли запити одночасні", async () => {
-	assert.equal((await orders.place(order({ orderRef: "A1" }))).body.duplicate, true);
+	const again = (await orders.place(order({ orderRef: "A1" }))).body;
+	assert.deepEqual([again.duplicate, "contact_id" in again], [true, false]);
 	const both = await Promise.all([orders.place(order({ orderRef: "B1" })), orders.place(order({ orderRef: "B1" }))]);
 	assert.deepEqual(both.map((r) => r.status).sort(), [200, 201]);
 	assert.deepEqual(await rows("SELECT COUNT(*) AS n FROM deals"), [{ n: 2 }]);
@@ -52,9 +54,10 @@ test("немає товару, залишку або змінилась ціна
 test("назва замовлення й контакт — українською, з правильним відмінком", async () => {
 	const two = await orders.place({ ...order({ phone: "0990000001", name: "Ян" }), items: [1, 2].map(() => ({ crmId: "1", quantity: 1, fullSlug: null, name: "Фара", clientPriceMinor: 0 })) });
 	assert.deepEqual(await rows("SELECT title, notes FROM deals WHERE id = " + two.body.deal_id), [{ title: "Замовлення з сайту (2 позиції)", notes: "Замовлення з сайту" }]);
-	assert.deepEqual(await rows("SELECT notes FROM contacts WHERE id = " + two.body.contact_id), [{ notes: "Створено із замовлення на сайті" }]);
+	const [{ contact_id }] = await rows("SELECT contact_id FROM deals WHERE id = " + two.body.deal_id);
+	assert.deepEqual(await rows("SELECT notes FROM contacts WHERE id = " + contact_id), [{ notes: "Створено із замовлення на сайті" }]);
 	await DB.batch(["deal_items WHERE deal_id", "deals WHERE id"].map((t) => DB.prepare("DELETE FROM " + t + " = " + two.body.deal_id)));
-	await DB.prepare("DELETE FROM contacts WHERE id = " + two.body.contact_id).run();
+	await DB.prepare("DELETE FROM contacts WHERE id = " + contact_id).run();
 });
 
 test("чужий номер телефону не переписує збережений контакт", async () => {
@@ -64,8 +67,8 @@ test("чужий номер телефону не переписує збере�
 
 test("повідомлення з форми — контакт і завдання", async () => {
 	const { status, body } = await orders.message({ name: "Оля", email: "a@b.co", phone: null, subject: "Тема", notes: "Привіт", details: "Привіт\nЗгода" });
-	assert.equal(status, 201);
-	assert.deepEqual(await rows("SELECT subject, notes, contact_id FROM activities"), [{ subject: "Тема", notes: "Привіт\nЗгода", contact_id: body.contact_id }]);
+	assert.deepEqual([status, body], [201, { ok: true }], "відповідь однакова для нової людини й для наявного контакта");
+	assert.deepEqual(await rows("SELECT subject, notes, contact_id FROM activities"), [{ subject: "Тема", notes: "Привіт\nЗгода", contact_id: (await rows("SELECT MAX(id) AS id FROM contacts"))[0].id }]);
 });
 
 const letter = (x) => ({ name: "Оля", email: null, phone: null, subject: "Питання", notes: "Чи є фара?", details: "Чи є фара?\nЗгода", ...x });
@@ -76,8 +79,9 @@ async function write(x) {
 	const before = await total("contacts"), from = sent.length;
 	const { status, body, ...rest } = await orders.message(letter(x));
 	await ctx.settle();
-	return { status, id: body.contact_id, rest, added: (await total("contacts")) - before, tg: sent.slice(from),
-		task: (await rows("SELECT type, subject, notes, contact_id, done FROM activities ORDER BY id DESC LIMIT 1"))[0] };
+	assert.deepEqual(body, { ok: true });
+	const [task] = await rows("SELECT type, subject, notes, contact_id, done FROM activities ORDER BY id DESC LIMIT 1");
+	return { status, id: task.contact_id, rest, added: (await total("contacts")) - before, tg: sent.slice(from), task };
 }
 
 test("лист від нової людини: контакт, завдання й сповіщення в Telegram", async () => {
