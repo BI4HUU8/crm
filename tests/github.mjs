@@ -7,7 +7,7 @@ export const blobSha = (b) => sha1(Buffer.concat([Buffer.from(`blob ${b.length}\
 /** Стільки GitHub, скільки треба адмінці: репозиторії, гілки, коміти, файли. canCreate — чи має токен право створювати репозиторії. */
 export function gitHub({ login = "me", canCreate = true } = {}) {
 	const repos = new Map(), blobs = new Map(), trees = new Map(), commits = new Map(), log = [];
-	const G = { log, reads: [], canCreate, crm: [], crmGot: [], date: "2026-12-20T10:00:00Z" }; // log — записи, reads — прочитані файли, date — коли був останній коміт
+	const G = { log, reads: [], canCreate, crm: [], crmGot: [], date: "2026-12-20T10:00:00Z", dates: {} }; // log — записи, reads — прочитані файли, date — коли був останній коміт, dates — те саме для окремого репозиторію
 	const blob = (b) => { const s = blobSha(b); blobs.set(s, b); return s; };
 	const commit = (r, branch, files, parents) => {
 		const tree = sha1(JSON.stringify([...files]) + log.length), sha = sha1("c" + tree + parents);
@@ -46,6 +46,7 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 	const answer = async ({ url, method, body }) => {
 		const i = holds.findIndex((h) => h.what === `${method} ${decodeURIComponent(url.pathname)}`);
 		if (i >= 0) { const [h] = holds.splice(i, 1); h.came(); await h.free; }
+		if (url.pathname === "/api/catalog" && G.crmDown) return J({ error: "збій" }, 500);
 		if (url.pathname === "/api/catalog") { // склад CRM: спільний для всіх сайтів, які до неї підключено
 			const got = method === "POST" ? JSON.parse(body).products : [];
 			G.crmGot.push(...got);
@@ -92,7 +93,7 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 		if (rest === "git/refs") { r.refs.set(d.ref.replace("refs/heads/", ""), d.sha); return J({}, 201); }
 		if ((x = /^git\/refs\/heads\/(.+)$/.exec(rest))) return commits.get(d.sha).parents[0] === r.refs.get(x[1]) ? (r.refs.set(x[1], d.sha), J({})) : err(422, "Update is not a fast forward");
 		if (rest === "commits" && !r.refs.has(url.searchParams.get("sha"))) return err(404, "Not Found"); // гілки ще немає
-		if (rest === "commits") return J([{ commit: { committer: { date: G.date } } }]);
+		if (rest === "commits") return J([{ commit: { committer: { date: G.dates[r.name] || G.date } } }]);
 		return err(404, "Not Found");
 	};
 	return G;

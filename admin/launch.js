@@ -1,5 +1,5 @@
 /*
- * launch.js — перевірка «Готово до запуску» (#/launch): чужі й незаповнені тексти, адреси-зразки, телефон, кнопки без адреси, магазин.
+ * launch.js — перевірка «Готово до запуску» (#/launch): чужі й незаповнені тексти, фото та їхні описи, адреси-зразки, телефон, кнопки без адреси, магазин.
  * Дивиться лише на те, що побачить покупець: опубліковані записи, меню, тему й налаштування. Нічого не виправляє, веде туди, де виправити.
  * Підвантажується з index.html (loadLaunch); спільне приходить через ctx. Нічого від конкретного сайту тут не зашито:
  * мова — site.lang, зразки — тексти шаблонів із components.json і заготовки starter.json, чужі назви — решта сайтів зі списку.
@@ -8,7 +8,7 @@
  */
 import { badHost, esc, has, htmlToText, live, lines } from "./generator.js";
 
-const AREAS = [["text", "Тексти"], ["contact", "Контакти"], ["link", "Кнопки й посилання"], ["shop", "Магазин і замовлення"], ["base", "Основне"]];
+const AREAS = [["text", "Тексти"], ["photo", "Фото"], ["contact", "Контакти"], ["link", "Кнопки й посилання"], ["shop", "Магазин і замовлення"], ["base", "Основне"]];
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 const cut = (s, n = 60) => { const t = String(s).replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 const digits = (s) => String(s ?? "").replace(/\D/g, "");
@@ -40,7 +40,7 @@ const STUB = /^(заголовок|підзаголовок|headline|subheadline
 const TEST_TITLE = /(?<![\p{L}\d])(?:тест|тестов(?:ий|а|е|і)|test|testing|копія)(?![\p{L}\d])/iu;
 
 export default async function initLaunch(ctx) {
-	const { D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl } = ctx;
+	const { D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName } = ctx;
 
 	/* Тексти заготовки «Новий сайт», які треба замінити своїми: сторінки-чернетки й приклади записів. Не прочиталась — перевірка йде без неї. */
 	const starter = new Set(), samples = new Set();
@@ -89,13 +89,16 @@ export default async function initLaunch(ctx) {
 			...(p.blocks || []).flatMap((b) => [...fieldTexts(BT[b._type]?.fields, b.values)].map((x) => ({ ...x, block: BT[b._type]?.label || b._type }))),
 		]);
 		for (const [slug, arr, one] of [["products", D.products, "Товар"], ["product_categories", D.categories, "Категорія"]])
-			for (const it of pub(arr)) add(it.id, `${one} «${it.title || it.slug}»`, pageHref(slug, it), [{ text: it.title, kind: "name" }, { text: it.description, kind: "text" }, ...seo(it), ...(it.faq || []).flatMap((f) => [f.q, f.a]).map((text) => ({ text, kind: "text", qa: true }))]);
+			for (const it of pub(arr)) add(it.id, `${one} «${it.title || it.slug}»`, pageHref(slug, it), [{ text: it.title, kind: "name" }, { text: it.description, kind: "text" }, { text: it.imageAlt, kind: "text" }, ...seo(it), ...(it.faq || []).flatMap((f) => [f.q, f.a]).map((text) => ({ text, kind: "text", qa: true }))]);
 		for (const m of D.menus) add("menu:" + m.name, `Меню «${m.label || m.name}»`, `#/menus/${m.name}`, (m.items || []).flatMap((i) => [i, ...(i.children || [])]).flatMap((i) => [{ text: i.label, kind: "name" }, { text: i.url, kind: "url" }]));
+		const shown = new Set(mediaIn([pub(D.pages), pub(D.products), pub(D.categories)])); // опис і підпис фото, яке ніде не стоїть, покупець не прочитає
+		add("photos", "Описи фото", "#/media", D.media.filter((m) => shown.has(m.src)).flatMap((m) => [m.alt, m.caption]).map((text) => ({ text, kind: "text" })));
 		const t = D.theme || {};
 		if (t.topbarEnabled) add("topbar", "Верхня смуга", "#/theme", [{ text: t.topbarText, kind: "text" }, { text: t.topbarAddress, kind: "name" }, { text: t.topbarEmail, kind: "url" }]);
 		add("site", "Назва і слоган сайту", "#/settings/general", [{ text: D.site.title, kind: "name" }, { text: D.site.tagline, kind: "text" }]);
 		add("texts", "Написи сайту", "#/settings/texts", Object.values(D.site.texts || {}).map((text) => ({ text: String(text ?? ""), kind: "text" })));
 		add("business", "Бізнес і локація", "#/settings/business", Object.entries(biz()).filter(([k, v]) => typeof v === "string" && k !== "type").map(([k, text]) => ({ text, kind: k === "description" ? "text" : "url" })));
+		add("social", "Соцмережі", "#/settings/social", Object.values(D.site.social || {}).map((text) => ({ text, kind: "url" })));
 		add("checkout", "Доставка й оплата", "#/settings/checkout", ["delivery", "payment"].flatMap((k) => (D.site.checkout?.[k] || []).filter((x) => x.enabled !== false)).flatMap((x) => [x.label, x.note]).map((text) => ({ text, kind: "text" })));
 		return out;
 	}
@@ -139,6 +142,18 @@ export default async function initLaunch(ctx) {
 		}));
 		const tests = [["pages", D.pages], ["products", D.products], ["product_categories", D.categories]].flatMap(([slug, arr]) => pub(arr).filter((x) => TEST_TITLE.test(x.title || "")).map((x) => ({ level: "warn", key: "test:" + x.id, href: pageHref(slug, x), msg: `«${x.title}» схоже на тестовий запис, а він опублікований` })));
 		check("text", "Опублікованих тестових записів немає", tests);
+
+		/* Фото */
+		const issues = validateSite(), noPic = pub(D.categories).filter((c) => !has(c.image?.image ?? c.image));
+		check("photo", "Усі фото, які показує сайт, на місці", issues.filter((x) => x.photo).map((x) => ({ level: "error", href: x.href, msg: x.msg })));
+		check("photo", pub(D.categories).length ? "У кожної категорії є фото" : "", noPic.length ? [{ level: "warn", key: "cats-photo", href: "#/content/product_categories", msg: `Категорії без фото (${noPic.length}): ${some(noPic.map((c) => `«${c.title || c.slug}»`))}` }] : []);
+		check("photo", "Фото на сторінках мають опис", pub(D.pages).flatMap((p) => {
+			const box = document.createElement("template");
+			box.innerHTML = renderBlocks(p.blocks || [], { prefix: "", scripts: new Set() });
+			const bare = [...box.content.querySelectorAll("img")].filter((i) => !has(i.getAttribute("alt")) && !i.closest(".cover-bg, .avatar")).map((i) => i.getAttribute("src")); // тло й портрет біля імені описувати не треба
+			const names = [...new Set(bare)].map((src) => { const m = D.media.find((x) => x.src === src || Object.values(x.sizes || {}).some((v) => v.src === src)); return m ? mediaName(m) : src; });
+			return names.length ? [{ level: "warn", key: "alt:" + p.id, href: "#/media", msg: `Сторінка «${p.title || p.slug}» — фото без опису (${names.length}): ${some(names)}. Незрячі покупці й Google не дізнаються, що на них. Опис — «Альтернативний текст» у медіатеці` }] : [];
+		}));
 
 		/* Адреси-зразки й компʼютер розробника — у текстах і налаштуваннях; самі посилання перевіряє linkIssues */
 		const cfg = [["URL сайту", D.site.url, "general"], ["Адреса API замовлень", D.site.orderApiUrl, "crm"], ["Адреса CRM", D.site.crmUrl, "crm"], ["Адреса довідника Нової Пошти", D.site.checkout?.npApiUrl, "checkout"], ["SEO", JSON.stringify(D.site.seo || {}), "seo"], ["Банер cookie", D.site.consent?.policyUrl, "analytics"]];
@@ -191,7 +206,7 @@ export default async function initLaunch(ctx) {
 			...(has(D.site.favicon || D.site.logo) ? [] : [{ level: "warn", href: "#/settings/general", msg: "Немає ні логотипа, ні favicon" }]),
 			...(/^http:\/\//i.test(siteBase()) ? [{ level: "warn", href: "#/settings/general", msg: "URL сайту починається з http://, а не https://" }] : []),
 		]);
-		check("base", "Обов'язкові поля заповнено, налаштування без помилок", validateSite().filter((x) => !x.link).map((x) => ({ level: x.level, href: x.href, msg: x.msg })));
+		check("base", "Обов'язкові поля заповнено, налаштування без помилок", issues.filter((x) => !x.link && !x.photo).map((x) => ({ level: x.level, href: x.href, msg: x.msg })));
 
 		const hidden = new Set(AD.launchOk || []);
 		return out.map((x) => (x.level !== "ok" && hidden.has(x.key) ? { ...x, hidden: true } : x));

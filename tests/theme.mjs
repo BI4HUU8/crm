@@ -56,6 +56,14 @@ const scenario = async (A) => {
 	type(hex(), "#123456");
 	ok("колір: код записано, вибір кольору оновився", T.brandLight === "#123456" && chip().value === "#123456");
 	ok("колір: стало незбереженим", A.Store.dirty.base);
+	const done = (el, v) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); const typing = T.brandLight; el.dispatchEvent(new Event("change", { bubbles: true })); return typing; };
+	const forms = [["#f00", "#ff0000"], ["0a0", "#00aa00"], ["ABCDEF", "#abcdef"], ["rgb(1, 2, 3)", "#010203"], ["navy", "#000080"]].map(([v, want]) => { const was = T.brandLight, typing = done(hex(), v); return [v, typing === was, T.brandLight === want && hex().value === want && chip().value === want]; });
+	ok("колір: #f00, код без ґратки, rgb() і назва стають кольором, коли код дописано", forms.every(([, a, b]) => a && b), JSON.stringify(forms));
+	const wrongs = ["червоненький", "#12", "#ff000080", "transparent", "currentcolor", "inherit", "var(--x)"].map((v) => { document.querySelector(".toast")?.remove(); done(hex(), v); return [v, T.brandLight === "#000080" && hex().value === "#000080" && !!document.querySelector(".toast.err")]; });
+	ok("колір: не колір — пояснення, а в полі знову попередній", wrongs.every(([, x]) => x), JSON.stringify(wrongs));
+	done(hex(), "");
+	ok("колір: порожнє поле — стандартний колір", T.brandLight === "" && /^#[0-9a-f]{6}$/.test(hex().value), hex().value);
+	type(hex(), "#123456");
 	const cart = (doc) => doc.defaultView.getComputedStyle(doc.querySelector(".nav__cart-count")).backgroundColor;
 	ok("колір: одразу на справжньому сайті в рамках", cart(frames("site")[0]) === "rgb(18, 52, 86)" && cart(frames("header", "solid")[0]) === "rgb(18, 52, 86)", cart(frames("site")[0]));
 	ok("колір: потрапив у стилі сайту", /#123456/i.test(A.themeCSS(true)));
@@ -160,6 +168,15 @@ const scenario = async (A) => {
 		type(sel(), "");
 		ok(`шрифт ${key}: за замовчуванням`, !css());
 	}
+
+	const weights = (label) => panel(label).querySelectorAll("select")[1], bodyWeight = () => { const d = frames("site")[0]; return d.defaultView.getComputedStyle(d.body).fontWeight; };
+	ok("насиченість основного тексту: вибір діє", !weights("Основний текст").disabled && bodyWeight() === "400", bodyWeight());
+	type(weights("Основний текст"), "300");
+	ok("насиченість основного тексту: у стилях сайту і в перегляді", T.fontWeightBody === "300" && /body \{\s*font-weight: 300;/.test(A.themeCSS(true)) && await until(() => bodyWeight() === "300"), bodyWeight());
+	T.fontWeightBody = "300} * {display:none";
+	ok("насиченість основного тексту: чуже значення в стилі не потрапляє", !A.themeCSS(true).includes("display:none"));
+	T.fontWeightBody = "";
+	go("#/theme");
 
 	// ---------- меню «Ще» ----------
 	asked = 0;

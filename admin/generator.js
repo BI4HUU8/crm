@@ -1434,6 +1434,7 @@ export function createGenerator(data, theme) {
 		const parts = [];
 		if (withImport && t.enabled !== false && t.fontStylesheetUrl) parts.push(`@import url("${t.fontStylesheetUrl.replace(/"/g, "%22")}");`);
 		if (decls.length) parts.push(`:root {\n${decls.map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}`);
+		if (t.enabled !== false && /^[1-9]00$/.test(t.fontWeightBody)) parts.push(`body {\n  font-weight: ${t.fontWeightBody};\n}`); // токена для цього немає; у заголовків, кнопок і меню насиченість своя
 		if (t.enabled !== false && t.customCss?.trim()) parts.push(t.customCss.trim());
 		return parts.join("\n\n") + (parts.length ? "\n" : "");
 	}

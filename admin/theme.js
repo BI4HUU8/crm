@@ -25,11 +25,24 @@ export default function initTheme(ctx) {
 		["night", "Темні панелі (Stats, виділений тариф, CTA)"],
 		["onNight", "Текст на темних панелях"],
 	];
+	/** Піксель, на якому браузер показує, що за колір вийшов. */
+	const px = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+	/** Непрозорий колір у будь-якому записі CSS → #rrggbb; "" — не колір або прозорий. */
+	function toHex(color) {
+		const seen = ["#000", "#fff"].map((start) => { // незрозумілий запис fillStyle пропускає — тоді лишається те, з чого почали
+			px.clearRect(0, 0, 1, 1);
+			px.fillStyle = start;
+			px.fillStyle = color;
+			px.fillRect(0, 0, 1, 1);
+			const [r, g, b, a] = px.getImageData(0, 0, 1, 1).data;
+			return a === 255 ? "#" + [r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("") : "";
+		});
+		return seen[0] === seen[1] ? seen[0] : "";
+	}
 	/** Кольори, якими малює сайт: токени компонентів, поверх них decls (themeDecls). { bgLight: "#ffffff", bgDark: "#0c0b0a", … }.
 	 * Рахує браузер: у токені може бути будь-який запис кольору й посилання на інший токен. */
 	function siteColors(decls = {}) {
 		const out = {}, el = document.body.appendChild(document.createElement("i"));
-		const px = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
 		for (const [k, v] of Object.entries({ ...bs.tokens(), ...decls })) el.style.setProperty(k, v);
 		for (const mode of ["Light", "Dark"]) {
 			el.style.colorScheme = mode.toLowerCase();
@@ -188,12 +201,12 @@ export default function initTheme(ctx) {
 	const weightOpts = (cur) => [["", "За замовчуванням"], ["300", "300 — тонкий"], ["400", "400 — звичайний"], ["500", "500 — середній"], ["600", "600 — напівжирний"], ["700", "700 — жирний"]].map(([v, l]) => `<option value="${v}" ${String(cur || "") === v ? "selected" : ""}>${l}</option>`).join("");
 	function fontBlock(title, sample, key, defFamily = "inherit") {
 		const ck = `font${key}Custom`;
-		const wk = key === "Body" ? null : `fontWeight${key}`;
+		const wk = `fontWeight${key}`;
 		const family = () => (D.theme[ck] || "").trim() || FONT_STACKS[D.theme[`font${key}`]]?.[1] || defFamily;
 		const after = (v, el) => (el.closest(".panel").querySelector(".font-sample").style.fontFamily = family());
 		return `<div class="panel" style="padding:14px;margin-bottom:12px"><div class="font-sample" style="font-family:${esc(family())}">${sample}</div><div class="two-col">
 			<div class="field" style="margin:0"><label>${title}</label><select class="select select-sm" ${bind(D.theme, `font${key}`, { after })}>${fontOptions("За замовчуванням", D.theme[`font${key}`])}</select></div>
-			<div class="field" style="margin:0"><label>Насиченість</label><select class="select select-sm" ${wk ? bind(D.theme, wk) : "disabled"}>${weightOpts(wk && D.theme[wk])}</select></div></div>
+			<div class="field" style="margin:0"><label>Насиченість</label><select class="select select-sm" ${bind(D.theme, wk)}>${weightOpts(D.theme[wk])}</select></div></div>
 			<input class="input input-sm mono-input" style="margin-top:10px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(D.theme[ck])}" ${bind(D.theme, ck, { after })}><div class="hint">Перекриває вибір вище.</div></div>`;
 	}
 
@@ -356,13 +369,22 @@ export default function initTheme(ctx) {
 		}
 	}
 
-	/** Поле кольору: kind — "color" (вибір) або "hex" (код). */
+	/** Поле кольору: kind — "color" (вибір) або "hex" (код). Поки код пишуть, діє лише повний #rrggbb. */
 	function setColor(kind, el) {
 		const val = el.value.trim().toLowerCase();
 		if (kind === "hex" && !/^#[0-9a-f]{6}$/.test(val)) return;
 		D.theme[el.dataset.key] = val;
 		syncColors(el);
 	}
+	/** Код дописали: #f00, f00, rgb(…) і назви стають #rrggbb, порожнє поле — стандартним кольором, а не колір — попереднім значенням. */
+	document.addEventListener("change", ({ target: el }) => {
+		if (el.dataset?.actInput !== "hex") return;
+		const text = el.value.trim().toLowerCase(), key = el.dataset.key, mode = /Light$/.test(key) ? "Light" : "Dark", name = key.slice(0, -mode.length);
+		const val = text && text !== "currentcolor" ? toHex(/^([0-9a-f]{3}|[0-9a-f]{6})$/.test(text) ? "#" + text : text) : "";
+		if (text && !val) toast(`«${el.value.trim()}» — не код кольору. Приклад: #1a2b3c або #f00`, true);
+		else if (val ? val !== themeVal(name, mode) : D.theme[key]) { D.theme[key] = val; syncColors(el); }
+		el.value = themeVal(name, mode);
+	});
 
 	return { viewTheme, mounted, act, setColor };
 }
