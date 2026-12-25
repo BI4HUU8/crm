@@ -5910,6 +5910,387 @@
     }
    ]
   },
+  "astro-image": {
+   "group": "legacy",
+   "layers": [
+    "legacy"
+   ],
+   "order": 395,
+   "classes": [],
+   "related": [],
+   "rules": [
+    {
+     "type": "layer",
+     "name": "legacy",
+     "rules": [
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": ":where([data-astro-image])",
+         "decls": {
+          "height": "auto"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": ":where([data-astro-image=full-width])",
+         "decls": {
+          "width": "100%"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": ":where([data-astro-image=constrained])",
+         "decls": {
+          "max-width": "100%"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-fit=fill]",
+         "decls": {
+          "object-fit": "fill"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-fit=contain]",
+         "decls": {
+          "object-fit": "contain"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-fit=cover]",
+         "decls": {
+          "object-fit": "cover"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-fit=scale-down]",
+         "decls": {
+          "object-fit": "scale-down"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=top]",
+         "decls": {
+          "object-position": "top"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=bottom]",
+         "decls": {
+          "object-position": "bottom"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=left]",
+         "decls": {
+          "object-position": "left"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=right]",
+         "decls": {
+          "object-position": "right"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=center]",
+         "decls": {
+          "object-position": "center"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=top-left]",
+         "decls": {
+          "object-position": "top left"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=top-right]",
+         "decls": {
+          "object-position": "top right"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=top-center]",
+         "decls": {
+          "object-position": "top center"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=bottom-left]",
+         "decls": {
+          "object-position": "bottom left"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=bottom-right]",
+         "decls": {
+          "object-position": "bottom right"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=bottom-center]",
+         "decls": {
+          "object-position": "bottom center"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=left-top]",
+         "decls": {
+          "object-position": "left top"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=left-bottom]",
+         "decls": {
+          "object-position": "left bottom"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=left-center]",
+         "decls": {
+          "object-position": "left center"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=right-top]",
+         "decls": {
+          "object-position": "right top"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=right-bottom]",
+         "decls": {
+          "object-position": "right bottom"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=right-center]",
+         "decls": {
+          "object-position": "right center"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=center-top]",
+         "decls": {
+          "object-position": "center top"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=center-bottom]",
+         "decls": {
+          "object-position": "center bottom"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=center-left]",
+         "decls": {
+          "object-position": "center left"
+         }
+        }
+       ]
+      },
+      {
+       "type": "layer",
+       "name": "astro.images",
+       "rules": [
+        {
+         "type": "style",
+         "selector": "[data-astro-image-pos=center-right]",
+         "decls": {
+          "object-position": "center right"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
   "emdash-html": {
    "group": "legacy",
    "layers": [

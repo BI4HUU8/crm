@@ -183,7 +183,7 @@ const save = args[0] === "--save" ? args[1] : null;
 const ref = save ? null : args[0] || "HEAD";
 const data = JSON.parse(work("base.json")), theme = JSON.parse(work("components.json"));
 const modern = (code) => code("generator.js") != null;
-const run = async (br, way, d) => { const r = await inPage(br, way.files(d, theme), way.path, way.expr); if (r.errors.length) throw new Error("Помилки на сторінці:\n" + r.errors.join("\n")); return r.value; };
+const run = async (br, way, d, look = theme) => { const r = await inPage(br, way.files(d, look), way.path, way.expr); if (r.errors.length) throw new Error("Помилки на сторінці:\n" + r.errors.join("\n")); return r.value; };
 
 /** Ключі написів — із самого модуля; UNUSED — ті, що в наборі «одяг» не показуються. */
 const KEYS = [...(/export const SITE_TEXTS = \[([\s\S]*?)\n\];/.exec(work("generator.js"))?.[1] || "").matchAll(/\["(\w+)", "/g)].map((m) => m[1]);
@@ -220,10 +220,11 @@ try {
 	} else {
 		const old = commit(ref);
 		if (!old("index.html")) throw new Error(`Немає коміту ${ref}`);
+		const oldTheme = JSON.parse(old("components.json")); // стилі й шаблони — теж із коміту: прибране з components.json видно в різниці
 		// набори — одночасно, кожен у своїй вкладці
 		const compare = [["нинішній магазин", data], ["усе одразу", everything(data)], ["без URL сайту", noUrl(data)], ["лише товари", onlyShop(data)], ["порожній сайт", empty(data)]].map(async ([name, d]) => {
 			const log = [];
-			let was = await run(br, (modern(old) ? viaModule : viaAdmin)(old), d).catch((e) => { log.push(`  ${name}: у ${ref} не збирався — ${e.message.split("\n")[0]}`); });
+			let was = await run(br, (modern(old) ? viaModule : viaAdmin)(old), d, oldTheme).catch((e) => { log.push(`  ${name}: у ${ref} не збирався — ${e.message.split("\n")[0]}`); });
 			for (const [how, way] of [["адмінка", viaAdmin(work)], ...(modern(work) ? [["модуль", viaModule(work)]] : [])]) {
 				const now = await run(br, way, d);
 				was ??= now; // коміт не збирав цього взагалі: адмінка й модуль мають збігтися між собою
