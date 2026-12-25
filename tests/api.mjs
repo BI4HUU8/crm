@@ -159,7 +159,8 @@ test("нове замовлення з товарами: запис одним �
 	for (const part of ["Фара × 2 — 301 ₴", "Стара фара × 1 — 50 ₴", "351 ₴"]) assert.ok(orders()[0].includes(part), part);
 	assert.deepEqual(await rows("SELECT slug, stock FROM products ORDER BY id"), [{ slug: "1", stock: 5 }, { slug: "01", stock: 5 }], "«Новий» склад не чіпає");
 	assert.deepEqual((await rows("SELECT entity FROM audit_log ORDER BY id DESC LIMIT 3")).map((r) => r.entity).sort(), ["deal_items", "deal_items", "deals"]);
-	const own = await call("POST", "/api/deals", { title: "Зі знижкою", amount: "300", items: [{ slug: "1", quantity: 2 }] });
+	const own = await call("POST", "/api/deals", { title: "Зі знижкою", amount: "300", currency: "USD", items: [{ slug: "1", quantity: 2 }] });
+	assert.equal(own.body.currency, "UAH", "угоди — завжди в гривнях");
 	assert.equal(own.body.amount, 300, "вписана руками сума лишається");
 });
 

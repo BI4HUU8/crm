@@ -209,6 +209,7 @@ async function createDeal(env, data, list) {
   // Порожня сума — сума товарів; вписана руками (знижка) лишається
   if (items.length && !data.amount) data.amount = items.reduce((sum, i) => sum + i.quantity * i.unit_price_minor, 0) / 100;
   data.notified = 0;
+  data.currency = "UAH"; // угоди — завжди в гривнях, а в базі, створеній раніше, типове значення колонки — ще USD
   const keys = Object.keys(data);
   const insert = env.DB.prepare("INSERT INTO deals (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *").bind(...keys.map((k) => data[k]));
   if (!items.length) return { row: await insert.first(), items };
