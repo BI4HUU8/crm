@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Редактор тексту — AstroCastom</title>
+<link rel="icon" href="icons/icon.svg">
+<style>
+:root {
+	--bg: #ffffff; --bg-subtle: #fafafa; --bg-muted: #f4f4f5; --bg-hover: #f2f2f3; --bg-active: #ebebec;
+	--text: #1d2327; --text-2: #5b6168;
+	--border: rgba(20, 20, 20, 0.1); --border-strong: rgba(20, 20, 20, 0.18);
+	--brand: #2563eb; --brand-soft: #eff4ff; --brand-text: #ffffff;
+	--radius-sm: 6px; --radius: 8px;
+	--font: "Noto Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+}
+:root[data-theme="dark"] {
+	--bg: #0a0a0a; --bg-subtle: #101010; --bg-muted: #171717; --bg-hover: #1c1c1c; --bg-active: #262626;
+	--text: #ededed; --text-2: #a1a1a6;
+	--border: rgba(255, 255, 255, 0.1); --border-strong: rgba(255, 255, 255, 0.18);
+	--brand: #3b82f6; --brand-soft: #172033;
+}
+* { box-sizing: border-box; margin: 0; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5; }
+button, input { font: inherit; color: inherit; }
+.wrap { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; }
+header.top { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+header.top h1 { font-size: 20px; font-weight: 600; flex: 1; }
+
+/* кнопки */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); cursor: pointer; transition: background 0.06s; }
+.btn:hover { background: var(--bg-hover); }
+.btn-primary { background: var(--brand); border-color: var(--brand); color: var(--brand-text); }
+.btn-primary:hover { background: var(--brand); filter: brightness(0.92); }
+.btn-ghost { border-color: transparent; background: none; }
+.btn-icon { width: 32px; padding: 0; }
+.btn[aria-pressed="true"], .btn.on { background: var(--brand-soft); color: var(--brand); }
+.btn:focus-visible, .rt-area:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+
+/* меню форматування тексту */
+.rt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--border-strong); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; background: var(--bg-subtle); position: sticky; top: 0; z-index: 5; }
+.rt-sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--border-strong); }
+.rt-linkbar { display: none; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border-strong); border-bottom: 0; background: var(--bg-muted); }
+.rt-linkbar.open { display: flex; }
+.rt-linkbar input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); outline: none; }
+.rt-linkbar input:focus { border-color: var(--brand); }
+.rt-area { border: 1px solid var(--border-strong); border-radius: 0 0 var(--radius) var(--radius); min-height: 280px; padding: 12px 14px; outline: none; font-size: 14.5px; }
+.rt-area:empty::before { content: attr(data-ph); color: var(--text-2); pointer-events: none; }
+.rt-area > * + * { margin-top: 0.7em; }
+.rt-area h3 { font-size: 20px; font-weight: 600; line-height: 1.3; }
+.rt-area h4 { font-size: 16.5px; font-weight: 600; line-height: 1.3; }
+.rt-area blockquote { padding: 2px 0 2px 14px; border-left: 3px solid var(--border-strong); color: var(--text-2); }
+.rt-area ul, .rt-area ol { padding-left: 1.5em; }
+.rt-area a { color: var(--brand); text-decoration: underline; }
+.status { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12.5px; color: var(--text-2); }
+
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: var(--radius); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.06s; }
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+	<header class="top">
+		<h1>Редактор тексту</h1>
+		<button class="btn btn-ghost btn-icon" id="theme" title="Світла / темна тема" aria-label="Змінити тему"><svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
+	</header>
+
+	<div class="rt-toolbar" id="tb" role="toolbar" aria-label="Форматування тексту">
+		<button class="btn btn-ghost btn-icon" data-cmd="h3" title="Заголовок (##)" aria-label="Заголовок"><svg viewBox="0 0 24 24"><path d="M4 12h8M4 4v16M12 4v16M17 10l3-2v8"/></svg></button>
+		<button class="btn btn-ghost btn-icon" data-cmd="h4" title="Підзаголовок (###)" aria-label="Підзаголовок"><svg viewBox="0 0 24 24"><path d="M4 12h8M4 4v16M12 4v16M17 12c0-3 4-3 4-.5 0 2-4 3-4 5.5h4"/></svg></button>
+		<span class="rt-sep"></span>
+		<button class="btn btn-ghost btn-icon" data-cmd="bold" title="Жирний (Ctrl+B)" aria-label="Жирний"><svg viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
+		<button class="btn btn-ghost btn-icon" data-cmd="italic" title="Курсив (Ctrl+I)" aria-label="Курсив"><svg viewBox="0 0 24 24"><path d="M19 4h-9M14 20H5M15 4 9 20"/></svg></button>
+		<span class="rt-sep"></span>
+		<button class="btn btn-ghost btn-icon" data-cmd="ul" title="Маркований список" aria-label="Маркований список"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+		<button class="btn btn-ghost btn-icon" data-cmd="ol" title="Нумерований список" aria-label="Нумерований список"><svg viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg></button>
+		<button class="btn btn-ghost btn-icon" data-cmd="quote" title="Цитата (>)" aria-label="Цитата"><svg viewBox="0 0 24 24"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2zM5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></button>
+		<button class="btn btn-ghost btn-icon" data-cmd="center" title="По центру" aria-label="Текст по центру"><svg viewBox="0 0 24 24"><path d="M21 6H3M17 12H7M19 18H5"/></svg></button>
+		<span class="rt-sep"></span>
+		<button class="btn btn-ghost btn-icon" data-cmd="link" title="Посилання (Ctrl+K)" aria-label="Посилання"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
+		<button class="btn btn-ghost btn-icon" data-cmd="clear" title="Прибрати форматування" aria-label="Прибрати форматування"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16M3 3l18 18"/></svg></button>
+		<span class="rt-sep"></span>
+		<button class="btn btn-ghost btn-icon" data-cmd="undo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати"><svg viewBox="0 0 24 24"><path d="M3 7v6h6M3 13a9 9 0 1 1 3 6.7"/></svg></button>
+		<button class="btn btn-ghost btn-icon" data-cmd="redo" title="Повторити (Ctrl+Shift+Z)" aria-label="Повторити"><svg viewBox="0 0 24 24"><path d="M21 7v6h-6M21 13a9 9 0 1 0-3 6.7"/></svg></button>
+	</div>
+	<div class="rt-linkbar" id="linkbar">
+		<input id="linkurl" type="text" placeholder="https://…, /сторінка, tel:…, mailto:…" aria-label="Адреса посилання">
+		<button class="btn btn-primary" id="linkok" type="button">Застосувати</button>
+		<button class="btn" id="linkdel" type="button">Прибрати</button>
+		<button class="btn btn-ghost" id="linkx" type="button">Скасувати</button>
+	</div>
+	<div class="rt-area" id="ed" contenteditable="true" data-ph="Почніть писати…" spellcheck="true"></div>
+	<div class="status"><span id="count">0 слів</span><span id="saved"></span></div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+	"use strict";
+	const $ = (s) => document.querySelector(s);
+	const ed = $("#ed"), tb = $("#tb"), bar = $("#linkbar"), url = $("#linkurl");
+	const KEY = "redector:html";
+	const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+	const safeHref = (u) => { u = String(u || "").trim(); return /^(https?:|mailto:|tel:|\/|#)/i.test(u) ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? "https://" + u : ""; };
+
+	/* ---------- markdown → HTML (той самий формат, що й richText в адмінці) ---------- */
+	function inl(s) {
+		return esc(s)
+			.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+			.replace(/(^|[\s(])\*(?!\s)(.+?)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
+			.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => `<a href="${esc(safeHref(u.replace(/&amp;/g, "&")) || "#")}">${t}</a>`)
+			.replace(/\n/g, "<br>");
+	}
+	function mdToHtml(src) {
+		const item = /^\s*(?:[-•*]|\d+[.)])\s+/;
+		const out = [];
+		let list = null;
+		for (const b of String(src || "").replace(/\r/g, "").split(/\n{2,}/).map((x) => x.trim()).filter(Boolean)) {
+			const ls = b.split("\n");
+			if (ls.every((l) => item.test(l))) {
+				const tag = /^\s*\d/.test(ls[0]) ? "ol" : "ul";
+				if (!list || list.tag !== tag) out.push((list = { tag, items: [] }));
+				ls.forEach((l) => list.items.push(inl(l.replace(item, ""))));
+				continue;
+			}
+			list = null;
+			const h = /^(#{2,3})\s+(.+)$/.exec(b);
+			if (h && ls.length === 1) out.push(`<h${h[1].length + 1}>${inl(h[2])}</h${h[1].length + 1}>`);
+			else if (ls.every((l) => /^>\s?/.test(l))) out.push(`<blockquote>${inl(ls.map((l) => l.replace(/^>\s?/, "")).join("\n"))}</blockquote>`);
+			else out.push(`<p>${inl(b)}</p>`);
+		}
+		return out.map((x) => (typeof x === "string" ? x : `<${x.tag}>${x.items.map((i) => `<li>${i}</li>`).join("")}</${x.tag}>`)).join("");
+	}
+
+	/* ---------- HTML (contenteditable) → markdown ---------- */
+	function inlMd(node) {
+		let s = "";
+		for (const n of node.childNodes) {
+			if (n.nodeType === 3) { s += n.textContent.replace(/ /g, " "); continue; }
+			if (n.nodeType !== 1) continue;
+			const t = n.nodeName, inner = inlMd(n);
+			if (t === "BR") s += "\n";
+			else if (!inner.trim()) s += inner;
+			else if (t === "STRONG" || t === "B") s += wrap(inner, "**");
+			else if (t === "EM" || t === "I") s += wrap(inner, "*");
+			else if (t === "A") { const h = safeHref(n.getAttribute("href")); s += h ? `[${inner}](${h})` : inner; }
+			else if (/^(DIV|P|H[1-6]|LI|BLOCKQUOTE)$/.test(t)) s += "\n" + inner + "\n";
+			else s += inner;
+		}
+		return s;
+	}
+	const wrap = (s, m) => { const l = s.match(/^\s*/)[0], r = s.match(/\s*$/)[0]; return l + m + s.trim() + m + r; };
+	function htmlToMd(root) {
+		const blocks = [];
+		const push = (s) => { s = s.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim(); if (s) blocks.push(s); };
+		for (const n of root.childNodes) {
+			if (n.nodeType === 3) { push(n.textContent); continue; }
+			if (n.nodeType !== 1) continue;
+			const t = n.nodeName;
+			if (t === "H1" || t === "H2" || t === "H3") push("## " + inlMd(n).replace(/\s+/g, " ").trim());
+			else if (/^H[4-6]$/.test(t)) push("### " + inlMd(n).replace(/\s+/g, " ").trim());
+			else if (t === "BLOCKQUOTE") push(inlMd(n).trim().split("\n").map((l) => "> " + l.trim()).join("\n"));
+			else if (t === "UL" || t === "OL") push([...n.children].map((li, i) => (t === "OL" ? i + 1 + ". " : "- ") + inlMd(li).replace(/\s+/g, " ").trim()).join("\n"));
+			else push(inlMd(n));
+		}
+		return blocks.join("\n\n");
+	}
+
+	/* ---------- стан ---------- */
+	let timer;
+	function sync() {
+		const words = (ed.innerText.match(/\S+/g) || []).length;
+		$("#count").textContent = words + " " + (words % 10 === 1 && words % 100 !== 11 ? "слово" : "слів");
+		clearTimeout(timer);
+		timer = setTimeout(() => { try { localStorage.setItem(KEY, ed.innerHTML); $("#saved").textContent = "Чернетку збережено"; } catch {} }, 400);
+		marks();
+	}
+	function load(html) { ed.innerHTML = html; sync(); }
+
+	/* ---------- команди меню ---------- */
+	const block = () => { let n = getSelection().anchorNode; while (n && n !== ed && !/^(P|DIV|H[1-6]|BLOCKQUOTE|LI)$/.test(n.nodeName)) n = n.parentNode; return n && n !== ed ? n : null; };
+	const inEd = () => { const s = getSelection(); return s.rangeCount && ed.contains(s.anchorNode); };
+	const toggleBlock = (tag) => document.execCommand("formatBlock", false, block()?.nodeName === tag.toUpperCase() ? "p" : tag);
+	let savedRange = null;
+
+	const CMD = {
+		h3: () => toggleBlock("h3"),
+		h4: () => toggleBlock("h4"),
+		bold: () => document.execCommand("bold"),
+		italic: () => document.execCommand("italic"),
+		ul: () => document.execCommand("insertUnorderedList"),
+		ol: () => document.execCommand("insertOrderedList"),
+		quote: () => toggleBlock("blockquote"),
+		center: () => document.execCommand(document.queryCommandState("justifyCenter") ? "justifyLeft" : "justifyCenter"),
+		clear: () => { document.execCommand("removeFormat"); document.execCommand("unlink"); if (document.queryCommandState("insertUnorderedList")) { document.execCommand("insertUnorderedList"); document.execCommand("formatBlock", false, "p"); } else if (document.queryCommandState("insertOrderedList")) { document.execCommand("insertOrderedList"); document.execCommand("formatBlock", false, "p"); } else document.execCommand("formatBlock", false, "p"); },
+		undo: () => document.execCommand("undo"),
+		redo: () => document.execCommand("redo"),
+		link: () => openLink(),
+	};
+	tb.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); }); // не губимо виділення
+	tb.addEventListener("click", (e) => {
+		const b = e.target.closest("[data-cmd]");
+		if (!b) return;
+		ed.focus();
+		CMD[b.dataset.cmd]();
+		sync();
+	});
+
+	/* ---------- посилання ---------- */
+	function openLink() {
+		const s = getSelection();
+		savedRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
+		const a = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentNode).closest?.("a");
+		url.value = a ? a.getAttribute("href") : "";
+		bar.classList.add("open");
+		url.focus();
+		url.select();
+	}
+	function closeLink() { bar.classList.remove("open"); ed.focus(); const s = getSelection(); if (savedRange) { s.removeAllRanges(); s.addRange(savedRange); } }
+	function applyLink() {
+		const h = safeHref(url.value);
+		if (!h) { toast("Дозволені http(s), mailto:, tel:, /шлях або #якір"); return; }
+		closeLink();
+		if (getSelection().isCollapsed) document.execCommand("insertHTML", false, `<a href="${esc(h)}">${esc(h)}</a>`);
+		else document.execCommand("createLink", false, h);
+		sync();
+	}
+	$("#linkok").onclick = applyLink;
+	$("#linkdel").onclick = () => { closeLink(); document.execCommand("unlink"); sync(); };
+	$("#linkx").onclick = closeLink;
+	url.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyLink(); } if (e.key === "Escape") closeLink(); });
+
+	/* ---------- підсвітка активних кнопок ---------- */
+	function marks() {
+		if (!inEd()) return;
+		const b = block()?.nodeName;
+		const on = { h3: b === "H3", h4: b === "H4", quote: b === "BLOCKQUOTE", bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"), center: document.queryCommandState("justifyCenter"), ul: document.queryCommandState("insertUnorderedList"), ol: document.queryCommandState("insertOrderedList") };
+		tb.querySelectorAll("[data-cmd]").forEach((x) => x.setAttribute("aria-pressed", on[x.dataset.cmd] ? "true" : "false"));
+	}
+	document.addEventListener("selectionchange", marks);
+
+	/* ---------- події редактора ---------- */
+	ed.addEventListener("input", () => sync());
+	ed.addEventListener("paste", (e) => { // тільки простий текст, без чужої розмітки
+		e.preventDefault();
+		const t = (e.clipboardData || window.clipboardData).getData("text/plain");
+		document.execCommand("insertText", false, t);
+	});
+	ed.addEventListener("keydown", (e) => {
+		if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openLink(); }
+	});
+
+	/* ---------- нижня панель ---------- */
+	$("#theme").onclick = () => { const d = document.documentElement; const v = d.dataset.theme === "dark" ? "light" : "dark"; d.dataset.theme = v; try { localStorage.setItem("redector:theme", v); } catch {} };
+	function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 1800); }
+
+	/* ---------- старт ---------- */
+	try { document.documentElement.dataset.theme = localStorage.getItem("redector:theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); } catch {}
+	document.execCommand("defaultParagraphSeparator", false, "p");
+	document.execCommand("styleWithCSS", false, true);
+	let init = "";
+	try { init = localStorage.getItem(KEY) || ""; } catch {}
+	load(init || mdToHtml("## Заголовок\n\nПерший абзац із **жирним**, *курсивом* і [посиланням](https://example.com).\n\n- пункт списку\n- ще один пункт\n\n> Цитата"));
+})();
+</script>
+</body>
+</html>
