@@ -3671,27 +3671,6 @@
      }
     }
    ]
-  },
-  {
-   "id": "01M8YV1SV25WGQT4WJYBGTTGS1",
-   "slug": "shop",
-   "title": "Shop",
-   "status": "draft",
-   "updated": "2026-12-03T21:01:41.036Z",
-   "published": "2026-12-03T20:55:33.528Z",
-   "deleted": "2026-12-03T21:09:32.145Z",
-   "blocks": [
-    {
-     "_type": "shop_products",
-     "_key": "shop-products",
-     "summary": "Shop",
-     "values": {
-      "headline": "Shop",
-      "anchor_id": "shop",
-      "limit": 8
-     }
-    }
-   ]
   }
  ],
  "products": [
@@ -3863,16 +3842,6 @@
    "deleted": null
   },
   {
-   "id": "01M8SKE8MGCFJSHMDT6YX6VH6D",
-   "slug": "toyota-rav-4",
-   "title": "Toyota RAV 4",
-   "status": "published",
-   "description": "",
-   "image": "media/m14.jpg",
-   "updated": "2026-12-01T20:06:21.091Z",
-   "deleted": "2026-12-25T09:40:03.512Z"
-  },
-  {
    "id": "01M8SK8KP56VZZAEZ3D31RN9K7",
    "slug": "lexus-rx-es-is-gs",
    "title": "Lexus RX ES IS GS",
@@ -3883,16 +3852,6 @@
    "deleted": null
   },
   {
-   "id": "01M8SK1F7X05JBBHY4NV8MYB8F",
-   "slug": "lexus-toyota-suzuki",
-   "title": "Lexus Toyota Suzuki",
-   "status": "published",
-   "description": "",
-   "image": "media/m14.jpg",
-   "updated": "2026-12-01T19:59:21.872Z",
-   "deleted": "2026-12-25T09:40:07.375Z"
-  },
-  {
    "id": "01M8SJZPDPFGDK8WXM6TRF9C08",
    "slug": "range-rover-sport-l320",
    "title": "Range Rover Sport L320",
@@ -3901,16 +3860,6 @@
    "image": "media/m14.jpg",
    "updated": "2026-12-01T19:58:23.691Z",
    "deleted": null
-  },
-  {
-   "id": "01M8SJFWZZB9WZR6Q09R3DV6R3",
-   "slug": "auto-publish-verification-temporary",
-   "title": "Auto publish verification - temporary",
-   "status": "published",
-   "description": "",
-   "image": null,
-   "updated": "2026-12-01T19:49:46.145Z",
-   "deleted": "2026-12-01T19:49:56.384Z"
   },
   {
    "id": "01M8SHRBPBBRJCYN7RSAG46T18",
@@ -3941,16 +3890,6 @@
    "image": "media/m13.webp",
    "updated": "2026-12-01T18:52:29.082Z",
    "deleted": null
-  },
-  {
-   "id": "01M8P56EGAKV2FVH0TT3RFJWNP",
-   "slug": "Lexus-RX",
-   "title": "Lexus RX 300/330/350/400H",
-   "status": "published",
-   "description": "",
-   "image": "media/m15.jpg",
-   "updated": "2026-12-01T18:38:44.350Z",
-   "deleted": "2026-12-01T19:53:32.191Z"
   }
  ],
  "menus": [
