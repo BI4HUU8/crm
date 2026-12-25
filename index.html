@@ -1294,16 +1294,17 @@ function bindStages() {
     const key = b.dataset.stageDel;
     if (REQUIRED_STAGES.includes(key)) return;
     const target = stages.find(s => s.key === key);
-    const fallback = stages.find(s => s.key !== key);
-    const affected = state.data.deals.filter(d => d.stage === key);
-    const msg = "Видалити статус «" + (target ? target.label : key) + "»?" +
-      (affected.length ? "\n" + affected.length + " замовлень буде переведено в «" + fallback.label + "»." : "");
-    if (!await ask(msg)) return;
+    const path = "/stages/" + encodeURIComponent(key);
     try {
-      for (const d of affected) {
-        await api("/deals/" + d.id, {method:"PUT", body: JSON.stringify({stage: fallback.key})});
-      }
-      await saveStages(stages.filter(s => s.key !== key));
+      // Скільки замовлень у статусі, знає лише база: тут завантажено не всі. Переводить їх теж сервер, одним разом
+      const { orders, to, restock } = await api(path);
+      const msg = "Видалити статус «" + (target ? target.label : key) + "»?" +
+        (orders ? "\nЗамовлень у ньому: " + num(orders) + ". Усі перейдуть у «" + to.label + "»" + (restock ? ", а їхні товари повернуться на склад." : ".") : "");
+      if (!await ask(msg)) return;
+      const { moved } = await api(path, {method:"DELETE"});
+      await load();
+      editStage(null);
+      toast("Статус видалено" + (moved ? ", замовлень переведено: " + num(moved) : ""));
     } catch (e) { fail("Не вдалося видалити")(e); }
   });
 }
@@ -1787,7 +1788,35 @@ function bindFilters() {
   });
 }
 const csvLink = (resource, extra, label) =>
-  '<a class="btn sm" href="/api/export?resource=' + resource + (extra || "") + '" download>⬇ ' + (label || "CSV") + '</a>';
+  '<button type="button" class="btn sm" data-csv="' + esc("resource=" + resource + (extra || "")) + '">⬇ ' + (label || "CSV") + '</button>';
+/* Сервер віддає файл частинами й каже в x-csv-next, звідки далі. Збій посередині — помилка, а не мовчки неповний файл */
+async function downloadCsv(btn) {
+  const parts = [], label = btn.textContent;
+  let name = "export.csv", next = "";
+  btn.disabled = true;
+  try {
+    do {
+      const res = await fetch("/api/export?" + btn.dataset.csv + (next && "&after=" + next), {redirect:"manual"});
+      if (res.type === "opaqueredirect") throw new Error("вхід у CRM закінчився, оновіть сторінку");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "помилка " + res.status);
+      name = (/filename="([^"]+)"/.exec(res.headers.get("content-disposition") || "") || [0, name])[1];
+      parts.push(await res.blob());
+      next = res.headers.get("x-csv-next") || "";
+      btn.textContent = "⬇ Завантаження… " + (next ? parts.length : "");
+    } while (next);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(parts, {type:"text/csv;charset=utf-8"}));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { fail("CSV не завантажено")(e); }
+  btn.disabled = false;
+  btn.textContent = label;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-csv]");
+  if (b) downloadCsv(b);
+});
 
 function messagesVisible() {
   const x = settings.x || {};
@@ -2015,10 +2044,25 @@ const MSG_STATUS = { sent:"надіслано" };
 const convName = (c) => c.name || (c.username ? "@" + c.username : "Клієнт #" + c.id);
 const activeConv = () => state.conv.list.find(c => c.id === state.conv.active) || null;
 
+/* Розмов показуємо по CONV_PAGE, решта — кнопкою «Показати ще». full — список повний: лише тоді непрочитані рахуємо за ним,
+   інакше лишається число з бази, а відкрита розмова його зменшує */
+const CONV_PAGE = 300;
 async function loadConversations() {
-  state.conv.list = await api("/conversations");
+  const limit = state.conv.limit || CONV_PAGE;
+  state.conv.list = await api("/conversations?limit=" + limit);
+  state.conv.full = state.conv.list.length < limit;
   state.conv.loaded = true;
-  state.stats.unread_msgs = state.conv.list.filter(c => Number(c.unread) > 0).length;
+  countUnread();
+}
+function countUnread() {
+  if (state.conv.full) state.stats.unread_msgs = state.conv.list.filter(c => Number(c.unread) > 0).length;
+}
+function markRead(c) {
+  if (c && Number(c.unread) > 0) {
+    c.unread = 0;
+    state.stats.unread_msgs = Math.max(0, (Number(state.stats.unread_msgs) || 0) - 1);
+  }
+  countUnread();
 }
 
 function convListHtml() {
@@ -2028,7 +2072,10 @@ function convListHtml() {
     '<div class="av">' + esc(convName(c).replace(/^@/, "").slice(0, 1).toUpperCase()) + '</div>' +
     '<div class="cb"><div class="cn"><span class="ch-tag ch-' + esc(c.channel) + '">' + esc((CH[c.channel] || [c.channel])[0]) + '</span>' + esc(convName(c)) + '</div>' +
     '<div class="cl">' + esc(c.last_message || "") + '</div></div>' +
-    (Number(c.unread) > 0 ? '<span class="nav-badge">' + c.unread + '</span>' : '') + '</div>').join("");
+    (Number(c.unread) > 0 ? '<span class="nav-badge">' + c.unread + '</span>' : '') + '</div>').join("") +
+    (state.conv.full ? '' : '<div class="empty" style="padding:14px">Показано останні ' + num(list.length) +
+      (Number(state.stats.conversations) > list.length ? ' із ' + num(state.stats.conversations) : '') + ' розмов' +
+      '<div style="margin-top:8px"><button type="button" class="btn sm" id="convMore">Показати ще</button></div></div>');
 }
 
 function bubbleHtml(m) {
@@ -2047,6 +2094,10 @@ function bubbleHtml(m) {
   return '<div class="bub ' + (m.direction === "out" ? "out" : "in") + '">' + esc(m.text || "") + att +
     '<small>' + esc(fmtDateTime(m.created_at)) + (m.direction === "out" && m.status ? " · " + esc(MSG_STATUS[m.status] || m.status) : "") + '</small></div>';
 }
+
+/* Сервер віддає останні 300 повідомлень розмови (messengers.js) */
+const msgsHtml = (list) => (list.length >= 300 ? '<div class="empty" style="padding:8px">Показано останні 300 повідомлень.</div>' : '') +
+  (list.map(bubbleHtml).join("") || '<div class="empty">Повідомлень ще немає.</div>');
 
 function convHeadHtml(c) {
   const contact = c.contact_id ? state.data.contacts.find(x => x.id === c.contact_id) : null;
@@ -2072,12 +2123,20 @@ function paintConvList() {
   if (!el) return;
   el.innerHTML = convListHtml();
   el.querySelectorAll("[data-conv]").forEach(div => div.onclick = () => openConversation(Number(div.dataset.conv)));
+  const more = $("#convMore");
+  if (more) more.onclick = async () => {
+    const was = state.conv.limit || CONV_PAGE;
+    more.disabled = true;
+    state.conv.limit = was + CONV_PAGE;
+    try { await loadConversations(); paintConvList(); renderNav(); }
+    catch (e) { state.conv.limit = was; more.disabled = false; fail("Розмови не завантажено")(e); }
+  };
 }
 
 function paintMsgs() {
   const el = $("#convMsgs");
   if (!el) return;
-  el.innerHTML = state.conv.msgs.length ? state.conv.msgs.map(bubbleHtml).join("") : '<div class="empty">Повідомлень ще немає.</div>';
+  el.innerHTML = msgsHtml(state.conv.msgs);
   scrollMsgs();
 }
 
@@ -2176,9 +2235,7 @@ async function openConversation(id) {
   try {
     const r = await api("/conversations/" + id);
     state.conv.msgs = r.messages || [];
-    const c = activeConv();
-    if (c) c.unread = 0;
-    state.stats.unread_msgs = state.conv.list.filter(x => Number(x.unread) > 0).length;
+    markRead(activeConv());
   } catch (e) { state.conv.msgs = []; }
   paintConvList();
   paintThread();
@@ -2273,14 +2330,19 @@ async function openDealChat(deal) {
   if (!box) return;
   dealChat.conv = null; dealChat.msgs = []; dealChat.draft = "";
   if (!state.conv.loaded) { try { await loadConversations(); } catch (e) {} }
+  // Розмова замовлення може бути старіша за показані — просимо саме її
+  if (state.conv.loaded && !state.conv.full && !dealConvFor(deal) && (deal.conversation_id || deal.contact_id)) {
+    try {
+      const found = await api("/conversations?id=" + (deal.conversation_id || 0) + "&contact=" + (deal.contact_id || 0));
+      state.conv.list = state.conv.list.concat(found.filter(c => !state.conv.list.some(x => x.id === c.id)));
+    } catch (e) {}
+  }
   if (currentDealId !== deal.id) return;   // картку вже закрили або відкрили іншу
   dealChat.conv = dealConvFor(deal);
   if (dealChat.conv) {
     try { dealChat.msgs = (await api("/conversations/" + dealChat.conv.id)).messages || []; } catch (e) {}
     if (currentDealId !== deal.id) return;
-    const c = state.conv.list.find(x => x.id === dealChat.conv.id);
-    if (c) c.unread = 0;
-    state.stats.unread_msgs = state.conv.list.filter(x => Number(x.unread) > 0).length;
+    markRead(state.conv.list.find(x => x.id === dealChat.conv.id));
     renderNav();
   }
   paintDealChat(deal);
@@ -2332,7 +2394,7 @@ function paintDealChat(deal) {
 function paintDealMsgs() {
   const el = $("#dcMsgs");
   if (!el) return;
-  el.innerHTML = dealChat.msgs.length ? dealChat.msgs.map(bubbleHtml).join("") : '<div class="empty">Повідомлень ще немає.</div>';
+  el.innerHTML = msgsHtml(dealChat.msgs);
   el.scrollTop = el.scrollHeight;
 }
 
@@ -2584,7 +2646,7 @@ const AUDIT_ENTITIES = { deals:"замовлення", deal_items:"позиці�
   shipments:"посилка", conversations:"розмова", settings:"налаштування", messengers:"месенджер", audit_log:"журнал дій" };
 const AUDIT_FIELDS = { first_name:"Імʼя", last_name:"Прізвище", amount:"Сума", contact_id:"Контакт", conversation_id:"Розмова", deal_id:"Замовлення", currency:"Валюта",
   close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", unit_price_minor:"Ціна", price_minor:"Ціна", min_stock:"Мінімум", track:"Облік", done:"Готово",
-  number:"ТТН", added:"Додано", updated:"Оновлено", stages:"Статуси замовлень", np_token:"Токен Нової Пошти", np_sender:"Відправник Нової Пошти",
+  number:"ТТН", added:"Додано", updated:"Оновлено", moved:"Переведено замовлень", stages:"Статуси замовлень", np_token:"Токен Нової Пошти", np_sender:"Відправник Нової Пошти",
   tg_token:"Токен бота сповіщень", tg_chat_id:"Chat ID сповіщень", tgc_token:"Токен бота для клієнтів", ig_token:"Токен Instagram", ig_app_secret:"App Secret Instagram",
   webhook:"webhook", check:"перевірка", refresh:"продовження токена" };
 

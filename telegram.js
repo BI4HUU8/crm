@@ -9,11 +9,13 @@ const TG = "https://api.telegram.org/bot";
 export const tgEsc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /* Кілька отримувачів — chat_id через кому або пробіл */
+export const tgChatIds = (s) => String(s.tg_chat_id || "").split(/[\s,;]+/).filter(Boolean);
+
 export async function tgConfig(env, s) {
   const st = s || (await getSettings(env));
   return {
     token: String(st.tg_token || "").trim(),
-    chatIds: String(st.tg_chat_id || "").split(/[\s,;]+/).filter(Boolean),
+    chatIds: tgChatIds(st),
   };
 }
 
@@ -41,9 +43,21 @@ async function tgCall(token, method, payload) {
 const stripTags = (t) =>
   String(t).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
+/* Довжина тексту так, як її рахує Telegram: після розбору розмітки. Понад MAX_TEXT він відхиляє повідомлення цілком */
+const MAX_TEXT = 4096;
+const textLength = (html) => stripTags(html).length;
+/* Обрізає по символах, а не посеред емодзі */
+const cut = (v, max, more = "…") => {
+  const chars = [...String(v ?? "")];
+  return chars.length > max ? chars.slice(0, max).join("") + more : chars.join("");
+};
+
 /* Одне повідомлення одному чату: HTML → (якщо Telegram не розібрав розмітку) звичайний текст → одна повторна спроба */
 async function sendOne(token, chatId, text) {
-  const html = { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true };
+  // Задовге (наприклад, довгий лист клієнта) — початок без розмітки: обрізаний тег Telegram не прийняв би
+  const html = textLength(text) > MAX_TEXT
+    ? { chat_id: chatId, text: stripTags(text).slice(0, MAX_TEXT - 40).replace(/[\uD800-\uDBFF]$/, "") + "…\n\nПовністю — у CRM", disable_web_page_preview: true }
+    : { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true };
   const attempt = async () => {
     let r = await tgCall(token, "sendMessage", html);
     if (!r.ok && /parse entities|can't parse/i.test(r.error)) {
@@ -129,28 +143,37 @@ export async function tgChats(env) {
 const clientPrice = (i) => Number(i.client_price_minor) || 0;
 const priceDiffers = (i) => clientPrice(i) > 0 && clientPrice(i) !== (Number(i.unit_price_minor) || 0);
 
+/* Замовлення з довгим списком не влізе в одне повідомлення: примітку обрізаємо, а позицій показуємо стільки, скільки вміщується.
+   Номер, покупець і сума є завжди */
+const MAX_DETAILS = 1000;
+
 export function orderMessage({ contact, deal, items, details }) {
   const saved = [contact && contact.first_name, contact && contact.last_name].filter(Boolean).join(" ");
   let buyer = {};
   try { buyer = JSON.parse(deal.delivery || "{}") || {}; } catch (e) { /* замовлення без даних отримувача */ }
-  const name = buyer.name || saved || "—";
+  const name = cut(buyer.name || saved || "—", 200);
   const phone = buyer.phone || (contact && contact.phone);
   const email = buyer.email || (contact && contact.email);
   const lines = (items || []).map((i) =>
-    "• " + tgEsc(i.name || i.slug || "—") + " × " + (Number(i.quantity) || 0) +
+    "• " + tgEsc(cut(i.name || i.slug || "—", 200)) + " × " + (Number(i.quantity) || 0) +
     " — " + money(((Number(i.quantity) || 0) * (Number(i.unit_price_minor) || 0)) / 100) + " ₴" +
     (priceDiffers(i) ? "\n   ⚠️ ціна на сайті " + money(clientPrice(i) / 100) + " ₴, у базі " + money((Number(i.unit_price_minor) || 0) / 100) + " ₴ — можливо, сайт не оновився" : "") +
-    (i.client_name ? "\n   ⚠️ на сайті інша назва: " + tgEsc(i.client_name) : "")
+    (i.client_name ? "\n   ⚠️ на сайті інша назва: " + tgEsc(cut(i.client_name, 200)) : "")
   );
   const det = String(details || "").replace(/^orderId: .*\n?/m, "").trim();
-  return "🛒 <b>Нове замовлення #" + deal.id + "</b>\n" +
-    tgEsc(deal.title || "") + "\n\n" +
-    "👤 " + tgEsc(name) + (saved && saved.toLowerCase() !== name.toLowerCase() ? " (у контактах: " + tgEsc(saved) + ")" : "") + "\n" +
-    (phone ? "📞 " + tgEsc(phone) + "\n" : "") +
-    (email ? "✉️ " + tgEsc(email) + "\n" : "") +
-    (lines.length ? "\n" + lines.join("\n") + "\n" : "") +
-    (det ? "\n" + tgEsc(det) + "\n" : "") +
+  const head = "🛒 <b>Нове замовлення #" + deal.id + "</b>\n" +
+    tgEsc(cut(deal.title, 200)) + "\n\n" +
+    "👤 " + tgEsc(name) + (saved && saved.toLowerCase() !== name.toLowerCase() ? " (у контактах: " + tgEsc(cut(saved, 200)) + ")" : "") + "\n" +
+    (phone ? "📞 " + tgEsc(cut(phone, 100)) + "\n" : "") +
+    (email ? "✉️ " + tgEsc(cut(email, 200)) + "\n" : "");
+  const foot = (det ? "\n" + tgEsc(cut(det, MAX_DETAILS, "… (повністю — у CRM)")) + "\n" : "") +
     "\n💰 <b>" + money(deal.amount) + " ₴</b>";
+  const rest = (n) => "…і ще " + n + " — повний список у CRM";
+  let room = MAX_TEXT - textLength(head + foot) - rest(lines.length).length - 3; // 3 — переноси навколо списку
+  let shown = 0;
+  while (shown < lines.length && (room -= textLength(lines[shown]) + 1) >= 0) shown++;
+  const list = shown < lines.length ? [...lines.slice(0, shown), rest(lines.length - shown)] : lines;
+  return head + (list.length ? "\n" + list.join("\n") + "\n" : "") + foot;
 }
 
 /* Лист із форми зв'язку. known — наявний контакт, до якого його дописано.

@@ -7,7 +7,7 @@ import { cssFault, cssNameFault } from "./blocks-css.js";
 
 export default function initComponents(ctx) {
 	const { $, h, bs, C, D, S, esc, ic, toast, touchComp, uniq, blockByName, sortedBlocks, pagesUsing,
-		renderFrame, themeCSS, themeDecls, pageHTML, mediaBase, siteHeader, siteFooter, SITE_CSS, resetPHI } = ctx;
+		renderFrame, previewClicks, PREVIEW_CSP, themeCSS, themeDecls, pageHTML, mediaBase, siteHeader, siteFooter, SITE_CSS, resetPHI } = ctx;
 
 	/* ---------- редактор правил (дерево з components.json) ---------- */
 	const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -212,7 +212,7 @@ export default function initComponents(ctx) {
 					<select class="select select-sm" id="cx-width" aria-label="Ширина перегляду" style="width:90px"><option value="100%">авто</option><option value="1280px">1280</option><option value="768px">768</option><option value="390px">390</option></select>
 					<button class="btn btn-ghost btn-sm btn-icon" id="cx-open" title="Відкрити в новій вкладці">${ic("external", "i-sm")}</button>
 				</div>
-				<div class="cx-stage"><iframe id="cx-frame" title="Попередній перегляд"></iframe></div>
+				<div class="cx-stage"><iframe id="cx-frame" title="Попередній перегляд" sandbox="allow-same-origin"></iframe></div>
 			</section></div>`;
 	}
 
@@ -228,16 +228,6 @@ export default function initComponents(ctx) {
 
 	/* Превʼю «chrome»-стилів: шапка, верхня смуга, підвал — та сама розмітка, що й в експорті */
 	const CHROME_PART = { "skip-link": "header", topbar: "header", header: "header", footer: "footer", "theme-switcher": "footer" };
-	const CHROME_JS = (SC = "script") => `<${SC}>(() => {
-		const b = document.querySelector(".nav__menu-btn"), p = document.getElementById("nav-panel");
-		if (b && p) b.addEventListener("click", () => { const o = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", String(o)); p.hidden = !o; });
-		document.querySelectorAll("[data-theme-set]").forEach((x) => x.addEventListener("click", () => {
-			const t = x.dataset.themeSet, r = document.documentElement;
-			r.classList.remove("light", "dark");
-			r.classList.add(t === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : t);
-			document.querySelectorAll("[data-theme-set]").forEach((y) => y.setAttribute("aria-pressed", String(y === x)));
-		}));
-	})();</${SC}>`;
 	function chromePreview(name) {
 		const part = CHROME_PART[name];
 		if (!part) return null;
@@ -247,7 +237,7 @@ export default function initComponents(ctx) {
 		const html = part === "header"
 			? `<a class="skip-link" href="#main">Перейти до вмісту</a>${siteHeader(ctx)}${filler}`
 			: `${filler}${siteFooter(ctx)}`;
-		return { title: part === "header" ? "Шапка сайту (header, topbar)" : "Підвал сайту (footer)", html: html + [...ctx.scripts].join("\n") + CHROME_JS(), styles: Object.keys(C.styles), opts: { bare: true, css: SITE_CSS } };
+		return { title: part === "header" ? "Шапка сайту (header, topbar)" : "Підвал сайту (footer)", html, styles: Object.keys(C.styles), opts: { bare: true, css: SITE_CSS } };
 	}
 
 	function mountComponents([kind, name] = []) {
@@ -344,8 +334,9 @@ export default function initComponents(ctx) {
 		$("#cx-open").onclick = () => {
 			if (!cxLast) return toast("Тут немає превʼю", true);
 			const css = bs.exportCSS(uniq(cxLast.styles)) + (cxLast.css ? "\n" + cxLast.css : "") + (S.cxTheme ? "\n" + themeCSS(true) : "");
-			const html = pageHTML({ title: cxLast.title, body: cxLast.html, inlineCSS: css, base: mediaBase() || location.href, scheme: S.cxScheme, bare: cxLast.bare });
-			window.open(URL.createObjectURL(new Blob([html], { type: "text/html" })), "_blank");
+			const html = pageHTML({ title: cxLast.title, body: cxLast.html, inlineCSS: css, base: mediaBase() || location.href, scheme: S.cxScheme, bare: cxLast.bare, csp: PREVIEW_CSP });
+			const w = window.open(URL.createObjectURL(new Blob([html], { type: "text/html" })), "_blank");
+			w?.addEventListener("load", () => previewClicks(w.document));
 		};
 	}
 

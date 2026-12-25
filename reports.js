@@ -1,5 +1,6 @@
 /* Звіти та експорт у CSV. Усе рахується SQL-агрегатами на запит; результат не кешується. */
-import { json, bad, getSettings, timeZone, localStamp, localDay, addDays, dayStartUtc } from "./shared.js";
+import { json, bad, getSettings, stageList, timeZone, localStamp, localDay, addDays, dayStartUtc } from "./shared.js";
+import { note } from "./audit.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -56,10 +57,12 @@ export async function report(env, url) {
       "FROM deals WHERE " + IN_RANGE + " GROUP BY slot ORDER BY slot"
     ),
     q(
-      "SELECT COALESCE(di.slug, di.name, '—') AS k, MAX(di.name) AS name, SUM(di.quantity) AS qty, " +
+      // Назва — нинішня зі «Складу»; товару там немає — з найновішого замовлення (рядок, де MAX(di.id))
+      "SELECT t.k, COALESCE(NULLIF(p.name,''), t.name, t.k) AS name, t.qty, t.sum_minor FROM (" +
+      "SELECT COALESCE(di.slug, di.name, '—') AS k, di.slug, di.name, MAX(di.id) AS last, SUM(di.quantity) AS qty, " +
       "SUM(di.quantity * di.unit_price_minor) AS sum_minor FROM deal_items di JOIN deals d ON d.id = di.deal_id " +
       "WHERE d.created_at >= ?1 AND d.created_at < ?2 AND d.stage <> 'lost' " +
-      "GROUP BY k ORDER BY sum_minor DESC LIMIT 10"
+      "GROUP BY k ORDER BY sum_minor DESC LIMIT 10) t LEFT JOIN products p ON p.slug = t.slug ORDER BY t.sum_minor DESC"
     ),
     q(
       "SELECT COALESCE(NULLIF(payment_method,''),'—') AS method, COUNT(*) AS orders, " +
@@ -116,12 +119,14 @@ function csvPhone(v) {
   return m ? "+380 " + m.slice(1).join(" ") : v;
 }
 
+/* headers = null — продовження файла: лише рядки */
 export function toCsv(headers, keys, rows) {
-  const lines = [headers.map(csvCell).join(";")];
-  for (const r of rows) lines.push(keys.map((k) => csvCell(r[k])).join(";"));
-  return "﻿" + lines.join("\r\n") + "\r\n"; // BOM — щоб Excel відкрив кирилицю
+  const lines = rows.map((r) => keys.map((k) => csvCell(r[k])).join(";") + "\r\n").join("");
+  return headers ? "﻿" + headers.map(csvCell).join(";") + "\r\n" + lines : lines; // BOM — щоб Excel відкрив кирилицю
 }
 
+/* За раз — стільки рядків: більше не вкластися в 10 мс процесора. Є ще — заголовок x-csv-next: інтерфейс просить решту
+   з ?after=… і складає один файл (downloadCsv в index.html). after — id останнього рядка; для товарів, які йдуть за назвою, — скільки вже віддано */
 const LIMIT = 5000;
 
 const EXPORTS = {
@@ -143,7 +148,7 @@ const EXPORTS = {
       "(SELECT city FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS city, " +
       "(SELECT warehouse FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS warehouse, d.notes " +
       "FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id " +
-      "WHERE d.created_at >= ?1 AND d.created_at < ?2 ORDER BY d.id DESC LIMIT " + LIMIT,
+      "WHERE d.created_at >= ?1 AND d.created_at < ?2 AND d.id < ?3 ORDER BY d.id DESC LIMIT " + (LIMIT + 1),
     ranged: true,
   },
   contacts: {
@@ -158,7 +163,7 @@ const EXPORTS = {
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id) AS orders, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id AND stage = 'won') AS won, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id AND stage = 'lost') AS lost, c.created_at " +
-      "FROM contacts c ORDER BY c.id DESC LIMIT " + LIMIT,
+      "FROM contacts c WHERE c.id < ?1 ORDER BY c.id DESC LIMIT " + (LIMIT + 1),
   },
   shipments: {
     file: "shipments",
@@ -169,14 +174,15 @@ const EXPORTS = {
     ],
     sql: () =>
       "SELECT id, number, deal_id, recipient, phone, city, warehouse, status, cod_amount, created_at, updated_at " +
-      "FROM shipments ORDER BY id DESC LIMIT " + LIMIT,
+      "FROM shipments WHERE id < ?1 ORDER BY id DESC LIMIT " + (LIMIT + 1),
   },
   products: {
     file: "products",
     cols: [
       ["slug", "ID"], ["name", "Назва"], ["price", "Ціна"], ["stock", "Залишок"], ["min_stock", "Мінімум"], ["track", "Облік (1/0)"],
     ],
-    sql: () => "SELECT slug, name, price_minor / 100.0 AS price, stock, min_stock, track FROM products ORDER BY name LIMIT " + LIMIT,
+    sql: () => "SELECT slug, name, price_minor / 100.0 AS price, stock, min_stock, track FROM products ORDER BY name, id LIMIT " + (LIMIT + 1) + " OFFSET ?1",
+    offset: true,
   },
   deal_items: {
     file: "order-items",
@@ -185,9 +191,9 @@ const EXPORTS = {
       ["quantity", "К-ть"], ["price", "Ціна"], ["total", "Сума"],
     ],
     sql: () =>
-      "SELECT di.deal_id, d.created_at, di.name, di.slug, di.quantity, di.unit_price_minor / 100.0 AS price, " +
+      "SELECT di.id, di.deal_id, d.created_at, di.name, di.slug, di.quantity, di.unit_price_minor / 100.0 AS price, " +
       "di.quantity * di.unit_price_minor / 100.0 AS total FROM deal_items di JOIN deals d ON d.id = di.deal_id " +
-      "WHERE d.created_at >= ?1 AND d.created_at < ?2 ORDER BY di.id DESC LIMIT " + LIMIT,
+      "WHERE d.created_at >= ?1 AND d.created_at < ?2 AND di.id < ?3 ORDER BY di.id DESC LIMIT " + (LIMIT + 1),
     ranged: true,
   },
   audit_log: {
@@ -195,7 +201,7 @@ const EXPORTS = {
     cols: [
       ["id", "№"], ["created_at", "Час"], ["actor", "Хто"], ["ip", "IP"], ["action", "Дія"], ["entity", "Розділ"], ["entity_id", "Запис"], ["changes", "Зміни"],
     ],
-    sql: () => "SELECT id, created_at, actor, ip, action, entity, entity_id, changes FROM audit_log ORDER BY id DESC LIMIT " + LIMIT,
+    sql: () => "SELECT id, created_at, actor, ip, action, entity, entity_id, changes FROM audit_log WHERE id < ?1 ORDER BY id DESC LIMIT " + (LIMIT + 1),
   },
 };
 
@@ -212,13 +218,7 @@ function fillBuyer(r) {
   r.warehouse = d.branch || d.address;
 }
 
-function stageLabels(settings) {
-  const map = { new: "Новий", contacted: "Обговорення", qualified: "Пакування", proposal: "Відправленні", won: "Виконані", lost: "Відмовлено" };
-  try {
-    for (const s of JSON.parse(settings.stages || "[]")) if (s && s.key) map[s.key] = s.label || s.key;
-  } catch (e) { /* стандартні назви */ }
-  return map;
-}
+const stageLabels = (settings) => Object.fromEntries([...stageList({}), ...stageList(settings)].map((s) => [s.key, s.label || s.key]));
 
 export async function exportCsv(env, url) {
   const resource = url.searchParams.get("resource") || "";
@@ -228,12 +228,16 @@ export async function exportCsv(env, url) {
   const settings = await getSettings(env);
   const tz = timeZone(settings);
   const today = localDay(Date.now(), tz);
-  let stmt = env.DB.prepare(cfg.sql());
-  if (cfg.ranged) {
-    const all = url.searchParams.get("all") === "1";
-    stmt = stmt.bind(...utcRange(all ? { from: "2000-01-01", to: today } : periodFrom(url, tz), tz));
+  const after = Math.max(0, Math.floor(Number(url.searchParams.get("after"))) || 0);
+  const all = url.searchParams.get("all") === "1";
+  const range = cfg.ranged ? utcRange(all ? { from: "2000-01-01", to: today } : periodFrom(url, tz), tz) : [];
+  const { results } = await env.DB.prepare(cfg.sql()).bind(...range, after || (cfg.offset ? 0 : Number.MAX_SAFE_INTEGER)).all();
+  let next = 0;
+  if (results.length > LIMIT) {
+    results.length = LIMIT;
+    next = cfg.offset ? after + LIMIT : results[LIMIT - 1].id;
   }
-  const { results } = await stmt.all();
+  if (after) note(env, { skip: true }); // продовження того самого файла: у журналі він уже є
   if (resource === "deals") {
     const labels = stageLabels(settings);
     for (const r of results) {
@@ -248,12 +252,13 @@ export async function exportCsv(env, url) {
       if (!isNaN(ts)) r[k] = localStamp(ts, tz);
     }
   }
-  const csv = toCsv(cfg.cols.map((c) => c[1]), cfg.cols.map((c) => c[0]), results);
+  const csv = toCsv(after ? null : cfg.cols.map((c) => c[1]), cfg.cols.map((c) => c[0]), results);
   return new Response(csv, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": 'attachment; filename="' + cfg.file + "-" + today + '.csv"',
       "cache-control": "no-store",
+      ...(next ? { "x-csv-next": String(next) } : {}),
     },
   });
 }

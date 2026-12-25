@@ -9,7 +9,7 @@ import { tgNotify, tgEsc } from "./telegram.js";
 import { getSettings } from "./shared.js";
 
 /* У цих статусах товар замовлення списано зі складу */
-const holdsStock = (stage) => stage !== "new" && stage !== "lost";
+export const holdsStock = (stage) => stage !== "new" && stage !== "lost";
 
 /* Два запити «списати залишки за позиціями замовлення + stock_applied = 1» для одного env.DB.batch
    зі зміною статусу: або все, або нічого. Умова на stock_applied не дає списати двічі. */
@@ -50,6 +50,19 @@ export function stageStockStatements(env, pre, stage) {
   if (!stage || stage === pre.stage) return [];
   if (holdsStock(stage)) return pre.stock_applied ? [] : applyStockStatements(env, pre.id);
   return pre.stock_applied ? restoreStockStatements(env, pre.id) : [];
+}
+
+/* Усі замовлення статусу from — у статус to (from видаляють у Налаштуваннях). У «Новий» чи «Відмовлено» — товари повертаються на склад;
+   між іншими статусами склад не змінюється */
+export function moveStageStatements(env, from, to) {
+  if (holdsStock(to)) return [env.DB.prepare("UPDATE deals SET stage = ?2 WHERE stage = ?1").bind(from, to)];
+  return [
+    env.DB.prepare(
+      "UPDATE products SET stock = stock + j.qty FROM (SELECT di.slug AS slug, SUM(di.quantity) AS qty FROM deals d JOIN deal_items di ON di.deal_id = d.id " +
+      "WHERE d.stage = ? AND d.stock_applied = 1 AND di.slug IS NOT NULL GROUP BY di.slug) AS j WHERE products.slug = j.slug AND products.track = 1"
+    ).bind(from),
+    env.DB.prepare("UPDATE deals SET stage = ?2, stock_applied = 0 WHERE stage = ?1").bind(from, to),
+  ];
 }
 
 /* ---------- Заборона мінусових залишків ---------- */

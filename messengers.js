@@ -6,17 +6,20 @@
    - API для інтерфейсу: /api/conversations…, /api/messengers…
    ============================================================ */
 import { json, bad, getSettings, saveSettings, findContactByPhone } from "./shared.js";
-import { tgNotify, tgEsc } from "./telegram.js";
+import { tgNotify, tgEsc, tgChatIds } from "./telegram.js";
 import { note } from "./audit.js";
 
 const GRAPH_VERSION = "v23.0"; // версія Graph API; Meta підтримує кожну щонайменше 2 роки
 const TG_API = "https://api.telegram.org/bot";
 const CHANNEL_NAMES = { instagram: "Instagram", telegram: "Telegram" };
 
-export async function listConversations(env) {
+/* ?limit= — скільки розмов показати (інтерфейс додає по 300); ?id=&contact= — лише розмови замовлення: вони бувають старіші за показані */
+export async function listConversations(env, url) {
+  const q = (k) => Math.floor(Number(url.searchParams.get(k))) || 0;
+  const one = q("id") || q("contact");
   const { results } = await env.DB.prepare(
-    "SELECT * FROM conversations ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT 300"
-  ).all();
+    "SELECT * FROM conversations " + (one ? "WHERE id = ?1 OR contact_id = ?2 " : "") + "ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT " + (one ? "20" : "?1")
+  ).bind(...(one ? [q("id"), q("contact")] : [Math.min(Math.max(q("limit") || 300, 1), 5000)])).all();
   return results;
 }
 
@@ -350,8 +353,8 @@ async function tgWebhook(request, env, s, ctx) {
 
   const m = upd.message;
   if (!m || !m.chat || m.chat.type !== "private" || !m.from || m.from.is_bot) return new Response("OK");
-  // Той самий бот, що й для сповіщень: чат власника розмовою не вважаємо
-  if (s.tg_chat_id && String(m.chat.id) === String(s.tg_chat_id).trim()) return new Response("OK");
+  // Той самий бот, що й для сповіщень: чати тих, хто їх отримує, розмовами не вважаємо
+  if (tgChatIds(s).includes(String(m.chat.id))) return new Response("OK");
 
   const u = m.from;
   const conv = await upsertConversation(env, "telegram", m.chat.id, {
@@ -541,7 +544,7 @@ export async function handleMessengersApi(request, env, url, parts) {
   /* /api/conversations[/:id[/messages|/contact]] */
   if (parts[1] === "conversations") {
     if (!parts[2]) {
-      if (method === "GET") return json(await listConversations(env));
+      if (method === "GET") return json(await listConversations(env, url));
       return bad("Method not allowed", 405);
     }
     const id = Number(parts[2]);

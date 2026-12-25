@@ -1,5 +1,6 @@
 /*
- * CSV «Замовлення»: ті самі отримувач і адреса, що в CRM, і телефони, які таблиця не псує.
+ * CSV «Замовлення»: ті самі отримувач і адреса, що в CRM, і телефони, які таблиця не псує; довгий список — частинами, без втрат.
+ * «Топ товарів» показує нинішню назву товару.
  *
  *   node --test tests/reports.mjs
  */
@@ -8,7 +9,7 @@ import assert from "node:assert/strict";
 import { d1, context } from "./worker-env.mjs";
 
 const { Orders } = await import("../worker.js");
-const { exportCsv } = await import("../reports.js");
+const { exportCsv, report } = await import("../reports.js");
 const DB = d1();
 await new Orders(context(), { DB }).catalog("GET", "", ""); // перший виклик мігрує базу
 
@@ -48,4 +49,32 @@ test("замовлення, створене в CRM, — дані контакт
 test("захист від формул лишився для всього, крім українських номерів", async () => {
 	assert.deepEqual([buyer("5")[0], buyer("5")[1], deals.get("5")["Нотатки"]], ["'=1+1", "'+48123456789", "'+1+1"]);
 	assert.equal((await table("contacts")).get("1")["Телефон"], "+380 67 123 45 67");
+});
+
+test("понад 5000 рядків — частинами: шапка одна, нічого не загублено й не повторено", async () => {
+	const many = "(WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10007) SELECT i FROM n)";
+	await run("INSERT INTO products (slug, name, price_minor, stock, track) SELECT 'p' || i, 'Товар ' || (i % 7), 100, 1, 1 FROM " + many);
+	await run("INSERT INTO contacts (first_name) SELECT 'К' || i FROM " + many);
+	for (const resource of ["products", "contacts"]) {
+		const texts = [], env = { DB, audit: { actor: "я" } }, skips = [];
+		let after = "";
+		do {
+			const res = await exportCsv(env, new URL("https://crm.test/api/export?resource=" + resource + (after && "&after=" + after)));
+			texts.push(new TextDecoder("utf-8", { ignoreBOM: true }).decode(await res.arrayBuffer()));
+			after = res.headers.get("x-csv-next") || "";
+			skips.push(!!env.audit.skip);
+		} while (after);
+		const lines = texts.join("").split("\r\n").slice(0, -1);
+		const [{ n }] = (await DB.prepare("SELECT COUNT(*) AS n FROM " + resource).all()).results;
+		assert.deepEqual([texts.length, lines.length, new Set(lines.map((l) => l.split(";")[0])).size], [3, n + 1, n + 1], resource);
+		assert.equal(texts.join("").split("\uFEFF").length, 2);
+		assert.deepEqual(skips, [false, true, true], "у журналі — одне вивантаження");
+	}
+});
+
+test("топ товарів: назва зі «Складу», а без нього — з найновішого замовлення", async () => {
+	await run("INSERT INTO products (slug, name, price_minor, stock, track) VALUES ('1', 'Фара ліва LED', 100, 5, 1)");
+	await run("INSERT INTO deal_items (deal_id, slug, name, quantity, unit_price_minor) VALUES (1, '1', 'Яскрава фара', 1, 300), (2, '1', 'Фара', 1, 300), (1, 'x', 'Яблуко', 1, 100), (3, 'x', 'Апельсин', 1, 100), (3, NULL, 'Послуга', 1, 50)");
+	const { top_products } = await report({ DB }, new URL("https://crm.test/api/reports"));
+	assert.deepEqual(top_products.map((p) => [p.k, p.name, p.qty, p.sum_minor]), [["1", "Фара ліва LED", 2, 600], ["x", "Апельсин", 2, 200], ["Послуга", "Послуга", 1, 50]]);
 });

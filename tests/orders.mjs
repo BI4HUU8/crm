@@ -17,7 +17,7 @@ await DB.prepare("INSERT INTO settings (key, value) VALUES ('tg_token', '1:a'), 
 const rows = async (sql) => (await DB.prepare(sql).all()).results;
 const order = (x) => ({
 	orderRef: null, name: "Іван Петренко", phone: "0671234567", email: null, city: null, branch: null, delivery: "{}", payMethod: null,
-	notes: "Website order", consent: "Згоден", checkPrices: false, ...x,
+	notes: "Замовлення з сайту", consent: "Згоден", checkPrices: false, ...x,
 	items: [{ crmId: "1", quantity: 1, fullSlug: null, name: "Фара", clientPriceMinor: 0, ...x?.item }],
 });
 
@@ -47,6 +47,14 @@ test("немає товару, залишку або змінилась ціна
 	assert.deepEqual((await orders.place(order({ item: { quantity: 6 } }))).body.out_of_stock, [{ crmId: "1", available: 5 }]);
 	assert.deepEqual((await orders.place(order({ checkPrices: true, item: { clientPriceMinor: 5 } }))).body.price_changed, [{ index: 0, crmId: "1", unitPriceMinor: 150050 }]);
 	assert.deepEqual(await rows("SELECT COUNT(*) AS n FROM deals"), [{ n: 2 }]);
+});
+
+test("назва замовлення й контакт — українською, з правильним відмінком", async () => {
+	const two = await orders.place({ ...order({ phone: "0990000001", name: "Ян" }), items: [1, 2].map(() => ({ crmId: "1", quantity: 1, fullSlug: null, name: "Фара", clientPriceMinor: 0 })) });
+	assert.deepEqual(await rows("SELECT title, notes FROM deals WHERE id = " + two.body.deal_id), [{ title: "Замовлення з сайту (2 позиції)", notes: "Замовлення з сайту" }]);
+	assert.deepEqual(await rows("SELECT notes FROM contacts WHERE id = " + two.body.contact_id), [{ notes: "Створено із замовлення на сайті" }]);
+	await DB.batch(["deal_items WHERE deal_id", "deals WHERE id"].map((t) => DB.prepare("DELETE FROM " + t + " = " + two.body.deal_id)));
+	await DB.prepare("DELETE FROM contacts WHERE id = " + two.body.contact_id).run();
 });
 
 test("чужий номер телефону не переписує збережений контакт", async () => {
@@ -119,6 +127,22 @@ test("довгий лист уміщується в ліміт Telegram, а в C
 	const r = await write({ phone: "0932223344", notes: long, details: long });
 	assert.ok(r.tg[0].length <= 4096 && r.tg[0].includes("Повний текст — у CRM"));
 	assert.ok(r.task.notes.startsWith(long));
+});
+
+test("довге замовлення вміщується в ліміт Telegram: є сума, покупець і скільки позицій не показано", async () => {
+	await DB.prepare("INSERT INTO products (slug, name, price_minor, stock, track) SELECT 'L' || i, 'Дуже довга назва запчастини <' || i || '> ' || replace(hex(zeroblob(60)), '0', 'я'), 100, 5, 0 FROM (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) SELECT i FROM n)").run();
+	const items = Array.from({ length: 50 }, (_, i) => ({ crmId: "L" + (i + 1), quantity: 1, fullSlug: null, name: "Інша назва " + "ж".repeat(250), clientPriceMinor: 5 }));
+	await ctx.settle();
+	const from = sent.length;
+	const { status, body } = await orders.place({ ...order({ notes: "Замовлення з сайту\n" + "Коментар ".repeat(220) }), items });
+	await ctx.settle();
+	assert.equal(status, 201);
+	const [text] = sent.slice(from), plain = text.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+	assert.ok(plain.length <= 4096 && plain.length > 3000, String(plain.length));
+	const shown = plain.split("\n").filter((l) => l.startsWith("• ")).length;
+	assert.ok(shown > 3 && text.includes("…і ще " + (50 - shown) + " — повний список у CRM"));
+	for (const part of ["#" + body.deal_id, "Іван Петренко", "… (повністю — у CRM)", "💰 <b>50 ₴</b>", "Замовлення з сайту (50 позицій)"]) assert.ok(text.includes(part), part);
+	assert.ok(!text.includes("Замовлення з сайту\n"), "службовий перший рядок примітки не показуємо");
 });
 
 test("сповіщення про повідомлення вимкнено в налаштуваннях — лист лише зберігається", async () => {

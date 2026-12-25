@@ -1,7 +1,7 @@
 /* Нова Пошта: довідники, створення ТТН (відділення / кур'єр, накладений платіж),
    відстеження, друк, автооновлення статусів (cron). Токен НП ніколи не йде в браузер:
    усі запити до api.novaposhta.ua і my.novaposhta.ua робить воркер. */
-import { json, bad, getSettings, saveSettings, localDay } from "./shared.js";
+import { json, bad, getSettings, saveSettings, stageList, localDay } from "./shared.js";
 import { tgNotify, tgEsc } from "./telegram.js";
 import { setDealStage, stageStockStatements } from "./stock.js";
 import { note, writeAudit } from "./audit.js";
@@ -41,15 +41,7 @@ const FINAL = ["2", "9", "10", "11", "102", "103", "105"];                     /
 const NOTIFY_OK = new Set(["7", "8", "9", "10", "11"]);
 const NOTIFY_BAD = new Set(["102", "103", "105", "111"]);
 
-const DEFAULT_KEYS = ["new", "contacted", "qualified", "proposal", "won", "lost"];
-
-function stageKeys(s) {
-  try {
-    const arr = JSON.parse(s.stages || "[]");
-    const keys = Array.isArray(arr) ? arr.map((x) => x && x.key).filter(Boolean) : [];
-    return keys.length ? keys : DEFAULT_KEYS;
-  } catch (e) { return DEFAULT_KEYS; }
-}
+const stageKeys = (s) => stageList(s).map((x) => x.key);
 
 /* Який статус замовлення відповідає коду ТТН (null — нічого не міняти) */
 export function targetStage(code, deal, keys) {
@@ -445,11 +437,24 @@ export async function persistShipment(env, data) {
   return row;
 }
 
-async function saveShipment(request, env) {
+/* Щойно внесена посилка може бути вже в дорозі, отримана або з відмовою: статус замовлення міняємо одразу.
+   Отриману чи з відмовою cron більше не опитує, тож інакше він не змінився б ніколи */
+async function moveDealByTtn(env, ctx, s, dealId, number, code) {
+  const deal = s.np_auto_stage !== "0" && dealId
+    ? await env.DB.prepare("SELECT id, stage FROM deals WHERE id = ?").bind(dealId).first() : null;
+  const target = targetStage(code, deal, stageKeys(s));
+  const moved = target && await setDealStage(env, ctx, deal.id, target);
+  if (moved && moved.stage !== deal.stage) {
+    await writeAudit(env, [{ action: "update", entity: "deals", id: deal.id, changes: { stage: [deal.stage, moved.stage], number: [null, number] } }]);
+  }
+}
+
+async function saveShipment(request, env, ctx) {
   const body = await request.json().catch(() => null);
   if (!body || !body.number) return bad("Вкажіть номер посилки");
   const number = String(body.number).trim();
-  const token = (await getSettings(env)).np_token || "";
+  const s = await getSettings(env);
+  const token = s.np_token || "";
 
   let tracked = null;
   let trackError = null;
@@ -457,7 +462,11 @@ async function saveShipment(request, env) {
     try { tracked = await npTrackOne(token, number); }
     catch (e) { trackError = e.message; }
   }
-  const known = await env.DB.prepare("SELECT deal_id FROM shipments WHERE number = ?").bind(number).first();
+  const known = await env.DB.prepare("SELECT deal_id, status_code FROM shipments WHERE number = ?").bind(number).first();
+  // Як у refreshShipments: спершу статус замовлення, потім посилка; той самий код удруге статусу, зміненого руками, не чіпає
+  const dealId = Number(body.deal_id) || (known && known.deal_id);
+  const code = String((tracked && tracked.status_code) || "");
+  if (code && !(known && known.deal_id === dealId && String(known.status_code || "") === code)) await moveDealByTtn(env, ctx, s, dealId, number, code);
   const row = await persistShipment(env, {
     deal_id: body.deal_id,
     contact_id: body.contact_id,
@@ -602,7 +611,7 @@ export async function handleShipments(request, env, url, parts, ctx, pageParams)
       : await env.DB.prepare("SELECT * FROM shipments ORDER BY id DESC LIMIT ? OFFSET ?").bind(limit, offset).all();
     return json(results);
   }
-  if (request.method === "POST") return saveShipment(request, env);
+  if (request.method === "POST") return saveShipment(request, env, ctx);
   const shipId = parts[2] ? Number(parts[2]) : null;
   if (!shipId) return bad("Missing id");
   if (request.method === "PUT" || request.method === "PATCH") {

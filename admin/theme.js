@@ -217,7 +217,7 @@ export default function initTheme(ctx) {
 			const on = id === (t[group + "Style"] || list[0][0]);
 			return `<div class="choice ${on ? "active" : ""}" data-act="choice" data-group="${group}" data-id="${id}"><button type="button" class="row-btn" aria-pressed="${on}"><b>${ti} <span class="badge badge-info" ${on ? "" : "hidden"}>обрано</span></b><small>${d}</small></button>${frameBox(group, { id })}</div>`;
 		}).join("");
-		const range = (key, label, def, min, max, step = 1) => `<div class="range-row"><span>${label}: ${t[key] ? t[key] + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${t[key] || def}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), navSample()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
+		const range = (key, label, def, min, max, step = 1) => `<div class="range-row"><span>${label}: ${t[key] ? esc(t[key]) + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${esc(t[key] || def)}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), navSample()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
 		const opts = (key, list) => list.map(([v, l]) => `<option value="${v}" ${(t[key] || "") === v ? "selected" : ""}>${l}</option>`).join("");
 		return `<div class="page" style="max-width:1400px">
 			<div class="page-head"><div><h1>Тема сайту</h1><p>Кольори, шрифти, форма, шапка й підвал. Значення накладаються на токени компонентів і потрапляють в експорт <span class="tag">theme.css</span>.</p></div>
@@ -238,7 +238,7 @@ export default function initTheme(ctx) {
 						${COLORS.map(([k, label]) => {
 							const changed = t[k + "Light"] || t[k + "Dark"];
 							return `<tr><td>${esc(label)} <span class="badge badge-info" style="height:18px;font-size:11px" ${changed ? "" : "hidden"}>змінено</span></td>
-							${["Light", "Dark"].map((mode) => `<td><div class="color-cell"><input type="color" class="chip" value="${themeVal(k, mode)}" data-act-input="color" data-key="${k}${mode}" style="padding:0" aria-label="${esc(label)}, ${mode === "Light" ? "світла" : "темна"} тема"><input class="input input-sm" value="${themeVal(k, mode)}" data-act-input="hex" data-key="${k}${mode}" data-hex="${k}${mode}" aria-label="${esc(label)}, ${mode === "Light" ? "світла" : "темна"} тема, код кольору"></div></td>`).join("")}
+							${["Light", "Dark"].map((mode) => `<td><div class="color-cell"><input type="color" class="chip" value="${esc(themeVal(k, mode))}" data-act-input="color" data-key="${k}${mode}" style="padding:0" aria-label="${esc(label)}, ${mode === "Light" ? "світла" : "темна"} тема"><input class="input input-sm" value="${esc(themeVal(k, mode))}" data-act-input="hex" data-key="${k}${mode}" data-hex="${k}${mode}" aria-label="${esc(label)}, ${mode === "Light" ? "світла" : "темна"} тема, код кольору"></div></td>`).join("")}
 							<td><button class="btn btn-ghost btn-sm btn-icon" data-act="color-reset" data-key="${k}" title="Повернути стандартний колір" ${changed ? "" : "disabled"}>${ic("undo", "i-sm")}</button></td></tr>`;
 						}).join("")}
 					</tbody></table></div>

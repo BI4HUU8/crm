@@ -1467,7 +1467,7 @@ const {
 	buildSite, indexNowUrls, llmsTxt, redirectList, indexable, checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon: siteIcon,
 	iconSource, navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, contactUrl, themeCSS,
 	blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, findProduct, findCategory, renderBlocks, resetTheme,
-	siteText, usdRate, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel,
+	siteText, usdRate, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel, pageBlocks, cartMissing,
 } = createGenerator(D, C);
 /* Налаштування адмінки в base.json: D.admin = { github: { repo, branch, dir, siteBranch, siteDir, mirror, nojekyll, message }, mediaResize, exportFileLinks }.
  * Не потрапляють ні в експорт, ні в parts/site.json. Токен GitHub сюди не пишеться ніколи — він лише в localStorage. */
@@ -1539,8 +1539,10 @@ const ago = (s) => {
 	if (days === 2) return "позавчора";
 	return `${days} ${plural(days, "день", "дні", "днів")} тому`;
 };
-const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " МБ" : b < 1024 ? b + " Б" : Math.round(b / 1024) + " КБ");
-const ext = (m) => (m.mime.split("/")[1] || "").toUpperCase().replace("JPEG", "JPG");
+const size = (n) => { const b = Number(n) || 0; return b > 1048576 ? (b / 1048576).toFixed(1) + " МБ" : b < 1024 ? b + " Б" : Math.round(b / 1024) + " КБ"; };
+/** Розмір картинки «ширина×висота» для розмітки: числа з файлу бувають і не числами. */
+const dims = (v, x = "×") => `${Number(v?.width) || "?"}${x}${Number(v?.height) || "?"}`;
+const ext = (m) => esc((String(m.mime || "").split("/")[1] || "").toUpperCase().replace("JPEG", "JPG"));
 const price = (n, cur) => `${Number(n).toLocaleString("uk-UA")} ${cur === "USD" ? "$" : "₴"}`;
 const uid = () => Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 10).toUpperCase();
 function downloadFile(name, content, type = "application/octet-stream") {
@@ -2151,6 +2153,7 @@ function validateSite() {
 			const pub = it.status === "published";
 			const where = `${COL[slug].singular}: «${it.title || it.slug}»`;
 			for (const v of validateItem(slug, it, pub)) out.push({ ...v, msg: `${where} — ${v.msg}`, href: `#/content/${slug}/${it.id}` });
+			if (slug === "pages" && pub && cartMissing(it)) out.push({ level: "warn", msg: `${where} — це сторінка кошика, але блока «${BT.shop_cart?.label || "Кошик"}» на ній немає. На сайті форму замовлення додано на початок сторінки; щоб вибрати їй місце, додайте блок самі`, href: `#/content/pages/${it.id}` });
 			if (slug === "pages" && pub && !special(it.slug)) {
 				if (!it.blocks?.length) out.push({ level: "warn", msg: `${where} — немає блоків`, href: `#/content/pages/${it.id}` });
 				else if (!contactUrl() && it.blocks.some((b) => b._type === FORM_BLOCK.type)) out.push({ level: "warn", msg: `${where} — «${FORM_BLOCK.label}» не показується: нікуди надсилати повідомлення. Вкажіть «Адресу API замовлень» (…/order)`, href: "#/settings/crm" });
@@ -2667,7 +2670,7 @@ function dashCrmCards() {
 			<div class="card-head">Закінчуються на складі ${dash.low?.length ? `<span class="badge badge-danger">${dash.low.length}</span>` : ""}</div>
 			<div class="rows">${wait || (dash.low.length ? dash.low.slice(0, 8).map((x) => {
 				const p = bySlug.get(x.slug);
-				return `<a ${p ? `href="#/content/products/${esc(p.id)}"` : crm}><span class="grow">${esc(p?.title || x.name || x.slug)}</span><span class="badge badge-danger" title="Мінімум: ${x.min_stock}">залишок ${x.stock}</span></a>`;
+				return `<a ${p ? `href="#/content/products/${esc(p.id)}"` : crm}><span class="grow">${esc(p?.title || x.name || x.slug)}</span><span class="badge badge-danger" title="Мінімум: ${esc(x.min_stock)}">залишок ${esc(x.stock)}</span></a>`;
 			}).join("") : note("Усього вистачає"))}</div>
 		</div>`;
 }
@@ -2712,7 +2715,7 @@ function viewDashboard() {
 					${D.collections
 						.map((c) => {
 							const n = live(itemsOf(c.slug)).length;
-							return `<a href="#/content/${c.slug}"><span class="grow" style="font-weight:500">${esc(c.label)}</span>
+							return `<a href="#/content/${esc(c.slug)}"><span class="grow" style="font-weight:500">${esc(c.label)}</span>
 							${n ? `<span class="muted">${ic("checkCircle", "i-sm ok")}</span><span class="muted">${n}</span>` : `<span class="faint">Немає записів</span>`}</a>`;
 						})
 						.join("")}
@@ -2939,7 +2942,7 @@ function renderField(slug, item, f) {
 function renderFieldBody(slug, item, f) {
 	const key = fkey(slug, f);
 	const v = item[key];
-	const id = `f-${f.slug}`;
+	const id = `f-${esc(f.slug)}`;
 	const opt = !f.required && ["string", "number", "reference"].includes(f.type) ? ` <span class="opt">(необов'язково)</span>` : "";
 	const label = `<label class="label" for="${id}">${esc(String(f.label).replace(/\s*\((та сама валюта, )?необов'язково\)/i, ""))}${opt}</label>`;
 	switch (f.type) {
@@ -3047,7 +3050,7 @@ function blockHTML(b, i, list) {
 		<div class="block-row" data-act="block-toggle">
 			<button type="button" class="row-btn" aria-expanded="${S.openBlocks.has(bkey(b, i))}">${ic("chevR", "i-sm chev")} ${ic(t.icon, "i-sm")}
 			<b>${esc(t.label)}</b><span class="sum">${esc(b.summary || "")}</span>${linkBadge([...blockLinks([b])].map((l) => linkBad(l, S.current?.item)))}</button>
-			${comp ? `<a class="btn btn-ghost btn-sm btn-icon more" href="#/components/block/${comp}" title="Стилі компонента «${esc(comp)}»">${ic("palette", "i-sm")}</a>` : ""}
+			${comp ? `<a class="btn btn-ghost btn-sm btn-icon more" href="#/components/block/${esc(comp)}" title="Стилі компонента «${esc(comp)}»">${ic("palette", "i-sm")}</a>` : ""}
 			<button class="btn btn-ghost btn-sm btn-icon more" data-act="block-menu" data-i="${i}" aria-label="Дії: ${esc(t.label)}">${ic("more", "i-sm")}</button>
 		</div>
 		<div class="block-body">${blockBody(b, t, i)}</div>
@@ -3977,13 +3980,13 @@ function restoreRevision(i) {
 function viewMedia() {
 	const tiles = D.media
 		.map(
-			(m) => `<button type="button" class="media-tile" data-act="media-open" data-id="${m.id}" data-name="${esc(m.filename.toLowerCase())}">
+			(m) => `<button type="button" class="media-tile" data-act="media-open" data-id="${esc(m.id)}" data-name="${esc(m.filename.toLowerCase())}">
 			<span class="img" style="background-image:url('${esc(m.sizes?.sm?.src || m.src)}')"></span>
-			<span class="meta"><span class="grow" title="${esc(m.filename)}">${esc(m.filename)}</span>${m.sizes ? `<span class="tag" title="Є копії ${Object.values(m.sizes).map((v) => v.width + "×" + v.height).join(", ")}">${Object.keys(m.sizes).length + 1} розм.</span>` : ""}<span class="tag">${ext(m)}</span></span></button>`,
+			<span class="meta"><span class="grow" title="${esc(m.filename)}">${esc(m.filename)}</span>${m.sizes ? `<span class="tag" title="Є копії ${Object.values(m.sizes).map((v) => dims(v)).join(", ")}">${Object.keys(m.sizes).length + 1} розм.</span>` : ""}<span class="tag">${ext(m)}</span></span></button>`,
 		)
 		.join("");
 	const list = `<table class="table"><thead><tr><th style="width:56px"></th><th>Файл</th><th>Тип</th><th>Розмір</th><th>Розміри</th><th>Завантажено</th></tr></thead><tbody>
-		${D.media.map((m) => `<tr data-act="media-open" data-id="${m.id}" data-name="${esc(m.filename.toLowerCase())}" style="cursor:pointer"><td><img class="thumb" src="${esc(m.sizes?.sm?.src || m.src)}" alt="" loading="lazy"></td><td class="title-cell"><button type="button" class="row-btn" style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis">${esc(m.filename)}</button></td><td><span class="tag">${ext(m)}</span></td><td class="muted">${size(m.size)}</td><td class="muted">${m.width}×${m.height}</td><td class="muted">${fmtDate(m.created)}</td></tr>`).join("")}
+		${D.media.map((m) => `<tr data-act="media-open" data-id="${esc(m.id)}" data-name="${esc(m.filename.toLowerCase())}" style="cursor:pointer"><td><img class="thumb" src="${esc(m.sizes?.sm?.src || m.src)}" alt="" loading="lazy"></td><td class="title-cell"><button type="button" class="row-btn" style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis">${esc(m.filename)}</button></td><td><span class="tag">${ext(m)}</span></td><td class="muted">${size(m.size)}</td><td class="muted">${dims(m)}</td><td class="muted">${fmtDate(m.created)}</td></tr>`).join("")}
 		</tbody></table>`;
 	return `<div class="page" data-drop="media">
 		<div class="page-head"><h1>Медіатека</h1>
@@ -4274,9 +4277,9 @@ function openMediaDetail(id) {
 				<div>
 					<div class="field"><label>Альтернативний текст</label><input class="input input-sm" value="${esc(m.alt)}" placeholder="Опишіть зображення для незрячих читачів" ${bind(m, "alt")}><div class="hint">Іде на сайт скрізь, де є це фото. Для товару головніший його «Alt-текст фото».</div></div>
 					<div class="field"><label>Підпис</label><textarea class="textarea" style="min-height:70px" ${bind(m, "caption")}>${esc(m.caption)}</textarea><div class="hint">Показується під фото в блоках із підписом (перший екран, текст із фото, галерея), якщо в самому блоці підпису немає.</div></div>
-					<dl class="dl"><dt>Файл</dt><dd class="mono">${esc(m.src)}</dd><dt>Тип</dt><dd>${esc(m.mime)}</dd><dt>Розмір</dt><dd>${size(m.size)}</dd><dt>Розміри</dt><dd>${m.width} × ${m.height}${m.original && (m.original.width !== m.width || m.original.size !== m.size) ? ` <span class="faint">(оригінал ${m.original.width} × ${m.original.height}, ${size(m.original.size)})</span>` : ""}</dd>
-					<dt>Копії</dt><dd>${m.sizes ? Object.entries(m.sizes).map(([k, v]) => `<a class="tag" href="${esc(v.src)}" target="_blank" title="${esc(v.src)}">${k === "md" ? "слайдер" : "картка"} ${v.width}×${v.height}${v.size ? " · " + size(v.size) : ""}</a>`).join(" ") : `<span class="faint">немає</span>${Store.canWrite && RASTER.test(m.mime || "") && Math.max(m.width || 0, m.height || 0) > 300 ? ` <button class="btn btn-ghost btn-sm" data-act="media-sizes" data-id="${m.id}">Створити 800 / 300</button>` : ""}`}</dd><dt>Завантажено</dt><dd>${fmtLong(m.created)}</dd><dt>Де використано</dt><dd>${usedIn(m.src)}</dd></dl>
-					<div class="btn-row"><button class="btn btn-sm" data-act="copy-url" data-src="${esc(m.src)}">${ic("copy", "i-sm")} Копіювати URL</button><a class="btn btn-sm" href="${esc(m.src)}" download>${ic("download", "i-sm")} Завантажити</a><button class="btn btn-sm btn-danger" data-act="media-del" data-id="${m.id}">${ic("trash", "i-sm")} ${Store.canWrite ? "Видалити" : "Прибрати"}</button></div>
+					<dl class="dl"><dt>Файл</dt><dd class="mono">${esc(m.src)}</dd><dt>Тип</dt><dd>${esc(m.mime)}</dd><dt>Розмір</dt><dd>${size(m.size)}</dd><dt>Розміри</dt><dd>${dims(m, " × ")}${m.original && (m.original.width !== m.width || m.original.size !== m.size) ? ` <span class="faint">(оригінал ${dims(m.original, " × ")}, ${size(m.original.size)})</span>` : ""}</dd>
+					<dt>Копії</dt><dd>${m.sizes ? Object.entries(m.sizes).map(([k, v]) => `<a class="tag" href="${esc(v.src)}" target="_blank" title="${esc(v.src)}">${k === "md" ? "слайдер" : "картка"} ${dims(v)}${v.size ? " · " + size(v.size) : ""}</a>`).join(" ") : `<span class="faint">немає</span>${Store.canWrite && RASTER.test(m.mime || "") && Math.max(m.width || 0, m.height || 0) > 300 ? ` <button class="btn btn-ghost btn-sm" data-act="media-sizes" data-id="${esc(m.id)}">Створити 800 / 300</button>` : ""}`}</dd><dt>Завантажено</dt><dd>${fmtLong(m.created)}</dd><dt>Де використано</dt><dd>${usedIn(m.src)}</dd></dl>
+					<div class="btn-row"><button class="btn btn-sm" data-act="copy-url" data-src="${esc(m.src)}">${ic("copy", "i-sm")} Копіювати URL</button><a class="btn btn-sm" href="${esc(m.src)}" download>${ic("download", "i-sm")} Завантажити</a><button class="btn btn-sm btn-danger" data-act="media-del" data-id="${esc(m.id)}">${ic("trash", "i-sm")} ${Store.canWrite ? "Видалити" : "Прибрати"}</button></div>
 				</div></div></div>
 			<div class="modal-foot"><button class="btn btn-primary" data-act="close">Готово</button></div>
 		</div>`);
@@ -4315,7 +4318,7 @@ function viewMenus() {
 		<div class="page-head"><div><h1>Меню & Футер</h1><p>Керуйте навігаційними меню вашого сайту</p></div>
 			<button class="btn" data-act="new-menu">${ic("plus", "i-sm")} Створити меню</button></div>
 		<div class="menu-cards">
-			${D.menus.map((m) => `<a class="menu-card" href="#/menus/${m.name}">
+			${D.menus.map((m) => `<a class="menu-card" href="#/menus/${esc(m.name)}">
 				<div class="menu-preview">
 					<div class="bar">${ic("menu", "i-sm")} ${m.items.slice(0, 3).map((i) => `<span>${esc(i.label)}</span>`).join("") || '<span class="faint">+</span>'}</div>
 					<div class="ln" style="width:70%"></div><div class="ln" style="width:45%"></div>
@@ -4487,7 +4490,7 @@ function openBlockPicker(at) {
 			<div class="modal-body">
 				<div class="input-icon" style="margin-bottom:16px">${ic("search", "i-sm")}<input class="input" placeholder="Шукати блоки…" data-act-input="filter-blocks" autofocus></div>
 				${cats.map((c) => `<div class="picker-cat">${c === "Shop" ? "Магазин" : c === "Marketing" ? "Маркетинг" : esc(c)}</div><div class="picker-grid">
-					${types.filter((b) => b.category === c).map((b) => `<button class="picker-item" data-act="insert-block" data-type="${b.type}" data-at="${at}" data-search="${esc((b.label + " " + b.description).toLowerCase())}"><span class="ico">${ic(b.icon, "i-sm")}</span><span><b>${esc(b.label)}</b><small>${esc(b.description)}</small></span></button>`).join("")}</div>`).join("")}
+					${types.filter((b) => b.category === c).map((b) => `<button class="picker-item" data-act="insert-block" data-type="${esc(b.type)}" data-at="${at}" data-search="${esc((b.label + " " + b.description).toLowerCase())}"><span class="ico">${ic(b.icon, "i-sm")}</span><span><b>${esc(b.label)}</b><small>${esc(b.description)}</small></span></button>`).join("")}</div>`).join("")}
 			</div>
 		</div>`);
 }
@@ -4665,7 +4668,7 @@ document.addEventListener("click", (e) => {
 		case "row-menu": {
 			const href = `#/content/${el.dataset.col}/${el.dataset.id}`;
 			const it = itemsOf(el.dataset.col).find((x) => x.id === el.dataset.id);
-			const d = `data-col="${el.dataset.col}" data-id="${esc(el.dataset.id)}"`;
+			const d = `data-col="${esc(el.dataset.col)}" data-id="${esc(el.dataset.id)}"`;
 			dropdown(el, it?.deleted
 				? [{ label: "Відновити", icon: "undo", act: "row-op", data: `${d} data-op="restore"` }, "-", { label: "Видалити назавжди", icon: "trash", danger: true, act: "row-op", data: `${d} data-op="purge"` }]
 				: [{ label: "Редагувати", icon: "pencil", href }, ...(el.dataset.col !== "pages" ? [{ label: "Вище", icon: "arrowUp", act: "row-op", data: `${d} data-op="up"` }, { label: "Нижче", icon: "arrowDown", act: "row-op", data: `${d} data-op="down"` }] : []), { label: "Дублювати", icon: "copyPlus", act: "row-op", data: `${d} data-op="dup"` }, "-", { label: "Перемістити в кошик", icon: "trash", danger: true, act: "row-op", data: `${d} data-op="trash"` }]);
@@ -5508,7 +5511,34 @@ const uniq = (a) => [...new Set(a)];
 const sortedBlocks = () => [...C.blocks].sort((a, b) => a.order - b.order);
 const pagesUsing = (type) => live(D.pages).filter((p) => p.blocks?.some((b) => b._type === type));
 
-/* ---------- рендер у iframe ---------- */
+/* ---------- рендер у iframe ----------
+ * Домен у рамки той самий, що й в адмінки, тож скрипт із чужого HTML блока прочитав би токен GitHub і дані CRM.
+ * Тому кожна рамка перегляду — sandbox="allow-same-origin" без allow-scripts, а окрема вкладка — з PREVIEW_CSP.
+ * Те, без чого перегляд незручний (меню, перемикач теми, пауза стрічки), вішає сама адмінка: previewClicks. */
+const PREVIEW_CSP = "script-src 'none'; object-src 'none'; form-action 'none'";
+function previewClicks(doc) {
+	doc.addEventListener("click", (e) => {
+		const at = (s) => e.target.closest?.(s);
+		const a = at("a[href]"), menu = at(".nav__menu-btn"), set = at("[data-theme-set]"), pause = at(".marquee-toggle");
+		if (a && !a.getAttribute("href").startsWith("#")) e.preventDefault();
+		if (menu) {
+			const open = menu.getAttribute("aria-expanded") !== "true", panel = doc.getElementById("nav-panel");
+			menu.setAttribute("aria-expanded", String(open));
+			if (panel) panel.hidden = !open;
+		}
+		if (set) {
+			const t = set.dataset.themeSet, root = doc.documentElement;
+			root.classList.remove("light", "dark");
+			root.classList.add(t === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : t);
+			doc.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", String(x === set)));
+		}
+		if (pause) {
+			const on = pause.getAttribute("aria-pressed") !== "true";
+			pause.setAttribute("aria-pressed", String(on));
+			pause.parentElement.querySelector(".marquee")?.toggleAttribute("data-paused", on);
+		}
+	});
+}
 function renderFrame(frame, html, styleNames, { scheme = "light", theme = true, bare = false, css = "" } = {}) {
 	const win = frame.contentWindow;
 	const doc = win.document;
@@ -5517,10 +5547,7 @@ function renderFrame(frame, html, styleNames, { scheme = "light", theme = true, 
 		doc.write(`<!doctype html><html><head><meta charset="utf-8">${Store.mediaBase ? `<base href="${esc(Store.mediaBase)}">` : ""}</head><body></body></html>`);
 		doc.close();
 		doc.addEventListener("error", (e) => mediaFallback(e.target), true);
-		doc.addEventListener("click", (e) => {
-			const a = e.target.closest?.("a[href]");
-			if (a && !a.getAttribute("href").startsWith("#")) e.preventDefault();
-		});
+		previewClicks(doc);
 	}
 	bs.attach(win).mount(uniq(styleNames));
 	const ts = new win.CSSStyleSheet();
@@ -5535,12 +5562,6 @@ function renderFrame(frame, html, styleNames, { scheme = "light", theme = true, 
 	doc.documentElement.className = scheme;
 	doc.documentElement.style.colorScheme = scheme;
 	doc.body.innerHTML = bare ? html : `<main class="page-blocks">${html}</main>`;
-	for (const old of doc.body.querySelectorAll("script")) {
-		const s = doc.createElement("script");
-		for (const a of old.attributes) s.setAttribute(a.name, a.value);
-		s.textContent = old.textContent;
-		old.replaceWith(s);
-	}
 }
 
 /** Вебшрифт теми в рамці. */
@@ -5565,10 +5586,15 @@ function openPreview(title, paint, { mobile = false } = {}) {
 		<div class="modal-head"><h3>${esc(title)}</h3><div class="btn-row">
 			<select class="select select-sm" id="pv-scheme" aria-label="Тема перегляду" style="width:110px"><option value="light">світла</option><option value="dark">темна</option></select>
 			<button class="btn btn-ghost btn-sm btn-icon" data-act="close" aria-label="Закрити">${ic("x")}</button></div></div>
-		<div class="pv-wrap ${mobile ? "mobile" : ""}"><iframe class="pv-frame" id="pv-frame" title="Попередній перегляд"></iframe></div></div>`);
+		<div class="pv-wrap ${mobile ? "mobile" : ""}"><iframe class="pv-frame" id="pv-frame" title="Попередній перегляд" sandbox="allow-same-origin"></iframe></div>
+		<div class="hint" id="pv-note" style="margin:0;padding:8px 16px" hidden>Скрипти блока «HTML» у перегляді вимкнено — на сайті вони працюватимуть.</div></div>`);
 	const sel = document.getElementById("pv-scheme");
 	sel.value = S.cxScheme;
-	const draw = () => paint(document.getElementById("pv-frame"), sel.value);
+	const draw = () => {
+		const f = document.getElementById("pv-frame");
+		paint(f, sel.value);
+		document.getElementById("pv-note").hidden = !f.contentDocument.querySelector("[data-html-block]");
+	};
 	draw();
 	sel.onchange = draw;
 }
@@ -5585,7 +5611,7 @@ function loadComponents() {
 	});
 	return cxLoading ??= load().then((m) => (CX = m.default({
 		$, h, bs, C, D, S, esc, ic, toast, touchComp, uniq, blockByName, sortedBlocks, pagesUsing,
-		renderFrame, themeCSS, themeDecls, pageHTML, mediaBase: () => Store.mediaBase, siteHeader, siteFooter, SITE_CSS,
+		renderFrame, previewClicks, PREVIEW_CSP, themeCSS, themeDecls, pageHTML, mediaBase: () => Store.mediaBase, siteHeader, siteFooter, SITE_CSS,
 		resetPHI: resetTheme,
 	}))).catch((e) => { cxLoading = null; throw e; });
 }
@@ -5660,7 +5686,7 @@ function openPagePreview(item) {
 	if (!item) return;
 	resetTheme();
 	const ctx = { prefix: "", scripts: new Set(), hasCart: true, page: item, product: item.slug === "product-template" ? shopProducts()[0] : null };
-	const html = renderBlocks(item.blocks, ctx);
+	const html = renderBlocks(pageBlocks(item), ctx);
 	if (!html) return toast("На сторінці ще немає блоків", true);
 	openBlocksPreview(`Сторінка «${item.title || "Без назви"}» з компонентів`, [{ html: html + [...ctx.scripts].join("\n"), styles: Object.keys(C.styles) }]);
 }
@@ -5669,12 +5695,12 @@ function openPagePreview(item) {
 /** Шляхи media/… у HTML відносно файлу в архіві */
 const rebase = (html, prefix) => html.replace(/((?:src|href|poster)=")media\//g, `$1${prefix}media/`).replace(/url\((['"]?)media\//g, `url($1${prefix}media/`);
 
-function pageHTML({ title, body, css = [], inlineCSS = "", base = "", scheme = "", bare = false }) {
+function pageHTML({ title, body, css = [], inlineCSS = "", base = "", scheme = "", bare = false, csp = "" }) {
 	return `<!doctype html>
-<html lang="uk"${scheme ? ` class="${scheme}"` : ""}>
+<html lang="uk"${scheme ? ` class="${esc(scheme)}"` : ""}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+${csp ? `<meta http-equiv="Content-Security-Policy" content="${esc(csp)}">\n` : ""}<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 ${base ? `<base href="${esc(base)}">\n` : ""}${css.map((href) => `<link rel="stylesheet" href="${esc(href)}">`).join("\n")}${inlineCSS ? `<style>\n${inlineCSS}\n</style>` : ""}
 </head>
@@ -5989,7 +6015,7 @@ async function ghCheck() {
 	const lines = [];
 	const repoLine = async (label, repo) => {
 		const r = await GH.api("/{repo}", { repo });
-		lines.push(`✓ ${label}: ${r.full_name} (${r.private ? "приватний" : "публічний"}) — ${r.permissions?.push ? "є право запису" : "<b>немає права запису</b>"}, основна гілка ${r.default_branch}.`);
+		lines.push(`✓ ${label}: ${esc(r.full_name)} (${r.private ? "приватний" : "публічний"}) — ${r.permissions?.push ? "є право запису" : "<b>немає права запису</b>"}, основна гілка ${esc(r.default_branch)}.`);
 	};
 	try {
 		await repoLine(GH.sameRepo ? "Репозиторій" : "Дані", GH.repo);

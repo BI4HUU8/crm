@@ -30,7 +30,7 @@ async function findOrCreateContact(env, { name, email, phone, city, branch }) {
     "INSERT INTO contacts (first_name, last_name, email, phone, status, notes, " +
     "delivery_city, delivery_warehouse, delivery_recipient, delivery_phone) " +
     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
-  ).bind(first_name || "Customer", last_name, email, phone, "lead", "Created from web order", city, branch, name, phone).first();
+  ).bind(first_name || "Покупець", last_name, email, phone, "lead", "Створено із замовлення на сайті", city, branch, name, phone).first();
 }
 
 /* Назва товару на сайті й у «Складі» — та сама, якщо відрізняються лише пробіли */
@@ -66,6 +66,9 @@ function chatLinks(s, token) {
   if (ig) links.push({ channel: "instagram", label: "Instagram", url: "https://ig.me/m/" + ig[1] + "?ref=" + token });
   return links.length ? { text: s.order_chat_text || DEFAULT_CHAT_TEXT, links } : null;
 }
+
+/* 2 позиції, 5 позицій, 21 позиція */
+const positions = (n) => n % 10 === 1 && n % 100 !== 11 ? "позиція" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "позиції" : "позицій";
 
 /* order: { orderRef, name, phone, email, city, branch, delivery (JSON), payMethod, notes, consent, checkPrices,
    items: [{ crmId, quantity, fullSlug, name, clientPriceMinor }] } — поля вже перевірив і обрізав crm-public.
@@ -130,7 +133,7 @@ export async function placeOrder(env, order) {
   const amountMinor = items.reduce((sum, i) => sum + i.unitPriceMinor * i.quantity, 0);
   const title = items.length === 1
     ? items[0].name || "Товар #" + items[0].crmId
-    : "Web order (" + items.length + " items)";
+    : "Замовлення з сайту (" + items.length + " " + positions(items.length) + ")";
 
   const contact = await findOrCreateContact(env, order);
 

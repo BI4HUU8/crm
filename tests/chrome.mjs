@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, extname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { adminCsp } from "../shared.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGIN = "https://admin.test";
@@ -64,7 +65,7 @@ export async function newTab(br, files, { net = () => null, same } = {}) {
 		const u = new URL(params.request.url), f = decodeURIComponent(u.pathname.slice(1));
 		let status = 200, body = null, type = MIME[extname(f)] || "text/plain", extra = {};
 		if (u.origin === ORIGIN) body = files(f);
-		if (body != null) { /* файл адмінки */ }
+		if (body != null) { if (f === "index.html") extra = { "content-security-policy": await adminCsp(body, ORIGIN + "/") }; } // файл адмінки; CSP — той самий, що дає worker.js
 		else if (params.request.method === "OPTIONS") body = ""; // CORS: дозвіл на запит із токеном
 		else { const r = await net({ url: u, method: params.request.method, body: params.request.postData }); if (r?.fail) return send("Fetch.failRequest", { requestId: params.requestId, errorReason: "InternetDisconnected" }).catch(() => {}); if (r) { status = r.status || 200; type = r.type || "application/json"; body = r.body; extra = r.headers || {}; } }
 		send("Fetch.fulfillRequest", { requestId: params.requestId, responseCode: body == null ? 404 : status, responseHeaders: [{ name: "content-type", value: type + "; charset=utf-8" }, { name: "access-control-allow-origin", value: "*" }, { name: "access-control-allow-headers", value: "*, Authorization" }, { name: "access-control-allow-methods", value: "*" }, { name: "access-control-expose-headers", value: "Retry-After, X-RateLimit-Remaining, X-RateLimit-Reset" }, ...Object.entries(extra).map(([name, value]) => ({ name, value: String(value) }))], body: Buffer.from(body ?? "").toString("base64") }).catch(() => {});

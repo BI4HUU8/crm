@@ -26,6 +26,24 @@ export const PAGE_HEADERS = {
   "referrer-policy": "strict-origin-when-cross-origin",
 };
 
+/* script-src для вбудованих у сторінку скриптів: за хешем кожного, тож дописаний у дані <script> чи onclick браузер не запустить */
+export async function scriptHashes(html) {
+  const codes = [...html.matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const hashes = await Promise.all(codes.map(async (code) => {
+    const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+    return "'sha256-" + btoa(String.fromCharCode(...new Uint8Array(sum))) + "'";
+  }));
+  return hashes.join(" ");
+}
+
+/* CSP сторінок адмінки сайту. base — адреса її теки: скрипти беруться лише звідти й лише свої.
+   Рамки перегляду успадковують цей CSP, тож стилі, шрифти, картинки й <base> дозволено з будь-якого https: їх задає тема сайту.
+   connect-src теж широкий: GitHub, IndexNow і CRM іншого сайту — адреси з налаштувань */
+export const adminCsp = async (html, base) =>
+  "default-src 'self'; script-src " + base + " " + await scriptHashes(html) + "; style-src 'self' 'unsafe-inline' https:; " +
+  "font-src 'self' https: data:; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https: data: blob:; " +
+  "frame-src 'self' https: blob:; object-src 'none'; base-uri 'self' https:; form-action 'self'; frame-ancestors 'self'";
+
 export const bad = (message, status = 400) => json({ error: message }, status);
 
 /* Усі налаштування, разом із секретами — тільки для використання всередині воркера */
@@ -38,6 +56,22 @@ export async function getSettings(env) {
   } catch (e) {
     return {};
   }
+}
+
+/* Статуси замовлень, доки їх не міняли в Налаштуваннях (той самий список — DEFAULT_STAGES в index.html) */
+const DEFAULT_STAGES = [
+  { key: "new", label: "Новий", menu: false, closed: false },
+  { key: "contacted", label: "Обговорення", menu: false, closed: false },
+  { key: "qualified", label: "Пакування", menu: false, closed: false },
+  { key: "proposal", label: "Відправленні", menu: true, closed: false },
+  { key: "won", label: "Виконані", menu: true, closed: true },
+  { key: "lost", label: "Відмовлено", menu: true, closed: true },
+];
+export function stageList(settings) {
+  let list = null;
+  try { list = JSON.parse(settings.stages || "[]"); } catch (e) { /* стандартні */ }
+  list = Array.isArray(list) ? list.filter((s) => s && s.key) : [];
+  return list.length ? list : DEFAULT_STAGES;
 }
 
 /* Секрети (месенджери, Нова Пошта, Telegram) ніколи не віддаються в браузер — лише ознака, що вони задані (<key>_set).
@@ -64,10 +98,12 @@ export function publicSettings(all) {
 const UPSERT_SETTING =
   "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
 
+export const settingStatement = (env, key, value) => env.DB.prepare(UPSERT_SETTING).bind(String(key), String(value));
+
 export async function saveSettings(env, values) {
   const entries = Object.entries(values);
   if (!entries.length) return;
-  await env.DB.batch(entries.map(([k, v]) => env.DB.prepare(UPSERT_SETTING).bind(String(k), String(v))));
+  await env.DB.batch(entries.map(([k, v]) => settingStatement(env, k, v)));
 }
 
 /* Останні 9 цифр телефону: 0671234567, +38 (067) 123-45-67 і 380671234567 → 671234567.

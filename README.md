@@ -26,12 +26,15 @@
 | `tests/products-io.mjs` | Імпорт і експорт товарів CSV/YML в адмінці: завантаження `products-io.js` при першому використанні, вікно імпорту, туди й назад |
 | `tests/sites.mjs` | Кілька сайтів в адмінці: перемикач, окремі чернетки, «Новий сайт», захист від запису в чужий сайт (GitHub підроблено в памʼяті) |
 | `tests/editing.mjs` | Правки в адмінці не псуються й не губляться: редактор тексту (справжні клавіші), оновлення складу з фону, конфлікти, новий запис із форми, публікація (лише збережене, зняте зникає), долари для CRM, клавіатура, перетягнуті фото, дата «Оновлено», чужий JSON, ліміти GitHub, зламані посилання, вибір посилання зі списку, масова ціна й категорія, форма зв'язку, «Готово до запуску»: `node tests/editing.mjs [назва …]` |
+| `tests/foreign.mjs` | Чужі дані не стають кодом адмінки: мітка-тег у кожному тексті й числі `base.json`, скрипти в HTML компонента, CSP: `node tests/foreign.mjs [коміт]` |
+| `tests/shop.mjs` | Зібраний сайт очима покупця: лічильник кошика, межа кількості, підказки Нової Пошти з клавіатури, підвал під палець, категорія-чернетка, кошик без блока «Кошик» |
 | `tests/github.mjs` | Спільне для тестів адмінки: підробка GitHub і складу CRM у памʼяті |
 | `tests/access.mjs` | Вхід у CRM: `node --test tests/access.mjs` (після `npm install`) |
+| `tests/api.mjs` | API для інтерфейсу: видалення статусу разом із замовленнями, ТТН, внесена вже отриманою, вебхук Telegram, список розмов, CSP адмінки: `node --test tests/api.mjs` |
 | `tests/media.mjs` | Адреси фото для клієнтів не вгадати: `node --test tests/media.mjs` |
 | `tests/orders.mjs` | Методи `Orders`: `node --test tests/orders.mjs` |
 | `tests/schema.mjs` | Перевірка й оновлення бази на перших запитах: обірваний запит, одночасні запити, стара база, збій: `node --test tests/schema.mjs` |
-| `tests/reports.mjs` | CSV «Замовлення»: отримувач, адреса, телефони: `node --test tests/reports.mjs` |
+| `tests/reports.mjs` | CSV: отримувач, адреса, телефони, понад 5000 рядків; назви в «Топ товарів»: `node --test tests/reports.mjs` |
 | `tests/worker-env.mjs` | Спільне для тестів воркерів: справжній код у Node, база в памʼяті, без сервера й мережі |
 | `tests/chrome.mjs` | Спільне для тестів: справжня сторінка в Google Chrome без сервера й мережі |
 | `reports.ui.js` | Інтерфейс «Звітів»: віддається на `/ui/reports.js`, CRM довантажує його при вході в розділ |
@@ -186,7 +189,7 @@ CSV: замовлення, позиції замовлень, контакти, 
 | GET/POST/PUT/DELETE | `/api/{companies,contacts,deals,activities,deal_items,products}[/:id]` | CRUD, `?limit=&offset=` |
 | POST | `/api/products/import` | Товари з наявних замовлень |
 | GET | `/api/reports?from=&to=` | Звіт за період |
-| GET | `/api/export?resource=deals\|contacts\|shipments\|products\|deal_items\|audit_log[&from=&to=&all=1]` | CSV |
+| GET | `/api/export?resource=deals\|contacts\|shipments\|products\|deal_items\|audit_log[&from=&to=&all=1][&after=]` | CSV частинами по 5000 рядків: є ще — заголовок `x-csv-next`, його значення йде в `after` (CRM складає частини в один файл) |
 | GET | `/api/audit` | Журнал дій, останні записи |
 | POST | `/api/contacts/:id/erase` | Видалити персональні дані контакту |
 | GET/POST/PUT/DELETE | `/api/shipments[/:id]` | Посилки |
@@ -194,6 +197,7 @@ CSV: замовлення, позиції замовлень, контакти, 
 | POST | `/api/np/{create,track,refresh,sender,check}` | Нова Пошта |
 | POST/GET | `/api/telegram/{test,test-order,check,chats}` | Telegram |
 | GET/POST | `/api/conversations[/:id[/messages\|/contact]]`, `/api/messengers…` | Месенджери |
+| GET/DELETE | `/api/stages/:key` | Скільки замовлень у статусі й куди вони перейдуть; видалити статус разом із переведенням |
 | GET/PUT | `/api/settings` | Налаштування (секрети месенджерів приховані) |
 | GET/POST | `/webhook/instagram`, `/webhook/telegram` | Вебхуки |
 
@@ -204,7 +208,7 @@ CSV: замовлення, позиції замовлень, контакти, 
 
 - Поллінг вкладки раз на 30 с — це 3 індексні читання (`MAX(id)` і частковий індекс непрочитаних), а не скан таблиць.
 - Cron кожні 30 хв: 1 запит до НП на всі активні ТТН; у базу пишуться лише змінені рядки.
-- Звіти й CSV рахуються на запит (до 5000 рядків у CSV); не відкривайте їх без потреби в циклі.
+- Звіти й CSV рахуються на запит (CSV — до 5000 рядків за запит); не відкривайте їх без потреби в циклі.
 - Один cron-тригер із 5 дозволених.
 
 ## Відомі обмеження

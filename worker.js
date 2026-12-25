@@ -2,7 +2,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import HTML from "./index.html";
 import REPORTS_UI from "./reports.ui.js";
 import SCHEMA_SQL from "./schema.sql";
-import { json, bad, isForeignWrite, PAGE_HEADERS, getSettings, saveSettings, publicSettings, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
+import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, contactMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
@@ -99,11 +99,40 @@ const FROM_DEAL = {
 
 /* Без цих статусів не працюють нові замовлення з сайту, склад і звіти */
 const REQUIRED_STAGES = ["new", "won", "lost"];
+const REQUIRED_ERROR = "Статуси «Новий», «Виконані» і «Відмовлено» видаляти не можна";
 function stagesError(raw) {
   let list = null;
   try { list = JSON.parse(raw); } catch (e) { /* нижче */ }
   if (!Array.isArray(list)) return "Некоректний список статусів";
-  return REQUIRED_STAGES.every((k) => list.some((s) => s && s.key === k)) ? null : "Статуси «Новий», «Виконані» і «Відмовлено» видаляти не можна";
+  return REQUIRED_STAGES.every((k) => list.some((s) => s && s.key === k)) ? null : REQUIRED_ERROR;
+}
+
+/* /api/stages/<key>: видалити статус. Його замовлення переходять у перший із решти — разом зі складом і записом у журнал,
+   одним пакетом: або все, або нічого. Рахує й переводить база, бо в браузері завантажено лише частину замовлень.
+   GET — скільки їх і куди перейдуть (для запитання перед видаленням) */
+async function handleStages(request, env, key) {
+  const list = stageList(await getSettings(env));
+  const stage = list.find((s) => s.key === key), to = list.find((s) => s.key !== key);
+  if (!stage || !to) return bad("Такого статусу вже немає", 404);
+  if (request.method === "GET") {
+    const { orders } = await env.DB.prepare("SELECT COUNT(*) AS orders FROM deals WHERE stage = ?").bind(key).first();
+    return json({ orders, to: { key: to.key, label: to.label }, restock: !stock.holdsStock(to.key) });
+  }
+  if (request.method !== "DELETE") return bad("Method not allowed", 405);
+  if (REQUIRED_STAGES.includes(key)) return bad(REQUIRED_ERROR);
+  const next = list.filter((s) => s.key !== key);
+  const [count] = await env.DB.batch([
+    env.DB.prepare("SELECT COUNT(*) AS orders FROM deals WHERE stage = ?").bind(key),
+    ...(env.audit ? [env.DB.prepare(
+      "INSERT INTO audit_log (actor, ip, action, entity, entity_id, changes) " +
+      "SELECT ?1, ?2, 'update', 'deals', id, json_object('stage', json_array(?3, ?4)) FROM deals WHERE stage = ?5"
+    ).bind(env.audit.actor, env.audit.ip, stage.label || key, to.key, key)] : []),
+    ...stock.moveStageStatements(env, key, to.key),
+    settingStatement(env, "stages", JSON.stringify(next)),
+  ]);
+  const moved = count.results[0].orders;
+  note(env, { action: "update", entity: "settings", id: null, changes: { stages: [stage.label || key, to.label || to.key], moved: [null, moved] } });
+  return json({ ok: true, moved, stages: next });
 }
 
 /* Фаза 1: легкий каркас — settings + агрегати. Секрети месенджерів у браузер не йдуть. */
@@ -167,6 +196,7 @@ async function handleApi(request, env, url, ctx) {
     return bad("Unknown Telegram action", 404);
   }
 
+  if (resource === "stages" && parts[2]) return handleStages(request, env, decodeURIComponent(parts[2]));
   if (resource === "np") return handleNp(request, env, url, parts, ctx);
   if (resource === "shipments") return handleShipments(request, env, url, parts, ctx, pageParams);
   if (resource === "conversations" || resource === "messengers") return handleMessengersApi(request, env, url, parts);
@@ -337,7 +367,7 @@ async function orderCreated(env, id) {
   ])).map((r) => r.results);
   const deal = deals[0];
   if (!deal) return;
-  const details = String(deal.notes || "").replace(/^Website order\n?/, "");
+  const details = String(deal.notes || "").replace(/^(Замовлення з сайту|Website order)(\n|$)/, "");
   await Promise.all([
     writeAudit(env, [{ action: "create", entity: "deals", id, changes: diff("deals", RESOURCES.deals, {}, deal) }]),
     sendTelegram(env, orderMessage({ contact: contacts[0], deal, items, details }), "order"),
@@ -386,17 +416,27 @@ export class Orders extends WorkerEntrypoint {
 let pageHeaders = null;
 async function crmHeaders() {
   if (!pageHeaders) {
-    const hashes = await Promise.all([...HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(async ([, code]) => {
-      const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
-      return "'sha256-" + btoa(String.fromCharCode(...new Uint8Array(sum))) + "'";
-    }));
+    const hashes = await scriptHashes(HTML);
     pageHeaders = {
       "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...PAGE_HEADERS,
-      "content-security-policy": "default-src 'self'; script-src 'self' " + hashes.join(" ") + "; style-src 'self' 'unsafe-inline'; " +
+      "content-security-policy": "default-src 'self'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' https: data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
     };
   }
   return pageHeaders;
+}
+
+/* Те саме для сторінок адмінки: вони в ASSETS, тож хеші рахуються з файла — раз на копію воркера.
+   Окремий запит без If-None-Match потрібен і для відповіді 304: браузер оновлює з неї заголовки збереженої сторінки */
+const adminPages = new Map();
+async function adminPageCsp(env, assetUrl, base) {
+  const key = base + assetUrl.pathname;
+  if (!adminPages.has(key)) {
+    const page = await env.ASSETS.fetch(new Request(assetUrl));
+    if (!page.ok) return adminCsp("", base); // сторінки немає: хешів немає, памʼятати нічого
+    adminPages.set(key, await adminCsp(await page.text(), base));
+  }
+  return adminPages.get(key);
 }
 
 /* Єдині адреси без входу. Вебхуки Instagram / Telegram: їхні сервери звертаються до crm-public, а він передає запит сюди
@@ -441,6 +481,8 @@ export default {
       const asset = await env.ASSETS.fetch(new Request(assetUrl, request));
       const res = new Response(asset.body, asset);
       for (const [k, v] of Object.entries(PAGE_HEADERS)) res.headers.set(k, v);
+      const isPage = !/\.[a-z0-9]+$/i.test(assetUrl.pathname) || assetUrl.pathname.endsWith(".html");
+      if (isPage) res.headers.set("content-security-policy", await adminPageCsp(env, assetUrl, url.origin + "/admin/"));
       return res;
     }
 
