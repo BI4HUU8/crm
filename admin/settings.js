@@ -14,7 +14,7 @@ export default function initSettings(ctx) {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
-		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn,
+		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
 	} = ctx;
 
 	const SETTINGS = [
@@ -210,12 +210,12 @@ export default function initSettings(ctx) {
 				<div class="hint">Посилання в меню, на сторінках і в описах оновляться самі, а зі старих адрес буде редірект 301. Пошуковикам потрібен час, щоб запамʼятати нові, тож не міняйте адреси без потреби.</div></div>
 			${old.length ? `<div class="panel"><h3>Старі адреси, з яких є перенаправлення</h3>${old.map((o, i) => `<div class="btn-row" style="margin-bottom:6px"><span class="mono" style="flex:1">/${esc(o.shop)} · /${esc(o.category)} · /${esc(o.cart)}</span><button class="btn btn-ghost btn-sm btn-icon" title="Прибрати перенаправлення" data-act="run" ${pick(() => { if (!confirm("Прибрати перенаправлення? Збережені людьми й пошуковиками старі посилання перестануть працювати.")) return CANCEL; D.site.oldPaths.splice(i, 1); if (!D.site.oldPaths.length) delete D.site.oldPaths; })}>${ic("x", "i-sm")}</button></div>`).join("")}</div>` : ""}`; },
 
-		redirects: () => { const list = redirectList(), moved = list.filter((r) => r.moved).length, autos = list.filter((r) => r.auto && !r.moved); const R = (D.redirects ??= []); return `${settingsHead("Редіректи", "Старі адреси, що ведуть на нові, щоб не втратити позиції й посилання")}
+		redirects: () => { const list = redirectList(), moved = list.filter((r) => r.moved).length, autos = list.filter((r) => r.auto && !r.moved); const R = (D.redirects ??= []), shutText = (bad) => (bad ? `Цей редірект ${bad}` : ""); return `${settingsHead("Редіректи", "Старі адреси, що ведуть на нові, щоб не втратити позиції й посилання")}
 			<div class="panel"><h3>Автоматичні</h3>
 				${autos.length ? `<table class="table"><thead><tr><th>Стара адреса</th><th>Нова адреса</th><th></th></tr></thead><tbody>${autos.map((r) => `<tr><td class="mono">${esc(r.from)}</td><td class="mono">${esc(r.to)}</td><td><button class="btn btn-ghost btn-sm btn-icon" title="Прибрати" data-act="run" ${pick(() => { r.item.oldSlugs = r.item.oldSlugs.filter((x) => x !== r.old); if (!r.item.oldSlugs.length) delete r.item.oldSlugs; })}>${ic("x", "i-sm")}</button></td></tr>`).join("")}</tbody></table>` : `<div class="hint">Поки порожньо. Коли ви змінюєте slug опублікованого запису, стара адреса додається сюди сама.</div>`}
 				${moved ? `<div class="hint">Ще ${moved} — зі старих адрес каталогу й кошика: <a href="#/settings/paths">Адреси каталогу й кошика</a>.</div>` : ""}</div>
 			<div class="panel"><h3>Власні</h3>
-				${R.map((r, i) => `<div class="two-col" style="margin-bottom:8px;grid-template-columns:1fr 1fr 90px auto;align-items:center"><input class="input mono-input" placeholder="/stara-adresa" value="${esc(r.from)}" ${bind(r, "from")}>${linkIn(`<input class="input mono-input" placeholder="/nova-adresa" value="${esc(r.to)}" ${bind(r, "to")}>`)}<select class="select" ${bind(r, "code")}>${[301, 302].map((c) => `<option ${+r.code === c || (!r.code && c === 301) ? "selected" : ""}>${c}</option>`).join("")}</select><button class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => R.splice(i, 1))}>${ic("x", "i-sm")}</button></div>`).join("")}
+				${R.map((r, i) => `<div class="two-col" style="margin-bottom:8px;grid-template-columns:1fr 1fr 90px auto;align-items:center"><input class="input mono-input" placeholder="/stara-adresa" value="${esc(r.from)}" ${bind(r, "from", { after: (v, el) => { const x = el.closest(".two-col").nextElementSibling, bad = redirectShut(v); x.hidden = !bad; x.textContent = shutText(bad); } })}>${linkIn(`<input class="input mono-input" placeholder="/nova-adresa" value="${esc(r.to)}" ${bind(r, "to")}>`)}<select class="select" ${bind(r, "code")}>${[301, 302].map((c) => `<option ${+r.code === c || (!r.code && c === 301) ? "selected" : ""}>${c}</option>`).join("")}</select><button class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => R.splice(i, 1))}>${ic("x", "i-sm")}</button></div><div class="hint err" data-shut style="margin:-4px 0 10px" ${redirectShut(r.from) ? "" : "hidden"}>${esc(shutText(redirectShut(r.from)))}</div>`).join("")}
 				<button class="btn btn-sm" data-act="run" ${pick(() => R.push({ from: "", to: "", code: 301 }))}>${ic("plus", "i-sm")} Додати редірект</button>
 				<div class="hint">301 — назавжди, 302 — тимчасово. Експорт створює <span class="tag">_redirects</span> (Cloudflare, Netlify) і запасні сторінки з перенаправленням для іншого хостингу.</div></div>`; },
 
@@ -267,7 +267,7 @@ export default function initSettings(ctx) {
 		add("SEO", /^[a-f0-9]{16,64}$/i.test(S.indexNowKey || "") ? "ok" : "warn", /^[a-f0-9]{16,64}$/i.test(S.indexNowKey || "") ? "IndexNow налаштовано" : "IndexNow не налаштовано (швидка індексація в Bing)", "#/settings/analytics");
 		const a = D.site.analytics || {};
 		add("SEO", has(a.ga4) || has(a.gtm) ? "ok" : "warn", has(a.ga4) || has(a.gtm) ? "Підключено аналітику" : "Немає веб-аналітики (GA4 або GTM)", "#/settings/analytics");
-		const bad = redirectList().filter((r) => !/^\//.test(r.from) || !(/^\//.test(r.to) || /^https?:/.test(r.to)) || r.from === r.to);
+		const bad = redirectList().filter((r) => !/^\//.test(r.from) || !(/^\//.test(r.to) || /^https?:/.test(r.to)) || r.from === r.to || (!r.auto && redirectShut(r.from)));
 		add("SEO", bad.length ? "warn" : "ok", bad.length ? `Некоректні редіректи: ${list(bad.map((r) => r.from || "(порожньо)"))}` : `Редіректи в порядку (${redirectList().length})`, "#/settings/redirects");
 
 		/* --- AEO --- */

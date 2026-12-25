@@ -113,6 +113,58 @@ const scenario = async (A) => {
 	apply();
 	ok("CSV: зайнята адреса лишилась у свого товару", q.slug === was.slug && q.price === 556);
 
+	// ---------- чужі файли: кошик, кодування, наявність і валюта словами, ID у CRM ----------
+	const two = structuredClone(q), dead = { ...structuredClone(q), id: "DEAD-1", slug: "dead-1", title: "Викинутий", price: 1, crmId: "", deleted: "2026-12-01T00:00:00.000Z" };
+	delete dead.crmLinked;
+	D.products.push(dead);
+	await open(`sku;title;price\n${q.sku};${q.title};801\n`);
+	ok("кошик: у вікні — живий товар", $(".modal").textContent.includes(q.title) && !$(".modal").textContent.includes("Викинутий") && !$(".modal").textContent.includes("Повернути з кошика"), $(".modal")?.textContent);
+	apply();
+	ok("кошик: той самий артикул — ціну отримав живий, викинутий не повернувся", q.price === 801 && dead.price === 1 && !!dead.deleted, JSON.stringify([q.price, dead.price, dead.deleted]));
+	dead.sku = "ONLY-DEAD";
+	await open("sku;title;price\nONLY-DEAD;Викинутий;5\n");
+	ok("кошик: єдиний збіг — у кошику, вікно про повернення каже", $(".modal").textContent.includes("Повернути з кошика"));
+	apply(); ok("кошик: повернувся з новою ціною", !dead.deleted && dead.price === 5);
+	D.products.splice(D.products.indexOf(dead), 1);
+
+	const cp1251 = (s) => Uint8Array.from([...s].map((c) => { const n = c.charCodeAt(0); return n < 128 ? n : n >= 0x410 && n <= 0x44f ? n - 0x350 : { "і": 0xb3, "І": 0xb2, "ї": 0xbf, "є": 0xba, "ґ": 0xb4 }[c]; }));
+	const words = "Опис із її ґатунком, є";
+	await open(cp1251(`id;опис\n${q.id};${words}\n`));
+	ok("Windows-1251: вікно називає кодування", $(".modal").textContent.includes("кодування windows-1251"), $(".modal")?.textContent);
+	apply(); ok("CSV у Windows-1251 читається", q.description === words, q.description);
+	await open(cp1251(`<?xml version="1.0" encoding="windows-1251"?>${offer({ id: q.id, url: "", price: 802, name: "Фара її" })}`), "cp.yml");
+	$("#imp-names").checked = true; apply(); ok("YML у Windows-1251 читається", q.title === "Фара її" && q.price === 802, q.title);
+	await open(Uint8Array.from([0xff, 0xfe, ...[...`id\tопис\n${q.id}\tЮнікод з Excel\n`].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])]));
+	apply(); ok("текст Unicode з Excel (UTF-16) читається", q.description === "Юнікод з Excel", q.description);
+	await open(new Uint8Array([...new TextEncoder().encode(`id;опис\n${q.id};Довгий опис українською `), 0xc3, 0x0a]));
+	ok("UTF-8 з однією пошкодженою літерою лишається UTF-8", !$(".modal").textContent.includes("кодування")); apply();
+	ok("UTF-8 з пошкодженою літерою: решта ціла", q.description.startsWith("Довгий опис українською"), q.description);
+
+	const stock = {};
+	const no = ["0", "ні", "немає", "Немає в наявності", "нет в наличии", "out of stock", "Товару немає", "-", "0 шт", "0,0", "-2", "відсутній", "під замовлення", "под заказ", "не в наявності", "sold out", "False"], has = ["1", "так", "є", "+", "в наявності", "In stock", "12 шт", "0,5", "10", "true", "закінчується", "недорого, є"];
+	for (const w of [...no, ...has]) { q.inStock = !has.includes(w) ; await open(`id;наявність\n${q.id};"${w}"\n`); apply(); stock[w] = q.inStock; }
+	ok("наявність словами: немає", no.every((w) => stock[w] === false), JSON.stringify(no.filter((w) => stock[w])));
+	ok("наявність словами: є", has.every((w) => stock[w] === true), JSON.stringify(has.filter((w) => !stock[w])));
+
+	const cur = {};
+	for (const [w, was] of [["грн.", "USD"], ["Гривня", "USD"], ["₴", "USD"], ["$", "UAH"], ["usd", "UAH"], ["EUR", "UAH"], ["RUR", "UAH"]]) { q.currency = was; await open(`id;currency\n${q.id};${w}\n`); apply(); cur[w] = q.currency; }
+	ok("валюта: слова й знаки стають кодом", JSON.stringify(Object.values(cur)) === '["UAH","UAH","UAH","USD","USD","EUR","RUB"]', JSON.stringify(cur));
+	q.currency = "UAH"; await open(`id;currency;price\n${q.id};у.о.;7\n${other.id};UAH;557\n`);
+	ok("валюта невідома: рядок пропущено, причину названо", $(".modal").textContent.includes("валюта «у.о.» невідома"), $(".modal")?.textContent);
+	apply(); ok("валюта невідома: товар цілий, решту оновлено", q.currency === "UAH" && q.price !== 7 && other.price === 557);
+	q.currency = "EUR"; go(`#/content/products/${q.id}`);
+	ok("форма показує справжню валюту, навіть якої немає у списку", $("#main select[id*=currency]")?.value === "EUR", $("#main select[id*=currency]")?.value);
+	go("#/content/products"); q.currency = "UAH";
+
+	q.crmId = "own-id"; q.crmLinked = true;
+	await open(`id;crmId;price\n${q.id};foreign-id;803\n`);
+	ok("ID у CRM: вікно каже, що лишиться свій", $(".modal").textContent.includes("«ID у CRM» лишиться свій"));
+	apply(); ok("ID у CRM: звʼязаний товар свого не змінив, решту полів узято", q.crmId === "own-id" && q.price === 803, q.crmId);
+	delete q.crmLinked; await open(`id;crmId\n${q.id};foreign-id\n`);
+	apply(); ok("ID у CRM: незвʼязаному файл його дає", q.crmId === "foreign-id", q.crmId);
+	for (const k of Object.keys(q)) delete q[k];
+	Object.assign(q, two);
+
 	const now = JSON.stringify(D.products);
 	pick("<html", "bad.xml"); ok("зламаний XML: повідомлення", await toasted("bad.xml: файл не схожий на XML"));
 	pick("title;price\n", "empty.csv"); ok("порожній файл: повідомлення", await toasted("empty.csv: товарів не знайдено"));

@@ -141,6 +141,25 @@ const scenario = async (A) => {
 	ok("кошик: масове переміщення теж питає", asked.length === 1 && asked[0].includes("категорії й товари") && page("home") && page("cart"), asked);
 	answer = true;
 
+	// ---------- запис у кошику ----------
+	const gone = page("contact"), buttons = () => $$(".editor button").map((b) => b.textContent.trim());
+	gone.deleted = "2026-12-20T00:00:00.000Z"; go(`#/content/pages/${gone.id}`);
+	ok("у кошику: сказано, де він, і є «Відновити»", $("#pub-state").textContent.includes("У кошику") && $(".form .notice")?.textContent.includes("Запис у кошику") && buttons().includes("Відновити"), $("#pub-state").textContent);
+	ok("у кошику: ні публікації, ні «Перегляду наживо», ні ще одного кошика", view() === undefined && !act("item-publish") && !act("item-trash"), buttons());
+	act("row-op", '[data-op="restore"]').click();
+	ok("у кошику: «Відновити» повертає запис на місці", !gone.deleted && view() === "/contact" && !!act("item-publish") && !!act("item-trash") && !$(".form .notice"), location.hash);
+
+	// ---------- фото лише в CSS ----------
+	const css = D.theme.customCss, name = "media/lyshe-css.webp", uses = () => A.usedIn(name).replace(/<[^>]+>/g, "");
+	D.media.push({ id: "css-1", src: name, filename: "lyshe-css.webp", sizes: { sm: { src: "media/lyshe-css-300.webp" } } });
+	ok("фото в CSS: поки ніде", uses() === "ніде", uses());
+	for (const u of ["/media/lyshe-css.webp", "media/lyshe-css-300.webp"]) { D.theme.customCss = `body{background:url("${u}")}`; ok(`фото в CSS: ${u} — «тема сайту»`, uses() === "тема сайту", uses()); }
+	asked = []; answer = false; A.deleteMedia("css-1"); answer = true;
+	ok("фото в CSS: видалення застерігає", asked[0]?.includes("ще використовується на сайті") && D.media.some((m) => m.id === "css-1"), asked);
+	D.theme.customCss = css; const rules = Object.values(A.C.styles)[0].rules; rules.push({ type: "style", selector: ".x", decls: { background: `url(/${name})` } });
+	ok("фото в CSS: стилі компонентів", uses() === "стилі компонентів", uses());
+	rules.pop(); D.media.pop();
+
 	// ---------- міні-надменю ----------
 	const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 50)); return !!f(); };
 	go("#/theme"); await until(() => $$("h3").some((x) => x.textContent === "Міні-надменю"));
@@ -182,7 +201,7 @@ const scenario = async (A) => {
 	home.blocks = keep;
 	return out;
 };
-const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, closeModal, textOverrides };`;
+const TAIL = `globalThis.READY = { D, C, S, Store, render, buildSite, closeModal, textOverrides, usedIn, deleteMedia };`;
 
 const br = await chrome();
 let bad = 1;

@@ -2,7 +2,7 @@
  * products-io.js — імпорт і експорт товарів: CSV і YML. Підвантажується з index.html (loadProductsIO) при першому імпорті чи експорті.
  * CSV — роздільник «;», UTF-8 з BOM (відкривається в Excel): усі товари. YML — Yandex Market Language (Rozetka, Prom, Hotline):
  * лише те, що продається на сайті, — опубліковані товари з ціною, без прихованих.
- * Імпорт зіставляє товари за id, потім за артикулом, потім за slug; порожні комірки не чіпають наявні поля.
+ * Імпорт зіставляє товари за id, потім за артикулом, потім за slug (живий товар важливіший за той, що в кошику); порожні комірки не чіпають наявні поля.
  * Назву й адресу наявного товару міняє лише з галочкою у вікні: сама вона стоїть, коли збіг за id (файл із цієї адмінки).
  * Файл може бути чужий: id — лише безпечні символи (SAFE_ID), адреси фото — лише http(s) і media/.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadProductsIO.
@@ -23,11 +23,36 @@ const xmlEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;
 const cdata = (s) => `<![CDATA[${String(s ?? "").replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
 const num = (v) => { if (!has(v)) return null; const n = Number(String(v).replace(/\s/g, "").replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
 const yes = (v) => !/^(0|ні|no|false|немає|нет|out)$/i.test(String(v).trim());
+/** Наявність у файлі буває словами й числом: «немає в наявності», «нет в наличии», «out of stock», «під замовлення», «0 шт», «-». */
+const NO_STOCK = [
+	/^[-–—]/, /^0+([.,]0+)?(?![\d.,])/, // прочерк, відʼємний залишок, нуль з одиницею чи без
+	/^(ні|немає|нема|нет|не|no|not|none|false|out)(?!\p{L})/u, /(?<!\p{L})(немає|нема|нет)$/u,
+	/(?<!\p{L})(немає|нема|нет|не)\s+(в|у|на)\s/u, /відсутн|отсутств|недоступ|закінчи|закончи|розпродан|распродан|unavailable|sold\s*out|out\s*of\s*stock/,
+	/(під|под)\s+(замовлен|заказ)|pre-?order|back-?order|очіку|ожида/,
+];
+const inStockOf = (v) => { const t = String(v).trim().toLowerCase().replace(/[\s_]+/g, " "); return !NO_STOCK.some((re) => re.test(t)); };
+const CUR_NAMES = [["UAH", /^(₴|грн|гривн[яіаюи]|гривень|hrn|grn)$/], ["USD", /^(\$|us\$|дол|долар(и|ів)?|доллар(ы|ов)?)$/], ["EUR", /^(€|євро|евро)$/], ["PLN", /^(zł|zl|злот(ий|і|их))$/], ["RUB", /^rur$/]];
+const CURRENCIES = new Set(Intl.supportedValuesOf?.("currency") || ["UAH", "USD", "EUR", "PLN", "GBP", "RUB"]);
+/** Валюта з файлу → код ISO («грн.» → UAH, «$» → USD); "" — не впізнано («у.о.»), вгадувати не беремося. */
+function currencyOf(v) {
+	const t = String(v).trim().toLowerCase().replace(/\.+$/, ""), code = CUR_NAMES.find(([, re]) => re.test(t))?.[0] || t.toUpperCase();
+	return CURRENCIES.has(code) ? code : "";
+}
+/** Файл → { text, encoding }. Excel зберігає CSV у Windows-1251 або UTF-16, постачальники YML — у Windows-1251. Оголошенню в самому XML віримо,
+ * лише коли це не UTF-8: файл могли перезберегти. Кілька пошкоджених літер кодування не міняють. */
+export function decodeFile(buf) {
+	const b = new Uint8Array(buf), bom = b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "";
+	if (bom) return { text: new TextDecoder(bom).decode(b), encoding: bom };
+	const text = new TextDecoder("utf-8").decode(b), bad = text.split("\uFFFD").length - 1;
+	if (!bad || (text.match(/[^\x00-\x7f\uFFFD]/g) || []).length > bad) return { text, encoding: "utf-8" };
+	const said = /^\s*<\?xml[^>]*encoding=["']([\w-]+)["']/i.exec(text)?.[1] || "";
+	for (const encoding of [/^utf-?8$/i.test(said) ? "" : said, "windows-1251"]) if (encoding) try { return { text: new TextDecoder(encoding).decode(b), encoding: encoding.toLowerCase() }; } catch {} // невідома назва
+}
 
 export default function initProductsIO(ctx) {
 	const {
 		D, Store, ic, uid, toast, modal, closeModal, rerender, downloadFile, attrFields, fieldLabel, newItem, uniqueSlug,
-		catOf, siteBase, pageURL, itemPath, productDir, shopProducts, moveSlug,
+		catOf, siteBase, pageURL, itemPath, productDir, shopProducts, moveSlug, crmLocked, crmIdOf,
 	} = ctx;
 	let pending = null; // план імпорту, показаний у вікні
 
@@ -160,12 +185,17 @@ ${offers.join("\n")}
 			slug: slug !== p.slug && !D.products.some((x) => x !== p && !x.deleted && x.slug.toLowerCase() === slug.toLowerCase()) ? slug : "",
 		};
 	}
+	/** Чи можна взяти «ID у CRM» із файлу. Товар уже звʼязаний зі «Складом» — ні, як і у формі: замовлення й залишок лишилися б під старим ID. */
+	const crmFree = (p, id) => !crmIdOf(p) || crmIdOf(p) === String(id).trim() || !crmLocked(p);
 	/** План імпорту: що оновити, що створити, які рядки пропустити; names — оновлювані товари з іншою назвою чи адресою. */
 	function planImport(records) {
 		const all = D.products;
 		const byId = new Map(all.map((p) => [p.id, p])), bySku = new Map(), bySlug = new Map();
-		for (const p of all) { if (has(p.sku)) bySku.set(String(p.sku).trim().toLowerCase(), p); if (has(p.slug)) bySlug.set(String(p.slug).toLowerCase(), p); }
-		const plan = { update: [], create: [], skip: [], names: [], newCats: new Set() };
+		for (const p of [...all.filter((x) => x.deleted), ...live(all)]) { // живі — останні: той самий артикул чи адреса в кошику їх не перекриває
+			if (has(p.sku)) bySku.set(String(p.sku).trim().toLowerCase(), p);
+			if (has(p.slug)) bySlug.set(String(p.slug).toLowerCase(), p);
+		}
+		const plan = { update: [], create: [], skip: [], names: [], back: [], crmKept: [], newCats: new Set() };
 		const catKey = (s) => String(s || "").trim().toLowerCase();
 		const catFind = (r) => live(D.categories).find((c) => (has(r.categorySlug) && c.slug.toLowerCase() === catKey(r.categorySlug)) || (has(r.category) && (catKey(c.title) === catKey(r.category) || c.slug.toLowerCase() === catKey(r.category))));
 		records.forEach((r, i) => {
@@ -173,12 +203,15 @@ ${offers.join("\n")}
 			const same = (r.id && byId.get(r.id)) || null, target = same || (has(r.sku) && bySku.get(String(r.sku).trim().toLowerCase())) || (has(r.slug) && bySlug.get(String(r.slug).toLowerCase())) || null;
 			const price = num(r.price), old = num(r.compareAt);
 			if (Number.isNaN(price) || Number.isNaN(old)) return plan.skip.push(`рядок ${line}: ціна «${r.price ?? r.compareAt}» — не число`);
+			if (has(r.currency) && !currencyOf(r.currency)) return plan.skip.push(`рядок ${line}: валюта «${r.currency}» невідома, впишіть код, напр. UAH або USD`);
 			if (!target && !has(r.title)) return plan.skip.push(`рядок ${line}: немає назви`);
 			if (!target && price == null) return plan.skip.push(`рядок ${line}: «${r.title}» — немає ціни`);
 			if ((has(r.category) || has(r.categorySlug)) && !catFind(r)) plan.newCats.add(r.category || r.categorySlug);
 			const x = { r, target, catFind, byId: !!same, to: target && renamed(target, r) };
 			(target ? plan.update : plan.create).push(x);
 			if (x.to?.title || x.to?.slug) plan.names.push(x);
+			if (target?.deleted && has(r.title)) plan.back.push(target);
+			if (target && has(r.crmId) && !crmFree(target, r.crmId)) plan.crmKept.push(target);
 		});
 		plan.own = plan.names.every((x) => x.byId);
 		return plan;
@@ -205,12 +238,13 @@ ${offers.join("\n")}
 			return u;
 		};
 		const fill = (p, r) => { // лише заповнені комірки: порожня нічого не стирає; назва й адреса — окремо
-			for (const k of ["sku", "imageAlt", "crmId", ...attrFields().map((f) => f.slug)]) if (has(r[k])) p[k] = r[k].replace(/\r/g, "");
+			if (has(r.crmId) && crmFree(p, r.crmId)) p.crmId = r.crmId.trim();
+			for (const k of ["sku", "imageAlt", ...attrFields().map((f) => f.slug)]) if (has(r[k])) p[k] = r[k].replace(/\r/g, "");
 			if (has(r.description)) p.description = r.description.replace(/\r/g, "");
 			if (has(r.price)) p.price = num(r.price);
 			if (has(r.compareAt)) p.compareAt = num(r.compareAt) || null; // 0 — прибрати стару ціну
-			if (has(r.currency)) p.currency = String(r.currency).trim().toUpperCase().replace(/^(UAH|ГРН|₴)$/, "UAH").replace(/^RUR$/, "RUB");
-			if (has(r.inStock)) p.inStock = yes(r.inStock);
+			if (has(r.currency)) p.currency = currencyOf(r.currency) || p.currency;
+			if (has(r.inStock)) p.inStock = inStockOf(r.inStock);
 			if (has(r.active)) p.active = yes(r.active);
 			if (has(r.noPostomat) && yes(r.noPostomat) !== !!p.noPostomat) p.noPostomat = yes(r.noPostomat);
 			if (has(r.status) && ["published", "draft"].includes(r.status)) p.status = r.status;
@@ -241,11 +275,13 @@ ${offers.join("\n")}
 		if (up || cr) Store.touch("base");
 		return { up, cr };
 	}
+	const titles = (list) => list.slice(0, 3).map((p) => p.title).join(", ") + (list.length > 3 ? "…" : "");
 	/** Прочитати файл і показати план; записує applyPlanned — кнопка «Імпортувати» у вікні. */
 	async function openImport(f) {
-		let records;
+		let records, encoding;
 		try {
-			const text = await f.text();
+			const file = decodeFile(await f.arrayBuffer()), text = file.text;
+			encoding = file.encoding;
 			records = /^\s*(?:\uFEFF)?\s*</.test(text) ? parseYML(text) : parseCSV(text);
 		} catch (e) {
 			return toast(`${f.name}: ${e.message}`, true);
@@ -255,9 +291,11 @@ ${offers.join("\n")}
 		modal(`<div class="modal">
 			<div class="modal-head"><h3>Імпорт товарів</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div>
 			<div class="modal-body">
-				<p class="muted" style="margin-top:0">${esc(f.name)} · рядків: ${records.length}</p>
-				<dl class="dl"><dt>Оновити</dt><dd><b>${plan.update.length}</b> ${plan.update.length ? `<span class="faint">(${esc(plan.update.slice(0, 3).map((x) => x.target.title).join(", "))}${plan.update.length > 3 ? "…" : ""})</span>` : ""}</dd>
+				<p class="muted" style="margin-top:0">${esc(f.name)} · рядків: ${records.length}${encoding === "utf-8" ? "" : ` · кодування ${esc(encoding)}`}</p>
+				<dl class="dl"><dt>Оновити</dt><dd><b>${plan.update.length}</b> ${plan.update.length ? `<span class="faint">(${esc(titles(plan.update.map((x) => x.target)))})</span>` : ""}</dd>
 					<dt>Створити</dt><dd><b>${plan.create.length}</b></dd>
+					${plan.back.length ? `<dt>Повернути з кошика</dt><dd><b>${plan.back.length}</b> <span class="faint">(${esc(titles(plan.back))})</span></dd>` : ""}
+					${plan.crmKept.length ? `<dt>«ID у CRM» лишиться свій</dt><dd><b>${plan.crmKept.length}</b> <span class="faint">(${esc(titles(plan.crmKept))})</span><div class="hint">Товар уже звʼязаний зі «Складом» CRM: інший ID з файлу розірвав би звʼязок із замовленнями.</div></dd>` : ""}
 					${plan.names.length ? `<dt>Інша назва чи адреса</dt><dd><b>${plan.names.length}</b><div class="hint">${plan.names.slice(0, 5).map(({ target: p, to }) => `«${esc(p.title)}»${to.title ? ` → «${esc(to.title)}»` : ""}${to.slug ? `${to.title ? "; " : ": "}${at(p)} → ${at(p, to.slug)}` : ""}`).join("<br>")}${plan.names.length > 5 ? "<br>…" : ""}</div></dd>` : ""}
 					${plan.newCats.size ? `<dt>Нові категорії</dt><dd>${[...plan.newCats].map((c) => `<span class="tag">${esc(c)}</span>`).join(" ")}</dd>` : ""}
 					${plan.skip.length ? `<dt>Пропущено</dt><dd><b>${plan.skip.length}</b><div class="hint err">${plan.skip.slice(0, 6).map(esc).join("<br>")}${plan.skip.length > 6 ? "<br>…" : ""}</div></dd>` : ""}</dl>

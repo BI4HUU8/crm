@@ -150,6 +150,14 @@ const scenario = async (A) => {
 	ok("адреси: на сайті немає старих посилань", !left.length, left);
 	ok("адреси: перевірка сайту без помилок і зламаних посилань", !A.validateSite().some((x) => x.level === "error" || /посилання|Меню/.test(x.msg)), A.validateSite().map((x) => x.msg));
 	go("#/settings/redirects"); ok("редіректи: посилання на «Адреси»", $('a[href="#/settings/paths"]'));
+	const keepRed = D.redirects, shut = (from, to = "/") => { D.redirects = [{ from, to, code: 301 }]; return A.validateSite().filter((x) => x.level === "error" && /закриє/.test(x.msg)).map((x) => x.msg).join(); };
+	const cases = [["/contact", 1], ["/contact/", 1], ["/", 1, "/contact"], [`/katalog/${p.slug}`, 1], ["/katalog/*", 1], ["/:x", 1], ["/koshyk", 1], ["/stara", 0], ["/home", 0], ["/contact-old", 0], ["/contact/old", 0], ["/shop", 0], ["contact", 0], ["/stara/*", 0]].map(([f, bad, t]) => [f, !!shut(f, t) === !!bad]);
+	ok("редіректи: закриває наявну сторінку — помилка, решта — ні", cases.every(([, x]) => x), JSON.stringify(cases.filter(([, x]) => !x)));
+	D.redirects = [{ from: "/stara", to: "/", code: 301 }]; go("#/settings/redirects");
+	const from = $('input[placeholder="/stara-adresa"]'), warn = $("[data-shut]"); const quiet = warn.hidden;
+	type(from, "/contact"); ok("редіректи: зауваження під рядком одразу, поки пишуть", quiet && !warn.hidden && warn.textContent.includes("наявну сторінку /contact"), warn.textContent);
+	type(from, "/contact-old"); ok("редіректи: виправлено — зауваження зникає", warn.hidden);
+	D.redirects = keepRed;
 	go("#/settings/paths"); type(input("Каталог"), "shop"); type(input("Кошик"), "cart"); change();
 	ok("адреси: назад — дані як на початку", JSON.stringify([D.menus, D.pages, D.products, D.categories, D.theme.topbarLinks]) === start);
 	ok("адреси: назад — старі ведуть на нинішні", site().get("_redirects").includes("\n/katalog /shop 301\n") && !site().get("_redirects").includes("\n/shop "));

@@ -2193,6 +2193,20 @@ function blockGap(b) {
 }
 
 /** Перевірка всього сайту: slug, обов'язкові поля, порожні блоки, фото, яких немає, зламані посилання, налаштування. */
+/** Наявні сторінки сайту, які закрив би власний редірект з адреси from: хостинг виконує його раніше, ніж шукає файл. «*» і «:назва» — як у _redirects. */
+function redirectShuts(from) {
+	const clean = decodeSafe(String(from || "").trim().split(/[?#]/)[0]).replace(/\/+$/, "") || "/";
+	const re = new RegExp("^" + clean.split(/(\*|:[a-z]\w*)/i).map((x) => x === "*" ? ".*" : /^:[a-z]/i.test(x) ? "[^/]+" : x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("") + "$");
+	const pub = (arr) => live(arr).filter((x) => x.status === "published"), goods = shopProducts();
+	const all = ["/", ...pub(D.pages).filter((p) => !SERVICE_PAGES.has(p.slug)).map((p) => itemPath("pages", p)),
+		...(goods.length ? [shopURL(), "/" + paths().cart, ...goods.map((p) => itemPath("products", p)), ...pub(D.categories).map((c) => itemPath("product_categories", c))] : [])];
+	return uniq(all).filter((u) => re.test(u) || re.test(u + "/"));
+}
+/** Те саме словами; "" — нічого не закриває. */
+const redirectShut = (from) => {
+	const list = String(from || "").trim().startsWith("/") ? redirectShuts(from) : [];
+	return !list.length ? "" : `закриє ${list.length > 1 ? `наявні сторінки (${list.length}): ${list.slice(0, 3).join(", ")}${list.length > 3 ? " та інші" : ""}` : `наявну сторінку ${list[0]}`} — покупець туди не потрапить`;
+};
 function validateSite() {
 	const out = [], lostIn = mediaCheck();
 	const photos = (where, href, o) => { const l = lostIn(o); if (l.length) out.push({ level: "warn", photo: true, msg: `${where} — фото немає в media/ (${l.length}): ${l.slice(0, 3).join(", ")}${l.length > 3 ? " та інші" : ""}. На сайті замість нього буде порожнє місце`, href }); };
@@ -2220,7 +2234,10 @@ function validateSite() {
 		if (!f && !t) continue;
 		if (!f.startsWith("/") || !(t.startsWith("/") || /^https?:\/\//i.test(t))) out.push({ level: "warn", msg: `Редірект «${f || "…"}» → «${t || "…"}»: адреси мають починатися з «/» (або http:// для цілі)`, href: "#/settings/redirects" });
 		else if (f.replace(/\/$/, "") === t.replace(/\/$/, "")) out.push({ level: "warn", msg: `Редірект «${f}» веде сам на себе`, href: "#/settings/redirects" });
-		else if (linkProblem(t)) out.push({ level: "warn", msg: `Редірект «${f}» → ${t}: ${linkProblem(t)}`, href: "#/settings/redirects" });
+		else {
+			if (linkProblem(t)) out.push({ level: "warn", msg: `Редірект «${f}» → ${t}: ${linkProblem(t)}`, href: "#/settings/redirects" });
+			if (redirectShut(f)) out.push({ level: "error", msg: `Редірект «${f}» → ${t} ${redirectShut(f)}`, href: "#/settings/redirects" });
+		}
 	}
 	// CRM не приймає замовлення на товар, якого немає в її «Складі»
 	if (String(D.site.orderApiUrl || "").trim()) for (const p of live(D.products)) {
@@ -3068,7 +3085,7 @@ function renderFieldBody(slug, item, f) {
 		case "select": {
 			const options = f.validation?.options || [];
 			// валюта товару впливає на панель «Склад (CRM)» (ціна в гривнях за курсом) — перемальовуємо
-			return `<div class="field">${label}<select class="select" id="${id}" style="max-width:220px" ${bind(item, key, key === "currency" && slug === "products" ? { after: () => rerender() } : undefined)}>${options.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+			return `<div class="field">${label}<select class="select" id="${id}" style="max-width:220px" ${bind(item, key, key === "currency" && slug === "products" ? { after: () => rerender() } : undefined)}>${selectOptions(options, v)}</select></div>`;
 		}
 		case "reference": {
 			const isProd = slug === "products";
@@ -3348,6 +3365,7 @@ function pubState(slug, item) {
 	const box = (icon, title, text) => `${ic(icon, icon === "checkCircle" ? "ok" : "")}<div><b>${title}</b><small>${text}</small></div>`;
 	if (item.isNew) return box("pencil", "Новий запис", "Ще не створено");
 	const { was, at, unsaved, out } = pubFacts(slug, item);
+	if (item.deleted) return box("trash", "У кошику", unsaved && onView(was) ? "Із сайту зникне, коли збережете й опублікуєте його" : at >= Date.parse(item.deleted) ? "На сайті цього запису немає" : "Якщо запис був на сайті, то зникне після «Опублікувати сайт»");
 	if (onView(item)) {
 		if (unsaved) return box("pencil", "Не збережено", "Відвідувачі побачать ці зміни, коли збережете й опублікуєте сайт");
 		if (out) return box("checkCircle", "Опублікована версія", Date.now() - at < PUB_WAIT ? "Щойно опубліковано: на сайті це з'явиться за кілька хвилин" : "Відвідувачі бачать цю версію");
@@ -3391,7 +3409,8 @@ function viewEditor(slug, id) {
 	const published = item.status === "published";
 	const service = slug === "pages" && SERVICE_PAGES.has(item.slug), hidden = hiddenItem(item);
 	// службову сторінку видно в іншому місці: підвал — на головній, шаблон товару — на сторінці першого товару
-	const seen = !service ? (published && !hidden ? itemPath(slug, item) : "") : item.slug === "footer" ? "/" : shopProducts()[0] ? itemPath("products", shopProducts()[0]) : "";
+	const gone = !!item.deleted, restore = `<button class="btn btn-sm btn-primary" data-act="row-op" data-op="restore" data-col="${slug}" data-id="${esc(item.id)}">${ic("undo", "i-sm")} Відновити</button>`;
+	const seen = gone ? "" : !service ? (published && !hidden ? itemPath(slug, item) : "") : item.slug === "footer" ? "/" : shopProducts()[0] ? itemPath("products", shopProducts()[0]) : "";
 	const url = siteBase() && item.slug && seen ? siteBase() + seen : null;
 	const seo = col.supports.includes("seo") && !service, home = slug === "pages" && item.slug === "home";
 	const so = (k) => ({ set: (val) => ((item.seo ??= {})[k] = val) });
@@ -3406,10 +3425,11 @@ function viewEditor(slug, id) {
 				<button class="btn btn-sm btn-primary" data-act="item-create" data-status="published"><span>Опублікувати<span class="wide">: ${esc(col.singular)}</span></span></button>`
 			: `${url ? `<a class="btn btn-ghost btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${ic("external", "i-sm")} Перегляд наживо</a>` : ""}
 				${slug === "pages" ? `<button class="btn btn-ghost btn-sm" data-act="page-preview" title="Сторінка з компонентів components.json">${ic("eye", "i-sm")} Макет із компонентів</button>` : ""}
-				<button class="btn btn-sm" data-act="item-publish">${ic(published ? "eyeOff" : "globe", "i-sm")} <span>${published ? "Зняти з публікації" : "Опублікувати"}<span class="wide">: ${esc(col.singular)}</span></span></button>`}
+				${gone ? restore : `<button class="btn btn-sm" data-act="item-publish">${ic(published ? "eyeOff" : "globe", "i-sm")} <span>${published ? "Зняти з публікації" : "Опублікувати"}<span class="wide">: ${esc(col.singular)}</span></span></button>`}`}
 			<button class="btn btn-ghost btn-sm btn-icon" data-act="panel" title="${S.panel ? "Сховати налаштування" : "Показати налаштування"}">${ic("panelR", "i-sm")}</button>
 		</div>
 		<div class="editor-main"><div class="form">
+			${gone ? `<div class="notice" style="margin-bottom:22px"><div><b>Запис у кошику з ${fmtDate(item.deleted)}</b>Після «Відновити» він знову буде ${published ? "серед опублікованих" : "чернеткою"}.</div></div>` : ""}
 			${service ? `<div class="notice info" style="margin-bottom:22px"><div><b>Службова сторінка: ${esc(special(item.slug))}</b>Не показується як окрема сторінка сайту. Її блоки підставляються у відповідне місце, тому SEO-полів тут немає.</div></div>` : ""}
 			${(() => {
 				// Товари: «Валюта» і «Ціна» в одному рядку (валюта лишається в схемі окремим полем).
@@ -3429,7 +3449,7 @@ function viewEditor(slug, id) {
 				<h4>Опублікувати</h4>
 				<div class="pub-box">
 					<div class="top" id="pub-state">${pubState(slug, item)}</div>
-					${isNew || !published ? "" : `<div class="line"><span>Дата публікації</span><span>${fmtLong(item.published || item.updated)}</span></div>`}
+					${isNew || !published || gone ? "" : `<div class="line"><span>Дата публікації</span><span>${fmtLong(item.published || item.updated)}</span></div>`}
 					<details class="line" style="display:block"><summary style="display:flex;justify-content:space-between;cursor:pointer;list-style:none"><span>Дати створення й оновлення</span>${ic("chevD", "i-sm")}</summary>
 						<div style="margin-top:8px;display:grid;gap:4px"><span>Створено: ${item.created ? fmtLong(item.created) : "невідомо"}</span><span>Оновлено: <span id="item-updated">${fmtLong(item.updated)}</span></span></div></details>
 				</div>
@@ -3451,7 +3471,7 @@ function viewEditor(slug, id) {
 				${item.oldSlugs?.length ? `<div class="hint" style="margin-top:8px">Редіректи 301 зі старих адрес: ${item.oldSlugs.map((x) => `<span class="tag">${esc(x)}</span>`).join(" ")}</div>` : ""}
 			</div>` : ""}
 			${revisionsPanel(slug, item)}
-			${isNew ? "" : `<div class="side-sec"><button class="btn btn-sm btn-danger" style="width:100%;justify-content:center" data-act="item-trash">${ic("trash", "i-sm")} Перемістити в кошик</button></div>`}
+			${isNew || gone ? "" : `<div class="side-sec"><button class="btn btn-sm btn-danger" style="width:100%;justify-content:center" data-act="item-trash">${ic("trash", "i-sm")} Перемістити в кошик</button></div>`}
 			<div class="faint" style="font-size:12px;display:flex;gap:6px;align-items:center">${ic("info", "i-sm")} ${isNew ? "«Зберегти» вгорі теж створить чернетку. Якщо піти з форми, заповнене лишиться в списку чернеткою" : "Зміни йдуть у base.json після «Зберегти»"}</div>
 		</aside>
 	</div>`;
@@ -4118,7 +4138,9 @@ function usesOf(src) {
 	const needle = JSON.stringify(src).slice(1, -1), inside = (o) => (JSON.stringify(o) || "").includes(needle);
 	const items = [...D.pages, ...D.products, ...D.categories].filter(inside), trash = items.filter((x) => x.deleted);
 	const comps = C.blocks.filter((b) => b.html.includes(src)).length, content = items.length - trash.length;
-	return { use: [content && `записи: ${content}`, comps && `компоненти: ${comps}`, inside(D.site) && "налаштування сайту"].filter(Boolean), trash: trash.map((x) => x.title || x.slug) };
+	// у CSS адресу пишуть руками: з «/» чи без, закодовану, а то й копію 800 / 300 — вона видаляється разом із файлом
+	const m = D.media.find((x) => x.src === src), own = new Set((m ? ownFiles(m) : [mediaRel(src)]).filter(Boolean).map(decodeSafe)), css = (o) => mediaIn(o).some((x) => own.has(x));
+	return { use: [content && `записи: ${content}`, comps && `компоненти: ${comps}`, inside(D.site) && "налаштування сайту", css(D.theme) && "тема сайту", css(C.styles) && "стилі компонентів"].filter(Boolean), trash: trash.map((x) => x.title || x.slug) };
 }
 function usedIn(src) {
 	const { use, trash } = usesOf(src), parts = [...use, ...(trash.length ? [`у кошику: ${trash.length}`] : [])];
@@ -5763,7 +5785,7 @@ function loadSettings() {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
-		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn,
+		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
 	}))).catch((e) => { stLoading = null; throw e; });
 }
 
@@ -5786,7 +5808,7 @@ let PIO = null, pioLoading = null;
 function loadProductsIO() {
 	return pioLoading ??= import("./products-io.js").then((m) => (PIO = m.default({
 		D, Store, ic, uid, toast, modal, closeModal, rerender, downloadFile, attrFields, fieldLabel, newItem, uniqueSlug,
-		catOf, siteBase, pageURL, itemPath, productDir, shopProducts, moveSlug,
+		catOf, siteBase, pageURL, itemPath, productDir, shopProducts, moveSlug, crmLocked, crmIdOf,
 	}))).catch((e) => { pioLoading = null; throw e; });
 }
 const withProductsIO = (fn) => loadProductsIO().then(fn, (e) => {
