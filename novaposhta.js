@@ -204,10 +204,11 @@ async function npCities(s, q) {
 }
 
 /* Відділення й поштомати міста за номером або адресою (у Києві їх тисячі, тож усі одразу не показуємо);
-   ref — одне, вже відоме: його обрав покупець на сайті */
-async function npWarehouses(s, { city, q, ref }) {
+   ref — одне, вже відоме: його обрав покупець на сайті. kind=postomat — лише поштомати: серед перших 50 точок міста їх може не бути */
+const NP_POSTOMAT = "f9316480-5f2d-425d-bc2c-ac7cd29decf0"; // тип «Поштомат» у довіднику НП
+async function npWarehouses(s, { city, q, ref, kind }) {
   const data = await npCall(s.np_token || "", "Address", "getWarehouses",
-    ref ? { Ref: ref } : { CityRef: city, FindByString: q || "", Limit: 50, Page: 1 });
+    ref ? { Ref: ref } : { CityRef: city, FindByString: q || "", Limit: 50, Page: 1, ...(kind === "postomat" ? { TypeOfWarehouseRef: NP_POSTOMAT } : {}) });
   if (!data.success) throw new Error(npError(data));
   return (data.data || []).filter((w) => !w.WarehouseStatus || w.WarehouseStatus === "Working").map((w) => ({
     ref: w.Ref, name: w.Description || "", number: w.Number || "",
@@ -535,9 +536,9 @@ export async function handleNp(request, env, url, parts, ctx) {
     }
 
     if (action === "warehouses" && method === "GET") {
-      const [city, q, ref] = ["city", "q", "ref"].map((k) => url.searchParams.get(k) || "");
+      const [city, q, ref, kind] = ["city", "q", "ref", "kind"].map((k) => url.searchParams.get(k) || "");
       if (!city && !ref) return json({ warehouses: [] });
-      return json({ warehouses: await npWarehouses(await getSettings(env), { city, q, ref }) });
+      return json({ warehouses: await npWarehouses(await getSettings(env), { city, q, ref, kind }) });
     }
 
     if (action === "streets" && method === "GET") {

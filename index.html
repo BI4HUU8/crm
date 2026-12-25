@@ -883,6 +883,7 @@ function renderNav() {
   $("#nav").innerHTML = tabs.map(([k,l]) =>
     '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) + badge(k) + '</button>').join("");
   document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
+    if (state.tab !== b.dataset.tab) window.scrollTo(0, 0); // інший розділ — з початку
     state.tab = b.dataset.tab;
     if (b.dataset.tab === "deals") clearNewOrders();
     render();
@@ -964,7 +965,7 @@ function npSuggest(inputEl, listEl, min, find, pick, chosen = false) {
     } catch (e) { if (my === seq) say(e.message); }
   };
   inputEl.oninput = () => { picked = false; pick(null); clearTimeout(timer); timer = setTimeout(run, 350); };
-  inputEl.onfocus = () => { if (!picked && !listEl.innerHTML) run(); };
+  inputEl.onfocus = () => { if ((!picked || !inputEl.value) && !listEl.innerHTML) run(); }; // порожнє поле — обране раніше вже не діє
   inputEl.onkeydown = (e) => { if (e.key === "Escape" && listEl.innerHTML) { e.preventDefault(); seq++; listEl.innerHTML = ""; } }; // не все вікно
   return { choose, show, say };
 }
@@ -978,7 +979,7 @@ const npQuery = async (path, key, params) => {
 };
 const NP_NEED_CITY = "Спочатку оберіть місто зі списку";
 const npCityFind = (q) => npQuery("cities", "cities", { q });
-const npBranchFind = (city) => async (q) => city() ? npQuery("warehouses", "warehouses", { city: city(), q }) : NP_NEED_CITY;
+const npBranchFind = (city, kind = "") => async (q) => city() ? npQuery("warehouses", "warehouses", { city: city(), q, kind }) : NP_NEED_CITY;
 /* Відправник — лише відділення: з поштомата Нова Пошта приймає тільки через свій застосунок */
 const npSenderFind = (city) => async (q) => {
   const r = await npBranchFind(city)(q);
@@ -2937,7 +2938,7 @@ function openRecipient(id) {
     (x) => { refs[k] = x ? x.ref : ""; if (pick) pick(); }, !!refs[k]);
   suggest("city", 2, npCityFind, () => clear("branch", "street")); // інше місто — інші відділення й вулиці
   suggest("branch", 0, async (q) => {
-    const list = await npBranchFind(cityOf)(q);
+    const list = await npBranchFind(cityOf, kind() === "np_postomat" ? "postomat" : "")(q);
     return typeof list === "string" ? list : list.filter(w => w.postomat === (kind() === "np_postomat"));
   });
   suggest("street", 2, npStreetFind(cityOf));
