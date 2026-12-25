@@ -1,11 +1,13 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import HTML from "./index.html";
 import REPORTS_UI from "./reports.ui.js";
+import NP_LATER_UI from "./novaposhta-later.ui.js";
 import SCHEMA_SQL from "./schema.sql";
 import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, findContactByPhone, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, contactMessage, sampleOrder } from "./telegram.js";
-import { handleNp, handleShipments, cronRefresh } from "./novaposhta.js";
+import { handleNp, handleShipments } from "./novaposhta.js";
+import * as npLaterCode from "./novaposhta-later.js";
 import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers.js";
 import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
@@ -16,6 +18,9 @@ import { guard } from "./access.js";
 import { overLimit } from "./limits.js";
 import { actorEnv, note, diff, writeAudit, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
 import { eraseContact } from "./privacy.js";
+
+/* Токен Нової Пошти, ТТН, статуси й друк. Пізніше. Вмикає NOVA_POSHTA = "on" у wrangler.jsonc */
+const npLater = (env) => env.NOVA_POSHTA === "on" ? npLaterCode : null;
 
 const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
@@ -148,7 +153,7 @@ async function shell(env) {
     getSettings(env),
     env.DB.prepare(STATS_SQL).first().catch((e) => { statsError = String((e && e.message) || e); return {}; }),
   ]);
-  return { settings: publicSettings(settings), stats: stats || {}, schema_error: schemaError() || statsError, user: env.audit.actor };
+  return { settings: publicSettings(settings), stats: stats || {}, schema_error: schemaError() || statsError, user: env.audit.actor, np_later: !npLater(env) };
 }
 
 /* Поллінг: лише індексні читання (MAX(id) і часткові індекси непрочитаних розмов та повідомлень із сайту) — майже нуль рядків */
@@ -263,8 +268,8 @@ async function handleApi(request, env, url, ctx) {
   }
 
   if (resource === "stages" && parts[2]) return handleStages(request, env, decodeURIComponent(parts[2]));
-  if (resource === "np") return handleNp(request, env, url, parts, ctx);
-  if (resource === "shipments") return handleShipments(request, env, url, parts, ctx, pageParams);
+  if (resource === "np") return handleNp(request, env, url, parts, ctx, npLater(env));
+  if (resource === "shipments") return handleShipments(request, env, url, parts, ctx, pageParams, npLater(env));
   if (resource === "conversations" || resource === "messengers") return handleMessengersApi(request, env, url, parts);
 
   if (resource === "settings") {
@@ -584,9 +589,10 @@ export default {
       }
     }
 
-    // Інтерфейс «Звітів»: CRM довантажує його при вході в розділ
-    if (url.pathname === "/ui/reports.js") {
-      return new Response(REPORTS_UI, {
+    // Частини інтерфейсу, які CRM довантажує: «Звіти» — при вході в розділ, Нова Пошта за токеном — коли її ввімкнено
+    const ui = { "/ui/reports.js": REPORTS_UI, "/ui/novaposhta-later.js": NP_LATER_UI }[url.pathname];
+    if (ui) {
+      return new Response(ui, {
         headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
       });
     }
@@ -595,13 +601,13 @@ export default {
     return new Response(HTML, { headers: await crmHeaders() });
   },
 
-  /* Cron (wrangler.jsonc → triggers.crons): автооновлення статусів ТТН */
+  /* Cron (wrangler.jsonc → triggers.crons): токен Instagram, журнал дій; статуси ТТН — коли ввімкнено npLater */
   async scheduled(event, env, ctx) {
     env = actorEnv(env, "Система");
     ctx.waitUntil((async () => {
       try {
         await ensureSchema(env, SCHEMA_SQL);
-        await cronRefresh(env, ctx);
+        await npLater(env)?.cronRefresh(env, ctx);
       } catch (err) {
         console.error("cron:", err && err.message);
       }

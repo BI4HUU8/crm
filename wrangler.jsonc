@@ -21,7 +21,10 @@
   // тож CRM лишається повністю за Cloudflare Access
   // ACCESS_*: CRM сама звіряє підпис входу Cloudflare Access (access.js). AUD — «Application Audience (AUD) Tag»
   // застосунку в Zero Trust → Access; якщо застосунок створити заново, AUD зміниться і CRM нікого не пустить, доки не оновити його тут
+  // NOVA_POSHTA: "later" — Пізніше. (токен, створення ТТН, статуси, друк вимкнено), "on" — працює; що це — novaposhta-later.js.
+  // Адреси Нової Пошти в кошику й запис замовлень у базу від цього не залежать
   "vars": {
+    "NOVA_POSHTA": "later",
     "PUBLIC_ORIGIN": "https://crm-public.be4huu.workers.dev",
     "ACCESS_TEAM_DOMAIN": "https://be4huu.cloudflareaccess.com",
     "ACCESS_AUD": "037ee3f61803faccc13a133e16c522726b38e646a7262dbc6aa56b8ffe1aa551"
@@ -42,7 +45,7 @@
     { "name": "WEBHOOK_LIMIT", "namespace_id": "2003", "simple": { "limit": 120, "period": 60 } }
   ],
 
-  // Cron: автооновлення статусів посилок Нової Пошти кожні 30 хв (Free: до 5 cron-тригерів на акаунт)
+  // Cron кожні 30 хв: токен Instagram, чистка журналу дій, а з NOVA_POSHTA = "on" — ще статуси посилок (Free: до 5 cron-тригерів на акаунт)
   "triggers": { "crons": ["*/30 * * * *"] },
 
   // У логах адреси — без рядка запиту: у ньому бувають hub.verify_token, пошук за телефоном чи імʼям. Пишемо кожен запит

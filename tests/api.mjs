@@ -25,7 +25,7 @@ const assets = { fetch: async (r) => {
 	if (path === "/") return r.headers.get("if-none-match") ? new Response(null, { status: 304 }) : new Response(page, { headers: { "content-type": "text/html" } });
 	return path === "/base.json" ? new Response("{}", { headers: { "content-type": "application/json" } }) : new Response("", { status: 404 });
 } };
-const DB = d1(), env = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: "aud", PUBLIC_ORIGIN: "https://pub.test", DB, ASSETS: assets, API_LIMIT: limiter(1e9) };
+const DB = d1(), env = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: "aud", PUBLIC_ORIGIN: "https://pub.test", NOVA_POSHTA: "on", DB, ASSETS: assets, API_LIMIT: limiter(1e9) };
 const sent = []; // тексти в Telegram
 let ttn = {}; // номер → код статусу Нової Пошти
 network.net = async (url, init) => {

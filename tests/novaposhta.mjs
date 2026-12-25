@@ -1,0 +1,139 @@
+/*
+ * Нова Пошта в CRM у двох режимах NOVA_POSHTA (wrangler.jsonc).
+ * "later" — Пізніше.: токена, створення ТТН, статусів і друку немає, а довідник адрес, отримувач замовлення й номер ТТН, внесений
+ * руками, працюють і пишуться в базу. "on" — novaposhta-later.js і novaposhta-later.ui.js справні й чекають свого часу.
+ * Справжній воркер і справжній index.html у Google Chrome (див. chrome.mjs); база — у памʼяті, Нова Пошта — підробка.
+ *
+ *   node tests/novaposhta.mjs
+ */
+import { d1, limiter, context, network, fresh } from "./worker-env.mjs";
+import { chrome, newTab } from "./chrome.mjs";
+import { SignJWT, exportJWK, generateKeyPair } from "jose";
+
+const TEAM = "https://team.cloudflareaccess.com", HOST = "https://admin.test"; // адреса вкладки в chrome.mjs
+const keys = await generateKeyPair("RS256");
+const jwk = { ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "RS256", use: "sig" };
+const jwt = await new SignJWT({ email: "owner@example.com" }).setProtectedHeader({ alg: "RS256", kid: "k1" })
+	.setIssuer(TEAM).setAudience(["aud"]).setIssuedAt().setExpirationTime("1h").sign(keys.privateKey);
+
+/* Нова Пошта: довідник відповідає всім, решта — лише з токеном */
+const asked = [];
+const NP = {
+	searchSettlements: [{ Addresses: [{ DeliveryCity: "city-1", MainDescription: "Умань", Present: "м. Умань, Черкаська обл." }] }],
+	getWarehouses: [{ Ref: "wh-3", Description: "Відділення №3: вул. Тестова, 1", Number: "3", WarehouseStatus: "Working" }],
+	getStreet: [{ Ref: "st-1", StreetsType: "вул.", Description: "Тестова" }],
+	getStatusDocuments: [{ Number: "20450000000777", Status: "Прибув у відділення", StatusCode: "7" }],
+	save: [{ Ref: "ref", IntDocNumber: "20450000000777", Cost: "50", ContactPerson: { data: [{ Ref: "person" }] } }],
+};
+network.net = async (url, init) => {
+	if (url.host === "team.cloudflareaccess.com") return Response.json({ keys: [jwk] });
+	if (url.host !== "api.novaposhta.ua") return null;
+	const b = JSON.parse(init.body);
+	asked.push(b.calledMethod + (b.apiKey ? "+токен" : ""));
+	return Response.json({ success: true, data: NP[b.calledMethod] || [] });
+};
+
+let bad = 0;
+const ok = (name, good, got) => { if (!good) bad++; console.log((good ? "✔ " : "✖ ") + name + (good ? "" : "\n   " + JSON.stringify(got))); };
+
+const DELIVERY = { name: "Оля Коваль", phone: "0501112233", method: "Нова Пошта — відділення", type: "np_branch", city: "Умань", region: "Черкаська обл.", cityRef: "city-1", branch: "Відділення №3: вул. Тестова, 1", branchRef: "wh-3" };
+async function site(mode) {
+	const DB = d1(), crm = (await fresh("worker.js")).default; // своя копія воркера: у спільній базу вже вважали б готовою
+	const env = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: "aud", PUBLIC_ORIGIN: "https://pub.test", NOVA_POSHTA: mode, DB, API_LIMIT: limiter(1e9) };
+	const call = async (method, path, body) => {
+		const ctx = context();
+		const res = await crm.fetch(new Request(HOST + path, { method, headers: { "cf-access-jwt-assertion": jwt, "cf-connecting-ip": "192.0.2.1" }, body: body || undefined }), env, ctx);
+		const text = await res.text();
+		await ctx.settle();
+		return { status: res.status, type: (res.headers.get("content-type") || "").split(";")[0], body: text, headers: res.headers.get("content-security-policy") ? { "content-security-policy": res.headers.get("content-security-policy") } : {} };
+	};
+	const api = async (method, path, body) => { const r = await call(method, path, body && JSON.stringify(body)); return { status: r.status, body: JSON.parse(r.body) }; };
+	const rows = async (sql) => (await DB.prepare(sql).all()).results;
+	const cron = async () => { const ctx = context(); await crm.scheduled({}, env, ctx); await ctx.settle(); };
+	await api("GET", "/api/shell");
+	const contact = (await api("POST", "/api/contacts", { first_name: "Оля", last_name: "Коваль", phone: "0501112233" })).body;
+	const deal = (await api("POST", "/api/deals", { title: "Фара", amount: 900, contact_id: contact.id, delivery: DELIVERY })).body;
+	return { call, api, rows, cron, deal };
+}
+const br = await chrome();
+async function page(s) {
+	const tab = await newTab(br, () => null, { net: ({ url, method, body }) => s.call(method, url.pathname + url.search, body) });
+	await tab.open("");
+	const run = (expr) => tab.run(expr, 'typeof state !== "undefined" && state.ready && !state.loading');
+	const until = (cond) => run(`(async () => { for (let i = 0; i < 60; i++) { if (${cond}) return true; await new Promise((r) => setTimeout(r, 50)); } return false; })()`);
+	const go = (name) => run(`(() => { document.querySelector('#nav [data-tab="${name}"]').click(); return document.querySelector("#view").innerText; })()`);
+	return { tab, run, until, go };
+}
+
+try {
+	/* ---------- Пізніше ---------- */
+	{
+		const s = await site("later"), id = s.deal.id;
+		ok("later: адреса з кошика лишається в замовленні з кодами довідника", JSON.parse((await s.rows("SELECT delivery FROM deals"))[0].delivery).branchRef === "wh-3");
+		const dirs = [await s.api("GET", "/api/np/cities?q=" + encodeURIComponent("Умань")), await s.api("GET", "/api/np/warehouses?city=city-1&q=3"), await s.api("GET", "/api/np/streets?city=city-1&q=" + encodeURIComponent("Тест"))];
+		ok("later: міста, відділення й вулиці шукаються без токена", dirs[0].body.cities[0].ref === "city-1" && dirs[1].body.warehouses[0].ref === "wh-3" && dirs[2].body.streets[0].ref === "st-1", dirs);
+
+		// Навіть токен, що вже є в базі, нічого не вмикає
+		await s.api("PUT", "/api/settings", { np_token: "secret" });
+		asked.length = 0;
+		const off = [];
+		for (const [m, p] of [["POST", "create"], ["POST", "track"], ["POST", "refresh"], ["POST", "sender"], ["POST", "check"], ["GET", "print?number=20450000000777"]]) off.push((await s.api(m, "/api/np/" + p, m === "POST" ? {} : undefined)).status);
+		ok("later: створення, статуси, відправник, перевірка й друк — 404", off.every((x) => x === 404), off);
+
+		const p = await page(s);
+		ok("later: файл «Пізніше» не завантажено", await p.run('npLater === null && !document.querySelector("script[src]")'));
+		const set = await p.go("settings");
+		ok("later: у «Налаштуваннях» — позначка «Пізніше» замість токена й відправника", /Нова Пошта[\s\S]*Пізніше/i.test(set) && !/Автостатус за ТТН|проблеми з посилками/.test(set) && await p.run('!document.querySelector("#npTokenInput, #npSenderCity")'), set.slice(0, 900));
+		ok("later: у порожніх «Посилках» про токен не згадано", /Немає посилок/.test(await p.go("shipments")) && !/токен/i.test(await p.go("shipments")));
+
+		await p.run(`(openDealCard(${id}), document.querySelector("#npOpenBtn").click(), 1)`);
+		const win = await p.run('({ text: document.querySelector("#npModal").innerText, tabs: document.querySelectorAll("[data-npmode]").length, buttons: [...document.querySelectorAll("#npModal footer button")].map((b) => b.textContent) })');
+		ok("later: у вікні посилки — лише номер і адреса, вибір покупця видно", /Покупець обрав: .*Умань/.test(win.text) && !win.tabs && win.buttons.join() === "Закрити,Зберегти", win);
+		await p.run('(document.querySelector("#npNumber").value = "20450000000777", document.querySelector("#npCity").value = "Умань", document.querySelector("#npSaveBtn").click(), 1)');
+		const saved = await p.until("state.data.shipments.length === 1 && !document.querySelector('#npModal').open");
+		const row = (await s.rows("SELECT deal_id, number, city, status_code FROM shipments"))[0];
+		ok("later: номер ТТН, внесений руками, — у базі біля замовлення", saved && row && row.deal_id === id && row.number === "20450000000777" && row.city === "Умань" && row.status_code === null, row);
+		ok("later: у картці замовлення номер є, друку немає", await p.run('/20450000000777/.test(document.querySelector("#fields").innerText) && !document.querySelector("a[href*=print]")'));
+		await p.run('(document.querySelector("#modal").close(), 1)');
+		ok("later: у «Посилках» рядок є, порожнього меню й «Оновити всі» немає", /20450000000777/.test(await p.go("shipments")) && await p.run('!document.querySelector("#view .dots, [data-np-refresh-all]")'));
+
+		await p.run(`(openRecipient(${id}), document.querySelector("#rc_city").focus(), document.querySelector("#rc_city").value = "Ума", document.querySelector("#rc_city").oninput(), 1)`);
+		ok("later: «Доставка → Змінити» підказує місто з довідника", await p.until('/Черкаська/.test(document.querySelector("#rc_cityList").innerText)'));
+
+		await s.cron();
+		const token = asked.filter((x) => x.includes("токен") || x === "getStatusDocuments");
+		ok("later: із токеном Нову Пошту ніхто не питав, і cron теж", asked.length > 0 && !token.length, asked);
+		ok("later: помилок на сторінці немає", !p.tab.errors.length, p.tab.errors);
+		await p.tab.close();
+	}
+
+	/* ---------- Увімкнено ---------- */
+	{
+		const s = await site("on"), id = s.deal.id;
+		await s.api("PUT", "/api/settings", { np_token: "secret", np_sender: JSON.stringify({ city_ref: "c", warehouse_ref: "w", counterparty_ref: "p", contact_ref: "k", phone: "0671112233" }) });
+		const p = await page(s);
+		const set = await p.go("settings");
+		ok("on: токен, відправник і перемикачі — у «Налаштуваннях»", await p.run('!!document.querySelector("#npTokenInput") && !!document.querySelector("#npSenderCity") && !!document.querySelector("[data-setting=np_auto_stage]")') && /Автостатус за ТТН/.test(set) && !/Пізніше/.test(set));
+		await p.run('(document.querySelector("#npTokenCheck").click(), 1)');
+		ok("on: «Перевірити» питає Нову Пошту", await p.until('document.querySelector("#npTokenMsg").textContent === "Токен дійсний."'));
+		await p.run(`(openDealCard(${id}), document.querySelector("#npOpenBtn").click(), 1)`);
+		ok("on: отримувача й відділення підставлено із замовлення", await p.until('document.querySelector("#npLastName").value === "Коваль" && /№3/.test(document.querySelector("#npRecWarehouse").value) && !document.querySelector("#npRecWarehouseList").innerHTML'));
+		await p.run('(document.querySelector("#npCreateBtn").click(), 1)');
+		const made = await p.until("state.data.shipments.length === 1 && !document.querySelector('#npModal').open");
+		const row = (await s.rows("SELECT deal_id, number, status_code, warehouse FROM shipments"))[0];
+		ok("on: ТТН створено й записано зі статусом", made && row && row.deal_id === id && row.number === "20450000000777" && row.status_code === "7", [row, await p.run('document.querySelector("#npErr").textContent')]);
+		ok("on: друк — у картці замовлення", await p.run('document.querySelectorAll("#fields a[href*=print]").length === 2'));
+		await p.run('(document.querySelector("#modal").close(), 1)');
+		await p.go("shipments");
+		ok("on: «Оновити статус» і «Оновити всі» — у «Посилках»", await p.run('!!document.querySelector("[data-np-refresh]") && !!document.querySelector("[data-np-refresh-all]")'));
+		NP.getStatusDocuments[0] = { Number: "20450000000777", Status: "Отримано", StatusCode: "9" };
+		await s.cron();
+		ok("on: cron оновлює статус посилки й замовлення", (await s.rows("SELECT status_code FROM shipments"))[0].status_code === "9" && (await s.rows("SELECT stage FROM deals"))[0].stage === "won", await s.rows("SELECT stage FROM deals"));
+		ok("on: помилок на сторінці немає", !p.tab.errors.length, p.tab.errors);
+		await p.tab.close();
+	}
+} finally {
+	await br.close();
+}
+console.log(bad ? `\nПомилок: ${bad}` : "\nУсе гаразд");
+process.exit(bad ? 1 : 0);
