@@ -13,6 +13,9 @@ function splitName(full) {
   return { first_name, last_name: parts.join(" ") || null };
 }
 
+/* Сайт питає прізвище окремо; без нього (давніше опублікований) ділимо імʼя за першим пробілом */
+const contactName = ({ name, firstName, lastName }) => firstName && lastName ? { first_name: firstName, last_name: lastName } : splitName(name);
+
 /* Той самий клієнт (телефон у будь-якому форматі) — той самий контакт */
 async function findOrCreateContact(env, { name, firstName, lastName, email, phone, city, branch }) {
   const found = await findContactByPhone(env, phone);
@@ -26,8 +29,7 @@ async function findOrCreateContact(env, { name, firstName, lastName, email, phon
       "WHERE id = ? RETURNING *"
     ).bind(email, city, branch, name, phone, found.id).first();
   }
-  // Кошик питає прізвище окремо; без нього (давніше опублікований сайт) ділимо імʼя за першим пробілом
-  const { first_name, last_name } = firstName && lastName ? { first_name: firstName, last_name: lastName } : splitName(name);
+  const { first_name, last_name } = contactName({ name, firstName, lastName });
   return env.DB.prepare(
     "INSERT INTO contacts (first_name, last_name, email, phone, status, notes, " +
     "delivery_city, delivery_warehouse, delivery_recipient, delivery_phone, phone_key) " +
@@ -187,7 +189,7 @@ async function findSender(env, { phone, email }) {
   return env.DB.prepare("SELECT * FROM contacts WHERE email = ? COLLATE NOCASE ORDER BY id ASC LIMIT 1").bind(email).first();
 }
 
-/* message: { name, email, phone, subject, notes, details } — нотатка нового контакта й текст завдання.
+/* message: { name (повне), firstName, lastName (або null), email, phone, subject, notes, details } — нотатка нового контакта й текст завдання.
    У відповіді ще й known — наявний контакт, до якого дописано завдання (для сповіщення), або null */
 export async function saveMessage(env, message) {
   const { name, email, phone, subject, notes, details } = message;
@@ -197,7 +199,7 @@ export async function saveMessage(env, message) {
     // Форма анонімна: збережений контакт не міняємо, а те, що людина вказала про себе, пишемо в завдання
     text += "\nУ формі вказано: " + [name, phone, email].filter(Boolean).join(", ");
   } else {
-    const { first_name, last_name } = splitName(name);
+    const { first_name, last_name } = contactName(message);
     ({ id } = await env.DB.prepare(
       "INSERT INTO contacts (first_name, last_name, email, phone, phone_key, status, notes) VALUES (?, ?, ?, ?, ?, 'lead', ?) RETURNING id"
     ).bind(first_name, last_name, email, phone, phoneKey(phone), notes).first());

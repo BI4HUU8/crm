@@ -1364,13 +1364,13 @@ const TESTS = [
 		await s.open("site.html");
 		const fill = (o, submit = true) => s.run(`(async () => { const f = document.querySelector("[data-contact-form] form"); for (const [k, v] of Object.entries(${JSON.stringify(o)})) k === "consent" ? (f.elements[k].checked = v) : (f.elements[k].value = v); ${submit ? "f.requestSubmit();" : ""} await new Promise((r) => setTimeout(r, 300)); return { st: document.querySelector("[data-contact-status]").textContent, form: getComputedStyle(f).display !== "none", done: !document.querySelector("[data-contact-done]").hidden, message: f.elements.message.value }; })()`, `document.querySelector("[data-contact-form] form")`);
 		const T = base.site.texts;
-		const empty = await fill({ name: "Оля" }), noWay = await fill({ message: "Чи є фара?", consent: true }), short = await fill({ phone: "063" });
+		const empty = await fill({ name: "Оля", surname: "Коваль" }), noWay = await fill({ message: "Чи є фара?", consent: true }), short = await fill({ phone: "063" });
 		ok("форма: без повідомлення, контакту чи з коротким номером не йде", !sent.length && noWay.st === T.formNoContact && short.st === T.phoneError && empty.form, [empty, noWay, short]);
 		const fail = await fill({ phone: "+380 63 111 22 33" });
 		answer = { status: 200, body: '{"ok":true}' };
 		const good = await fill({});
 		ok("форма: збій сервера — повідомлення, написане ціле", fail.st === T.formError && fail.form && fail.message === "Чи є фара?", fail);
-		ok("форма: надіслано на …/contact разом зі згодою, далі подяка", good.done && !good.form && sent.length === 2 && sent[1].url === "https://api.test/api/public/contact" && sent[1].name === "Оля" && sent[1].message === "Чи є фара?" && sent[1].consent.given && sent[1].consent.text.startsWith(T.formConsent.slice(0, 20)), [good, sent]);
+		ok("форма: надіслано на …/contact разом зі згодою, далі подяка", good.done && !good.form && sent.length === 2 && sent[1].url === "https://api.test/api/public/contact" && sent[1].name === "Оля Коваль" && sent[1].firstName === "Оля" && sent[1].lastName === "Коваль" && sent[1].message === "Чи є фара?" && sent[1].consent.given && sent[1].consent.text.startsWith(T.formConsent.slice(0, 20)), [good, sent]);
 		for (const e of s.errors) ok("форма: помилка на сайті", false, e);
 		await s.close();
 		const key = await site(`READY.D.site.turnstileSiteKey = "0xKEY"`), off = await site(`READY.D.site.orderApiUrl = ""`);

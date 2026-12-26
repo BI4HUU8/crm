@@ -138,7 +138,7 @@ const BLOCK_TEXTS = { shop_cart: [CART_TEXTS], marketing_form: [{ submit_label: 
 
 /** Блок «Форма зв'язку» для списку blockTypes: адмінка дописує його в base.json, створений до появи блока (ensureSeoSchema). */
 export const FORM_BLOCK = {
-	type: "marketing_form", label: "Форма зв'язку", description: "Ім'я, телефон, email і повідомлення. Надіслане приходить у CRM", icon: "mail", category: "Marketing", version: 1,
+	type: "marketing_form", label: "Форма зв'язку", description: "Ім'я, прізвище, телефон, email і повідомлення. Надіслане приходить у CRM", icon: "mail", category: "Marketing", version: 1,
 	fields: [
 		{ slug: "headline", label: "Заголовок", type: "string" },
 		{ slug: "eyebrow", label: "Підпис над заголовком", type: "string" },
@@ -1117,6 +1117,8 @@ const RUNTIME = [
 			if (val("phone") && val("phone").replace(/\D/g, "").length < 10) return stop("@@phoneError@@", "phone");
 			const ts = form.querySelector(".cf-turnstile"), token = val("cf-turnstile-response");
 			if (ts && !token) return stop("@@captchaError@@");
+			const firstName = val("name"), lastName = val("surname");
+			if (!firstName || !lastName) return stop("@@npFullName@@", firstName ? "surname" : "name");
 			// Згода на обробку персональних даних: без неї сервер повідомлення не прийме, а текст згоди збереже
 			const agree = form.elements.consent, label = agree.closest("label");
 			btn.disabled = true;
@@ -1126,7 +1128,7 @@ const RUNTIME = [
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
-						name: val("name"), phone: val("phone"), email: val("email"), message: val("message"), source: location.href, turnstileToken: token,
+						name: firstName + " " + lastName, firstName, lastName, phone: val("phone"), email: val("email"), message: val("message"), source: location.href, turnstileToken: token,
 						consent: { given: agree.checked, text: label.textContent.replace(/\s+/g, " ").trim(), policyUrl: label.querySelector("a")?.href || "" },
 					}),
 				});
@@ -2149,7 +2151,8 @@ export function createGenerator(data, theme) {
 			return `<section class="wrap sec contact-form" data-contact-form data-api="${esc(api)}">${top ? `<header class="head">${top}</header>` : ""}
 <p class="lead" data-contact-done tabindex="-1" role="status" hidden>${brText(has(v.success_message) ? v.success_message : T("formDone"))}</p>
 <form class="shop-cart__form contact-form__form">
-<label>${H("nameLabel")}<input name="name" required maxlength="120" autocomplete="name"></label>
+<label>${H("nameLabel")}<input name="name" required maxlength="120" autocomplete="given-name"></label>
+<label>${H("surnameLabel")}<input name="surname" required maxlength="120" autocomplete="family-name"></label>
 ${phone ? `<label>${H("phoneLabel")}<input name="phone" type="tel"${must} maxlength="40" autocomplete="tel" placeholder="${H("phoneExample")}"></label>\n` : ""}${email ? `<label>${H("emailLabel")}<input name="email" type="email"${must} maxlength="200" autocomplete="email"></label>\n` : ""}<label>${H("messageLabel")}<textarea name="message" required maxlength="4000" rows="5"></textarea></label>
 <div class="shop-cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
 ${key ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(key)}" data-size="flexible" data-language="${esc(siteLang())}"></div>\n` : ""}<label class="shop-cart__consent"><input type="checkbox" name="consent" value="1" required><span>${H("formConsent")}${privacyUrl() ? ` <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">${H("privacyLink")}</a>` : ""}</span></label>

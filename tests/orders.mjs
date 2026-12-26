@@ -200,3 +200,8 @@ test("імʼя й прізвище окремо: контакт записано
 	await orders.place(order({ name: "Анна Марія Коваль", firstName: "Анна Марія", lastName: "Коваль", phone: "0990000777" }));
 	assert.deepEqual(await rows("SELECT first_name, last_name, delivery_recipient FROM contacts WHERE phone = '0990000777'"), [{ first_name: "Анна Марія", last_name: "Коваль", delivery_recipient: "Анна Марія Коваль" }]);
 });
+
+test("повідомлення з імʼям і прізвищем окремо: новий контакт записано з ними", async () => {
+	await orders.message(letter({ name: "Анна Марія Коваль", firstName: "Анна Марія", lastName: "Коваль", phone: "0990000888" }));
+	assert.deepEqual(await rows("SELECT first_name, last_name FROM contacts WHERE phone = '0990000888'"), [{ first_name: "Анна Марія", last_name: "Коваль" }]);
+});
