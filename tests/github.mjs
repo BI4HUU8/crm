@@ -11,7 +11,7 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 	const blob = (b) => { const s = blobSha(b); blobs.set(s, b); return s; };
 	const commit = (r, branch, files, parents) => {
 		const tree = sha1(JSON.stringify([...files]) + log.length), sha = sha1("c" + tree + parents);
-		trees.set(tree, files); commits.set(sha, { tree, parents }); r.refs.set(branch, sha);
+		trees.set(tree, files); commits.set(sha, { tree, parents, message: "" }); r.refs.set(branch, sha);
 		return sha;
 	};
 	G.create = (name, files, branch = "main") => {
@@ -89,11 +89,15 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 			const sha = sha1(JSON.stringify([...f])); trees.set(sha, f);
 			return J({ sha }, 201);
 		}
-		if (rest === "git/commits") { const sha = sha1(JSON.stringify(d) + log.length); commits.set(sha, { tree: d.tree, parents: d.parents }); return J({ sha }, 201); }
+		if (rest === "git/commits") { const sha = sha1(JSON.stringify(d) + log.length); commits.set(sha, { tree: d.tree, parents: d.parents, message: d.message }); return J({ sha }, 201); }
 		if (rest === "git/refs") { r.refs.set(d.ref.replace("refs/heads/", ""), d.sha); return J({}, 201); }
 		if ((x = /^git\/refs\/heads\/(.+)$/.exec(rest))) return commits.get(d.sha).parents[0] === r.refs.get(x[1]) ? (r.refs.set(x[1], d.sha), J({})) : err(422, "Update is not a fast forward");
 		if (rest === "commits" && !r.refs.has(url.searchParams.get("sha"))) return err(404, "Not Found"); // гілки ще немає
-		if (rest === "commits") return J([{ commit: { committer: { date: G.dates[r.name] || G.date } } }]);
+		if (rest === "commits") { // історія гілки, новіші першими; дата — спільна для всіх
+			const list = [];
+			for (let sha = r.refs.get(url.searchParams.get("sha")); sha && list.length < (Number(url.searchParams.get("per_page")) || 30); sha = commits.get(sha).parents[0]) list.push({ sha, commit: { message: commits.get(sha).message, committer: { date: G.dates[r.name] || G.date } } });
+			return J(list);
+		}
 		return err(404, "Not Found");
 	};
 	return G;

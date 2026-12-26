@@ -101,12 +101,12 @@ const TESTS = [
 		await t.run(typeIn("sf-tagline", "Пледи й подушки"));
 		await t.run(click("#site-go"));
 		const s = await t.on("me/dim-teplo-ko", STATE), d = G.json("me/dim-teplo-ko", "base.json");
-		ok("новий: репозиторій створено, у ньому дані й компоненти", G.files("me/dim-teplo-ko").join() === "README.md,base.json,components.json" && G.text("me/dim-teplo-ko", "components.json") === JSON.stringify(JSON.parse(comp)), G.files("me/dim-teplo-ko"));
+		ok("новий: репозиторій створено, у ньому дані й компоненти", G.files("me/dim-teplo-ko").join() === ".assetsignore,README.md,base.json,components.json,wrangler.jsonc" && G.text("me/dim-teplo-ko", "components.json") === JSON.stringify(JSON.parse(comp)), G.files("me/dim-teplo-ko"));
 		ok("новий: відкрито саме його, без чужої чернетки", s.title === 'Дім "Тепло" & \\ko' && !s.dirty && !s.stale && s.siteRepo === "me/dim-teplo-ko", s);
 		const state = () => t.run(`document.querySelector("#main .card").textContent.replace(/\\s+/g, " ")`, `READY.Sites.key === "me/dim-teplo-ko" && /опубл/.test(document.querySelector("#main .card")?.textContent) && !/перевіряю|Публікую/.test(document.querySelector("#main .card").textContent)`);
 		const st = await state();
 		ok("новий: на головній «ще не опубліковано»", st.includes("ще не опубліковано") && !st.includes("після публікації"), st);
-		ok("новий: налаштування публікації власні, CRM не підключено", d.admin.github.siteBranch === "gh-pages" && !d.site.crmUrl && !d.site.orderApiUrl && !(await t.run("READY.CRM.ready()")), d.admin);
+		ok("новий: налаштування публікації власні, CRM не підключено", d.admin.github.siteBranch === "main" && !d.admin.github.siteRepo && !d.site.crmUrl && !d.site.orderApiUrl && !(await t.run("READY.CRM.ready()")), d.admin);
 		ok("новий: нічого з чужого магазину", !/Auto Save|be4huu|запчаст|Lexus|Nissan|media\/|\{\{/i.test(JSON.stringify({ ...d, blockTypes: [], site: { ...d.site, texts: {} } })));
 		ok("новий: запуск не робить його незбереженим і схема повна", await t.run(`JSON.stringify(READY.D) === READY.Store.saved.base`));
 		const v = await t.run("READY.validateSite().map((x) => x.msg)");
@@ -115,13 +115,53 @@ const TESTS = [
 		ok("новий: сайт збирається з каталогом і кошиком, чернетки не потрапили", ["index.html", "shop/index.html", "shop/pryklad-tovaru/index.html", "shop/category/pryklad-katehorii/index.html", "cart/index.html"].every((x) => built.names.includes(x)) && !built.names.some((x) => /^(contact|pro-nas|privacy)/.test(x)), built.names);
 		ok("новий: назва й слоган на головній, битих картинок немає", built.home.includes("Дім &quot;Тепло&quot; &amp; \\ko") && built.home.includes("Пледи й подушки") && !built.refs.length, built.refs);
 		await t.run("READY.deployGitHub()");
-		ok("новий: публікація — у його gh-pages, магазин А не зачеплено", G.files("me/dim-teplo-ko", "gh-pages").includes("index.html") && G.files("me/dim-teplo-ko").length === 3 && G.text("me/shop-a", "index.html") === "А", G.log.slice(-6));
+		const own = G.files("me/dim-teplo-ko");
+		ok("новий: сайт і дані в одному репозиторії й одній гілці, магазин А не зачеплено", ["index.html", "404.html", "shop/index.html", "base.json", "components.json", "wrangler.jsonc"].every((x) => own.includes(x)) && !G.log.some((x) => x === "POST /repos/me/dim-teplo-ko/git/refs") && G.text("me/shop-a", "index.html") === "А", [own, G.log.slice(-6)]);
+		ok("новий: дані сайту сховано від відвідувачів", ["/base.json", "/components.json", "/revisions/*.json", "wrangler.jsonc", ".git"].every((x) => G.text("me/dim-teplo-ko", ".assetsignore").split("\n").includes(x)));
+		ok("новий: wrangler.jsonc — назва репозиторію", G.text("me/dim-teplo-ko", "wrangler.jsonc").includes('"name": "dim-teplo-ko"'));
 		const pub = await state();
 		ok("новий: після публікації — «усе опубліковано»", pub.includes("усе опубліковано"), pub);
 		const list = await t.run("READY.Sites.list.map((x) => x.name)");
 		ok("новий: у списку три сайти", list.length === 3 && list[2] === 'Дім "Тепло" & \\ko', list);
 		await t.open(`index.html?site=${AKEY}`);
 		ok("новий: чернетка А ціла", (await t.on(AKEY, STATE)).title === "А не збережено");
+		return t;
+	},
+	async function разомІзДаними(br) {
+		const G = world(), R = "me/razom", github = { repo: R, branch: "main", dir: "", siteBranch: "main" }, d = structuredClone(B);
+		d.site.title = "Разом"; d.admin = { github };
+		const photos = [...new Set(JSON.stringify(d).match(/media\/[^"?#\\]+/g))].map((p) => decodeURIComponent(p));
+		const madePage = '<main id="main" class="page-blocks">';
+		G.create(R, { "base.json": JSON.stringify(d), "components.json": comp, "revisions/zapys.json": "[]", "media/lyshe-v-chernettsi.webp": "фото", "stara-storinka/index.html": madePage, "zaivyi.css": "x", ...Object.fromEntries(photos.map((p) => [p, "фото"])) });
+		// підключити на іншому компʼютері: у браузері про сайт ще нічого не відомо
+		const t = await tab(br, G, { ...TOKEN, "admin:sites": LIST }, "index.html#/sites/add");
+		await t.on(AKEY, typeIn("sf-repo", R));
+		await t.run(click("#site-go"));
+		const s = await t.on(R, `(window.ASKED = [], window.confirm = (m) => (ASKED.push(m), true), ${STATE})`);
+		ok("разом: дані підтягнуто з репозиторію сайту, місце публікації — звідти ж", s.title === "Разом" && !s.dirty && s.siteRepo === R && (await t.run("READY.pubKey(READY.GH.cfg) === READY.dataKey(READY.GH.cfg)")), s);
+		const page = d.pages.find((p) => p.slug === "home").id;
+		await t.run(`(READY.D.pages.find((p) => p.id === "${page}").title = "Нова назва", READY.Store.touch("base"), READY.saveAll())`);
+		ok("разом: «Зберегти» пише base.json і revisions/ у репозиторій сайту", G.json(R, "base.json").pages.find((p) => p.id === page).title === "Нова назва" && G.files(R).includes(`revisions/${page}.json`), G.files(R).filter((x) => x.startsWith("revisions/")));
+		const card = () => t.run(`document.querySelector("#main .card").textContent.replace(/\\s+/g, " ")`, `/опубл/.test(document.querySelector("#main .card")?.textContent) && !/перевіряю|Публікую/.test(document.querySelector("#main .card").textContent)`);
+		await t.run(`(location.hash = "#/", 1)`);
+		const saved = await card();
+		ok("разом: збереження — ще не публікація", saved.includes("ще не опубліковано"), saved);
+		const keep = ["base.json", "components.json"].map((f) => G.text(R, f));
+		// «Зберегти» в іншій вкладці посеред публікації пересуває ту саму гілку
+		const go = G.pause(`PATCH /repos/${R}/git/refs/heads/main`), done = t.run("(ASKED.length = 0, READY.deployGitHub().then(() => 1))");
+		await go.reached;
+		G.write(R, "media/shchoino.webp", "фото"); go();
+		await done;
+		const now = G.files(R), asked = await t.run("ASKED.join()");
+		ok("разом: публікація не чіпає даних, історії й фото чернеток", ["base.json", "components.json"].every((f, i) => G.text(R, f) === keep[i]) && ["revisions/zapys.json".replace("zapys", page), "media/lyshe-v-chernettsi.webp", "media/shchoino.webp"].every((x) => now.includes(x)) && !/base\.json|components\.json|revisions|media\//.test(asked), [asked, now.slice(0, 40)]);
+		ok("разом: зняті сторінки й зайве прибрано, сайт на місці", now.includes("index.html") && now.includes("shop/index.html") && !now.includes("stara-storinka/index.html") && !now.includes("zaivyi.css"), now.slice(0, 40));
+		ok("разом: після публікації — «усе опубліковано»", (await card()).includes("усе опубліковано"));
+		await t.run(`(Object.keys(localStorage).filter((k) => /:(published|checked|last)$/.test(k)).forEach((k) => localStorage.removeItem(k)), setTimeout(() => location.reload()), 1)`);
+		await new Promise((r) => setTimeout(r, 300));
+		await t.on(R, "1");
+		ok("разом: публікацію видно і з іншого браузера", (await card()).includes("усе опубліковано"), await card());
+		await t.run(`(READY.D.site.tagline = "Після публікації", READY.Store.touch("base"), READY.saveAll())`);
+		ok("разом: після публікації «Зберегти» працює далі", G.json(R, "base.json").site.tagline === "Після публікації" && G.files(R).includes("index.html"));
 		return t;
 	},
 	async function новийСайтВідмови(br) {

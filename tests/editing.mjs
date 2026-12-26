@@ -868,9 +868,11 @@ const TESTS = [
 	async function даніВТеціСайту(br) {
 		const t = await admin(br, { hash: "#/export" });
 		// [тека даних, тека сайту, гілка сайту, чи заважає]
-		const cases = [["admin", "", "main", true], ["admin", "admin", "main", true], ["", "", "main", true], ["", "media", "main", true], ["", "docs", "main", false], ["admin", "docs", "main", false], ["admin", "adm", "main", false], ["admin", "", "gh-pages", false]];
+		const cases = [["admin", "", "main", true], ["admin", "admin", "main", true], ["", "", "main", false], ["", "media", "main", true], ["", "docs", "main", false], ["admin", "docs", "main", false], ["admin", "adm", "main", false], ["admin", "", "gh-pages", false]];
+		t.G.write("me/crm", "admin/generator.js", "// адмінка"); // у цій самій теці лежить сама адмінка: сайт замінив би її index.html
+		await t.run("READY.Store.status().then(() => 1)");
 		const got = await t.run(`(() => { const c = READY.GH.cfg, was = { ...c }; const r = ${JSON.stringify(cases)}.map(([dir, siteDir, siteBranch]) => (Object.assign(c, { siteRepo: "me/crm", dir, siteDir, siteBranch }), READY.ghClash())); Object.assign(c, was); return [...r, READY.ghClash()]; })()`);
-		ok("дані в теці сайту: сайт у корінь над admin/ — не можна, docs/ поруч чи окрема гілка — можна", got.join() === [...cases.map((x) => x[3]), false].join(), got);
+		ok("дані в теці сайту: сайт у корінь над admin/ чи на місце адмінки — не можна; разом зі своїми даними, docs/ поруч чи окрема гілка — можна", got.join() === [...cases.map((x) => x[3]), false].join(), got);
 		const before = t.G.files("me/crm").join();
 		const said = await t.run(`(Object.assign(READY.GH.cfg, { siteRepo: "me/crm", siteBranch: "main", siteDir: "", mirror: true }), window.ASKED = [], READY.deployGitHub().then(() => [ASKED.length, document.querySelector(".toast")?.textContent.trim()]))`);
 		ok("дані в теці сайту: публікація зупиняється, у репозиторії нічого не змінилось", said[0] === 0 && /Дані адмінки лежать у теці/.test(said[1]) && t.G.files("me/crm").join() === before, said);

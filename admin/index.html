@@ -697,7 +697,7 @@ details.st > .body { padding: 0 10px 10px; }
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import {
 	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, excerpt,
-	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, defaultTexts, pageKind,
+	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, defaultTexts, pageKind, SITE_IGNORE,
 } from "./generator.js";
 
 /* ================= Дані: base.json + components.json =================
@@ -767,7 +767,14 @@ function placeKey(repo, branch, dir) {
 }
 /** Де лежать дані сайту й куди він публікується: cfg — його налаштування GitHub. */
 const dataKey = (cfg) => placeKey(cfg.repo, cfg.branch, cfg.dir);
-const pubKey = (cfg) => placeKey(cfg.siteRepo || cfg.repo, String(cfg.siteBranch || "").trim() || "gh-pages", cfg.siteDir);
+const pubKey = (cfg) => placeKey(cfg.siteRepo || cfg.repo, siteBranchOf(cfg), cfg.siteDir);
+/** Гілка сайту. Не вказана — та сама, де дані; в окремому репозиторії — main. */
+const siteBranchOf = (cfg) => {
+	const own = !normRepo(cfg.siteRepo) || normRepo(cfg.siteRepo).toLowerCase() === normRepo(cfg.repo).toLowerCase();
+	return String(cfg.siteBranch || "").trim() || (own && String(cfg.branch || "").trim()) || "main";
+};
+/** Готовий сайт і його дані — в одному місці: один репозиторій, одна гілка. Так створюються нові сайти. */
+const together = (cfg = GH.cfg) => pubKey(cfg) === dataKey(cfg);
 /** Ключ → { repo, dir, branch }; {} — це не ключ. */
 function parseKey(key) {
 	const m = /^([\w.-]+\/[\w.-]+)(?:\/([^@]+))?(?:@(.+))?$/.exec(String(key || "").trim());
@@ -851,7 +858,7 @@ const GH = {
 	get sameRepo() { return this.siteRepo === this.repo; },
 	get branch() { return String(this.cfg.branch || "").trim() || "main"; },
 	get dir() { return joinPath(String(this.cfg.dir || "").trim()); },
-	get siteBranch() { return String(this.cfg.siteBranch || "").trim() || "gh-pages"; },
+	get siteBranch() { return siteBranchOf(this.cfg); },
 	get siteDir() { return joinPath(String(this.cfg.siteDir || "").trim()); },
 	ready() { return !!this.auth.token && REPO_RE.test(this.repo) && REPO_RE.test(this.siteRepo); },
 	/* Ліміти GitHub: 80 записів на хвилину й 500 на годину (docs.github.com → Rate limits for the REST API). Понад хвилинний — чекаємо своєї черги,
@@ -2776,7 +2783,19 @@ const lastCommit = async (repo, branch, path) => {
 	const [c] = await GH.api(`/{repo}/commits?per_page=1&sha=${encodeURIComponent(branch)}${path ? "&path=" + encodeURIComponent(path) : ""}`, { repo });
 	return c?.commit?.committer?.date || "";
 };
-const siteCommit = () => lastCommit(GH.siteRepo, GH.siteBranch, GH.siteDir).catch((e) => { if (e.status === 404) return ""; throw e; });
+/** Рядок у повідомленні коміту публікації, коли дані лежать разом із сайтом: лише за ним її видно серед звичайних збережень. */
+const PUB_MARK = "Сайт-опубліковано: так";
+/** Коли сайт востаннє опублікували, за GitHub; "" — ще ні (або понад 100 комітів тому). */
+const siteCommit = async () => {
+	try {
+		if (!together()) return await lastCommit(GH.siteRepo, GH.siteBranch, GH.siteDir);
+		const list = await GH.api(`/{repo}/commits?per_page=100&sha=${encodeURIComponent(GH.siteBranch)}`, { repo: GH.siteRepo });
+		return list.find((c) => c.commit.message.includes(PUB_MARK))?.commit.committer.date || "";
+	} catch (e) {
+		if (e.status === 404) return "";
+		throw e;
+	}
+};
 /** Дані головної: нові замовлення й склад із CRM, дати останніх комітів даних і сайту. Перечитуються не частіше ніж раз на хвилину. */
 const dash = { at: 0, busy: false, orders: null, newCount: 0, low: null, crmErr: "", saved: "", site: "", same: false, siteErr: "" };
 /** Версії файлів даних (git sha) одним рядком: їх памʼятає публікація (Sites.at("published")), щоб не порівнювати годинник браузера з годинником GitHub. */
@@ -2821,7 +2840,7 @@ function dashStateCard() {
 	const checked = localStorage.getItem(Sites.at("checked")) || "";
 	const pub = Math.max(Date.parse(dash.site) || 0, Date.parse(checked) || 0);
 	// час — лише GitHub проти GitHub: годинник браузера буває неточним. Публікація «без змін» нового коміту не дає — її видно за версією даних
-	const fresh = dash.same || (siteApart() && !!dash.site && (Date.parse(dash.site) || 0) >= (Date.parse(dash.saved) || 0));
+	const fresh = dash.same || (!!dash.site && (Date.parse(dash.site) || 0) >= (Date.parse(dash.saved) || 0));
 	const when = pub ? `Остання публікація: ${fmtLong(new Date(pub).toISOString())}` : "Сайт ще не публікували";
 	const wait = !dash.at, lost = lostPhotos();
 	const site = wait ? '<span class="badge">перевіряю…</span>' : dash.siteErr ? `<span class="badge badge-warning" title="${esc(dash.siteErr)}">не вдалося перевірити</span>`
@@ -3408,10 +3427,8 @@ function moveSlug(item, slug) {
 /* ---------- Чи бачать запис відвідувачі ----------
  * «Опубліковано» в записі — це ще не на сайті: туди він потрапляє після «Зберегти» й «Опублікувати сайт», і зникає звідти так само. */
 const onView = (it) => !!it && it.status === "published" && it.active !== false && !it.deleted;
-/** Дані лежать не в теці сайту: інакше останній коміт там — це й просте збереження, а не публікація. */
-const siteApart = () => !GH.sameRepo || GH.siteBranch !== GH.branch || !`${GH.dir}/`.startsWith(GH.siteDir && GH.siteDir + "/");
 /** Коли сайт востаннє публікували: з цього браузера або, за GitHub, з іншого. */
-const sitePublished = () => Math.max(...[siteApart() && dash.site, siteApart() && pub.site, localStorage.getItem(Sites.at("checked"))].map((d) => Date.parse(d) || 0));
+const sitePublished = () => Math.max(...[dash.site, pub.site, localStorage.getItem(Sites.at("checked"))].map((d) => Date.parse(d) || 0));
 /** Фото, яких остання публікація не прочитала, тож на сайті їх немає або вони старі (Sites.at("lost") = { at, paths }; at — час того коміту за GitHub).
  * Новіша публікація, хоч би й з іншого браузера, це скасовує. */
 function lostPhotos() {
@@ -6127,15 +6144,17 @@ async function runExport() {
 }
 
 /* ---------- Публікація сайту на GitHub ----------
- * Увесь сайт із фото одним комітом у гілку/теку з налаштувань (типово gh-pages, корінь). Галочки ZIP-архіву її не стосуються.
+ * Увесь сайт із фото одним комітом у гілку/теку з налаштувань (типово — туди ж, де дані). Галочки ZIP-архіву її не стосуються.
  * Незмінені файли (той самий git sha) не завантажуються. Сторінки знятих і видалених записів прибираються завжди;
  * з mirror — і решта файлів, яких сайт більше не потребує. */
 const DEPLOY_KEEP = /^(\.github\/|\.gitignore$|\.gitattributes$|CNAME$|README\.md$|LICENSE|wrangler\.(jsonc?|toml)$)/;
 /** Ознаки файлів, які кладе генератор: сторінка, перенаправлення зі старої адреси, фід товарів. Покладене в репозиторій руками їх не має. */
 const MADE = { "index.html": /<main id="main" class="page-blocks">|<meta http-equiv="refresh" content="0; url=/, "feed.xml": /<rss version="2\.0" xmlns:g=/ };
+/** Дані сайту: коли вони лежать разом із ним, публікація їх не чіпає (фото — теж: частина потрібна лише чернеткам). */
+const DATA_KEEP = /^(base\.json|components\.json|revisions\/[^/]+\.json|media\/.+)$/;
 /** Файл на сайті, якого немає в новій збірці: true — лишити. */
 async function deployKeep(p) {
-	if (DEPLOY_KEEP.test(p)) return true;
+	if (DEPLOY_KEEP.test(p) || (together() && DATA_KEEP.test(p))) return true;
 	if (GH.cfg.mirror !== false) return false;
 	const made = MADE[p === "feed.xml" ? p : p.split("/").pop() === "index.html" ? "index.html" : ""];
 	return !made || !made.test(await (await GH.read(GH.siteBranch, joinPath(GH.siteDir, p), GH.siteRepo))?.text() ?? "");
@@ -6149,8 +6168,10 @@ function overlap(k1, k2) {
 	return a.repo === b.repo && a.branch === b.branch && (x.startsWith(y) || y.startsWith(x));
 }
 /** Дані адмінки (або їхні media/ чи revisions/) — у теці, куди публікується сайт: публікація перезаписала б їх, а mirror — стер.
- * Навпаки можна: сайт у docs/ поруч із даними в корені нічого чужого не зачіпає. */
+ * Можна: рівно та сама тека (together: свої дані публікація знає), якщо там не лежить сама адмінка — її index.html замінила б головна сайту;
+ * сайт у docs/ поруч із даними в корені. */
 const ghClash = () => {
+	if (together()) return !!Store.io.tree?.has(Store.io.p("generator.js"));
 	const site = parseKey(pubKey(GH.cfg)), data = parseKey(dataKey(GH.cfg)), dir = (x) => (x ? x + "/" : "");
 	return overlap(pubKey(GH.cfg), dataKey(GH.cfg)) && ["", "media", "revisions"].some((x) => dir(joinPath(data.dir, x)).startsWith(dir(site.dir)));
 };
@@ -6167,7 +6188,7 @@ function deployCard() {
 		<div class="card-body" style="display:grid;gap:10px">
 			<div class="hint" style="margin:0">Викладає весь сайт із фото одним комітом у <span class="tag">${esc(GH.siteRepo)}</span>, гілка <span class="tag">${esc(GH.siteBranch)}</span>, тека <span class="tag">/${esc(GH.siteDir)}</span> — так само, як «Опублікувати сайт» у шапці. Позначки вище стосуються лише ZIP-архіву. Незмінені файли повторно не завантажуються.</div>
 			<div><div class="check-row">${sw(GH.cfg.mirror !== false, bind(GH.cfg, "mirror", { after: () => { GH.saveCfg(); rerender(); } }))} Видаляти й решту файлів, яких немає в збірці</div>
-				<div class="hint">Сторінки знятих і видалених товарів, категорій і сторінок публікація прибирає завжди. З цією позначкою — ще й старі фото, стилі та все інше зайве. Зачіпає лише теку сайту; README.md, CNAME, LICENSE, .github/ і файли адмінки не чіпаються. Перед видаленням адмінка покаже список.</div></div>
+				<div class="hint">Сторінки знятих і видалених товарів, категорій і сторінок публікація прибирає завжди. З цією позначкою — ще й старі фото, стилі та все інше зайве. Зачіпає лише теку сайту; README.md, CNAME, LICENSE, .github/, файли адмінки й дані сайту, що лежать поруч із ним (base.json, components.json, revisions/, media/), не чіпаються. Перед видаленням адмінка покаже список.</div></div>
 			${ghClash() ? `<div class="notice"><div><b>Дані адмінки лежать у теці, куди публікується сайт (гілка «${esc(GH.branch)}»)</b>Публікація могла б перезаписати або стерти їх. Вкажіть для сайту окрему гілку (gh-pages) або теку (docs).</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${siteClash() ? `<div class="notice"><div><b>Місце публікації зайняте</b>${esc(clashText(siteClash()))}.</div><a class="btn btn-sm" href="#/settings/storage">Змінити</a></div>` : ""}
 			${last ? `<div class="hint" style="margin:0">Остання публікація: ${fmtLong(last.at)} · <a href="${esc(last.url)}" target="_blank" rel="noopener">${esc(String(last.sha).slice(0, 7))}</a> · ${esc(last.target)}${last.pages ? ` · сайт: <a href="${esc(last.pages)}" target="_blank" rel="noopener">${esc(last.pages)}</a>` : ""}</div>` : ""}
@@ -6216,14 +6237,14 @@ async function deployGitHub() {
 		if (!files) return;
 		if (GH.cfg.nojekyll !== false) files.push([".nojekyll", ""]);
 		prog("Порівнюю з репозиторієм…");
-		const r = await GH.commit({
+		const push = () => GH.commit({
 			repo: GH.siteRepo,
 			branch: GH.siteBranch,
 			prefix: GH.siteDir,
 			files,
 			mirror: true,
 			keep: deployKeep,
-			message: String(GH.cfg.message || "").trim() || `Публікація сайту з адмінки · ${new Date().toLocaleString("uk-UA")}`,
+			message: (String(GH.cfg.message || "").trim() || `Публікація сайту з адмінки · ${new Date().toLocaleString("uk-UA")}`) + (together() ? `\n\n${PUB_MARK}` : ""),
 			confirm: ({ deleted, failed }) => {
 				const cut = GH.siteDir ? GH.siteDir.length + 1 : 0;
 				const some = (list) => `${list.slice(0, 15).join("\n")}${list.length > 15 ? "\n…" : ""}`;
@@ -6232,6 +6253,9 @@ async function deployGitHub() {
 			},
 			progress: (n, t) => { prog(`Завантажую файли: ${n} з ${t}…`); setDeploy("busy", `${n}/${t}`); },
 		});
+		// «Зберегти» чи нове фото під час публікації пересуває ту саму гілку: публікуємо поверх, даних публікація не пише
+		const r = await push().catch((e) => { if (together() && e.status === 422 && /fast.?forward/i.test(e.message)) return push(); throw e; });
+		if (together() && r.commit) await Store.status(); // гілка даних теж пішла вперед
 		const lost = r.failed.length, note = r.cancelled ? "" : warnNote(), noteMs = note ? 9000 : undefined; // зауваження треба встигнути прочитати
 		for (const x of r.failed) log.push(`✗ ${x.path}: ${x.error}`);
 		if (lost && !r.cancelled) { // цих фото на сайті немає: «усе опубліковано» було б неправдою, доки публікація їх не прочитає
@@ -6298,7 +6322,7 @@ function viewStorage() {
 			<div class="two-col">${gin("Гілка", "branch", "main", "", on)}${gin("Тека в репозиторії", "dir", "корінь", "", on)}</div>
 			<div class="hint" style="margin-top:-6px">Де лежать base.json, components.json і media/.</div>
 			<h3 style="margin-top:20px">Публікація сайту</h3>
-			<div class="two-col">${gin("Гілка сайту", "siteBranch", "gh-pages")}${gin("Тека сайту", "siteDir", "корінь", "Для GitHub Pages: корінь або <span class=\"tag\">docs</span>.")}</div>
+			<div class="two-col">${gin("Гілка сайту", "siteBranch", siteBranchOf({ ...c, siteBranch: "" }), "Порожньо — та сама, що й у даних; в окремому репозиторії — main.")}${gin("Тека сайту", "siteDir", "корінь", "Для GitHub Pages: корінь або <span class=\"tag\">docs</span>.")}</div>
 			<div class="hint" style="margin:-6px 0 14px">Якщо гілки ще немає в репозиторії сайту, вона створюється порожньою (без історії проєкту) і містить лише сайт.</div>
 			${gsw("Додавати .nojekyll", "nojekyll", "Вимикає обробку Jekyll на GitHub Pages: сайт віддається як є.")}
 			${gin("Повідомлення коміту", "message", "Публікація сайту з адмінки · дата")}
@@ -6414,13 +6438,13 @@ const tokenField = () => GH.auth.token ? "" : formIn(GH.auth, "token", "Перс
 function viewSites() {
 	const list = Sites.list;
 	return `<div class="page page-narrow">
-		${sitesHead("Сайти", "У кожного сайту свій репозиторій даних, своя чернетка й своє місце публікації", `<div class="btn-row"><a class="btn" href="#/sites/add">${ic("link", "i-sm")} Підключити наявний</a><a class="btn btn-primary" href="#/sites/new">${ic("plus", "i-sm")} Новий сайт</a></div>`)}
+		${sitesHead("Сайти", "У кожного сайту свій репозиторій і своя чернетка", `<div class="btn-row"><a class="btn" href="#/sites/add">${ic("link", "i-sm")} Підключити наявний</a><a class="btn btn-primary" href="#/sites/new">${ic("plus", "i-sm")} Новий сайт</a></div>`)}
 		<div class="card">${list.map((s) => {
 			const key = dataKey(s.github), on = key === Sites.key, to = parseKey(pubKey(s.github));
 			return `<div class="site-row">
 				<div class="grow"><b>${esc(Sites.name(s))}</b> ${on ? '<span class="badge badge-success">відкрито</span>' : ""} ${(on ? Store.dirtyAny : Sites.hasDraft(key)) ? '<span class="badge badge-warning" title="Чернетка в цьому браузері">не збережено</span>' : ""}
-					<div class="hint">Дані: <span class="mono">${esc(key)}</span></div>
-					<div class="hint">Публікація: <span class="mono">${esc(normRepo(s.github.siteRepo) || normRepo(s.github.repo))}</span>, гілка <span class="mono">${esc(to.branch)}</span>${to.dir ? `, тека <span class="mono">${esc(to.dir)}</span>` : ""}</div></div>
+					${together(s.github) ? `<div class="hint">Сайт і дані: <span class="mono">${esc(key)}</span></div>` : `<div class="hint">Дані: <span class="mono">${esc(key)}</span></div>
+					<div class="hint">Публікація: <span class="mono">${esc(normRepo(s.github.siteRepo) || normRepo(s.github.repo))}</span>, гілка <span class="mono">${esc(to.branch)}</span>${to.dir ? `, тека <span class="mono">${esc(to.dir)}</span>` : ""}</div>`}</div>
 				${/^https?:\/\//i.test(s.url || "") ? `<a class="btn btn-ghost btn-sm" href="${esc(s.url)}" target="_blank" rel="noopener">${ic("external", "i-sm")} Живий сайт</a>` : ""}
 				${on ? "" : `<a class="btn btn-sm" href="${esc(Sites.href(key))}">Відкрити</a>`}
 				<button class="btn btn-ghost btn-sm btn-icon" data-act="site-remove" data-key="${esc(key)}" title="Прибрати зі списку" aria-label="Прибрати зі списку: ${esc(Sites.name(s))}">${ic("x", "i-sm")}</button></div>`;
@@ -6440,8 +6464,8 @@ function viewSiteNew() {
 			${tokenField()}
 			${formIn(f, "name", "Назва сайту", { ph: "Мій магазин", after: sync })}
 			${formIn(f, "tagline", "Слоган", { ph: "Що ви продаєте і для кого", hint: "Необовʼязково. Буде на головній і в описі для пошуковиків." })}
-			${formIn(f, "repo", "Репозиторій даних", { mono: true, ph: "власник/назва", hint: "Тут лежатимуть тексти, товари, картинки й шаблони цього сайту. Якщо репозиторію немає, адмінка його створить.", after: () => (f.repoTouched = !!f.repo) })}
-			${formIn(f, "siteRepo", "Репозиторій готового сайту", { mono: true, ph: "той самий, гілка gh-pages", hint: "Куди публікувати. Порожньо — у гілку <span class=\"tag\">gh-pages</span> репозиторію даних (для GitHub Pages). Окремий репозиторій зручний для Cloudflare." })}
+			${formIn(f, "repo", "Репозиторій", { mono: true, ph: "власник/назва", hint: `Тут, в одній гілці, лежатиме все: готовий сайт і його дані — <span class="tag">base.json</span>, <span class="tag">components.json</span>, <span class="tag">revisions/</span>, <span class="tag">media/</span>. Якщо репозиторію немає, адмінка його створить.`, after: () => (f.repoTouched = !!f.repo) })}
+			${formIn(f, "siteRepo", "Окремий репозиторій для готового сайту", { mono: true, ph: "той самий", hint: "Необовʼязково. Порожньо — сайт і дані разом, у репозиторії вище." })}
 			<div class="field"><div class="check-row">${sw(f.private, bind(f, "private", { store: false }))} Приватний репозиторій</div><div class="hint">У публічному тексти й чернетки може прочитати будь-хто. GitHub Pages із приватного репозиторію працює лише на платному тарифі GitHub.</div></div>
 			<div class="btn-row"><button class="btn btn-primary" data-act="site-create" id="site-go">Створити сайт</button><a class="btn btn-ghost" href="#/sites">Скасувати</a></div>
 			<div id="site-msg" role="status" style="margin-top:12px"></div>
@@ -6497,7 +6521,7 @@ async function ensureRepo(repo, isPrivate) {
 	return { branch: r.default_branch || "main", files: (h?.files || []).map((x) => x.path) };
 }
 /** Файли нового сайту: вміст — starter.json; схема блоків і компоненти — ті, що викладені з адмінкою, тож завжди підходять генератору. */
-async function starterFiles(vars, github) {
+async function starterFiles(vars, github, has = []) {
 	const get = async (name) => {
 		const r = await fetch(name, { cache: "no-cache" });
 		if (!r.ok) throw new Error(`Не прочитано ${name} (HTTP ${r.status})`);
@@ -6508,8 +6532,21 @@ async function starterFiles(vars, github) {
 	base.blockTypes = JSON.parse(shared).blockTypes;
 	base.site.texts = defaultTexts(base.site.lang);
 	base.admin = { github };
-	return [[FILES.base, JSON.stringify(base, null, 1) + "\n"], [FILES.comp, comp]];
+	const host = together(github) ? [[".assetsignore", SITE_IGNORE], ["wrangler.jsonc", wranglerFile(github.repo)]].filter(([p]) => !has.includes(p)) : [];
+	return [[FILES.base, JSON.stringify(base, null, 1) + "\n"], [FILES.comp, comp], ...host];
 }
+/** Налаштування Cloudflare для репозиторію сайту: його лишається тільки підключити (Workers & Pages → Import a repository). Далі файл належить власнику, публікація його не чіпає. */
+const wranglerFile = (repo) => `{
+  // Сторінки сюди публікує адмінка. Дані сайту (base.json, components.json, revisions/) лежать поруч, .assetsignore ховає їх від відвідувачів
+  "name": "${repo.split("/")[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 63).replace(/^-|-$/g, "") || "site"}",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "assets": { "directory": "./", "not_found_handling": "404-page" }, // неіснуюча адреса — 404.html, а не порожня сторінка
+
+  // У логах адреси — без рядка запиту; пишемо кожен десятий запит
+  "observability": { "enabled": true, "head_sampling_rate": 0.1, "redact_query_string": true }
+}
+`;
 const emptyRepo = (files) => files.every((p) => /^(README\.md|LICENSE|\.gitignore|\.gitattributes)$/i.test(p));
 const createSite = () => siteAction(async (say) => {
 	const f = S.siteNew, name = f.name.trim(), repo = normRepo(f.repo), siteRepo = normRepo(f.siteRepo);
@@ -6517,17 +6554,18 @@ const createSite = () => siteAction(async (say) => {
 	if (!REPO_RE.test(repo)) throw new Error("Вкажіть репозиторій даних у вигляді власник/назва");
 	if (siteRepo && !REPO_RE.test(siteRepo)) throw new Error("Вкажіть репозиторій готового сайту у вигляді власник/назва або лишіть поле порожнім");
 	const own = !siteRepo || siteRepo.toLowerCase() === repo.toLowerCase();
-	const cfg = { repo, branch: "main", dir: "", ...(own ? { siteBranch: "gh-pages" } : { siteRepo, siteBranch: "main" }) };
+	const cfg = { repo, branch: "main", dir: "", siteBranch: "main", ...(own ? {} : { siteRepo }) };
 	const check = () => { // до створення репозиторіїв і ще раз, коли відомі справжні гілки
 		if (Sites.find(dataKey(cfg))) throw Object.assign(new Error(`${repo} уже є в списку сайтів`), { hint: "Вкажіть інший репозиторій." });
 		const other = siteClash(cfg, dataKey(cfg)), home = Sites.list.find((s) => overlap(pubKey(s.github), dataKey(cfg)));
-		if (other) throw new Error(clashText(other));
 		if (home) throw Object.assign(new Error(`У ${repo} публікується сайт «${Sites.name(home)}»`), { hint: "Для даних нового сайту потрібен інший репозиторій." });
+		if (other) throw new Error(clashText(other));
 	};
 	check();
 	say(`Готую ${repo}…`);
 	const data = await ensureRepo(repo, f.private);
 	cfg.branch = data.branch;
+	if (own) cfg.siteBranch = data.branch; // одна гілка на все
 	if (data.files.includes(FILES.base)) throw Object.assign(new Error(`У ${repo} уже є дані сайту`), { hint: "Відкрийте його через «Сайти» → «Підключити наявний» або вкажіть інший репозиторій." });
 	const site = own ? null : await ensureRepo(siteRepo, f.private);
 	if (site) cfg.siteBranch = site.branch;
@@ -6536,7 +6574,7 @@ const createSite = () => siteAction(async (say) => {
 		if (!emptyRepo(files) && !confirm(`У ${r} уже є файли (${files.length}):\n\n${files.slice(0, 10).join("\n")}${files.length > 10 ? "\n…" : ""}\n\n${r === repo ? "Дані нового сайту ляжуть поруч із ними." : "Публікація замінить їх файлами сайту."} Продовжити?`)) throw new Error("Скасовано: нічого не записано");
 	}
 	say("Записую стартовий шаблон…");
-	const files = await starterFiles({ site: name, tagline: f.tagline.trim(), now: nowISO() }, cfg);
+	const files = await starterFiles({ site: name, tagline: f.tagline.trim(), now: nowISO() }, cfg, data.files);
 	try {
 		await GH.commit({ repo, branch: cfg.branch, files, message: `Новий сайт «${name}»` });
 	} catch (e) {
