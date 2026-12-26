@@ -3876,7 +3876,7 @@
    "description": "",
    "image": "media/m14.jpg",
    "updated": "2026-12-01T20:03:15.802Z",
-   "deleted": null
+   "deleted": "2026-12-26T16:25:35.261Z"
   },
   {
    "id": "01M8SJZPDPFGDK8WXM6TRF9C08",
@@ -3886,7 +3886,7 @@
    "description": "",
    "image": "media/m14.jpg",
    "updated": "2026-12-01T19:58:23.691Z",
-   "deleted": null
+   "deleted": "2026-12-26T16:25:40.892Z"
   },
   {
    "id": "01M8SHRBPBBRJCYN7RSAG46T18",
@@ -3984,18 +3984,6 @@
    "name": "footer_company",
    "label": "Категорії",
    "items": [
-    {
-     "label": "Lexus RX ES IS GS",
-     "url": "/shop/category/lexus-rx-es-is-gs",
-     "type": "collection",
-     "classes": ""
-    },
-    {
-     "label": "Range Rover Sport L320",
-     "url": "/shop/category/range-rover-sport-l320",
-     "type": "collection",
-     "classes": ""
-    },
     {
      "label": "Nissan X-Trail T31",
      "url": "/shop/category/nissan-x-trail-t31",
