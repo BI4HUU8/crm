@@ -1,0 +1,21 @@
+[
+ {
+  "at": "2026-12-26T15:51:39.836Z",
+  "data": {
+   "slug": "test-oblik-i-id",
+   "title": "Тест: облік і ID",
+   "sku": "TEST-197B",
+   "price": 200,
+   "compareAt": null,
+   "currency": "UAH",
+   "description": "",
+   "image": null,
+   "gallery": [],
+   "active": true,
+   "inStock": true,
+   "crmId": "TEST-197B",
+   "category": null
+  },
+  "note": "синхронізація з CRM"
+ }
+]

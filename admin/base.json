@@ -3676,6 +3676,32 @@
  ],
  "products": [
   {
+   "id": "MY4LKFU1KCHHAZQI",
+   "slug": "test-oblik-i-id",
+   "title": "Тест: облік і ID",
+   "status": "draft",
+   "sku": "TEST-197B",
+   "price": 200,
+   "compareAt": null,
+   "currency": "UAH",
+   "description": "",
+   "image": null,
+   "gallery": [],
+   "active": true,
+   "inStock": true,
+   "crmId": "TEST-197B",
+   "crmLinked": true,
+   "category": null,
+   "created": "2026-12-26T15:51:39.817Z",
+   "updated": "2026-12-26T15:51:39.817Z",
+   "published": null,
+   "deleted": null,
+   "crmSeen": {
+    "name": "Тест: облік і ID",
+    "price_minor": 20000
+   }
+  },
+  {
    "id": "MY1G5LO5A1P7MQEA",
    "slug": "test-24-12-tsina-v-dolarakh",
    "title": "Тест 24.12: ціна в доларах",
