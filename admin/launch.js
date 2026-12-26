@@ -65,8 +65,10 @@ export default async function initLaunch(ctx) {
 	try {
 		const r = await fetch("starter.json", { cache: "no-cache" });
 		const j = r.ok ? await r.json() : { pages: [], products: [], categories: [] };
+		const kinds = await fetch("kinds.json", { cache: "no-cache" }).then((k) => (k.ok ? k.json() : [])); // приклади видів магазинів — такі самі зразки
+		for (const { starter: s = {} } of kinds) { j.pages.push(...(s.pages || [])); j.products.push(...(s.products || [])); j.categories.push(...Object.values(s.categories || {})); }
 		for (const p of j.pages.filter((x) => x.status === "draft")) for (const b of p.blocks || []) for (const l of lines(b.values?.body?.pt)) if (!/^\s*(#|[-*•]\s)/.test(l) && l.length >= 20) starter.add(norm(l));
-		for (const x of [...j.products, ...j.categories]) { samples.add(norm(x.title)); if (has(x.description)) starter.add(norm(x.description)); }
+		for (const x of [...j.products, ...j.categories]) { if (has(x.title)) samples.add(norm(x.title)); if (has(x.description)) starter.add(norm(x.description)); for (const l of lines(x.size_chart)) samples.add(norm(l)); }
 	} catch (e) { console.warn("starter.json:", e.message); }
 
 	/** Демо-тексти з HTML блоків: на сайт вони потрапляють, коли шаблон скопіювали разом із ними. */
@@ -107,7 +109,7 @@ export default async function initLaunch(ctx) {
 			...(p.blocks || []).flatMap((b) => [...fieldTexts(BT[b._type]?.fields, b.values)].map((x) => ({ ...x, block: BT[b._type]?.label || b._type }))),
 		]);
 		for (const [slug, arr, one] of [["products", D.products, "Товар"], ["product_categories", D.categories, "Категорія"]])
-			for (const it of pub(arr)) add(it.id, `${one} «${it.title || it.slug}»`, pageHref(slug, it), [{ text: it.title, kind: "name" }, { text: it.description, kind: "text" }, { text: it.imageAlt, kind: "text" }, ...seo(it), ...(it.faq || []).flatMap((f) => [f.q, f.a]).map((text) => ({ text, kind: "text", qa: true }))]);
+			for (const it of pub(arr)) add(it.id, `${one} «${it.title || it.slug}»`, pageHref(slug, it), [{ text: it.title, kind: "name" }, { text: it.size_chart, kind: "name" }, { text: it.description, kind: "text" }, { text: it.imageAlt, kind: "text" }, ...seo(it), ...(it.faq || []).flatMap((f) => [f.q, f.a]).map((text) => ({ text, kind: "text", qa: true }))]);
 		for (const m of D.menus) add("menu:" + m.name, `Меню «${m.label || m.name}»`, `#/menus/${m.name}`, (m.items || []).flatMap((i) => [i, ...(i.children || [])]).flatMap((i) => [{ text: i.label, kind: "name" }, { text: i.url, kind: "url" }]));
 		const shown = new Set(mediaIn([pub(D.pages), pub(D.products), pub(D.categories)])); // опис і підпис фото, яке ніде не стоїть, покупець не прочитає
 		add("photos", "Описи фото", "#/media", D.media.filter((m) => shown.has(m.src)).flatMap((m) => [m.alt, m.caption]).map((text) => ({ text, kind: "text" })));

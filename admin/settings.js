@@ -13,7 +13,7 @@ export default function initSettings(ctx) {
 	const {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
-		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
+		loadKinds, addKindFields, rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
 		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
 	} = ctx;
 
@@ -60,7 +60,8 @@ export default function initSettings(ctx) {
 
 	/* ---------- Поля товару (Налаштування → Поля товару): fields[].site у схемі products, читає generator.js ---------- */
 	const FIELD_PLACES = [["specs", "У характеристиках"], ["list", "Окремим списком"], ["", "Не показувати"]];
-	const FIELD_ROLES = [["", "Нічого"], ["property", "Характеристика"], ["mpn", "Номер виробника (MPN)"], ["gtin", "Штрихкод (GTIN)"], ["product", "До якого товару підходить"], ["vehicle", "До якого транспорту підходить"]];
+	const FIELD_ROLES = [["", "Нічого"], ["property", "Характеристика"], ["mpn", "Номер виробника (MPN)"], ["gtin", "Штрихкод (GTIN)"], ["product", "До якого товару підходить"], ["vehicle", "До якого транспорту підходить"],
+		["color", "Колір"], ["model", "Код моделі: спільний для її кольорів"], ["material", "Матеріал, склад"], ["pattern", "Візерунок"], ["gender", "Для кого: стать"], ["age", "Для кого: вік"]];
 	const FIELD_TYPES = [["string", "Один рядок"], ["text", "Кілька рядків"], ["select", "Вибір зі списку"]];
 	/** Ключ нового поля з назви; зайняті полями й службовими даними товару — з номером. */
 	function fieldSlug(label) {
@@ -173,6 +174,10 @@ export default function initSettings(ctx) {
 			<button class="btn btn-sm" data-act="run" ${pick(() => { if (!confirm("Повернути всі написи до типових? Ваші зміни в цьому розділі зникнуть.")) return CANCEL; Object.assign(X, typical); })}>${ic("undo", "i-sm")} Повернути всі типові</button>`; },
 
 		fields: () => {
+			if (!S.kinds) loadKinds().then((list) => { S.kinds = list; if (/^#\/settings\/fields/.test(location.hash)) rerender(); }, (e) => console.warn(e.message));
+			/** Набори полів для виду магазину: лише ті, з яких тут чогось бракує. */
+			const kits = (S.kinds || []).map((k) => [k, Object.entries(k.fields || {}).flatMap(([slug, fs]) => fs.filter((f) => COL[slug] && !COL[slug].fields.some((x) => x.slug === f.slug)))]).filter(([, miss]) => miss.length);
+			const isSizes = (f) => f.type === "variants", hasSizes = COL.products.fields.some(isSizes);
 			const all = COL.products.fields, list = all.filter((f) => f.site), spare = PRODUCT_FIELDS.filter((d) => !all.some((f) => f.slug === d.slug));
 			const std = { brand: "Google отримує його як бренд.", condition: "Google отримує стан сам. Як звуться «Нове», «Б/в», «Відновлене», задають «Написи сайту».", category: "Береться з категорії товару." };
 			const move = (f, d) => { const i = all.indexOf(f), j = all.indexOf(list[list.indexOf(f) + d]); [all[i], all[j]] = [all[j], all[i]]; };
@@ -193,9 +198,11 @@ export default function initSettings(ctx) {
 					${inp("Підпис на сайті", `value="${esc(f.site.label)}" placeholder="${esc(f.label)}" ${bind(f.site, "label")}`)}
 					${sel("Де показати", f.site, "place", FIELD_PLACES)}
 					${inp("Назва у формі товару", `value="${esc(f.label)}" ${bind(f, "label")}`)}
-					${std[f.slug] ? `<div class="hint" style="align-self:end;margin:0 0 6px">${std[f.slug]}</div>` : sel("Що це для Google", f.site, "role", FIELD_ROLES)}
-					${std[f.slug] ? "" : sel("Як заповнювати", f, "type", FIELD_TYPES, { after: () => rerender() })}
+					${isSizes(f) ? `<div class="hint" style="align-self:end;margin:0 0 6px">Покупець обирає одне перед кошиком. Кожен варіант — окрема позиція в CRM.</div>` : std[f.slug] ? `<div class="hint" style="align-self:end;margin:0 0 6px">${std[f.slug]}</div>` : sel("Що це для Google", f.site, "role", FIELD_ROLES)}
+					${std[f.slug] || isSizes(f) ? "" : sel("Як заповнювати", f, "type", FIELD_TYPES, { after: () => rerender() })}
 					${f.slug === "category" ? "" : inp("Підказка у формі", `value="${esc(f.hint)}" placeholder="${esc(FIELD_HINTS.products[f.slug] || "")}" ${bind(f, "hint")}`)}
+					${f.slug === "category" ? "" : `<div class="field" style="margin:0;align-self:end"><div class="check-row" style="min-height:32px">${sw(f.site.filter, bind(f.site, "filter"))} Фільтр у каталозі</div></div>`}
+					${isSizes(f) ? `<div class="field" style="margin:0;grid-column:1/-1"><label>Готові набори для форми товару, кожен з нового рядка</label><textarea class="textarea" rows="4" style="min-height:0" placeholder="Одяг: S, M, L" ${bind(f, "", { set: (v) => ((f.validation ??= {}).sets = lines(v).map((l) => { const i = l.indexOf(":"); return i < 0 ? [l, l] : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }).filter(([, t]) => t)) })}>${esc((f.validation?.sets || []).map(([n, t]) => `${n}: ${t}`).join("\n"))}</textarea></div>` : ""}
 					${f.type === "select" && !std[f.slug] ? `<div class="field" style="margin:0;grid-column:1/-1"><label>Варіанти через кому</label><input class="input input-sm" value="${esc((f.validation?.options || []).filter(Boolean).join(", "))}" ${bind(f, "", { set: (v) => ((f.validation ??= {}).options = ["", ...splitList(v)]) })}></div>` : ""}
 				</div></div>`).join("")}
 			<div class="panel"><h3>Додати поле</h3>
@@ -205,6 +212,8 @@ export default function initSettings(ctx) {
 					insert({ slug, label, type: "string", required: false, validation: null, site: { label, place: "specs", role: "property" } });
 				})}>${ic("plus", "i-sm")} Додати</button></div>
 				${spare.length ? `<div class="btn-row" style="margin-top:10px"><span class="hint" style="margin:0">Готові:</span>${spare.map((d) => `<button class="btn btn-sm" data-act="run" ${pick(() => insert({ required: false, validation: null, ...structuredClone(d) }))}>${ic("plus", "i-sm")} ${esc(d.site.label)}</button>`).join("")}</div>` : ""}
+				${kits.length || !hasSizes ? `<div class="btn-row" style="margin-top:10px"><span class="hint" style="margin:0">Набори:</span>${kits.map(([k, miss]) => `<button class="btn btn-sm" data-act="run" title="${esc(miss.map((f) => f.label).join(", "))}" ${pick(() => toast(`Додано поля: ${addKindFields(D.collections, k).join(", ")}`, false, 6000))}>${ic("plus", "i-sm")} ${esc(k.label)}: ${miss.length}</button>`).join("")}${hasSizes ? "" : `<button class="btn btn-sm" data-act="run" ${pick(() => insert({ slug: "variants", label: "Розміри", type: "variants", required: false, validation: { sets: [] }, site: { label: "Розмір", place: "specs", role: "size", filter: true } }))}>${ic("plus", "i-sm")} Розміри чи інший вибір</button>`}</div>` : ""}
+				<div class="hint" style="margin-top:10px">«Фільтр у каталозі» — покупець відбирає товари за цим полем; фільтр зʼявляється, коли в товарах є хоча б два різні значення.</div>
 				<div class="hint" style="margin-top:10px">Порядок на сторінці товару — як тут. «Окремий список» — кожен рядок поля стає пунктом. Поле, якого не показано, однаково йде в Google, якщо вказано, що це. Поля є і в CSV, і в YML.</div></div>`; },
 
 		paths: () => {

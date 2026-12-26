@@ -26,6 +26,9 @@ function dirty(v, path = "", key = "") {
 	return typeof v === "string" && !KEEP.test(key) ? v + tag(path) : v;
 }
 const evil = structuredClone(base);
+const clothes = JSON.parse(work("kinds.json"))[0].fields; // поля магазину одягу: розміри, колір, таблиця розмірів
+for (const c of evil.collections) if (clothes[c.slug]) c.fields.push(...clothes[c.slug].map(({ after, slug, type, site, ...f }) => ({ slug, type, ...dirty(f, `fields.${slug}`), ...(site && { site: { ...site, label: site.label + tag(`fields.${slug}.site.label`) } }) })));
+Object.assign(evil.products[0], { size_chart: "Розмір | Груди\nS | 88", color: "Синій", model: "M-1", variants: ["S", "M"].map((n) => ({ id: n.toLowerCase(), name: n + tag("size.name"), price: null, sku: "A", crmId: "B-" + n, inStock: true, crmPending: { stock: 1, minStock: 0, track: true } })) });
 for (const k of ["site", "menus", "pages", "products", "categories", "theme", "redirects"]) if (evil[k]) evil[k] = dirty(evil[k], k);
 Object.assign(evil.site, { url: base.site.url, orderApiUrl: base.site.orderApiUrl, crmUrl: "", paths: base.site.paths, icons: base.site.icons });
 evil.media = evil.media.map((m, i) => {

@@ -1,0 +1,343 @@
+[
+ {
+  "id": "clothes",
+  "label": "Одяг і взуття",
+  "note": "Розміри зі своїм залишком, кольори однієї моделі, таблиця розмірів, фільтри в каталозі, вертикальні фото й поля, які Google просить для одягу.",
+  "fields": {
+   "products": [
+    {
+     "after": "sku",
+     "slug": "model",
+     "label": "Код моделі",
+     "type": "string",
+     "required": false,
+     "validation": null,
+     "hint": "Однаковий код у товарів, які різняться лише кольором: на сторінці товару зʼявиться перехід між кольорами. Наприклад: L-105.",
+     "site": {
+      "label": "Модель",
+      "place": "",
+      "role": "model"
+     }
+    },
+    {
+     "after": "model",
+     "slug": "color",
+     "label": "Колір",
+     "type": "string",
+     "required": false,
+     "validation": null,
+     "hint": "Кожен колір — окремий товар зі своїми фото. Кілька кольорів одного товару — через кому.",
+     "site": {
+      "label": "Колір",
+      "place": "specs",
+      "role": "color",
+      "filter": true
+     }
+    },
+    {
+     "after": "condition",
+     "slug": "gender",
+     "label": "Для кого",
+     "type": "select",
+     "required": false,
+     "validation": {
+      "options": [
+       "",
+       "Жіноче",
+       "Чоловіче",
+       "Унісекс"
+      ]
+     },
+     "site": {
+      "label": "Для кого",
+      "place": "specs",
+      "role": "gender",
+      "filter": true
+     }
+    },
+    {
+     "after": "gender",
+     "slug": "age",
+     "label": "Вік",
+     "type": "select",
+     "required": false,
+     "validation": {
+      "options": [
+       "",
+       "Дорослі",
+       "Діти",
+       "Малюки",
+       "Немовлята"
+      ]
+     },
+     "hint": "Для дитячого одягу. Google просить вік для всього одягу: порожнє поле — товар покажуть рідше.",
+     "site": {
+      "label": "Вік",
+      "place": "specs",
+      "role": "age",
+      "filter": true
+     }
+    },
+    {
+     "after": "age",
+     "slug": "season",
+     "label": "Сезон",
+     "type": "select",
+     "required": false,
+     "validation": {
+      "options": [
+       "",
+       "Літо",
+       "Зима",
+       "Демісезон",
+       "Усі сезони"
+      ]
+     },
+     "site": {
+      "label": "Сезон",
+      "place": "specs",
+      "role": "property",
+      "filter": true
+     }
+    },
+    {
+     "after": "season",
+     "slug": "material",
+     "label": "Склад",
+     "type": "string",
+     "required": false,
+     "validation": null,
+     "hint": "Наприклад: «95% бавовна, 5% еластан».",
+     "site": {
+      "label": "Склад",
+      "place": "specs",
+      "role": "material"
+     }
+    },
+    {
+     "after": "material",
+     "slug": "care",
+     "label": "Догляд",
+     "type": "text",
+     "required": false,
+     "validation": null,
+     "hint": "Кожна порада з нового рядка: прання, прасування, сушіння.",
+     "site": {
+      "label": "Догляд",
+      "place": "list",
+      "role": ""
+     }
+    },
+    {
+     "after": "compare_at_uah",
+     "slug": "variants",
+     "label": "Розміри",
+     "type": "variants",
+     "required": false,
+     "validation": {
+      "sets": [
+       [
+        "Одяг",
+        "XS, S, M, L, XL, XXL"
+       ],
+       [
+        "Одяг, українські",
+        "42, 44, 46, 48, 50, 52, 54"
+       ],
+       [
+        "Взуття жіноче",
+        "36, 37, 38, 39, 40, 41"
+       ],
+       [
+        "Взуття чоловіче",
+        "40, 41, 42, 43, 44, 45, 46"
+       ],
+       [
+        "Дитяче, зріст",
+        "92, 98, 104, 110, 116, 122, 128, 134, 140"
+       ]
+      ]
+     },
+     "hint": "Покупець обирає розмір перед кошиком. Кожен розмір — окрема позиція на складі CRM зі своїм залишком.",
+     "site": {
+      "label": "Розмір",
+      "place": "specs",
+      "role": "size",
+      "filter": true
+     }
+    },
+    {
+     "after": "variants",
+     "slug": "size_chart",
+     "label": "Таблиця розмірів",
+     "type": "text",
+     "required": false,
+     "validation": null,
+     "hint": "Рядок таблиці — з нового рядка, клітинки — через «|» або просто вставте з Excel. Перший рядок — заголовки. Порожньо — береться таблиця категорії."
+    }
+   ],
+   "product_categories": [
+    {
+     "after": "description",
+     "slug": "size_chart",
+     "label": "Таблиця розмірів",
+     "type": "text",
+     "required": false,
+     "validation": null,
+     "hint": "Для всіх товарів категорії з розмірами. Рядок таблиці — з нового рядка, клітинки — через «|» або просто вставте з Excel. Перший рядок — заголовки."
+    }
+   ]
+  },
+  "starter": {
+   "dropFields": [
+    "warranty"
+   ],
+   "theme": {
+    "photoRatio": "portrait"
+   },
+   "products": [
+    {
+     "id": "START-P1",
+     "slug": "pryklad-tovaru-bilyi",
+     "title": "Приклад товару, білий",
+     "status": "published",
+     "sku": "",
+     "model": "MODEL-1",
+     "color": "Білий",
+     "brand": "",
+     "condition": "",
+     "gender": "Унісекс",
+     "age": "Дорослі",
+     "season": "",
+     "material": "",
+     "care": "",
+     "price": 100,
+     "compareAt": null,
+     "variants": [
+      {
+       "id": "s1",
+       "name": "S",
+       "price": null,
+       "sku": "",
+       "crmId": "",
+       "inStock": true
+      },
+      {
+       "id": "s2",
+       "name": "M",
+       "price": null,
+       "sku": "",
+       "crmId": "",
+       "inStock": true
+      },
+      {
+       "id": "s3",
+       "name": "L",
+       "price": null,
+       "sku": "",
+       "crmId": "",
+       "inStock": false
+      }
+     ],
+     "size_chart": "",
+     "currency": "UAH",
+     "description": "Це приклад: він показує, як виглядає товар на сайті. Замініть назву, ціну, розміри, опис і фото своїми або видаліть товар.",
+     "image": null,
+     "gallery": [],
+     "active": true,
+     "inStock": true,
+     "crmId": "",
+     "updated": "{{now}}",
+     "published": "{{now}}",
+     "deleted": null,
+     "category": "START-C1"
+    },
+    {
+     "id": "START-P2",
+     "slug": "pryklad-tovaru-chornyi",
+     "title": "Приклад товару, чорний",
+     "status": "published",
+     "sku": "",
+     "model": "MODEL-1",
+     "color": "Чорний",
+     "brand": "",
+     "condition": "",
+     "gender": "Унісекс",
+     "age": "Дорослі",
+     "season": "",
+     "material": "",
+     "care": "",
+     "price": 100,
+     "compareAt": null,
+     "variants": [
+      {
+       "id": "s1",
+       "name": "S",
+       "price": null,
+       "sku": "",
+       "crmId": "",
+       "inStock": true
+      },
+      {
+       "id": "s2",
+       "name": "M",
+       "price": null,
+       "sku": "",
+       "crmId": "",
+       "inStock": true
+      },
+      {
+       "id": "s3",
+       "name": "L",
+       "price": null,
+       "sku": "",
+       "crmId": "",
+       "inStock": true
+      }
+     ],
+     "size_chart": "",
+     "currency": "UAH",
+     "description": "Це приклад: він показує, як виглядає товар на сайті. Замініть назву, ціну, розміри, опис і фото своїми або видаліть товар.",
+     "image": null,
+     "gallery": [],
+     "active": true,
+     "inStock": true,
+     "crmId": "",
+     "updated": "{{now}}",
+     "published": "{{now}}",
+     "deleted": null,
+     "category": "START-C1"
+    }
+   ],
+   "categories": {
+    "START-C1": {
+     "size_chart": "Розмір | Груди, см | Талія, см | Стегна, см\nS | 84–88 | 66–70 | 92–96\nM | 88–92 | 70–74 | 96–100\nL | 92–96 | 74–78 | 100–104"
+    }
+   },
+   "pages": [
+    {
+     "id": "START-SIZES",
+     "slug": "yak-obraty-rozmir",
+     "title": "Як обрати розмір",
+     "status": "draft",
+     "updated": "{{now}}",
+     "published": null,
+     "deleted": null,
+     "blocks": [
+      {
+       "_type": "marketing_text",
+       "_key": "sizes",
+       "summary": "Як обрати розмір",
+       "values": {
+        "headline": "Як обрати розмір",
+        "body": {
+         "pt": "Зніміть мірки сантиметровою стрічкою поверх тонкої білизни й порівняйте їх із таблицею розмірів на сторінці товару.\n\n- **Груди** — по найвиступаючих точках, стрічка горизонтально\n- **Талія** — по найвужчому місцю, не затягуючи\n- **Стегна** — по найширшому місцю\n- **Стопа** — від пʼяти до найдовшого пальця, стоячи; міряйте обидві ноги й беріть більшу\n\nРозкажіть тут, як сидять ваші речі: у розмір, вільно чи щільно.\n\nЯкщо мірки між двома розмірами — порадьте, який брати, і напишіть, як обміняти річ, що не підійшла."
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

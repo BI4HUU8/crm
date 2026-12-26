@@ -30,6 +30,7 @@ export default function initTheme(ctx) {
 	const FOOTERS = [["columns", "Колонки з великим логотипом (стандарт)", "Логотип, колонки меню і великий напис внизу"], ["simple", "Простий, в один рядок по центру", "Усе по центру, без заголовків колонок і великого напису"], ["panel", "Темна панель", "Заокруглена темна панель з відступом від країв"]];
 	const BAR_STYLES = [["sunken", "Світла смуга"], ["plain", "Прозора"], ["night", "Темна"], ["brand", "Колір кнопок"]];
 	const RADII = [["", "За замовчуванням"], ["none", "Прямі кути"], ["sm", "Малі заокруглення"], ["lg", "Великі заокруглення"]];
+	const PHOTOS = [["", "Квадратні"], ["portrait", "Вертикальні, 4:5"]];
 	const SPACES = [["", "За замовчуванням"], ["compact", "Компактно"], ["spacious", "Просторо"]];
 	const WEIGHTS = [["", "За замовчуванням"], ["300", "300 — тонкий"], ["400", "400 — звичайний"], ["500", "500 — середній"], ["600", "600 — напівжирний"], ["700", "700 — жирний"]];
 	const RANGES = { fontSizeBase: [17, 14, 20, 1], fontSizeNav: [14.5, 12, 18, 0.5], wideWidth: [1200, 960, 1600, 20] }; // типово, від, до, крок
@@ -292,6 +293,7 @@ export default function initTheme(ctx) {
 					<div class="panel"><div class="two-col">
 						<div class="field"><label>Заокруглення кутів</label><select class="select select-sm" ${bind(t, "radius")}>${opts("radius", RADII)}</select></div>
 						<div class="field"><label>Відстань між блоками</label><select class="select select-sm" ${bind(t, "sectionSpace")}>${opts("sectionSpace", SPACES)}</select></div></div>
+						<div class="field"><label>Фото товарів</label><select class="select select-sm" ${bind(t, "photoRatio")}>${opts("photoRatio", PHOTOS)}</select><div class="hint">У каталозі й на сторінці товару. Вертикальні — для одягу: річ видно в повний зріст.</div></div>
 						<div style="margin-bottom:14px">${range("wideWidth", "Ширина контенту")}</div>
 						<div class="check-row">${sw(t.glows !== false, bind(t, "glows"))} <div><b style="font-weight:500">Світіння на панелях</b><div class="hint" style="margin:0">Теплі радіальні відблиски на панелях Features і Stats.</div></div></div></div>
 
@@ -320,7 +322,7 @@ export default function initTheme(ctx) {
 		...Object.fromEntries(Object.entries(RANGES).map(([k, r]) => [k, size(r)])),
 		...Object.fromEntries(["enabled", "glows", "navUppercase", "topbarEnabled", "topbarSocial"].map((k) => [k, flag])),
 		...Object.fromEntries(Object.keys(BAR_TEXTS).map((k) => [k, string])),
-		headerStyle: listed(HEADERS), footerStyle: listed(FOOTERS), topbarStyle: listed(BAR_STYLES), radius: listed(RADII), sectionSpace: listed(SPACES),
+		headerStyle: listed(HEADERS), footerStyle: listed(FOOTERS), topbarStyle: listed(BAR_STYLES), radius: listed(RADII), sectionSpace: listed(SPACES), photoRatio: listed(PHOTOS),
 		fontStylesheetUrl: link, customCss: string,
 	};
 	/** Файл → { theme: що взяти, bad: поля, значення яких не підходять }; null — це не тема: полів теми в ньому немає або їх менше, ніж чужих. */

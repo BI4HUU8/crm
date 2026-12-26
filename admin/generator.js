@@ -61,9 +61,14 @@ export const SITE_TEXTS = [
 		["addToCart", "Додати в кошик"], ["inCart", "✓ У кошику", "Кнопка одразу після натискання"], ["details", "Детальніше"],
 		["price", "Ціна"], ["oldPrice", "Стара ціна"], ["sku", "Артикул"],
 		["inStock", "В наявності"], ["outOfStock", "Немає в наявності"],
+		["chooseOption", "Обрати розмір", "Кнопка в каталозі, коли в товарі є вибір: веде на сторінку товару"], ["pickOption", "Спершу оберіть розмір.", "Натиснули «Додати в кошик», нічого не обравши"],
+		["priceFrom", "від {price}", "Ціна товару, розміри якого коштують по-різному"], ["sizeChart", "Таблиця розмірів"], ["otherColors", "Інші кольори", "Для читачів екрана: перехід між кольорами однієї моделі"],
 		["condNew", "Нове", "Так на сайті зветься стан «Нове»"], ["condUsed", "Б/в", "Так на сайті зветься стан «Б/в»"], ["condRefurbished", "Відновлене", "Так на сайті зветься стан «Відновлене»"],
 		["productFaq", "Питання й відповіді"],
 		["noCategories", "Категорій поки немає."], ["noProducts", "Товарів поки немає."], ["emptyCategory", "У цій категорії поки немає товарів."],
+	]],
+	["Фільтри каталогу", [
+		["filters", "Фільтри", "Для читачів екрана"], ["filterFound", "Знайдено: {n}", "{n} — кількість товарів"], ["filterReset", "Скинути фільтри"], ["filterNone", "За цими фільтрами товарів немає."],
 	]],
 	["Фото", [
 		["noPhoto", "Без фото"], ["photoWord", "Фото", "«Фото 1», «Фото 2» — для читачів екрана"], ["photoViewer", "Фото товару"], ["openPhoto", "Відкрити фото на весь екран"],
@@ -149,7 +154,11 @@ export const FORM_BLOCK = {
 /* ---------- Поля товару на сайті ----------
  * Яке поле показати покупцю, каже схема base.json → collections (products) → fields[].site = { label, place, role }:
  * place — "specs" (рядок характеристик), "list" (окремий список, пункт на рядок), "" (не показувати);
- * role  — чим поле є для Google: "mpn" (номер виробника), "gtin" (штрихкод), "vehicle" і "product" (до чого підходить), "property" (характеристика), "" (нічим).
+ * role  — чим поле є для Google: "mpn" (номер виробника), "gtin" (штрихкод), "vehicle" і "product" (до чого підходить), "property" (характеристика),
+ *         "color", "material", "pattern", "gender", "age", "model" (спільний код моделі: товари з однаковим кодом — кольори однієї моделі), "" (нічим);
+ * filter — true: за полем можна відбирати товари в каталозі.
+ * Поле type: "variants" (одне, slug "variants") — розміри чи інший вибір усередині товару: p.variants = [{ id, name, price, sku, crmId, inStock }]. Кожен — окрема
+ * позиція «Складу» CRM зі своїм залишком; порожня price — ціна товару. Напис на сайті — site.label цього поля.
  * Порядок на сторінці — як у схемі. Немає жодного site (старий base.json) — типові поля звідси. */
 export const PRODUCT_FIELDS = [
 	{ slug: "brand", label: "Бренд / виробник", type: "string", site: { label: "Бренд", place: "specs", role: "" } },
@@ -450,6 +459,45 @@ export const SITE_CSS = `
   .product-specs dt { min-width: 120px; opacity: .65; }
   .product-specs dd { margin: 0; }
   .product-compat ul { margin: 6px 0 0; padding-inline-start: 20px; }
+  .product-options { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .product-options legend { padding: 0; margin-block-end: 10px; font-weight: 600; }
+  .product-options__list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .product-options__item { position: relative; cursor: pointer; }
+  .product-options__item input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+  .product-options__item > span { display: grid; place-items: center; min-width: 48px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
+  .product-options__item input:checked + span { border-color: var(--color-brand, currentColor); box-shadow: inset 0 0 0 1px var(--color-brand, currentColor); font-weight: 600; }
+  .product-options__item input:focus-visible + span { outline: 2px solid var(--color-brand, currentColor); outline-offset: 2px; }
+  .product-options__item:has(input:disabled) { cursor: not-allowed; }
+  .product-options__item input:disabled + span { color: var(--color-muted, inherit); background: linear-gradient(to top right, transparent calc(50% - .5px), var(--color-border) 50%, transparent calc(50% + .5px)); }
+  .product-options__note { margin: 8px 0 0; font-size: var(--fs-sm, 14px); font-weight: 600; }
+  .product-options__note:empty { display: none; }
+  .product-colors p { margin: 0 0 10px; }
+  .product-colors ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .product-colors a { display: grid; place-items: center; min-width: 56px; min-height: 56px; border: 1px solid var(--color-border); border-radius: 10px; overflow: hidden; font-size: var(--fs-sm, 14px); text-decoration: none; }
+  .product-colors a[aria-current] { border-color: var(--color-brand, currentColor); box-shadow: 0 0 0 1px var(--color-brand, currentColor); }
+  .product-colors img { display: block; width: 56px; height: 70px; object-fit: cover; }
+  .product-colors__name { padding: 8px 12px; }
+  .product-sizes summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+  .product-sizes__scroll { overflow-x: auto; margin-block-start: 10px; }
+  .product-sizes table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm, 14px); }
+  .product-sizes th, .product-sizes td { padding: 8px 12px; border: 1px solid var(--color-border); text-align: start; white-space: nowrap; }
+  .product-sizes thead th { background: var(--color-sunken); }
+  .product-card__options { margin: 0; font-size: var(--fs-sm, 14px); color: var(--color-muted, inherit); }
+  .shop-item[hidden], .shop-filter[hidden], .shop-filter__foot[hidden], .shop-filter__none[hidden] { display: none; }
+  .shop-filter { position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 24px; }
+  .shop-filter__group { position: relative; }
+  .shop-filter__group summary { display: flex; align-items: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); cursor: pointer; list-style: none; }
+  .shop-filter__group summary::-webkit-details-marker { display: none; }
+  .shop-filter__group summary::after { content: ""; width: 6px; height: 6px; margin-inline-start: 10px; border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+  .shop-filter__group summary[data-n]::before { content: attr(data-n); order: 1; margin-inline-start: 8px; font-weight: 600; color: var(--color-brand, inherit); }
+  .shop-filter__group summary::after { order: 2; }
+  .shop-filter__list { position: absolute; inset-block-start: calc(100% + 6px); inset-inline-start: 0; display: grid; gap: 2px; min-width: 200px; max-height: 320px; overflow-y: auto; padding: 8px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); }
+  .shop-filter__list label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; border-radius: 10px; cursor: pointer; }
+  .shop-filter__list label:hover { background: var(--color-sunken); }
+  .shop-filter__list input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--color-brand, currentColor); }
+  .shop-filter__foot { display: flex; align-items: center; gap: 12px; margin: 0; font-size: var(--fs-sm, 14px); }
+  .shop-filter__reset { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+  @media (max-width: 640px) { .shop-filter__group { position: static; } .shop-filter__list { inset-inline: 0; } }
   .product-faq { margin-block-start: 32px; display: grid; gap: 8px; }
   .product-faq details { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 10px; padding: 12px 16px; }
   .product-faq summary { cursor: pointer; font-weight: 600; }
@@ -560,6 +608,7 @@ const RUNTIME = [
 	const SYM = { UAH: "@@curUAH@@", USD: "@@curUSD@@", EUR: "@@curEUR@@", PLN: "@@curPLN@@" };
 	S.money = (minor, cur) => "@@js:money@@";
 	S.max = 999; // стільки штук одного товару приймає сервер (MAX_QTY у crm-public)
+	S.same = (a, b) => a.slug === b.slug && (a.variant || "") === (b.variant || ""); // різні розміри одного товару — різні рядки кошика
 	S.load = () => { try { return JSON.parse(localStorage.getItem("site-cart") || "[]").filter((x) => x && x.slug && x.qty > 0); } catch (e) { return []; } };
 	S.save = (c) => { try { localStorage.setItem("site-cart", JSON.stringify(c)); } catch (e) {} S.update(); };
 	S.update = () => {
@@ -573,12 +622,14 @@ const RUNTIME = [
 	document.addEventListener("click", (e) => {
 		const b = e.target.closest("[data-add-to-cart]");
 		if (!b) return;
-		const d = b.dataset, c = S.load();
-		let it = c.find((x) => x.slug === d.productSlug);
+		const o = S.option ? S.option(b) : {};
+		if (!o) return; // розмір ще не обрано
+		const d = { ...b.dataset, ...o }, c = S.load();
+		let it = c.find((x) => S.same(x, { slug: d.productSlug, variant: d.productVariant }));
 		if (it) it.qty = Math.min(S.max, it.qty + 1);
 		else {
 			const card = b.closest("article");
-			c.push(it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: 1, url: card ? (card.querySelector("a[href]") || {}).href : location.href });
+			c.push(it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: 1, url: card ? (card.querySelector("a[href]") || {}).href : location.href, ...(d.productVariant ? { variant: d.productVariant } : {}) });
 		}
 		it.big = "productBig" in d; // не вміщується в поштомат
 		S.save(c);
@@ -586,6 +637,65 @@ const RUNTIME = [
 		b.textContent = "@@inCart@@";
 		clearTimeout(b._t);
 		b._t = setTimeout(() => (b.textContent = b.dataset.label), 1600);
+	});
+	} },
+	/* Розмір (чи інший вибір) на сторінці товару: обраний підставляє в кнопку «Додати в кошик» свій ID у CRM, назву й ціну. Адреса з ?option=… відкриває товар уже з вибором. */
+	{ when: /\sdata-options(?=[\s=>])/, run: function options(S) {
+	const { $$ } = S;
+	$$("[data-options]").forEach((box) => {
+		const now = box.closest(".product-detail").querySelector("[data-price-now]"), all = $$("input", box), free = all.filter((i) => !i.disabled);
+		const show = (i) => { if (now) now.textContent = S.money(+i.dataset.priceMinor, box.dataset.currency); box.querySelector("[data-options-note]").textContent = ""; };
+		const want = new URLSearchParams(location.search).get("option"), first = free.find((i) => i.value === want) || free.find((i) => i.checked) || (all.length === 1 && free[0]);
+		if (first) { first.checked = true; show(first); }
+		box.addEventListener("change", (e) => {
+			show(e.target);
+			try { history.replaceState(history.state, "", "?option=" + encodeURIComponent(e.target.value) + location.hash); } catch (err) {}
+		});
+	});
+	/** Обране для кнопки: {} — вибору в товару немає, null — ще не обрано. */
+	S.option = (b) => {
+		const box = "productOptions" in b.dataset && b.closest(".product-detail")?.querySelector("[data-options]");
+		if (!box) return {};
+		const i = box.querySelector("input:checked");
+		if (!i) {
+			box.querySelector("[data-options-note]").textContent = "@@pickOption@@";
+			box.querySelector("input:not(:disabled)")?.focus();
+			return null;
+		}
+		return { productVariant: i.value, productTitle: i.dataset.title, productCrmId: i.dataset.crmId, productSku: i.dataset.sku, productPriceMinor: i.dataset.priceMinor };
+	};
+	} },
+	/* Фільтри каталогу: ховають картки на місці; обране лежить в адресі, тож «Назад» і надіслане посилання його повертають */
+	{ when: /\sdata-shop-filter(?=[\s=>])/, run: function shopFilter({ $$ }) {
+	$$("[data-shop-filter]").forEach((form) => {
+		const box = form.parentElement, groups = $$("details", form), inputs = $$("input", form);
+		const items = $$("[data-fv]", box).map((el) => [el, JSON.parse(el.dataset.fv)]), names = new Set(inputs.map((i) => i.name));
+		const apply = (store) => {
+			const on = {};
+			let n = 0;
+			inputs.forEach((i) => { if (i.checked) (on[i.name] = on[i.name] || []).push(i.value); });
+			const keys = Object.keys(on);
+			items.forEach(([el, v]) => { el.hidden = !keys.every((k) => (v[k] || []).some((x) => on[k].includes(x))); if (!el.hidden) n++; });
+			groups.forEach((g) => { const k = g.querySelectorAll("input:checked").length, s = g.querySelector("summary"); k ? s.setAttribute("data-n", k) : s.removeAttribute("data-n"); });
+			form.querySelector("[data-filter-foot]").hidden = !keys.length;
+			form.querySelector("[data-filter-found]").textContent = keys.length ? "@@filterFound@@".replace("{n}", n) : "";
+			box.querySelector("[data-filter-none]").hidden = n > 0;
+			if (!store) return;
+			const q = new URLSearchParams(location.search);
+			names.forEach((k) => q.delete(k));
+			keys.forEach((k) => on[k].forEach((x) => q.append(k, x)));
+			try { history.replaceState(history.state, "", location.pathname + (String(q) ? "?" + q : "") + location.hash); } catch (err) {}
+		};
+		const q = new URLSearchParams(location.search);
+		inputs.forEach((i) => { i.checked = q.getAll(i.name).includes(i.value); });
+		form.hidden = false;
+		apply();
+		form.addEventListener("change", () => apply(true));
+		form.addEventListener("submit", (e) => e.preventDefault());
+		form.querySelector("[data-filter-reset]").addEventListener("click", () => { inputs.forEach((i) => { i.checked = false; }); apply(true); groups[0].querySelector("summary").focus(); });
+		const shut = (but) => groups.forEach((g) => { if (g !== but) g.open = false; });
+		document.addEventListener("click", (e) => shut(e.target.closest("details")));
+		document.addEventListener("keydown", (e) => { const g = e.key === "Escape" && groups.find((x) => x.open); if (g) { g.open = false; g.querySelector("summary").focus(); } });
 	});
 	} },
 	{ when: /\sdata-gallery-(?:zoom|thumb)(?=[\s=>])/, run: function gallery({ $$, root }) {
@@ -891,14 +1001,14 @@ const RUNTIME = [
 			const u = uahMinor(x), unit = u ?? x.price;
 			return {
 				crmId: x.crmId || "", quantity: x.qty, fullSlug: "/@@path:shop@@/" + x.slug,
-				id: x.id || "", slug: x.slug, sku: x.sku || "", title: x.title, url: x.url || "",
+				id: x.id || "", slug: x.slug, variant: x.variant || "", sku: x.sku || "", title: x.title, url: x.url || "",
 				currency: u == null ? x.currency : "UAH", unitPriceMinor: unit, unitPrice: unit / 100,
 				lineTotalMinor: unit * x.qty, lineTotal: unit * x.qty / 100,
 				siteCurrency: x.currency, sitePriceMinor: x.price,
 			};
 		});
 		payload.orderId = orderId([
-			c.map((x) => [x.crmId || x.slug, x.qty]),
+			c.map((x) => [x.crmId || x.slug + (x.variant ? "?" + x.variant : ""), x.qty]),
 			[...fd].filter(([k]) => !/^(website|consent|cf-)/.test(k)).map(([k, v]) => [k, k === "phone" ? phone.replace(/\D/g, "") : String(v).trim()]),
 		]);
 		payload.checkPrices = true; // ціна на складі інша — сервер відповість 409 price_changed, а не створить замовлення
@@ -923,7 +1033,7 @@ const RUNTIME = [
 			if (r.status === 409 && Array.isArray(j.price_changed)) {
 				const now = load();
 				j.price_changed.forEach((p) => {
-					const x = c[p.index] && now.find((y) => y.slug === c[p.index].slug);
+					const x = c[p.index] && now.find((y) => S.same(y, c[p.index]));
 					if (x) { x.price = p.unitPriceMinor; x.currency = "UAH"; }
 				});
 				save(now);
@@ -1130,10 +1240,25 @@ function pageTokens(html, scripts, js) {
 }
 const LANG_LOCALE = { uk: "uk_UA", ru: "ru_RU", en: "en_US", pl: "pl_PL", de: "de_DE" };
 export const plain = (s) => uncenter(s).replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+const uniqList = (list) => [...new Set(list)];
 export const splitList = (s) => String(s ?? "").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 const idOnly = (s) => String(s ?? "").replace(/[^\w-]/g, "");
 /** Стан товару в даних → [schema.org, фід Google, ключ напису]. */
 const CONDITIONS = { "Нове": ["NewCondition", "new", "condNew"], "Б/в": ["UsedCondition", "used", "condUsed"], "Відновлене": ["RefurbishedCondition", "refurbished", "condRefurbished"] };
+
+/** Стать і вік у полях товару — словами мовою магазину → значення Google. Невпізнане у фід не йде: чуже значення Google відхиляє. */
+const GENDERS = [["female", /^(жін|жен|дівч|девоч|fem|wom|lad|girl|dam|kob|dziewcz|mädch)/i], ["male", /^(чол|муж|хлоп|мальч|male|men|man|boy|herr|jung|męs|mes|chłop)/i], ["unisex", /^(уні|уни|uni)/i]];
+/** [значення у фіді, вік від, до (років), слова] */
+const AGES = [["newborn", 0, 0.25, /^(новонар|новорож|newborn|neugeb|nowor)/i], ["infant", 0.25, 1, /^(немов|груд|младен|infant|bab|niemow)/i], ["toddler", 1, 5, /^(мал[юяы]|toddler|klein)/i], ["kids", 5, 13, /^(діт|дит|дет|підл|подр|kid|child|jun|kind|dzie)/i], ["adult", 13, undefined, /^(дор|взр|adult|erw)/i]];
+const LETTER_SIZES = ["XXXS", "XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "4XL", "5XL", "6XL", "7XL", "8XL"];
+/** Розміри за зростанням: літерні, потім числові, решта — за абеткою. */
+function sizeRank(s) {
+	const t = String(s).trim().toUpperCase().replace(/^2XL/, "XXL").replace(/^3XL/, "XXXL").replace(/^2XS/, "XXS").replace(/^3XS/, "XXXS"), i = LETTER_SIZES.indexOf(t.split(/[\s/–-]/)[0]), n = parseFloat(t.replace(",", "."));
+	return i >= 0 ? [0, i] : Number.isFinite(n) ? [1, n] : [2, 0];
+}
+export const bySize = (a, b) => { const x = sizeRank(a), y = sizeRank(b); return x[0] - y[0] || x[1] - y[1] || String(a).localeCompare(String(b)); };
+/** Таблиця з тексту: рядок таблиці — рядок тексту, клітинки — через «|» або табуляцію (так вставляється з Excel і Google Таблиць). Перший рядок — заголовки. */
+export const tableRows = (s) => String(s ?? "").split("\n").filter((l) => l.trim()).map((l) => l.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split(/\||\t/).map((c) => c.trim()));
 
 const fillTpl = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? "").replace(/\s+/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
 const DESC_KEYS = /^(subheadline|lead|description|subtitle|intro|body|pt|text|content|answer)$/;
@@ -1307,23 +1432,84 @@ export function createGenerator(data, theme) {
 	const mpnsOf = (p) => byRole(p, "mpn").flatMap((f) => splitList(p[f.slug]));
 	const gtinOf = (p) => byRole(p, "gtin").map((f) => String(p[f.slug]).replace(/\D/g, "")).find(Boolean) || "";
 	const condLabel = (p) => { const c = condOf(p); return CONDITIONS[c] ? T(CONDITIONS[c][2]) : c; };
+	/* Розміри (чи інший вибір усередині товару). Поля в схемі немає — і на сайті їх немає, хоч би в товарі щось і лишилося. */
+	const variantField = () => siteFields().find((f) => f.type === "variants") || null;
+	const variantsOf = (p) => (variantField() ? (Array.isArray(p.variants) ? p.variants : []).filter((v) => has(v?.name)) : []);
+	const freeVariants = (p) => variantsOf(p).filter((v) => v.inStock !== false);
+	/** Чи є товар: з розмірами — коли є хоч один. */
+	const isAvail = (p) => (variantsOf(p).length ? freeVariants(p).length > 0 : p.inStock !== false);
+	const variantPrice = (p, v) => (has(v.price) ? Number(v.price) : p.price);
+	/** Назва розміру в кошику, замовленні й «Складі» CRM: «Сорочка, розмір M». Усюди одна: за нею CRM звіряє назви. */
+	const variantTitle = (p, v) => `${String(p.title ?? "").trim()}, ${fieldLabel(variantField()).trim().replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())} ${String(v.name).trim()}`;
+	/** Ціна товару: найменша серед розмірів, які є; many — вони коштують по-різному. */
+	function priceOf(p) {
+		const list = freeVariants(p).length ? freeVariants(p) : variantsOf(p), all = list.map((v) => variantPrice(p, v)).filter((x) => has(x));
+		return all.length ? { price: Math.min(...all), many: new Set(all.map(Number)).size > 1 } : { price: p.price, many: false };
+	}
+	const priceText = (p) => { const x = priceOf(p), s = money(x.price, p.currency); return x.many ? T("priceFrom", { price: s }) : s; };
+	/** Кольори однієї моделі — окремі товари з однаковим кодом моделі (role: "model"). */
+	const modelOf = (p) => String(byRole(p, "model").map((f) => p[f.slug])[0] ?? "").trim();
+	const colorOf = (p) => byRole(p, "color").map((f) => String(p[f.slug]).trim()).join(", ");
+	let MODELS = null; // код моделі → товари; buildSite складає раз на збірку
+	const modelMap = () => { const m = new Map(); for (const p of shopProducts()) { const k = modelOf(p).toLowerCase(); if (k) m.set(k, [...(m.get(k) || []), p]); } return m; };
+	const sameModel = (p) => (modelOf(p) && (MODELS || modelMap()).get(modelOf(p).toLowerCase())) || [];
+	const genderOf = (p) => byRole(p, "gender").map((f) => GENDERS.find(([, re]) => re.test(String(p[f.slug]).trim()))?.[0]).find(Boolean) || "";
+	const ageOf = (p) => byRole(p, "age").map((f) => AGES.find((a) => a[3].test(String(p[f.slug]).trim()))).find(Boolean) || null;
+	/** Таблиця розмірів: своя в товарі, а без неї — категорії (лише для товару з розмірами). Одного заголовка без рядків мало. */
+	const sizeChartOf = (p) => [p.size_chart, variantsOf(p).length ? siteCat(p)?.size_chart : ""].map(tableRows).find((t) => t.length > 1) || null;
+	/** За чим товар можна відібрати в каталозі: значення поля f. */
+	const filterValues = (f, p) => f.type === "variants" ? freeVariants(p).map((v) => String(v.name).trim()) : f.site.role === "color" ? splitList(p[f.slug]) : f.type === "text" ? lines(p[f.slug]) : [fieldText(f, p)].filter(has);
+	/** Фільтри для цих товарів: [{ slug, label, values, of(товар) }]. Поле, де вибирати немає з чого, пропускається; «чорний» і «Чорний» — одне значення. */
+	function filtersOf(prods) {
+		return siteFields().filter((f) => f.site.filter).map((f) => {
+			const seen = new Map();
+			for (const p of prods) for (const v of filterValues(f, p)) if (!seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
+			const values = [...seen.values()].sort(f.type === "variants" ? bySize : (a, b) => a.localeCompare(b, siteLang(), { numeric: true }));
+			return { slug: f.slug, label: fieldLabel(f), values, of: (p) => uniqList(filterValues(f, p).map((v) => seen.get(v.toLowerCase()))) };
+		}).filter((x) => x.values.length > 1);
+	}
+	const filterHTML = (list) => `<form class="shop-filter" data-shop-filter aria-label="${H("filters")}" hidden>${list.map((x) => `<details class="shop-filter__group"><summary>${esc(x.label)}</summary><div class="shop-filter__list">${x.values.map((v) => `<label><input type="checkbox" name="${esc(x.slug)}" value="${esc(v)}" autocomplete="off"><span>${esc(v)}</span></label>`).join("")}</div></details>`).join("")}<p class="shop-filter__foot" data-filter-foot hidden><span data-filter-found role="status"></span><button class="shop-filter__reset" type="button" data-filter-reset>${H("filterReset")}</button></p></form>`;
+
 	/** Значення поля одним рядком. */
 	function fieldText(f, p) {
+		if (f.type === "variants") return freeVariants(p).map((v) => String(v.name).trim()).join(", ");
 		if (f.slug === "category") return siteCat(p)?.title || "";
 		if (f.slug === "condition") return condLabel(p);
 		if (f.site.role === "mpn") return splitList(p[f.slug]).join(", ");
 		return f.type === "text" ? lines(p[f.slug]).join(", ") : String(p[f.slug] ?? "").trim();
 	}
 	const fieldLabel = (f) => (has(f.site.label) ? f.site.label : f.label || f.slug);
-	const specsOf = (p) => siteFields().filter((f) => f.site.place === "specs").map((f) => [f, fieldLabel(f), fieldText(f, p)]).filter(([, , x]) => has(x));
-	const listsOf = (p) => siteFields().filter((f) => f.site.place === "list").map((f) => [fieldLabel(f), lines(f.slug === "category" || f.slug === "condition" ? fieldText(f, p) : p[f.slug])]).filter(([, x]) => x.length);
+	const specsOf = (p) => siteFields().filter((f) => f.site.place === "specs" || (f.type === "variants" && f.site.place)).map((f) => [f, fieldLabel(f), fieldText(f, p)]).filter(([, , x]) => has(x));
+	const listsOf = (p) => siteFields().filter((f) => f.site.place === "list" && f.type !== "variants").map((f) => [fieldLabel(f), lines(f.slug === "category" || f.slug === "condition" ? fieldText(f, p) : p[f.slug])]).filter(([, x]) => x.length);
 
-	const priceHTML = (p) =>
-		`<span class="strong"><span class="visually-hidden">${H("price")}: </span>${esc(money(p.price, p.currency))}</span>${p.compareAt > p.price ? ` <s class="product-card__old-price"><span class="visually-hidden">${H("oldPrice")}: </span>${esc(money(p.compareAt, p.currency))}</s>` : ""}`;
+	/** now — на сторінці товару: ціну в позначці data-price-now скрипт міняє на ціну обраного розміру. */
+	const priceHTML = (p, now = false) =>
+		`<span class="strong"><span class="visually-hidden">${H("price")}: </span>${now && priceOf(p).many ? `<span data-price-now>${esc(priceText(p))}</span>` : esc(priceText(p))}</span>${p.compareAt > priceOf(p).price ? ` <s class="product-card__old-price"><span class="visually-hidden">${H("oldPrice")}: </span>${esc(money(p.compareAt, p.currency))}</s>` : ""}`;
 	const cartData = (p) =>
-		`data-add-to-cart data-product-slug="${esc(p.slug)}" data-product-id="${esc(p.id)}" data-product-crm-id="${esc(p.crmId || "")}" data-product-currency="${esc(p.currency || "UAH")}" data-product-sku="${esc(p.sku || "")}" data-product-title="${esc(p.title)}" data-product-price-minor="${Math.round((p.price || 0) * 100)}"${p.noPostomat ? " data-product-big" : ""} aria-label="${H("addToCart")}: ${esc(p.title)}"`;
-	const cartButton = (p, label, cls, unavailable) =>
-		p.inStock === false ? `<span class="product-card__unavailable">${esc(unavailable || T("outOfStock"))}</span>` : `<button class="${cls}" type="button" ${cartData(p)}>${esc(label || T("addToCart"))}</button>`;
+		`data-add-to-cart data-product-slug="${esc(p.slug)}" data-product-id="${esc(p.id)}" data-product-crm-id="${esc(p.crmId || "")}" data-product-currency="${esc(p.currency || "UAH")}" data-product-sku="${esc(p.sku || "")}" data-product-title="${esc(p.title)}" data-product-price-minor="${Math.round((p.price || 0) * 100)}"${p.noPostomat ? " data-product-big" : ""}${variantsOf(p).length ? " data-product-options" : ""} aria-label="${H("addToCart")}: ${esc(p.title)}"`;
+	/** here — сторінка самого товару, де розмір обирають. Деінде товар із розмірами веде туди: покласти його в кошик без розміру не можна. */
+	const cartButton = (p, label, cls, unavailable, here = false) =>
+		!isAvail(p) ? `<span class="product-card__unavailable">${esc(unavailable || T("outOfStock"))}</span>`
+			: variantsOf(p).length && !here ? `<a class="${cls}" href="${esc(itemPath("products", p))}" aria-label="${esc(label || T("chooseOption"))}: ${esc(p.title)}">${esc(label || T("chooseOption"))}</a>` : `<button class="${cls}" type="button" ${cartData(p)}>${esc(label || T("addToCart"))}</button>`;
+
+	/** Вибір розміру на сторінці товару: кожен несе свій ID у CRM, назву й ціну для кошика. Розпроданий видно, але не обрати. */
+	const optionsHTML = (p) => !variantsOf(p).length ? "" : `<fieldset class="product-options" data-options data-currency="${esc(p.currency || "UAH")}"><legend>${esc(fieldLabel(variantField()))}</legend><div class="product-options__list">${variantsOf(p).map((v) => `<label class="product-options__item"><input type="radio" name="option" value="${esc(String(v.name).trim())}" data-crm-id="${esc(v.crmId || "")}" data-sku="${esc(v.sku || p.sku || "")}" data-title="${esc(variantTitle(p, v))}" data-price-minor="${Math.round((variantPrice(p, v) || 0) * 100)}"${v.inStock === false ? " disabled" : ""} autocomplete="off"><span>${esc(String(v.name).trim())}${v.inStock === false ? `<span class="visually-hidden"> — ${H("outOfStock")}</span>` : ""}</span></label>`).join("")}</div><p class="product-options__note" data-options-note role="status"></p></fieldset>`;
+	/** Кольори тієї самої моделі: посилання на сусідні товари, з фото замість кружечка. */
+	function colorsHTML(p) {
+		const list = sameModel(p);
+		if (list.length < 2) return "";
+		const f = siteFields().find((x) => x.site.role === "color"), own = colorOf(p);
+		return `<nav class="product-colors" aria-label="${H("otherColors")}">${f && own ? `<p>${esc(fieldLabel(f))}: <b>${esc(own)}</b></p>` : ""}<ul>${list.map((x) => { const name = colorOf(x) || x.title, img = imgTag(x.image, name, "", "sm"); return `<li><a href="${esc(itemPath("products", x))}" title="${esc(name)}"${x === p ? ' aria-current="page"' : ""}>${img || `<span class="product-colors__name">${esc(name)}</span>`}</a></li>`; }).join("")}</ul></nav>`;
+	}
+	function sizeChartHTML(p) {
+		const t = sizeChartOf(p);
+		if (!t) return "";
+		const cols = Math.max(...t.map((r) => r.length)), row = (r, tag) => Array.from({ length: cols }, (_, i) => tag(esc(r[i] ?? ""), i)).join("");
+		return `<details class="product-sizes"><summary>${H("sizeChart")}</summary><div class="product-sizes__scroll"><table><thead><tr>${row(t[0], (x) => `<th scope="col">${x}</th>`)}</tr></thead><tbody>${t.slice(1).map((r) => `<tr>${row(r, (x, i) => (i ? `<td>${x}</td>` : `<th scope="row">${x}</th>`))}</tr>`).join("")}</tbody></table></div></details>`;
+	}
+	/** Форма фото товару в каталозі й на його сторінці (тема → photoRatio): квадрат або вертикальне 4:5. */
+	const tallPhotos = () => D.theme?.enabled !== false && D.theme?.photoRatio === "portrait";
+	const photoRatio = () => (tallPhotos() ? "ratio-4x5" : "ratio-1");
 
 	/** «Пн-Пт 09:00-18:00» → OpeningHoursSpecification. Назви днів — напис weekDays; рядки іншого вигляду пропускаються. */
 	function hoursSpec(text) {
@@ -1831,22 +2017,34 @@ export function createGenerator(data, theme) {
 				put(q(li, ".title"), c.title);
 			});
 		},
-		shop_products(f, v) {
+		shop_products(f, v, ctx) {
 			put(q(f, ".heading"), v.headline);
 			put(q(f, ".head .lead"), v.subheadline, true);
 			let prods = v._products || shopProducts(v.category_slug);
 			if (Number(v.limit) > 0) prods = prods.slice(0, Number(v.limit));
 			const ul = q(f, "ul.grid");
 			if (!prods.length) return ul?.replaceWith(htmlEl(ul, `<p class="shop-categories__empty">${esc(v._empty || T("noProducts"))}</p>`));
+			// фільтри — лише там, де весь каталог чи категорія: на сторінці каталогу, зібраній самим сайтом або власником, але не в добірці на головній
+			const filters = v._filter || (ctx?.page?.slug === paths().shop && !(Number(v.limit) > 0)) ? filtersOf(prods) : [];
+			if (filters.length && ul) {
+				ul.before(htmlEl(ul, filterHTML(filters)));
+				ul.after(htmlEl(ul, `<p class="shop-categories__empty shop-filter__none" data-filter-none hidden>${H("filterNone")}</p>`));
+			}
 			list(ul, prods, (li, p) => {
 				const url = itemPath("products", p);
+				if (filters.length) {
+					li.classList.add("shop-item");
+					li.setAttribute("data-fv", JSON.stringify(Object.fromEntries(filters.map((x) => [x.slug, x.of(p)]).filter(([, x]) => x.length))));
+				}
 				const a = q(li, "a.media");
 				a?.setAttribute("href", url);
-				if (a && !image(q(a, "img"), p.image, prodAlt(p), "sm")) a.innerHTML = `<span class="product-card__placeholder">${H("noPhoto")}</span>`;
+				if (tallPhotos()) a?.classList.replace("ratio-1", "ratio-4x5");
+				if (a && !image(q(a, "img"), p.image, prodAlt(p), tallPhotos() ? undefined : "sm")) a.innerHTML = `<span class="product-card__placeholder">${H("noPhoto")}</span>`;
 				const ta = q(li, ".title a");
 				if (ta) { ta.textContent = p.title; ta.setAttribute("href", url); }
 				const pr = q(li, ".price");
 				if (pr) pr.innerHTML = priceHTML(p);
+				if (freeVariants(p).length) pr?.after(htmlEl(li, `<p class="product-card__options">${esc(fieldText(variantField(), p))}</p>`));
 				q(li, "[data-add-to-cart]")?.replaceWith(htmlEl(li, cartButton(p, "", "btn btn--sm")));
 			});
 		},
@@ -1956,11 +2154,11 @@ ${key ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(key)}"
 			const pics = [imgSrc(p.image), ...(v.show_gallery === false ? [] : (p.gallery || []).map(imgSrc))].filter(Boolean);
 			// слайдер: головне фото 800×800, мініатюри 300×300; повний розмір (до 3000) — лише у повноекранному перегляді
 			const main = pics[0]
-				? `<figure class="media ratio-1 product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="${H("openPhoto")}">${imgTag(pics[0], imgSrc(p.image) ? prodAlt(p) : altOf(pics[0], p.title), " data-gallery-main", "md", true)}</a></figure>`
-				: `<div class="media ratio-1 product-main"><span class="product-card__placeholder" style="height:100%">${H("noPhoto")}</span></div>`;
-			const thumbs = pics.length > 1 ? `<ul class="grid product-thumbs" role="list">${pics.map((src, i) => `<li><button type="button" class="media ratio-1" data-gallery-thumb data-i="${i}" data-md="${esc(sizedImg(src, "md").src)}" data-full="${esc(src)}" aria-label="${H("photoWord")} ${i + 1}"${i ? "" : ' aria-current="true"'}>${imgTag(src, !i && has(p.imageAlt) && imgSrc(p.image) ? p.imageAlt : altOf(src, `${p.title}, ${T("photoWord").toLowerCase()} ${i + 1}`), "", "sm")}</button></li>`).join("")}</ul>` : "";
+				? `<figure class="media ${photoRatio()} product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="${H("openPhoto")}">${imgTag(pics[0], imgSrc(p.image) ? prodAlt(p) : altOf(pics[0], p.title), " data-gallery-main", "md", true)}</a></figure>`
+				: `<div class="media ${photoRatio()} product-main"><span class="product-card__placeholder" style="height:100%">${H("noPhoto")}</span></div>`;
+			const thumbs = pics.length > 1 ? `<ul class="grid product-thumbs" role="list">${pics.map((src, i) => `<li><button type="button" class="media ${photoRatio()}" data-gallery-thumb data-i="${i}" data-md="${esc(sizedImg(src, "md").src)}" data-full="${esc(src)}" aria-label="${H("photoWord")} ${i + 1}"${i ? "" : ' aria-current="true"'}>${imgTag(src, !i && has(p.imageAlt) && imgSrc(p.image) ? p.imageAlt : altOf(src, `${p.title}, ${T("photoWord").toLowerCase()} ${i + 1}`), "", "sm")}</button></li>`).join("")}</ul>` : "";
 			const desc = v.show_description !== false && has(p.description) ? `<div class="prose">${richText(p.description)}</div>` : "";
-			const specs = specsOf(p);
+			const specs = specsOf(p).filter(([f]) => f.type !== "variants"); // розміри — у виборі нижче
 			const faq = prodFaq(p);
 			const extra = (specs.length ? `<dl class="product-specs">${specs.map(([, k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join("")}</dl>` : "")
 				+ listsOf(p).map(([k, list]) => `<div class="product-compat"><h2 class="heading">${esc(k)}</h2><ul>${list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("");
@@ -1969,8 +2167,8 @@ ${key ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(key)}"
 ${breadcrumbNav(crumbsFor("product", p))}${has(v.back_label) ? `<p class="product-back"><a class="link" href="${esc(v.back_url || "/")}">${esc(v.back_label)}</a></p>` : ""}
 <div class="split"><div class="stack">${main}${thumbs}</div>
 <div class="stack product-info"><h1 class="display d3">${esc(p.title)}</h1>${has(p.sku) ? `<p class="meta">${H("sku")}: ${esc(p.sku)}</p>` : ""}
-<div class="price product-price">${priceHTML(p)}</div>
-<div class="row">${cartButton(p, v.button_label, "btn btn--lg", v.unavailable_label)}</div>
+<div class="price product-price">${priceHTML(p, true)}</div>
+${[colorsHTML(p), optionsHTML(p), sizeChartHTML(p)].filter(Boolean).map((x) => x + "\n").join("")}<div class="row">${cartButton(p, v.button_label, "btn btn--lg", v.unavailable_label, true)}</div>
 ${has(v.payment_note) ? `<p class="meta">${brText(v.payment_note)}</p>` : ""}${desc}${extra}</div></div>${faqHtml}</section>`;
 		},
 		shop_cart(v, ctx) {
@@ -2242,7 +2440,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 	const condOf = (p) => (hasField("condition") && p.condition) || D.site.seo?.defaultCondition || "";
 	function seoVars(slug, it) {
 		const c = slug === "products" ? siteCat(it) : null;
-		return { title: it.title || "", site: D.site.title || "", tagline: D.site.tagline || "", category: c?.title || "", price: slug === "products" && it.price != null && it.price !== "" ? money(it.price, it.currency) : "", brand: slug === "products" ? brandOf(it) : "", sku: it.sku || "", city: biz().city || "" };
+		return { title: it.title || "", site: D.site.title || "", tagline: D.site.tagline || "", category: c?.title || "", price: slug === "products" && has(priceOf(it).price) ? priceText(it) : "", brand: slug === "products" ? brandOf(it) : "", sku: it.sku || "", city: biz().city || "" };
 	}
 	/** Повний <title> запису: власний SEO-заголовок, інакше шаблон з налаштувань, інакше «Назва — Сайт». На головній власний — без додатків, інакше «Сайт — слоган». */
 	function seoTitle(slug, it) {
@@ -2258,7 +2456,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		const S = D.site.seo || {};
 		const tpl = slug === "products" ? S.descProduct : slug === "product_categories" ? S.descCategory : "";
 		if (has(tpl)) { const t = fillTpl(tpl, seoVars(slug, it)); if (t) return excerpt(t, 160); }
-		if (slug === "products") return has(it.description) ? excerpt(plain(it.description), 160) : T("descProduct", { title: it.title, price: money(it.price, it.currency), stock: T(it.inStock !== false ? "inStock" : "outOfStock") });
+		if (slug === "products") return has(it.description) ? excerpt(plain(it.description), 160) : T("descProduct", { title: it.title, price: priceText(it), stock: T(isAvail(it) ? "inStock" : "outOfStock") });
 		if (slug === "product_categories") return has(it.description) ? excerpt(plain(it.description), 160) : has(it.title) ? T("descCategory", { title: it.title, site: D.site.title }) : "";
 		if (it.slug === "home") return D.site.tagline || pageAutoDesc(it);
 		return pageAutoDesc(it) || D.site.tagline || "";
@@ -2281,18 +2479,27 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		};
 	}
 	function productLD(p, url) {
-		const base = siteBase(), c = siteCat(p), cond = CONDITIONS[condOf(p)]?.[0], mpns = mpnsOf(p), brand = brandOf(p), avail = p.inStock !== false;
+		const base = siteBase(), c = siteCat(p), cond = CONDITIONS[condOf(p)]?.[0], mpns = mpnsOf(p), brand = brandOf(p), list = variantsOf(p), model = modelOf(p), kin = sameModel(p).filter((x) => x !== p), age = ageOf(p);
 		const imgs = [p.image, ...(p.gallery || [])].map(imgSrc).filter(Boolean).map((u) => absURL(u));
-		const num = Number(p.price);
+		const offer = (price, avail, at = url) => { const num = Number(price); return has(price) && Number.isFinite(num) ? { "@type": "Offer", url: at, price: num, priceCurrency: p.currency || "UAH", availability: "https://schema.org/" + (avail ? "InStock" : "OutOfStock"), itemCondition: cond ? "https://schema.org/" + cond : undefined, seller: { "@id": base + "/#organization" } } : undefined; };
+		// Розміри — ProductGroup: у кожного своя ціна й наявність; інші кольори моделі мають власні сторінки, тож на них лише посилання
+		const color = colorOf(p) || undefined, group = list.length ? {
+			"@type": "ProductGroup", productGroupID: model || p.id, variesBy: ["https://schema.org/size", ...(kin.length ? ["https://schema.org/color"] : [])],
+			hasVariant: [...list.map((v) => { const at = optionURL(url, v); return { "@type": "Product", "@id": at + "#option", name: variantTitle(p, v), description: plain(p.description) || p.title, sku: v.sku || undefined, size: String(v.name).trim(), color, image: imgs[0], offers: offer(variantPrice(p, v), v.inStock !== false, at) }; }), ...kin.map((x) => ({ "@type": "Product", url: pageURL(productDir(x)) }))],
+		} : { "@type": "Product", inProductGroupWithID: model || undefined };
 		return {
-			"@type": "Product", "@id": url + "#product", name: p.title, description: plain(p.description) || undefined, sku: p.sku || undefined,
+			...group, "@id": url + "#product", name: p.title, description: plain(p.description) || undefined, sku: p.sku || undefined,
 			mpn: mpns[0], gtin: gtinOf(p), brand: brand ? { "@type": "Brand", name: brand } : undefined, image: imgs, category: c?.title, url,
 			itemCondition: cond ? "https://schema.org/" + cond : undefined,
 			isAccessoryOrSparePartFor: [["vehicle", "Vehicle"], ["product", "Product"]].flatMap(([role, type]) => byRole(p, role).flatMap((f) => lines(p[f.slug])).map((n) => ({ "@type": type, name: n }))),
 			additionalProperty: siteFields().filter((f) => ["mpn", "property"].includes(f.site.role) && has(fieldText(f, p))).map((f) => ({ "@type": "PropertyValue", name: fieldLabel(f), value: fieldText(f, p) })),
-			offers: p.price != null && p.price !== "" && Number.isFinite(num) ? { "@type": "Offer", url, price: num, priceCurrency: p.currency || "UAH", availability: "https://schema.org/" + (avail ? "InStock" : "OutOfStock"), itemCondition: cond ? "https://schema.org/" + cond : undefined, seller: { "@id": base + "/#organization" } } : undefined,
+			color, material: byRole(p, "material").map((f) => fieldText(f, p))[0], pattern: byRole(p, "pattern").map((f) => fieldText(f, p))[0],
+			audience: genderOf(p) || age ? { "@type": "PeopleAudience", suggestedGender: genderOf(p) || undefined, suggestedMinAge: age?.[1], suggestedMaxAge: age?.[2] } : undefined,
+			offers: list.length ? undefined : offer(p.price, isAvail(p)),
 		};
 	}
+	/** Адреса товару з уже обраним розміром. */
+	const optionURL = (url, v) => url + "?option=" + encodeURIComponent(String(v.name).trim());
 	/** Граф schema.org для сторінки. kind: home | page | product | category | shop. */
 	function buildLD({ dir, kind, title, desc, item, image, crumbs = [], faq = [], list = [], product = null }) {
 		const base = siteBase();
@@ -2438,7 +2645,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 			const lim = full ? products.length : Math.max(1, +S.llmsLimit || 200);
 			o.push(`## ${T("products")}${products.length > lim ? " " + T("llmsFirst", { n: lim, total: products.length }) : ""}`, "");
 			for (const p of products.slice(0, lim)) {
-				const meta = [p.price != null && p.price !== "" ? money(p.price, p.currency) : "", T(p.inStock === false ? "outOfStock" : "inStock").toLowerCase(), condLabel(p), brandOf(p)].filter(has).join(", ");
+				const meta = [has(priceOf(p).price) ? priceText(p) : "", T(isAvail(p) ? "inStock" : "outOfStock").toLowerCase(), condLabel(p), brandOf(p)].filter(has).join(", ");
 				o.push(`- [${p.title}](${ctaLink(productDir(p))})${meta ? `: ${meta}` : ""}`);
 			}
 			o.push("");
@@ -2449,7 +2656,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 			for (const p of products) {
 				const fq = prodFaq(p), specs = specsOf(p), std = (s) => specs.filter(([f]) => f.slug === s), rest = specs.filter(([f]) => f.slug !== "condition" && f.slug !== "brand");
 				o.push(`## ${p.title}`, `${T("address")}: ${ctaLink(productDir(p))}`, "",
-					...[p.price != null && p.price !== "" ? `${T("price")}: ${money(p.price, p.currency)}` : "", `${T("stock")}: ${T(p.inStock === false ? "stockNo" : "stockYes")}`, ...[...std("condition"), ...std("brand"), [0, T("sku"), p.sku], ...rest].map(([, k, x]) => has(x) && `${k}: ${x}`)].filter(Boolean).map((x) => `- ${x}`),
+					...[has(priceOf(p).price) ? `${T("price")}: ${priceText(p)}` : "", `${T("stock")}: ${T(isAvail(p) ? "stockYes" : "stockNo")}`, ...[...std("condition"), ...std("brand"), [0, T("sku"), p.sku], ...rest].map(([, k, x]) => has(x) && `${k}: ${x}`)].filter(Boolean).map((x) => `- ${x}`),
 					...listsOf(p).flatMap(([k, list]) => ["", `${k}:`, ...list.map((x) => `- ${x}`)]),
 					...(has(p.description) ? ["", plain(p.description)] : []),
 					...fq.flatMap((f) => ["", `**${f.q}**`, f.a]), "");
@@ -2475,13 +2682,15 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 	function feedXml() {
 		const base = siteBase();
 		if (!base) return "";
-		const items = shopProducts().filter((p) => !p.seo?.noindex && Number(p.price) > 0);
+		const items = shopProducts().filter((p) => !p.seo?.noindex).flatMap((p) => (variantsOf(p).length ? variantsOf(p).map((v) => ({ p, v, price: variantPrice(p, v) })) : [{ p, v: null, price: p.price }])).filter((x) => Number(x.price) > 0); // кожен розмір — окремий товар фіду
 		if (!items.length) return "";
 		const tag = (k, v) => (has(v) ? `<g:${k}>${esc(v)}</g:${k}>` : "");
-		const body = items.map((p) => {
+		const body = items.map(({ p, v, price }) => {
 			const imgs = [p.image, ...(p.gallery || [])].map(imgSrc).filter(Boolean).map((u) => absURL(u));
 			const mpn = mpnsOf(p)[0], gtin = gtinOf(p), brand = brandOf(p); // лише номер виробника: внутрішній артикул Google вважає чужим кодом
-			return `<item>${tag("id", p.id)}<title>${esc(excerpt(p.title, 150))}</title><description>${esc(excerpt(plain(p.description) || p.title, 4800))}</description><link>${esc(pageURL(productDir(p)))}</link>${tag("image_link", imgs[0])}${imgs.slice(1, 10).map((u) => tag("additional_image_link", u)).join("")}${tag("availability", p.inStock === false ? "out of stock" : "in stock")}${tag("price", `${Number(p.price).toFixed(2)} ${p.currency || "UAH"}`)}${tag("condition", CONDITIONS[condOf(p)]?.[1] || "new")}${tag("brand", brand)}${tag("gtin", gtin)}${tag("mpn", mpn)}${brand || gtin || has(mpn) ? "" : "<g:identifier_exists>no</g:identifier_exists>"}${tag("product_type", siteCat(p)?.title)}</item>`;
+			const field = (role) => byRole(p, role).map((f) => fieldText(f, p))[0], group = modelOf(p) ? slugify(modelOf(p)).slice(0, 50) : v ? p.id : "", url = pageURL(productDir(p));
+			const wear = tag("item_group_id", group) + (v ? tag("size", String(v.name).trim()) : "") + tag("color", splitList(colorOf(p)).slice(0, 3).join("/")) + tag("material", field("material")) + tag("pattern", field("pattern")) + tag("gender", genderOf(p)) + tag("age_group", ageOf(p)?.[0]);
+			return `<item>${tag("id", v ? `${p.id}-${v.id || slugify(v.name)}` : p.id)}<title>${esc(excerpt(v ? variantTitle(p, v) : p.title, 150))}</title><description>${esc(excerpt(plain(p.description) || p.title, 4800))}</description><link>${esc(v ? optionURL(url, v) : url)}</link>${tag("image_link", imgs[0])}${imgs.slice(1, 10).map((u) => tag("additional_image_link", u)).join("")}${tag("availability", (v ? v.inStock === false : !isAvail(p)) ? "out of stock" : "in stock")}${tag("price", `${Number(price).toFixed(2)} ${p.currency || "UAH"}`)}${tag("condition", CONDITIONS[condOf(p)]?.[1] || "new")}${tag("brand", brand)}${tag("gtin", gtin)}${tag("mpn", mpn)}${brand || gtin || has(mpn) ? "" : "<g:identifier_exists>no</g:identifier_exists>"}${tag("product_type", siteCat(p)?.title)}${wear}</item>`;
 		}).join("\n");
 		return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>${esc(D.site.title)}</title><link>${esc(base)}/</link><description>${esc(D.site.tagline || D.site.title)}</description>\n${body}\n</channel></rss>\n`;
 	}
@@ -2520,6 +2729,10 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 	/** Усі файли сайту: [[шлях від кореня сайту, вміст], …]. fileLinks — посилання з index.html у кінці (сайт відкривається з диска). */
 	function buildSite({ fileLinks = false } = {}) {
 		resetTheme();
+		MODELS = modelMap();
+		try { return buildFiles(fileLinks); } finally { MODELS = null; } // поза збіркою (перегляди в адмінці) товари міняються
+	}
+	function buildFiles(fileLinks) {
 		const files = [];
 		const sep = ` ${D.site.seo?.titleSeparator || "—"} `;
 		const site = D.site.title || "";
@@ -2538,7 +2751,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		};
 		const pageTitle = (p) => seoTitle("pages", p);
 		const blockImgs = (blocks) => { const o = []; const w = (v) => { if (typeof v === "string") { if (/^media\/.+\.(png|jpe?g|webp|gif|avif)$/i.test(v)) o.push(v); } else if (Array.isArray(v)) v.forEach(w); else if (v && typeof v === "object") Object.values(v).forEach(w); }; (blocks || []).forEach((b) => w(b.values)); return o; };
-		const ogExtra = (p) => [["og:updated_time", p.updated], ...(p.price != null && p.price !== "" ? [["product:price:amount", p.price], ["product:price:currency", p.currency || "UAH"], ["product:availability", p.inStock === false ? "out of stock" : "in stock"], ["product:condition", CONDITIONS[condOf(p)]?.[1]], ["product:brand", brandOf(p)]] : [])];
+		const ogExtra = (p) => [["og:updated_time", p.updated], ...(has(priceOf(p).price) ? [["product:price:amount", priceOf(p).price], ["product:price:currency", p.currency || "UAH"], ["product:availability", isAvail(p) ? "in stock" : "out of stock"], ["product:condition", CONDITIONS[condOf(p)]?.[1]], ["product:brand", brandOf(p)]] : [])];
 		const header = (title, sub, crumb, nav = "") => `<section class="wrap sec page-header">${nav}<header class="head">${crumb && !nav ? `<p class="eyebrow"><a href="${esc(shopURL())}">${esc(crumb)}</a></p>` : ""}<h1 class="display d2">${esc(title)}</h1>${has(sub) ? `<p class="lead">${brText(sub)}</p>` : ""}</header></section>`;
 
 		const taken = new Set();
@@ -2567,11 +2780,11 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 			for (const c of pubOf(D.categories)) {
 				const dir = categoryDir(c);
 				const ctx = ctxFor(dir);
-				emit(dir, seoTitle("product_categories", c), header(c.title, c.description, T("catalog"), breadcrumbNav(crumbsFor("category", c))) + renderBlock({ _type: "shop_products", values: { _products: shopProducts(c.slug), _empty: T("emptyCategory") } }, ctx), ctx, seoDesc("product_categories", c), { noindex: c.seo?.noindex, lastmod: c.updated, images: [c.image], ld: { kind: "category", item: c, crumbs: crumbsFor("category", c), list: shopProducts(c.slug) }, seo: { title: c.seo?.title || c.title, canonical: c.seo?.canonical, image: c.seo?.image || c.image, og: [["og:updated_time", c.updated]] } });
+				emit(dir, seoTitle("product_categories", c), header(c.title, c.description, T("catalog"), breadcrumbNav(crumbsFor("category", c))) + renderBlock({ _type: "shop_products", values: { _products: shopProducts(c.slug), _empty: T("emptyCategory"), _filter: true } }, ctx), ctx, seoDesc("product_categories", c), { noindex: c.seo?.noindex, lastmod: c.updated, images: [c.image], ld: { kind: "category", item: c, crumbs: crumbsFor("category", c), list: shopProducts(c.slug) }, seo: { title: c.seo?.title || c.title, canonical: c.seo?.canonical, image: c.seo?.image || c.image, og: [["og:updated_time", c.updated]] } });
 			}
 			if (!taken.has(shopDir())) {
 				const ctx = ctxFor(shopDir());
-				emit(shopDir(), T("catalog") + sep + site, header(T("catalog")) + renderBlocks([{ _type: "shop_categories", values: {} }, { _type: "shop_products", values: { headline: T("allProducts") } }], ctx), ctx, T("descCatalog", { tagline: D.site.tagline || site }), { lastmod: nowISO(), ld: { kind: "shop", crumbs: crumbsFor("shop"), list: products } });
+				emit(shopDir(), T("catalog") + sep + site, header(T("catalog")) + renderBlocks([{ _type: "shop_categories", values: {} }, { _type: "shop_products", values: { headline: T("allProducts"), _filter: true } }], ctx), ctx, T("descCatalog", { tagline: D.site.tagline || site }), { lastmod: nowISO(), ld: { kind: "shop", crumbs: crumbsFor("shop"), list: products } });
 			}
 			if (!taken.has(paths().cart + "/")) {
 				const dir = paths().cart + "/", ctx = ctxFor(dir, { page: { title: T("cart") } });
@@ -2600,6 +2813,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.le
 		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon, iconSource,
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,
 		npUrl, contactUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, homeBody, pageBlocks, cartMissing, shopProducts, findProduct, findCategory, renderBlocks,
+		variantField, variantsOf, variantTitle, variantPrice, isAvail, priceText, modelOf, colorOf,
 		siteText: T, money, usdRate, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,
 	};
 }

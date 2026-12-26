@@ -235,6 +235,40 @@ const scenario = async (A) => {
 	for (const k of Object.keys(q)) delete q[k];
 	Object.assign(q, two);
 
+	// ---------- розміри й кольори (магазин одягу) ----------
+	{
+		const kinds = await (await fetch("kinds.json")).json(), fields = D.collections.find((c) => c.slug === "products").fields, own = [...fields], keep = structuredClone(D.products);
+		fields.push(...kinds.find((k) => k.id === "clothes").fields.products.filter((f) => !fields.some((x) => x.slug === f.slug)).map(({ after, ...f }) => f));
+		const size = (name, o = {}) => ({ id: name.toLowerCase(), name, price: null, sku: "", crmId: `F-1-${name}`, inStock: true, crmLinked: true, ...o });
+		const shirt = { ...structuredClone(onSale()[0]), id: "F-1", slug: "futbolka", title: "Футболка", sku: "F-1", price: 400, compareAt: null, crmId: "", model: "M-1", color: "Білий", variants: [size("S"), size("M", { price: 450.5 }), size("L (48)", { inStock: false })] };
+		const black = { ...structuredClone(shirt), id: "F-2", slug: "futbolka-chorna", title: "Футболка чорна", sku: "F-2", color: "Чорний", variants: [size("S", { crmId: "F-2-S" })] };
+		delete shirt.crmLinked; delete black.crmLinked;
+		D.products.push(shirt, black);
+		const sCsv = A.io().productsCSV(), sYml = A.io().productsYML(), cell = A.io().parseCSV(sCsv).find((r) => r.id === "F-1").variants;
+		ok("розміри в CSV: одна комірка з цінами й наявністю", cell === "S | M=450.5 | L (48) (немає)", cell);
+		const doc = new DOMParser().parseFromString(sYml, "application/xml"), offers = [...doc.querySelectorAll("offer[group_id]")];
+		ok("розміри в YML: кожен — окремий offer зі своєю ціною, спільний group_id в усіх кольорів моделі", offers.length === 4 && new Set(offers.map((o) => o.getAttribute("group_id"))).size === 1 && offers.map((o) => o.querySelector("price").textContent).join() === "400,450.5,400,400" && offers.map((o) => o.getAttribute("available")).join() === "true,true,false,true" && [...offers[1].querySelectorAll("param")].some((x) => x.getAttribute("name") === "Розмір" && x.textContent === "M"), offers.map((o) => o.outerHTML.slice(0, 80)));
+		for (const [f, text] of [["t.csv", sCsv], ["t.yml", sYml]]) {
+			const before = clean();
+			await open(text, f); apply();
+			const diff = JSON.parse(before).map((x, i) => [x, D.products[i]]).filter(([x, y]) => ["title", "price", "variants", "inStock", "crmId", "sku"].some((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k])));
+			ok(`розміри, ${f}: свій файл назад нічого не міняє`, before === clean() || !diff.length, JSON.stringify(diff[0]?.map((x) => [x.title, x.price, x.variants])));
+		}
+		await open("id;variants\nF-1;S=420 | XL | L (48)\n"); apply();
+		const now1 = shirt.variants.map((v) => [v.name, v.price, v.crmId]);
+		ok("розміри з CSV: новий додано, прибраний зник, наявні лишилися при своїх ID", JSON.stringify(now1) === '[["S",420,"F-1-S"],["XL",null,""],["L (48)",null,"F-1-L (48)"]]', JSON.stringify(now1));
+		const far = `<?xml version="1.0"?><yml_catalog><shop><categories><category id="1">Сукні</category></categories><offers>${[["91", "S", "true", 900], ["92", "M", "false", 900], ["93", "L", "true", 950]].map(([id, s, av, pr]) => `<offer id="${id}" group_id="9" available="${av}"><price>${pr}</price><currencyId>UAH</currencyId><categoryId>1</categoryId><name>Сукня літня, розмір ${s}</name><vendorCode>SL-${s}</vendorCode><param name="Розмір">${s}</param><param name="Колір">Синій</param></offer>`).join("")}</offers></shop></yml_catalog>`;
+		await open(far, "far.yml");
+		const planned = $(".modal .dl").textContent.replace(/\s+/g, " ");
+		apply();
+		const dress = D.products.find((x) => x.title === "Сукня літня");
+		ok("чужий YML: offer з одним group_id — один товар із розмірами", /Створити\s*1/.test(planned) && dress?.variants.map((v) => [v.name, v.price, v.sku, v.inStock].join()).join("|") === "S,,SL-S,true|M,,SL-M,false|L,950,SL-L,true" && dress.price === 900 && dress.color === "Синій" && dress.inStock === true, planned + JSON.stringify(dress));
+		fields.splice(0, fields.length, ...own);
+		const plainRows = A.io().parseYML(far);
+		ok("чужий YML у магазині без розмірів: як і досі, окремі товари", plainRows.length === 3 && plainRows.every((r) => !r.sizes), JSON.stringify(plainRows[0]));
+		D.products.splice(0, D.products.length, ...keep);
+	}
+
 	const now = JSON.stringify(D.products);
 	pick("<html", "bad.xml"); ok("зламаний XML: повідомлення", await toasted("bad.xml: файл не схожий на XML"));
 	pick("title;price\n", "empty.csv"); ok("порожній файл: повідомлення", await toasted("empty.csv: товарів не знайдено"));

@@ -5,6 +5,7 @@
  * Імпорт зіставляє товари за id, потім за артикулом, потім за slug (живий товар важливіший за той, що в кошику); порожні комірки не чіпають наявні поля.
  * Один товар оновлює один рядок файлу (matchRows): спільний артикул розрізняє назва, а не вийшло — рядок пропускається з поясненням. Товар без змін лишається зі своєю датою.
  * Назву й адресу наявного товару міняє лише з галочкою у вікні: сама вона стоїть, коли збіг за id (файл із цієї адмінки).
+ * Розміри — одна комірка: «S | M=1350 | L (немає)», тобто назва, своя ціна, якщо інша, і позначка, що його немає; у YML кожен розмір — окремий offer зі спільним group_id.
  * Файл може бути чужий: id — лише безпечні символи (SAFE_ID), адреси фото — лише http(s) і media/.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadProductsIO.
  */
@@ -15,10 +16,20 @@ const SAFE_ID = /^(?!new$)[\w-]{1,64}$/; // id потрапляє в адрес�
 export const csvCols = (attrs, catOf) => [
 	["id", (p) => p.id], ["slug", (p) => p.slug], ["title", (p) => p.title], ["status", (p) => p.status], ["sku", (p) => p.sku],
 	["price", (p) => p.price], ["compareAt", (p) => p.compareAt], ["currency", (p) => p.currency], ["inStock", (p) => (p.inStock === false ? 0 : 1)], ["active", (p) => (p.active === false ? 0 : 1)], ["noPostomat", (p) => (p.noPostomat ? 1 : 0)],
-	["category", (p) => catOf(p)?.title || ""], ["categorySlug", (p) => catOf(p)?.slug || ""], ...attrs.map((f) => [f.slug, (p) => p[f.slug]]),
+	["category", (p) => catOf(p)?.title || ""], ["categorySlug", (p) => catOf(p)?.slug || ""], ...attrs.map((f) => [f.slug, (p) => (f.type === "variants" ? sizesText(p[f.slug]) : p[f.slug])]),
 	["description", (p) => p.description], ["image", (p) => imgSrc(p.image)], ["gallery", (p) => (p.gallery || []).map(imgSrc).filter(Boolean).join(" | ")], ["imageAlt", (p) => p.imageAlt],
 	["crmId", (p) => p.crmId], ["seoTitle", (p) => p.seo?.title], ["seoDescription", (p) => p.seo?.description],
 ];
+/** Розміри одним рядком: «S | M=1350 | L (немає)». */
+const sizesText = (list) => (Array.isArray(list) ? list : []).filter((v) => has(v?.name)).map((v) => String(v.name).trim() + (has(v.price) ? `=${v.price}` : "") + (v.inStock === false ? " (немає)" : "")).join(" | ");
+/** І назад: [{ name, price, inStock }]. Дужки, які не про наявність («S (44)»), — частина назви; повтори — раз. */
+const sizesFrom = (text) => {
+	const seen = new Set();
+	return String(text ?? "").split(/\s*[|\n]\s*/).map((x) => {
+		const out = /\s*\(([^()]*)\)\s*$/.exec(x), no = !!out && !inStockOf(out[1]), m = /^(.*?)\s*=\s*([\d\s.,]+)$/.exec(no ? x.slice(0, out.index) : x), price = m ? num(m[2]) : null;
+		return { name: (price ? m[1] : no ? x.slice(0, out.index) : x).trim(), price: price || null, inStock: !no };
+	}).filter((x) => x.name && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase()));
+};
 const csvCell = (v) => { const t = v == null ? "" : String(v); return /[";\n\r]/.test(t) || /^\s|\s$/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
 const xmlEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
 const cdata = (s) => `<![CDATA[${String(s ?? "").replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
@@ -53,7 +64,7 @@ export function decodeFile(buf) {
 export default function initProductsIO(ctx) {
 	const {
 		D, Store, ic, uid, toast, modal, closeModal, rerender, downloadFile, attrFields, fieldLabel, newItem, uniqueSlug,
-		catOf, siteBase, pageURL, itemPath, productDir, shopProducts, moveSlug, crmLocked, crmIdOf,
+		catOf, siteBase, pageURL, itemPath, productDir, shopProducts, moveSlug, crmLocked, crmIdOf, variantField, variantsOf, variantPrice, isAvail, addSizes, dropSize,
 	} = ctx;
 	let pending = null; // план імпорту, показаний у вікні
 
@@ -74,16 +85,18 @@ export default function initProductsIO(ctx) {
 		const d = new Date(), pad = (n) => String(n).padStart(2, "0");
 		const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 		const param = (n, v) => (has(v) ? `<param name="${xmlEsc(n)}">${xmlEsc(v)}</param>` : "");
-		const offers = list.map((p) => {
+		const group = (p) => [...(String(attrFields().filter((f) => f.site.role === "model").map((f) => p[f.slug])[0] ?? "").trim().toLowerCase() || p.id)].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 999999937, 7); // майданчики чекають число
+		const offers = list.flatMap((p) => (variantsOf(p).length ? variantsOf(p).map((v) => [p, v]) : [[p, null]])).map(([p, v]) => {
+			const cost = v ? variantPrice(p, v) : p.price, sku = v && has(v.sku) ? v.sku : p.sku;
 			const pics = [p.image, ...(p.gallery || [])].map(imgSrc).filter(Boolean).map(abs).slice(0, 15);
-			return `<offer id="${xmlEsc(p.id)}" available="${p.inStock === false ? "false" : "true"}">
+			return `<offer id="${xmlEsc(v ? `${p.id}-${v.id}` : p.id)}"${v ? ` group_id="${group(p)}"` : ""} available="${(v ? v.inStock !== false : isAvail(p)) ? "true" : "false"}">
 <url>${xmlEsc(base ? pageURL(productDir(p)) : itemPath("products", p) + "/")}</url>
-<price>${xmlEsc(p.price ?? "")}</price>${Number(p.compareAt) > Number(p.price) ? `<oldprice>${xmlEsc(p.compareAt)}</oldprice>` : ""}
+<price>${xmlEsc(cost ?? "")}</price>${Number(p.compareAt) > Number(cost) ? `<oldprice>${xmlEsc(p.compareAt)}</oldprice>` : ""}
 <currencyId>${xmlEsc(p.currency || "UAH")}</currencyId>${catId.has(p.category) ? `<categoryId>${catId.get(p.category)}</categoryId>` : ""}
 ${pics.map((u) => `<picture>${xmlEsc(u)}</picture>`).join("")}
-<name>${xmlEsc(p.title)}</name>${has(p.brand) ? `<vendor>${xmlEsc(p.brand)}</vendor>` : ""}${has(p.sku) ? `<vendorCode>${xmlEsc(p.sku)}</vendorCode>` : ""}
+<name>${xmlEsc(p.title)}</name>${has(p.brand) ? `<vendor>${xmlEsc(p.brand)}</vendor>` : ""}${has(sku) ? `<vendorCode>${xmlEsc(sku)}</vendorCode>` : ""}
 <description>${cdata(descHTML(p))}</description>
-${attrFields().filter((f) => f.slug !== "brand").map((f) => param(fieldLabel(f), f.type === "text" ? lines(p[f.slug]).join("; ") : p[f.slug])).join("")}
+${attrFields().filter((f) => f.slug !== "brand").map((f) => param(fieldLabel(f), f.type === "variants" ? v?.name : f.type === "text" ? lines(p[f.slug]).join("; ") : p[f.slug])).join("")}
 </offer>`;
 		});
 		return `<?xml version="1.0" encoding="UTF-8"?>
@@ -162,7 +175,7 @@ ${offers.join("\n")}
 		const PARAM = { ...attrNames(), "показувати в магазині": "active" };
 		const multi = new Set(attrFields().filter((f) => f.type === "text").map((f) => f.slug));
 		const site = siteBase(), own = (u) => /^\/(?!\/)/.test(u) || (site && u.toLowerCase().startsWith(site.toLowerCase() + "/")); // з адреси чужого сайту slug не беремо
-		return [...doc.querySelectorAll("offers > offer")].map((o) => {
+		return joinSizes([...doc.querySelectorAll("offers > offer")].map((o) => {
 			const r = { id: o.getAttribute("id") || undefined, title: txt(o, "name") ?? txt(o, "model"), price: txt(o, "price"), compareAt: txt(o, "oldprice"), currency: txt(o, "currencyId"), sku: txt(o, "vendorCode"), brand: txt(o, "vendor") };
 			const av = o.getAttribute("available");
 			if (av != null) r.inStock = av !== "false" ? "1" : "0";
@@ -179,9 +192,33 @@ ${offers.join("\n")}
 				if (!k) continue;
 				r[k] = k === "active" ? (/^(ні|no|0|false)$/i.test(p.textContent.trim()) ? "0" : "1") : multi.has(k) ? p.textContent.split(/;\s*/).join("\n") : p.textContent.trim();
 			}
+			r.group = o.getAttribute("group_id") || undefined;
+			r.color = r.color ?? [...o.querySelectorAll("param")].find((p) => /^(колір|цвет|colou?r|kolor|farbe)$/i.test((p.getAttribute("name") || "").trim()))?.textContent.trim();
 			for (const k of Object.keys(r)) if (r[k] === undefined) delete r[k];
 			return r;
-		});
+		}));
+	}
+	/** Розміри одного товару в YML — окремі offer зі спільним group_id: складаємо їх назад в один товар. Різний колір — різні товари. */
+	function joinSizes(rows) {
+		const f = variantField(), out = [], groups = new Map(), mine = new Map(D.products.flatMap((p) => variantsOf(p).map((v) => [`${p.id}-${v.id}`, p.id])));
+		for (const { group, ...r } of rows) {
+			const size = f && group && has(r[f.slug]) ? r[f.slug] : "", key = `${group}|${r.color || ""}|${mine.get(r.id) || ""}`;
+			if (!size) { if (f) delete r[f.slug]; out.push(r); continue; }
+			const one = { name: size, price: num(r.price), sku: r.sku || "", inStock: r.inStock !== "0" };
+			if (groups.has(key)) { groups.get(key).sizes.push(one); continue; }
+			const tail = r.title?.toLowerCase().endsWith(size.toLowerCase()) ? r.title.slice(0, -size.length).replace(new RegExp(`[\\s,(-]*(${fieldLabel(f)}|розмір|размер|size|р\\.)?[\\s:(-]*$`, "i"), "") : "";
+			const x = { ...r, id: mine.get(r.id) || r.id, ...(tail ? { title: tail } : {}), sizes: [one] };
+			delete x[f.slug];
+			groups.set(key, x);
+			out.push(x);
+		}
+		for (const x of groups.values()) {
+			const sku = new Set(x.sizes.map((s) => s.sku));
+			if (sku.size > 1) delete x.sku; // артикул у кожного розміру свій
+			x.sizes = x.sizes.filter((s, i, all) => all.findIndex((y) => y.name.toLowerCase() === s.name.toLowerCase()) === i).map((s) => ({ ...s, price: s.price && s.price !== num(x.price) ? s.price : null, sku: sku.size > 1 ? s.sku : "" }));
+			x.inStock = x.sizes.some((s) => s.inStock) ? "1" : "0";
+		}
+		return out;
 	}
 
 	/** Назва й адреса наявного товару у файлі, якщо вони інші: { title, slug }. Адреса, зайнята іншим товаром, не береться. */
@@ -298,7 +335,7 @@ ${offers.join("\n")}
 			const put = (k, v, mean = lines) => { if (JSON.stringify(mean(p[k])) !== JSON.stringify(mean(v))) p[k] = v; };
 			const text = (v) => String(v ?? "").replace(/\r/g, "").trim(), shown = (v) => v !== false;
 			if (has(r.crmId) && crmFree(p, r.crmId)) put("crmId", r.crmId.trim());
-			for (const k of ["sku", "imageAlt", ...attrFields().map((f) => f.slug)]) if (has(r[k])) put(k, r[k].replace(/\r/g, ""));
+			for (const k of ["sku", "imageAlt", ...attrFields().filter((f) => f.type !== "variants").map((f) => f.slug)]) if (has(r[k])) put(k, r[k].replace(/\r/g, ""));
 			if (has(r.description) && !(r.plain && text(r.description) === htmlToText(descHTML(p)))) put("description", r.description.replace(/\r/g, ""), text);
 			if (has(r.price)) put("price", num(r.price), num);
 			if (has(r.compareAt)) put("compareAt", num(r.compareAt) || null, (v) => num(v) || null); // 0 — прибрати стару ціну
@@ -312,12 +349,28 @@ ${offers.join("\n")}
 			if (has(r.category) || has(r.categorySlug)) put("category", (r.categorySlug && live(D.categories).find((c) => c.slug.toLowerCase() === String(r.categorySlug).toLowerCase())) ?.id || catBy(r.category || r.categorySlug)?.id || p.category || null, (v) => v || null);
 			for (const [k, v] of [["title", r.seoTitle], ["description", r.seoDescription]]) if (has(v) && text(p.seo?.[k]) !== text(v)) (p.seo ??= {})[k] = v;
 		};
+		/** Розміри з файлу — увесь список: чого в ньому немає, те з товару зникає (позиція в CRM лишається). Наявний розмір упізнаємо за назвою, його ID і залишок у CRM не чіпаємо. */
+		const sizes = (p, r) => {
+			const f = variantField(), list = f ? r.sizes || (has(r[f.slug]) ? sizesFrom(r[f.slug]) : null) : null;
+			if (list?.length && sizesText(list) !== sizesText(p.variants)) {
+				for (const v of variantsOf(p)) if (!list.some((x) => code(x.name) === code(v.name))) dropSize(p, v);
+				addSizes(p, list.map((x) => x.name), true);
+				p.variants = list.map((x) => {
+					const v = p.variants.find((y) => code(y.name) === code(x.name));
+					Object.assign(v, { price: x.price }, has(x.sku) ? { sku: x.sku } : {});
+					if (!v.crmLinked && !v.crmPending) v.inStock = x.inStock; // далі наявність рахує залишок CRM
+					return v;
+				});
+			}
+			if (variantsOf(p).length) p.inStock = isAvail(p);
+		};
 		let up = 0, cr = 0;
 		for (const { r, target, to } of plan.update) {
 			const was = JSON.stringify(target);
 			if (names && to.title) target.title = to.title;
 			if (names && to.slug && renamed(target, r).slug) moveSlug(target, to.slug); // ще раз: адресу міг щойно зайняти інший рядок файлу
 			fill(target, r);
+			sizes(target, r);
 			if (target.deleted && has(r.title)) {
 				target.slug = backSlug(target); // без moveSlug: стара адреса й посилання на неї — вже іншого товару
 				target.deleted = null;
@@ -333,6 +386,7 @@ ${offers.join("\n")}
 			if (draft) p.status = "draft";
 			p.slug = uniqueSlug(D.products, has(r.slug) ? safeSlug(r.slug) : slugify(p.title) || uid().toLowerCase());
 			if (p.status === "published") p.published = now;
+			sizes(p, r);
 			D.products.push(p);
 			cr++;
 		}

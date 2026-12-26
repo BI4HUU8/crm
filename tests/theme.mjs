@@ -79,6 +79,11 @@ const scenario = async (A) => {
 	click('[data-act="color-reset"][data-key="brand"]');
 	ok("колір: скидання одного", T.brandLight === "" && T.brandDark === "" && hex().value === standard && standard !== "#123456" && $('[data-act="color-reset"][data-key="brand"]').disabled);
 
+	const photos = $$("#main .field").find((x) => x.querySelector("label")?.textContent === "Фото товарів").querySelector("select");
+	type(photos, "portrait");
+	ok("фото товарів: вертикальні — одразу в темі сайту", T.photoRatio === "portrait" && [...photos.options].map((o) => o.value).join() === ",portrait");
+	type(photos, "");
+
 	// ---------- палітра, пристрій, шапка й підвал ----------
 	const colors = () => Object.fromEntries(Object.entries(T).filter(([k]) => /(Light|Dark)$/.test(k))), active = () => $$(".preset.active").map((b) => b.dataset.id).join();
 	const mine = JSON.stringify(colors());

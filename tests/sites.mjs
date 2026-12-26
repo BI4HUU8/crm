@@ -24,7 +24,7 @@ const world = (o) => {
 };
 const TAIL = `globalThis.READY = { D, S, Store, Sites, GH, CRM, crmAuth, render, saveAll, deployGitHub, buildSite, validateSite, mediaRefs, siteClash, crmAutoSync, openPagePreview, dataKey, pubKey, parseKey };`;
 const admin = adminFiles(work, A, JSON.parse(comp), TAIL);
-const files = (f) => (f === "starter.json" ? work(f) : admin(f));
+const files = admin;
 
 const out = [];
 const ok = (name, x, more = "") => out.push([!!x, name, x ? "" : JSON.stringify(more)?.slice(0, 400)]);
@@ -91,6 +91,27 @@ const TESTS = [
 		ok("вкладки: оновлення сторінки не перемикає сайт", (await one.on(AKEY, STATE)).title === "А з першої вкладки");
 		await two.close();
 		return one;
+	},
+	async function новийСайтОдягу(br) {
+		const G = world(), t = await tab(br, G, { ...TOKEN, "admin:sites": LIST }, "index.html#/sites/new");
+		await t.on(AKEY, "1");
+		await t.run(typeIn("sf-name", "Мій одяг"), `document.getElementById("sf-name") && document.querySelectorAll("#sf-kind option").length > 1`);
+		const kinds = await t.run(`[...document.querySelectorAll("#sf-kind option")].map((o) => o.value)`);
+		await t.run(typeIn("sf-kind", "clothes"));
+		const about = await t.run(`document.getElementById("sf-kind").closest(".field").textContent`);
+		ok("одяг: вид магазину обирають зі списку, пояснення поруч", kinds.join() === ",clothes" && about.includes("Розміри зі своїм залишком"), [kinds, about]);
+		await t.run(click("#site-go"));
+		await t.on("me/mii-odiah", STATE);
+		const d = G.json("me/mii-odiah", "base.json"), f = d.collections.find((c) => c.slug === "products").fields.map((x) => x.slug);
+		ok("одяг: у даних — поля, товари з розмірами двох кольорів і вертикальні фото", ["model", "color", "variants", "size_chart"].every((x) => f.includes(x)) && !f.includes("warranty") && d.products.length === 2 && d.products.every((p) => p.variants.length === 3) && d.theme.photoRatio === "portrait" && !/\{\{/.test(JSON.stringify(d.products)), [f, d.products?.[0]]);
+		const issues = await t.run(`READY.validateSite().filter((x) => x.level === "error").map((x) => x.msg)`);
+		ok("одяг: перевірка сайту без помилок", !issues.length, issues);
+		const files = await t.run(`READY.buildSite().filter(([f]) => /^shop\\/|^index/.test(f)).map(([f, x]) => [f, /data-options/.test(x), /data-filter/.test(x), /ratio-4x5/.test(x)])`);
+		ok("одяг: на сайті — вибір розміру, фільтри, вертикальні фото", files.filter(([f, o]) => o).length === 2 && files.some(([f, , x]) => f === "shop/index.html" && x) && files.some((x) => x[3]), files);
+		await t.run(`(location.hash = "#/launch", 1)`);
+		const launch = await t.run(`document.getElementById("main").innerText`, `/Готово|Замін|зразк/i.test(document.getElementById("main").innerText) && !/Завантаж/.test(document.getElementById("main").innerText)`);
+		ok("одяг: «Готово до запуску» називає приклади, які треба замінити", d.products.every((p) => launch.includes(p.title)), launch.slice(0, 1500));
+		return t;
 	},
 	async function новийСайт(br) {
 		const G = world(), t = await tab(br, G, { ...TOKEN, "admin:sites": LIST });

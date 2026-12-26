@@ -18,6 +18,7 @@
  * І ще: однакові адреси в кошику, «Вище»/«Нижче» під час пошуку, вікно, відкрите під час синхронізації з CRM, «Без назви» — не на сайт,
  * нові замовлення на головній, назва вкладки браузера.
  * Ще: 3000 товарів у списку, пошук без збігів, повідомлення не стирають помилок, ціна 0, «⋯» блока без наведення.
+ * Магазин одягу: розміри нового й наявного товару, їхній склад у CRM, конфлікт залишку, ціна з CRM, історія версій, копія.
  * І ще: публікація без непрочитаного фото — не «усе опубліковано», чернетки у вікні меню позначено, поля не стиснуті на жодній ширині.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
@@ -44,6 +45,10 @@ const data = () => {
 	const pg = d.pages.find((p) => p.slug === "home");
 	pg.blocks = [{ _type: "marketing_text", _key: "txt", values: { headline: "Заголовок", body: { pt: "Старий текст" } } }];
 	return d;
+};
+/** Поля магазину одягу (kinds.json) — у схему. */
+const clothes = (d) => {
+	for (const [slug, list] of Object.entries(JSON.parse(work("kinds.json")).find((k) => k.id === "clothes").fields)) d.collections.find((c) => c.slug === slug).fields.push(...list.map(({ after, ...f }) => f));
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
 const TAIL = `globalThis.READY = { usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, toast, price, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, openMenuAdd, reading, fmtDate, get LC() { return LC; } };`;
@@ -876,7 +881,7 @@ const TESTS = [
 		const before = t.G.files("me/crm").join();
 		const said = await t.run(`(Object.assign(READY.GH.cfg, { siteRepo: "me/crm", siteBranch: "main", siteDir: "", mirror: true }), window.ASKED = [], READY.deployGitHub().then(() => [ASKED.length, document.querySelector(".toast")?.textContent.trim()]))`);
 		ok("дані в теці сайту: публікація зупиняється, у репозиторії нічого не змінилось", said[0] === 0 && /Дані адмінки лежать у теці/.test(said[1]) && t.G.files("me/crm").join() === before, said);
-		const own = readdirSync(new URL("../admin/", import.meta.url)).filter((f) => /\.js$/.test(f) || ["index.html", "base.json", "components.json", "starter.json"].includes(f)), safe = await t.run("READY.PROTECTED");
+		const own = readdirSync(new URL("../admin/", import.meta.url)).filter((f) => /\.js$/.test(f) || ["index.html", "base.json", "components.json", "starter.json", "kinds.json"].includes(f)), safe = await t.run("READY.PROTECTED");
 		ok("дані в теці сайту: усі файли адмінки захищено від стирання", own.length > 10 && own.every((f) => safe.includes(f)), own.filter((f) => !safe.includes(f)));
 		return t;
 	},
@@ -1630,17 +1635,91 @@ const TESTS = [
 		ok("пункти меню: вікно вміщається на телефоні", !wide.length, wide);
 		return t;
 	},
+	async function розміриНового(br) {
+		const t = await admin(br, { hash: "#/content/products/new", mutate: clothes });
+		t.G.crmStore = true;
+		const put = (id, v) => t.run(`((el) => { el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); return 1; })(document.getElementById("${id}"))`, `document.getElementById("${id}")`);
+		await put("f-title", "Сукня"); await put("f-price_uah", "900");
+		const kits = await t.run(`[...document.querySelectorAll("#sizes-field .rep-foot [title]")].map((x) => x.textContent)`);
+		await t.run(`(document.getElementById("f-size-add").focus(), 1)`);
+		await t.type("S, m , L, s"); await t.key(...ENTER);
+		const NAMES = `[...document.querySelectorAll("#sizes-field .size-row input:not([type]):first-of-type")].map((x) => x.value)`;
+		const rows = await t.run(`READY.D.products.length && READY.S && [...document.querySelectorAll("#crm-panel .size-row b.name")].map((x) => x.textContent)`, `document.querySelector("#crm-panel .size-row")`);
+		ok("розміри: набори поруч, Enter додає рядок «S, m, L», повтор пропущено", kits.includes("Одяг") && kits.length >= 4 && rows.join() === "S,m,L" && (await t.run(`document.activeElement.id`)) === "f-size-add", [kits, rows, await t.run(NAMES), await t.run(`document.activeElement.id`)]);
+		await put("f-sku", "D-7");
+		const ids = await t.run(`[...document.querySelectorAll("#crm-panel .size-row .mono-input")].map((x) => x.value || x.placeholder)`);
+		ok("розміри: ID у CRM іде за артикулом товару", ids.join() === "D-7-S,D-7-m,D-7-L", ids);
+		await t.run(`((el) => { el.value = "0"; el.dispatchEvent(new Event("input", { bubbles: true })); return 1; })(document.querySelectorAll("#crm-panel .size-row")[1].querySelector("input"))`);
+		await t.run(`((el) => { el.value = "990"; el.dispatchEvent(new Event("input", { bubbles: true })); return 1; })(document.querySelectorAll("#sizes-field .size-row")[2].querySelector('input[type="number"]'))`);
+		await t.key(...SAVE);
+		await t.run("1", `${idle} && !READY.Store.dirtyAny && READY.D.products[0].variants?.every((v) => v.crmLinked)`);
+		const p = t.saved().products[0], crm = t.G.crm.filter((r) => /^D-7/.test(r.slug)).map((r) => [r.slug, r.name, r.price_minor, r.stock]);
+		ok("розміри: кожен став позицією складу зі своєю назвою, ціною й кількістю, сам товар — ні", JSON.stringify(crm) === JSON.stringify([["D-7-S", "Сукня, розмір S", 90000, 1], ["D-7-m", "Сукня, розмір m", 90000, 0], ["D-7-L", "Сукня, розмір L", 99000, 1]]) && !p.crmId, crm);
+		ok("розміри: у товарі — наявність за складом, службового не лишилось", p.variants.map((v) => v.inStock).join() === "true,false,true" && p.inStock === true && p.variants.every((v) => v.crmLinked && !v.crmPending) && !p.crmPending, p);
+		const html = await t.run(`(READY.D.products[0].status = "published", READY.buildSite().find(([f]) => f.startsWith("shop/" + READY.D.products[0].slug))[1])`);
+		ok("розміри: на сайті — вибір, відсутній розмір не продається", html.includes("data-options") && /data-crm-id="D-7-m"[^>]* disabled/.test(html) && !/data-crm-id="D-7-S"[^>]* disabled/.test(html), html.match(/<fieldset[\s\S]*?<\/fieldset>/)?.[0]);
+		return t;
+	},
+	async function розміриНаСкладі(br) {
+		const sized = (d) => { clothes(d); Object.assign(d.products[0], { sku: "T-1", crmId: "", crmLinked: false, variants: ["S", "M"].map((n) => ({ id: n.toLowerCase(), name: n, price: null, sku: "", crmId: `T-1-${n}`, inStock: true, crmLinked: true, crmSeen: { name: `Товар 1, розмір ${n}`, price_minor: 10000 } })) }); delete d.products[0].crmSeen; };
+		const S0 = row("T-1-S", 3, { name: "Товар 1, розмір S" }), M0 = row("T-1-M", 0, { name: "Товар 1, розмір M" });
+		const t = await admin(br, { hash: "#/", mutate: sized, crm: [S0, M0, row("t2", 1)] });
+		t.G.crmStore = true;
+		await t.run(`READY.saveAll().then(() => 1)`);
+		const V = `READY.D.products[0].variants.map((v) => [v.name, v.inStock, v.price])`;
+		ok("склад розмірів: наявність узято зі складу під час синхронізації", JSON.stringify(await t.run(V)) === '[["S",true,null],["M",false,null]]' && (await t.run("READY.D.products[0].inStock")) === true, await t.run(V));
+		await t.run(`(location.hash = "#/content/products/${product}", 1)`);
+		const STOCK = `[...document.querySelectorAll("#crm-panel .size-row")].map((r) => r.querySelector("input").value)`;
+		const seen = await t.run(STOCK, `document.querySelectorAll('#crm-panel .size-row input[type="number"]').length === 4`);
+		ok("склад розмірів: панель показує залишок кожного", seen.join() === "3,0", seen);
+		const set = (i, v) => t.run(`((el) => { el.value = "${v}"; el.dispatchEvent(new Event("input", { bubbles: true })); return 1; })(document.querySelectorAll("#crm-panel .size-row")[${i}].querySelector("input"))`);
+		const save = async () => { await t.run(`(document.querySelectorAll(".toast").forEach((x) => x.remove()), document.querySelector('[data-act="crm-save"]').click(), 1)`); await t.run("1", `${idle} && document.querySelector(".toast") && !document.querySelector('[data-act="crm-save"]').disabled`); };
+		await set(1, 4); await save();
+		ok("склад розмірів: кількість записано, товар і розмір стали в наявності", t.G.crm.find((r) => r.slug === "T-1-M").stock === 4 && t.G.crm.find((r) => r.slug === "T-1-S").stock === 3 && JSON.stringify(t.saved().products[0].variants.map((v) => v.inStock)) === "[true,true]", [t.G.crm, t.saved().products[0].variants]);
+		t.G.crm.find((r) => r.slug === "T-1-S").stock = 1; // тим часом щось продали
+		await set(0, 10); await save();
+		const said = await t.run(`document.getElementById("crm-panel").textContent`);
+		ok("склад розмірів: залишок змінився в CRM — не затирається, а показується", t.G.crm.find((r) => r.slug === "T-1-S").stock === 1 && said.includes("було 3, зараз 1") && (await t.run(STOCK)).join() === "1,4", [said, await t.run(STOCK)]);
+
+		Object.assign(t.G.crm.find((r) => r.slug === "T-1-M"), { price_minor: 12000, name: "Перейменовано в CRM" });
+		for (const r of t.G.crm) if (/^T-1/.test(r.slug)) r.stock = 0;
+		await t.run(`(location.hash = "#/", 1)`);
+		await t.run(`READY.crmAutoSync(true).then(() => 1)`, `!document.getElementById("crm-panel")`);
+		await t.run("1", idle);
+		const after = await t.run(`({ v: ${V}, stock: READY.D.products[0].inStock, title: READY.D.products[0].title, price: READY.D.products[0].price })`);
+		ok("склад розмірів: ціну розміру з CRM узято в розмір, а не в товар; усе розпродано — немає й товару", JSON.stringify(after.v) === '[["S",false,null],["M",false,120]]' && after.stock === false && after.price === 100, after);
+		ok("склад розмірів: назву товару перейменування в CRM не міняє", after.title === "Товар 1", after);
+
+		// історія версій і копія
+		await t.run(`(location.hash = "#/content/products/${product}", 1)`);
+		await t.run(`(document.querySelectorAll('#sizes-field [title="Прибрати"]')[0].click(), READY.saveAll().then(() => 1))`, `document.querySelectorAll('#sizes-field .size-row').length === 2 && ${idle}`);
+		const one = t.saved().products[0].variants.length;
+		await t.run(`(document.querySelector('[data-act="rev-restore"]').click(), 1)`, `document.querySelector('[data-act="rev-restore"]')`);
+		await t.run(`READY.saveAll().then(() => 1)`, idle); await t.run("1", idle);
+		const back = await t.run(`READY.D.products[0].variants.map((v) => [v.name, v.crmId])`);
+		ok("ревізія: прибраний розмір вертається зі своїм ID у CRM", one === 1 && JSON.stringify(back) === '[["S","T-1-S"],["M","T-1-M"]]', [one, back]);
+		await t.run(`(location.hash = "#/content/products", 1)`);
+		await t.run(`(document.querySelector('[data-act="row-menu"][data-id="${product}"]').click(), 1)`, `document.querySelector('[data-act="row-menu"][data-id="${product}"]')`);
+		await t.run(`(document.querySelector('[data-act="row-op"][data-op="dup"]').click(), 1)`, `document.querySelector('[data-act="row-op"][data-op="dup"]')`);
+		const copy = await t.run(`READY.D.products.find((p) => /copy/.test(p.slug)).variants`), old = await t.run(`READY.D.products.find((p) => p.id === "${product}").variants.map((v) => v.crmId)`);
+		ok("копія товару: розміри ті самі, позиції складу — свої", copy.map((v) => v.name).join() === "S,M" && copy.every((v) => !v.crmLinked && !old.includes(v.crmId)), copy);
+		const bad = await t.run(`(() => { const v = READY.D.products.find((p) => p.id === "${product}").variants; v[1].name = "s"; const a = READY.validateSite().filter((x) => /розмір/i.test(x.msg)).map((x) => [x.level, x.msg]); v[1].name = "M"; return a; })()`);
+		ok("перевірка сайту: два однакові розміри — помилка", bad.some(([l]) => l === "error"), bad);
+		return t;
+	},
 	async function поляНеСтиснуті(br) {
-		const t = await admin(br, { mutate: (d) => { d.pages.find((p) => p.slug === "home").blocks = [{ _type: "marketing_hero", _key: "h", values: { headline: "Банер" } }]; } });
+		const t = await admin(br, { mutate: (d) => { d.pages.find((p) => p.slug === "home").blocks = [{ _type: "marketing_hero", _key: "h", values: { headline: "Банер" } }]; clothes(d); d.products[0].variants = ["S", "42-44"].map((n) => ({ id: n, name: n, price: null, sku: "", crmId: "", inStock: true, crmPending: { stock: 1, minStock: 0, track: true } })); } });
 		const bad = [];
 		for (const w of [320, 375, 768, 1024, 1120, 1280]) {
 			await t.send("Emulation.setDeviceMetricsOverride", { width: w, height: 800, deviceScaleFactor: 1, mobile: w < 700 });
-			for (const hash of ["#/settings/checkout", "#/settings/ai", `#/content/pages/${page}`, "#/components/tokens", "#/components/block/hero"]) {
+			for (const hash of ["#/settings/checkout", "#/settings/ai", `#/content/pages/${page}`, `#/content/products/${product}`, "#/settings/fields", "#/components/tokens", "#/components/block/hero"]) {
 				await t.run(`(document.getElementById("main").innerHTML = "", location.hash = "${hash}", 1)`);
 				await t.run("1", `document.getElementById("main").innerText.length > 40 && !/Завантажую/.test(document.getElementById("main").innerText)`);
 				await t.run(`(document.querySelector(".block:not(.open) .block-row")?.click(), 1)`);
 				await sleep(120);
 				const x = await t.run(`[...document.querySelectorAll("#main :is(input:not([type=checkbox], [type=color], [type=radio], [type=range]), select, textarea):not(.cx-bar *)")].filter((e) => e.checkVisibility()).map((e) => [e.placeholder || e.ariaLabel || e.value, Math.round(e.getBoundingClientRect().width)]).filter(([, n]) => n < 90)`);
+				const wide = await t.run(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
+				if (wide > 0) bad.push([w, hash, "ширше за екран на " + wide]);
 				const btn = await t.run(`[...document.querySelectorAll("#main .way-row .btn")].filter((e) => e.getBoundingClientRect().width < 24).length`);
 				if (x.length || btn) bad.push([w, hash, x.slice(0, 3), btn]);
 			}

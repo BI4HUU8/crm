@@ -340,6 +340,11 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .repeater .rep-item img { width: 32px; height: 32px; object-fit: cover; border-radius: 5px; }
 .repeater .rep-empty { padding: 22px; text-align: center; color: var(--text-2); font-size: 13px; border-bottom: 1px solid var(--border); }
 .repeater .rep-foot { padding: 8px; }
+.size-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.size-row > label { flex: 1 1 96px; min-width: 90px; display: grid; gap: 3px; color: var(--text-2); font-size: 12px; }
+.size-row > label.wide { flex-basis: 150px; }
+.size-row > .name { flex: 1 1 90px; min-width: 60px; align-self: center; overflow-wrap: anywhere; }
+.size-row > :is(.grip, .btn, .check-row, .badge) { align-self: center; }
 .icon-now { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 18px; }
 .grip { color: var(--text-3); cursor: grab; }
 .row-grip { color: var(--text-3); cursor: grab; display: inline-flex; padding: 4px 2px; }
@@ -1043,7 +1048,7 @@ const GH = {
 /** Скільки щонайбільше класти в один запит із деревом: великий GitHub обриває через 10 секунд. */
 const TREE_MAX = { files: 100, bytes: 2e6 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
-const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "starter.json", "README.md", "CNAME", "LICENSE"];
+const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "starter.json", "kinds.json", "README.md", "CNAME", "LICENSE"];
 
 const GitHubIO = {
 	kind: "github",
@@ -1529,6 +1534,7 @@ const {
 	iconSource, navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, contactUrl, themeCSS,
 	blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, findProduct, findCategory, renderBlocks, resetTheme,
 	siteText, usdRate, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel, pageBlocks, cartMissing,
+	variantField, variantsOf, variantTitle, variantPrice, isAvail,
 } = createGenerator(D, C);
 /* Налаштування адмінки в base.json: D.admin = { github: { repo, branch, dir, siteBranch, siteDir, mirror, nojekyll, message }, mediaResize, exportFileLinks }.
  * Не потрапляють ні в експорт, ні в parts/site.json. Токен GitHub сюди не пишеться ніколи — він лише в localStorage. */
@@ -1816,7 +1822,8 @@ const crmHref = () => crmUrl() || "#/settings/crm";
  * (піде першою синхронізацією); crmLinked — товар уже є в CRM, тож crmId заблоковано;
  * crmSeen = { name, price_minor } — назва й ціна, на яких адмінка й CRM зійшлися востаннє: за ним видно, хто змінив поле
  * (змінили лише в CRM — значення переходить в адмінку, інакше перемагає адмінка).
- * crmPending, crmLinked і crmSeen не потрапляють в експорт сайту й ревізії. */
+ * crmPending, crmLinked і crmSeen не потрапляють в експорт сайту й ревізії.
+ * Товар із розмірами (variantsOf) — кілька позицій складу, по одній на розмір: ці ж поля лежать у кожному розмірі (crmUnits). */
 const CRM_MAX = 200; // товарів за один запит (ліміт /api/catalog)
 const CRM_CUR_ERR = "CRM рахує в гривнях: задайте курс USD (Налаштування → CRM і замовлення) або змініть валюту на UAH";
 /** Множник валюти товару до гривні; 0 — перевести не можна (не UAH і курсу немає). На сайті ціна лишається у валюті товару. */
@@ -1911,21 +1918,79 @@ const crmModeText = () => ({
 	access: "Режим: адмінку відкрито в CRM — склад синхронізується через вхід Cloudflare Access, токен не потрібен.",
 }[CRM.mode()] || CRM.notHere() + ".");
 const crmIdOf = (p) => String(p?.crmId ?? "").trim();
-const crmTaken = (id, p) => !!id && D.products.some((x) => x !== p && crmIdOf(x) === id);
+/** Позиції складу товару: без розмірів — сам товар, з розмірами — по одній на розмір. Позиція розміру поводиться як товар (title, price, currency, inStock, crm*),
+ * пише в сам розмір і тримає «В наявності» товару: є хоч один розмір — є й товар. of — її товар, size — розмір. */
+const UNITS = new WeakMap(), UNIT_OWN = new Set(["currency", "deleted", "status", "isNew"]);
+function crmUnit(p, v) {
+	const had = UNITS.get(v);
+	if (had?.of === p) return had;
+	const u = new Proxy(v, {
+		get: (t, k) => k === "of" ? p : k === "size" ? t : k === "id" ? `${p.id}/${t.id}` : k === "title" ? variantTitle(p, t) : k === "price" ? variantPrice(p, t) : UNIT_OWN.has(k) ? p[k] : t[k],
+		set: (t, k, x) => { if (k === "updated") p.updated = x; else if (k !== "title") t[k] = x; if (k === "inStock") p.inStock = isAvail(p); return true; }, // назву розміру веде лише адмінка
+	});
+	UNITS.set(v, u);
+	return u;
+}
+const crmUnits = (p) => { const list = variantsOf(p); return list.length ? list.map((v) => crmUnit(p, v)) : [p]; };
+const crmOwner = (u) => u.of || u;
+const crmTaken = (id, p) => !!id && D.products.some((x) => (x !== p && crmIdOf(x) === id) || variantsOf(x).some((v) => crmIdOf(v) === id && !(p.size === v)));
 /** crmId за правилом: артикул, інакше slug сайту; унікальний серед товарів адмінки (і зайнятих у reserved). */
 function crmSuggestId(p, reserved = new Set()) {
-	const base = (String(p.sku || "").trim() || String(p.slug || "").trim()).replace(/,/g, "-").slice(0, 96);
-	if (!base) return "";
+	const own = p.of && !String(p.sku || "").trim() ? "-" + String(p.size.name).trim().replace(/[\s,/]+/g, "-").slice(0, 40) : "", from = own ? p.of : p; // розмір без свого артикула — «артикул товару-M»
+	const base = (String(from.sku || "").trim() || String(from.slug || "").trim()).replace(/,/g, "-").slice(0, 96 - own.length) + own;
+	if (!base || base === own) return "";
 	let s = base, n = 2;
 	while (crmTaken(s, p) || reserved.has(s)) s = `${base}-${n++}`;
 	return s;
 }
 /** Новий товар (і чернетка, яка ще не мала назви): crmId іде за артикулом / slug, доки його не змінили вручну. */
 function crmAutoId(item) {
+	if (item && variantsOf(item).length) { if (item.isNew || slugBase.get(item)?.auto) crmSizeIds(item); return; }
 	if (!(item?.isNew || slugBase.get(item)?.auto) || item._manualCrm || item.crmLinked) return;
 	item.crmId = crmSuggestId(item);
 	const el = document.getElementById("f-crm_id");
 	if (el) el.value = item.crmId;
+}
+/** Розміри, яких ще немає в CRM: ID за артикулом чи slug товару й назвою розміру, доки його не змінили руками. */
+const sizeAutoId = new WeakMap(); // розмір → ID, який дала адмінка
+function crmSizeIds(item) {
+	for (const u of crmUnits(item)) {
+		if (!u.of || u.crmLinked || (crmIdOf(u) && crmIdOf(u) !== sizeAutoId.get(u.size))) continue;
+		u.crmId = crmSuggestId(u);
+		sizeAutoId.set(u.size, u.crmId);
+	}
+	if (S.current?.item === item) document.querySelectorAll("#crm-panel .size-row .mono-input").forEach((el, i) => { if (el !== document.activeElement) el.value = crmIdOf(crmUnits(item)[i]); }); // панель видно, поки пишуть артикул чи назву
+}
+/** Додати товару розміри: рядок «S, M, L» або список. Уже наявні пропускає. bare — без ID і кількості для CRM (імпорт: їх, як і решті товарів, дає синхронізація). Повертає, скільки додано. */
+function addSizes(item, text, bare = false) {
+	const names = (Array.isArray(text) ? text : splitList(text)).map((n) => n.slice(0, 60)), first = !variantsOf(item).length, list = Array.isArray(item.variants) ? item.variants : (item.variants = []), was = list.length;
+	for (const name of names) {
+		if (list.some((v) => String(v.name).trim().toLowerCase() === name.toLowerCase())) continue;
+		const base = slugify(name) || "r";
+		let id = base, n = 2;
+		while (list.some((v) => v.id === id)) id = `${base}-${n++}`;
+		list.push({ id, name, price: null, sku: "", crmId: "", inStock: true, ...(bare ? {} : { crmPending: { stock: 1, minStock: 0, track: true } }) });
+	}
+	if (list.length === was) return 0;
+	S.crm = null;
+	if (first && !item.crmLinked) { item.crmId = ""; delete item.crmPending; } // у CRM тепер розміри, а не сам товар
+	if (!bare) crmSizeIds(item);
+	for (const v of bare ? [] : list.slice(was)) { // розмір із таким ID уже на складі (його прибирали й повернули): залишок — звідти
+		const row = CRM.cache.get(v.crmId);
+		if (row && row.name === crmBase(crmUnit(item, v)).name) { delete v.crmPending; v.crmLinked = true; crmApplyRow(crmUnit(item, v), row); }
+	}
+	item.inStock = isAvail(item);
+	return list.length - was;
+}
+/** Прибрати розмір. Останнього не стало — товар знову сам собі позиція. */
+function dropSize(item, v) {
+	item.variants.splice(item.variants.indexOf(v), 1);
+	S.crm = null;
+	if (!item.variants.length) {
+		delete item.variants;
+		if (!item.crmLinked) { item.crmId = crmSuggestId(item); item.crmPending = { stock: 1, minStock: 0, track: true }; }
+	}
+	item.inStock = isAvail(item);
 }
 const crmLocked = (p) => !p.isNew && (!!p.crmLinked || (!!crmIdOf(p) && CRM.cache.has(crmIdOf(p))));
 const crmPriceMinor = (p) => Math.max(0, Math.round(Math.round((Number(p.price) || 0) * 100) * uahFactor(p))); // копійки, у гривнях; той самий рахунок — у кошику (uahMinor)
@@ -1983,7 +2048,7 @@ function crmApplyResult(list, r, cas = new Set()) {
 /** Залишок відомий (і рахує «В наявності»): очікує надсилання або рядок CRM з обліком. */
 function crmStockKnown(item) {
 	if (item.crmPending) return item.crmPending.track !== false && item.crmPending.stock != null && item.crmPending.stock !== "";
-	const row = S.crm?.id === item.id ? S.crm.row : null;
+	const row = item.of ? CRM.cache.get(crmIdOf(item)) : S.crm?.id === item.id ? S.crm.row : null;
 	return !!row && row.track === 1;
 }
 
@@ -2034,7 +2099,16 @@ function validateItem(slug, item, publish = false) {
 			if (item.compareAt != null && item.compareAt !== "" && Number(item.compareAt) <= Number(item.price)) out.push({ level: "warn", field: "compareAt", msg: "Стара ціна має бути більшою за поточну" });
 		}
 	}
-	if (slug === "products" && crmIdOf(item)) {
+	if (slug === "products" && variantsOf(item).length) {
+		const names = variantsOf(item).map((v) => String(v.name).trim().toLowerCase()), twin = variantsOf(item).find((v, i) => names.indexOf(names[i]) !== i);
+		if (twin) out.push({ level: "error", field: "variants", msg: `«${twin.name}» у списку «${fieldLabel(variantField())}» двічі` });
+		for (const u of crmUnits(item)) {
+			const cid = crmIdOf(u), at = `${fieldLabel(variantField())} «${u.size.name}»`;
+			if (has(u.size.price) && !(Number(u.size.price) > 0)) out.push({ level: "error", field: "variants", msg: `${at}: ціна має бути більшою за нуль` });
+			if (cid.length > 100 || cid.includes(",")) out.push({ level: "error", field: "variants", msg: `${at}: ID у CRM — до 100 символів і без коми` });
+			else if (crmTaken(cid, u)) out.push({ level: "error", field: "variants", msg: `${at}: ID у CRM «${cid}» вже зайнятий` });
+		}
+	} else if (slug === "products" && crmIdOf(item)) {
 		const cid = crmIdOf(item);
 		if (cid.length > 100 || cid.includes(",")) out.push({ level: "error", field: "crm_id", msg: `ID у CRM «${cid.slice(0, 40)}»: до 100 символів і без коми` });
 		else if (crmTaken(cid, item)) out.push({ level: "error", field: "crm_id", msg: `ID у CRM «${cid}» вже має інший товар` });
@@ -2299,12 +2373,14 @@ function validateSite() {
 	}
 	// CRM не приймає замовлення на товар, якого немає в її «Складі»
 	if (String(D.site.orderApiUrl || "").trim()) for (const p of live(D.products)) {
-		if (p.status === "published" && !crmIdOf(p)) out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» без ID у CRM: замовлення з ним буде відхилено, доки його не синхронізовано зі «Складом»`, href: `#/content/products/${p.id}` });
+		const bare = p.status === "published" && variantsOf(p).length ? crmUnits(p).filter((u) => !crmIdOf(u)) : [];
+		if (bare.length) out.push({ level: "warn", msg: `Товар «${p.title || p.slug}», ${fieldLabel(variantField())} ${bare.map((u) => u.size.name).join(", ")} — без ID у CRM: замовлення буде відхилено, доки їх не синхронізовано зі «Складом»`, href: `#/content/products/${p.id}` });
+		else if (p.status === "published" && !variantsOf(p).length && !crmIdOf(p)) out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» без ID у CRM: замовлення з ним буде відхилено, доки його не синхронізовано зі «Складом»`, href: `#/content/products/${p.id}` });
 	}
 	// CRM рахує лише в гривнях: без курсу ціну такого товару вона не отримає
 	if (has(D.site.usdRate) && !usdRate()) out.push({ level: "warn", msg: `Курс USD «${D.site.usdRate}» — не число: товари в доларах у CRM не надсилаються`, href: "#/settings/crm" });
 	if (String(D.site.orderApiUrl || "").trim()) for (const p of live(D.products)) {
-		if (p.status !== "published" || !crmIdOf(p) || !crmCurBad(p)) continue;
+		if (p.status !== "published" || !crmUnits(p).some(crmIdOf) || !crmCurBad(p)) continue;
 		out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» у ${p.currency}: ціну не перевести в гривні, тож замовлення візьме стару ціну зі «Складу» CRM, а без неї не пройде. ${CRM_CUR_ERR}`, href: `#/content/products/${p.id}` });
 	}
 	// Кошик збирає персональні дані: покупець має бачити, на що погоджується
@@ -2606,6 +2682,7 @@ function openBulkPrice() {
 			<div class="field"><label class="label" for="bp-value">Число</label><input class="input" id="bp-value" name="value" inputmode="text" autocomplete="off" data-act-input="bulk-price" autofocus><div class="hint" id="bp-hint"></div></div>
 			${sel("round", "Округлити", [["0.01", "До копійок"], ["1", "До цілих"], ["5", "До 5"], ["10", "До 10"], ["50", "До 50"], ["100", "До 100"]])}
 			${sel("old", "Стара ціна", BULK_OLD)}</div>
+			${items.some((p) => variantsOf(p).some((v) => has(v.price))) ? `<div class="hint">Розміри, які мають свою ціну, зміняться так само; «Встановити» дасть усім розмірам ціну товару.</div>` : ""}
 			${cur.size > 1 ? `<div class="hint">Серед обраних різні валюти (${[...cur].join(", ")}): число береться у валюті самого товару.</div>` : ""}
 			<div class="bulk-list" id="bp-list"></div></div>
 		<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="bulk-price-ok" id="bp-ok">Змінити ціни</button></div></div>`);
@@ -2628,6 +2705,7 @@ function applyBulkPrice() {
 		const x = bulkPrice(p, bulkForm);
 		if ("skip" in x || (x.price === p.price && x.compareAt === (p.compareAt ?? null))) continue;
 		Object.assign(p, x);
+		for (const v of variantsOf(p)) if (has(v.price)) { const y = bulkPrice({ price: v.price }, bulkForm); v.price = bulkForm.op === "set" ? null : "skip" in y ? v.price : y.price; }
 		n++;
 	}
 	closeModal();
@@ -2862,7 +2940,7 @@ function dashCrmCards() {
 	const crm = `href="${esc(crmHref())}" ${crmUrl() ? 'target="_blank" rel="noopener"' : ""}`;
 	const note = (t) => `<div class="row"><span class="muted">${esc(t)}</span></div>`;
 	const wait = !dash.at ? note("Завантажую…") : dash.crmErr ? note(dash.crmErr) : "";
-	const bySlug = new Map(live(D.products).map((p) => [crmIdOf(p), p]));
+	const bySlug = new Map(live(D.products).flatMap(crmUnits).map((u) => [crmIdOf(u), u]));
 	return `<div class="card">
 			<div class="card-head">Нові замовлення ${dash.newCount ? `<span class="badge badge-warning">${dash.newCount}</span>` : ""}</div>
 			<div class="rows">${wait || (dash.orders.length ? dash.orders.map((d) => `<a ${crm}><span class="grow">№${d.id} · ${esc(d.title || "Без назви")}</span><b>${price(d.amount || 0, "UAH")}</b><span class="muted dash-ago">${ago(String(d.created_at).replace(" ", "T") + "Z")}</span></a>`).join("") : note("Нових замовлень немає"))}
@@ -2872,7 +2950,7 @@ function dashCrmCards() {
 			<div class="card-head">Закінчуються на складі ${dash.low?.length ? `<span class="badge badge-danger">${dash.low.length}</span>` : ""}</div>
 			<div class="rows">${wait || (dash.low.length ? dash.low.slice(0, 8).map((x) => {
 				const p = bySlug.get(x.slug);
-				return `<a ${p ? `href="#/content/products/${esc(p.id)}"` : crm}><span class="grow">${esc(p?.title || x.name || x.slug)}</span><span class="badge badge-danger" title="Мінімум: ${esc(x.min_stock)}">залишок ${esc(x.stock)}</span></a>`;
+				return `<a ${p ? `href="#/content/products/${esc(crmOwner(p).id)}"` : crm}><span class="grow">${esc(p?.title || x.name || x.slug)}</span><span class="badge badge-danger" title="Мінімум: ${esc(x.min_stock)}">залишок ${esc(x.stock)}</span></a>`;
 			}).join("") : note("Усього вистачає"))}</div>
 		</div>`;
 }
@@ -2979,7 +3057,7 @@ function viewList(slug) {
 		<td class="w-check"><input type="checkbox" class="checkbox" data-act-input="bulk-one" aria-label="Обрати"></td>
 		${isProd || isCat ? `<td class="c-thumb">${r.image ? `<img class="thumb" src="${esc(sizedImg(imgSrc(r.image), "sm").src)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}</td>` : ""}
 		<td class="title-cell"><a href="#/content/${slug}/${esc(r.id)}">${esc(r.title)}</a>${slug === "pages" && special(r.slug) ? ` <span class="badge" style="margin-inline-start:6px">${esc(special(r.slug))}</span>` : ""}</td>
-		${isProd ? `<td class="c-price" style="white-space:nowrap">${price(r.price, r.currency)}${r.compareAt ? ` <s class="faint">${price(r.compareAt, r.currency)}</s>` : ""}</td><td>${r.inStock ? '<span class="badge badge-success">В наявності</span>' : '<span class="badge">Немає</span>'}</td><td class="c-stock" style="white-space:nowrap" data-stock="${esc(r.id)}">${crmStockCell(r)}</td>` : ""}
+		${isProd ? `<td class="c-price" style="white-space:nowrap">${price(r.price, r.currency)}${r.compareAt ? ` <s class="faint">${price(r.compareAt, r.currency)}</s>` : ""}</td><td>${(variantsOf(r).length ? isAvail(r) : r.inStock) ? '<span class="badge badge-success">В наявності</span>' : '<span class="badge">Немає</span>'}</td><td class="c-stock" style="white-space:nowrap" data-stock="${esc(r.id)}">${crmStockCell(r)}</td>` : ""}
 		${slug === "pages" ? `<td><span class="mono faint">/${r.slug === "home" ? "" : esc(r.slug)}</span></td>` : ""}
 		<td>${statusBadge(r)}</td>
 		<td class="muted c-date">${fmtDate(S.listTab === "trash" ? r.deleted : dateOf(r, sortKey || "updated"))}</td>
@@ -3023,7 +3101,8 @@ function readyItem(slug, { isNew, _manualSlug, _manualCrm, ...it }, status, id) 
 	let sl = SLUG_RE.test(it.slug) ? it.slug : slugify(it.slug || title) || id.toLowerCase();
 	if (reservedSlug(slug, sl.toLowerCase())) sl += "-1";
 	const out = { ...it, id, title, slug: uniqueSlug(itemsOf(slug), sl), status, created: now, updated: now, published: status === "published" ? now : null, deleted: null };
-	if (slug === "products" && !crmIdOf(out) && title !== NO_TITLE) out.crmId = crmSuggestId(out);
+	if (slug === "products" && variantsOf(out).length) { if (title !== NO_TITLE) crmSizeIds(out); }
+	else if (slug === "products" && !crmIdOf(out) && title !== NO_TITLE) out.crmId = crmSuggestId(out);
 	return out;
 }
 /** Перенести запис із форми в дані. Обʼєкт лишається той самий: поля на екрані пишуть у нього й далі. */
@@ -3145,7 +3224,7 @@ function renderFieldBody(slug, item, f) {
 	const label = `<label class="label" for="${id}">${esc(String(f.label).replace(/\s*\((та сама валюта, )?необов'язково\)/i, ""))}${opt}</label>`;
 	switch (f.type) {
 		case "string":
-			return `<div class="field">${label}<input class="input" id="${id}" value="${esc(f.slug === "title" && v === NO_TITLE ? "" : v)}" placeholder="${f.slug === "title" ? NO_TITLE : "Введіть текст…"}" ${bind(item, key, f.slug === "title" ? { after: (t) => autoSlug(item, t) } : slug === "products" && f.slug === "sku" ? { after: () => crmAutoId(item) } : {})}></div>`;
+			return `<div class="field">${label}${knownList(slug, f)}<input class="input" id="${id}" value="${esc(f.slug === "title" && v === NO_TITLE ? "" : v)}" placeholder="${f.slug === "title" ? NO_TITLE : "Введіть текст…"}" ${sameWords(slug, f) ? `list="dl-${esc(f.slug)}"` : ""} ${bind(item, key, f.slug === "title" ? { after: (t) => autoSlug(item, t) } : slug === "products" && f.slug === "sku" ? { after: () => crmAutoId(item) } : {})}></div>`;
 		case "text":
 			if (slug === "products" && f.slug === "description")
 				return `<div class="field">${label}${rteHtml(v, bind(item, key))}<div class="hint">Заголовки, жирний, курсив, списки, цитати й посилання зберігаються як простий текст (markdown).</div></div>`;
@@ -3155,6 +3234,8 @@ function renderFieldBody(slug, item, f) {
 		case "image":
 			return `<div class="field">${label}${imageField(v, (src) => (item[key] = src))}</div>`;
 		case "boolean":
+			if (slug === "products" && f.slug === "in_stock" && variantsOf(item).length)
+				return `<div class="field"><div class="check-row">${sw(isAvail(item), 'id="f-in_stock" disabled')} ${esc(f.label)}</div><div class="hint">Лише для читання: товар є, коли є хоч один із пунктів «${esc(fieldLabel(variantField()))}».</div></div>`;
 			if (slug === "products" && f.slug === "in_stock" && crmStockKnown(item))
 				return `<div class="field"><div class="check-row" title="Рахується зі складу CRM">${sw(v !== false, 'id="f-in_stock" disabled')} ${esc(f.label)}</div><div class="hint">Лише для читання: рахується зі складу CRM (залишок більше нуля).</div></div>`;
 			return `<div class="field"><div class="check-row">${sw(v ?? f.defaultValue !== false, bind(item, key, key === "active" ? { after: () => rerender() } : {}))} ${esc(f.label)}</div></div>`;
@@ -3184,11 +3265,33 @@ function renderFieldBody(slug, item, f) {
 					: `<div class="rep-empty">Ще немає фото. Перетягніть їх сюди або<br><button class="btn btn-sm" style="margin-top:10px" data-act="media-picker" ${add}>${ic("plus", "i-sm")} Додати перше фото</button></div>`}
 				<div class="rep-foot"><button class="btn btn-ghost btn-sm" data-act="media-picker" ${add}>${ic("plus", "i-sm")} Додати фото</button></div></div></div>`;
 		}
+		case "variants":
+			return sizesField(item, f);
 		case "blocks":
 			return blocksField(item, f);
 		default:
 			return `<div class="field">${label}<input class="input" value="${esc(v)}" ${bind(item, key)}></div>`;
 	}
+}
+
+/** Поля, де важливо писати однаково (за ними фільтр у каталозі й кольори моделі): підказуємо вже вписане в інших товарах. */
+const sameWords = (slug, f) => slug === "products" && !!f.site && (f.site.filter || ["color", "model", "material"].includes(f.site.role));
+const knownList = (slug, f) => sameWords(slug, f) ? `<datalist id="dl-${esc(f.slug)}">${[...new Set(live(D.products).map((p) => String(p[f.slug] ?? "").trim()).filter(Boolean))].sort().slice(0, 200).map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>` : "";
+/** Поле «Розміри»: назва, своя ціна й артикул кожного. Кількість — нижче, у панелі «Склад (CRM)»; без складу наявність — перемикачем тут. */
+function sizesField(item, f) {
+	const rows = Array.isArray(item.variants) ? (item.variants = item.variants.filter((v) => v && typeof v === "object")) : [], list = sortList(rows), what = esc(fieldLabel(f));
+	const err = validateItem("products", item).filter((x) => x.field === "variants").map((x) => x.msg);
+	const add = (text) => pick(() => addSizes(item, text()) ? true : CANCEL), typed = () => { const el = document.getElementById("f-size-add"); if (!el.value.trim()) el.focus(); return el.value; };
+	return `<div class="field" id="sizes-field"><label class="label" for="f-size-add">${esc(f.label)} <span class="opt">(необов'язково)</span></label><div class="repeater">
+		${rows.map((v, i) => { const u = has(v.name) ? crmUnit(item, v) : null, known = u && crmStockKnown(u); return `<div class="size-row" ${sortAttr(list, i)}><span class="grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span>
+			<label>${what}<input class="input input-sm" value="${esc(v.name)}" ${bind(v, "name", { after: () => crmSizeIds(item) })}></label>
+			<label>Ціна, якщо інша<input class="input input-sm" type="number" step="any" min="0" value="${esc(v.price ?? "")}" placeholder="${esc(item.price ?? "")}" ${bind(v, "price")}></label>
+			<label>Артикул, якщо інший<input class="input input-sm" value="${esc(v.sku)}" placeholder="${esc(item.sku)}" ${bind(v, "sku", { after: () => crmSizeIds(item) })}></label>
+			<span class="check-row" title="${known ? "Рахується зі складу CRM" : ""}">${sw(v.inStock !== false, known ? "disabled" : bind(v, "inStock", { after: () => { item.inStock = isAvail(item); rerender(); } }))} Є</span>
+			${moveBtns(list, i)}<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => dropSize(item, v))} title="Прибрати" aria-label="Прибрати: ${esc(v.name)}">${ic("trash", "i-sm")}</button></div>`; }).join("")}
+		<div class="rep-foot"><div class="btn-row" style="flex-wrap:nowrap"><input class="input input-sm" id="f-size-add" placeholder="S, M, L" autocomplete="off" style="min-width:90px"><button type="button" class="btn btn-sm" id="size-add" data-act="run" ${add(typed)}>${ic("plus", "i-sm")} Додати</button></div>
+			${rows.length ? "" : (f.validation?.sets || []).length ? `<div class="btn-row" style="margin-top:8px">${f.validation.sets.map(([name, text]) => `<button type="button" class="btn btn-ghost btn-sm" title="${esc(text)}" data-act="run" ${add(() => text)}>${esc(name)}</button>`).join("")}</div>` : ""}</div></div>
+		${err.map((x) => `<div class="hint err">${esc(x)}</div>`).join("")}</div>`;
 }
 
 function imageField(src, set) {
@@ -3569,6 +3672,7 @@ const crmInt = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? nu
 const crmCurBad = (p) => !uahFactor(p);
 /** Новий товар: типова кількість 1, мінімум 0, облік увімкнено; crmId за правилом. */
 function crmInitNew(item) {
+	if (variantsOf(item).length) return; // позиції — розміри: свої ID і кількість вони отримали, коли їх додали
 	if (!item.crmPending) item.crmPending = { stock: 1, minStock: 0, track: true };
 	if (crmStockKnown(item)) item.inStock = item.crmPending.stock > 0;
 	if (!item._manualCrm && !crmIdOf(item)) item.crmId = crmSuggestId(item);
@@ -3581,6 +3685,7 @@ function crmSetRow(st, row) {
 }
 /** Відкрито наявний товар: підтягнути його рядок із CRM (GET ?slugs=…). */
 function crmLoadItem(item) {
+	if (variantsOf(item).length) return crmLoadSizes(item);
 	const st = (S.crm = { id: item.id, slug: crmIdOf(item), status: "loading" });
 	CRM.fetchSlugs([st.slug])
 		.then((rows) => {
@@ -3598,6 +3703,88 @@ function crmLoadItem(item) {
 			rerenderSoon();
 		});
 }
+/** Те саме для товару з розмірами: S.crm.rows — рядки CRM за ID, forms — що вписано в панелі для розмірів, які вже надіслано. */
+const crmSizesKey = (item) => crmUnits(item).map(crmIdOf).filter(Boolean).join();
+const crmSizeForm = (row) => (row ? { stock: row.stock, minStock: row.min_stock, track: row.track === 1 } : { stock: null, minStock: 0, track: true });
+function crmSizesSet(st, item, rows) {
+	st.rows = new Map(rows.map((r) => [r.slug, r]));
+	st.forms = new Map(crmUnits(item).map((u) => [u.size.id, crmSizeForm(st.rows.get(crmIdOf(u)))]));
+	st.status = "ok";
+}
+function crmLoadSizes(item) {
+	const st = (S.crm = { id: item.id, slug: crmSizesKey(item), status: "loading" });
+	CRM.fetchSlugs([...new Set([...st.slug.split(","), item.crmLinked ? crmIdOf(item) : ""].filter(Boolean))])
+		.then((rows) => {
+			crmSizesSet(st, item, rows);
+			let n = 0;
+			for (const u of crmUnits(item)) { const row = st.rows.get(crmIdOf(u)); if (row && !u.crmPending && crmApplyRow(u, row)) n++; }
+			if (n) { Store.touch("base"); st.msg = `Наявність оновлено зі складу CRM: ${n}. Натисніть «Зберегти», а потім «Опублікувати сайт».`; }
+		}, (e) => { st.status = "error"; st.error = e.message; })
+		.finally(() => {
+			if (S.crm !== st) return;
+			const el = document.getElementById("crm-panel");
+			if (el && userBusy() && !el.contains(document.activeElement)) el.outerHTML = crmPanel(item);
+			rerenderSoon();
+		});
+}
+/** Панель «Склад (CRM)» товару з розмірами: рядок на розмір. Ще не надіслане лежить у розмірі (crmPending), решта — у формі й іде в CRM кнопкою. */
+function crmSizesPanel(item) {
+	const units = crmUnits(item), isNew = !!item.isNew, cur = crmCurBad(item), ready = CRM.ready(), sending = CRM.sending.has(item.id), what = fieldLabel(variantField());
+	if (!isNew && ready && !cur && !sending && crmSizesKey(item) && (S.crm?.id !== item.id || S.crm.slug !== crmSizesKey(item))) crmLoadSizes(item);
+	const st = S.crm?.id === item.id && S.crm.forms ? S.crm : null, wait = units.filter((u) => u.crmPending).length, state = S.crm?.id === item.id ? S.crm : null;
+	const old = item.crmLinked && crmIdOf(item) ? st?.rows.get(crmIdOf(item)) : null;
+	const row = (u) => {
+		const v = u.size, r = st?.rows.get(crmIdOf(u)), pd = u.crmPending, o = pd || st?.forms.get(v.id), store = pd ? "base" : false, locked = crmLocked(u) || !!r;
+		const stockInput = () => { if (pd && crmStockKnown(u)) u.inStock = Number(pd.stock) > 0; };
+		return `<div class="size-row"><b class="name">${esc(v.name)}</b>
+			${o ? `<label>Кількість<input class="input input-sm" type="number" min="0" step="1" value="${esc(o.stock ?? "")}" ${bind(o, "stock", { store, map: crmInt, after: stockInput })}></label>
+			<label>Мінімум<input class="input input-sm" type="number" min="0" step="1" value="${esc(o.minStock ?? 0)}" ${bind(o, "minStock", { store, map: (x) => crmInt(x) ?? 0 })}></label>
+			<span class="check-row" title="Без обліку розмір продається без перевірки залишку">${sw(o.track !== false, bind(o, "track", { store }))} Облік</span>` : ""}
+			<label class="wide">ID у CRM<input class="input input-sm mono-input" value="${esc(v.crmId || "")}" placeholder="${esc(crmSuggestId(u))}" ${locked ? `readonly title="${esc(CRM_LOCK_MSG)}"` : bind(v, "crmId")}></label>
+			${pd ? '<span class="badge badge-warning">не надіслано</span>' : st && !r ? `<span class="badge">${v.crmLinked ? "зник із CRM" : "немає в CRM"}</span>` : ""}</div>`;
+	};
+	const note = cur ? `<div class="notice" style="margin-bottom:12px"><div><b>${esc(CRM_CUR_ERR)}</b>Поки валюту не можна перевести в гривні, розміри не надсилаються в CRM.</div></div>`
+		: !ready ? `<div class="notice info" style="margin-bottom:12px"><div><b>Склад CRM тут недоступний</b>${esc(CRM.notHere())}. Кількість збережеться й піде в CRM при наступній синхронізації.</div>${CRM.home() ? `<a class="btn btn-sm" href="${esc(CRM.home())}#/content/products/${esc(item.id || "")}">Відкрити в CRM</a>` : `<a class="btn btn-sm" href="#/settings/crm">Налаштувати</a>`}</div>` : "";
+	const err = state?.status === "error" ? `<div class="notice" style="margin:12px 0 0"><div><b>Не вдалося прочитати залишки</b>${esc(state.error)}</div><button type="button" class="btn btn-sm" data-act="crm-reload">Повторити</button></div>` : "";
+	return `<div class="field" id="crm-panel" style="border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px 18px">
+		<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><b>Склад (CRM)</b>${wait ? `<span class="badge badge-warning">не надіслано: ${wait}</span>` : st ? '<span class="badge badge-success">у CRM</span>' : ""}<span style="flex:1"></span>${!isNew && ready && !cur ? `<button type="button" class="btn btn-ghost btn-sm" data-act="crm-reload" title="Перечитати залишки з CRM">${ic("refresh", "i-sm")} Оновити</button>` : ""}</div>
+		${note}<div class="repeater">${units.map(row).join("")}</div>
+		${sending ? `<div class="hint">Надсилаю в CRM…</div>` : state?.status === "loading" ? `<div class="hint">Завантажую залишки з CRM…</div>` : err}
+		${old ? `<div class="notice" style="margin:12px 0 0"><div><b>У CRM лишилася позиція без розміру</b>«${esc(crmIdOf(item))}», залишок ${esc(old.stock)}. Сайт її вже не продає: розподіліть кількість між рядками вище, а ту позицію обнуліть у «Складі» CRM.</div></div>` : ""}
+		<div class="hint">У CRM кожен рядок — окрема позиція: «${esc(crmBase(units[0]).name)}». Нижче мінімуму — сповіщення в Telegram. ${isNew ? "Кількість піде в CRM після «Зберегти чернетку» чи «Опублікувати»." : ""}</div>
+		${!isNew && ready && !cur && !sending && (st || wait) ? `<div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn-sm btn-primary" data-act="crm-save">Зберегти в CRM</button></div>` : ""}
+		${state?.msg ? `<div class="hint ${state.msgErr ? "err" : ""}" style="margin-top:8px">${esc(state.msg)}</div>` : ""}</div>`;
+}
+/** «Зберегти в CRM»: усі розміри одним запитом; залишок — лише якщо в CRM він досі той, що показано. */
+async function crmSaveSizes(btn, item) {
+	const st = S.crm?.id === item.id ? S.crm : null, err = validateItem("products", item).find((x) => x.level === "error" && x.field === "variants");
+	if (crmCurBad(item)) return toast(CRM_CUR_ERR, true);
+	if (err) return toast(err.msg, true);
+	crmSizeIds(item);
+	const cas = new Set(), units = crmUnits(item).filter(crmIdOf), body = units.map((u) => {
+		const row = st?.rows?.get(crmIdOf(u)) || null, o = u.crmPending || st?.forms?.get(u.size.id) || {};
+		const extra = crmPendingFields(o, row && crmInt(o.stock) !== row.stock ? row : null);
+		if (row && !("expected_stock" in extra)) { delete extra.stock; extra.track = o.track === false ? 0 : 1; }
+		if ("expected_stock" in extra) cas.add(crmIdOf(u));
+		return { ...crmBase(u), ...extra };
+	});
+	btn.disabled = true;
+	let msg, bad = false;
+	try {
+		const r = await CRM.push(body), res = crmApplyResult(units, r, cas), alone = Store.alone(item);
+		// вписано те саме, що вже на складі: надсилати було нічого, тож і чекати нічому
+		for (const u of units) { const row = (r.products || []).find((x) => x.slug === crmIdOf(u)); if (row && u.crmPending && crmInt(u.crmPending.stock) === row.stock) { delete u.crmPending; crmApplyRow(u, row); res.changed = true; } }
+		bad = res.conflicts.length > 0 || units.some((u) => u.crmPending);
+		msg = res.conflicts.length ? `Залишок у CRM змінився: ${res.conflicts.map((c) => `«${c.slug}» було ${c.expected}, зараз ${c.actual}`).join("; ")}. Перевірте й збережіть ще раз`
+			: bad ? "Частина позицій уже є в CRM з іншим залишком: перевірте кількість і збережіть ще раз" : (r.added || []).length ? `Створено в CRM: ${r.added.length}` : (r.updated || []).length ? "Збережено в CRM" : "У CRM уже ці значення";
+		if (res.stock && !bad) msg += ". Натисніть «Опублікувати сайт», щоб наявність побачили покупці";
+		if (res.changed && !alone) msg += `. ${SAVE_SELF}`;
+		if (S.current?.item === item) { S.crm = { id: item.id, slug: crmSizesKey(item), msg, msgErr: bad }; crmSizesSet(S.crm, item, [...(r.products || []), ...(st?.rows?.has(crmIdOf(item)) ? [st.rows.get(crmIdOf(item))] : [])]); }
+		if (res.changed) { Store.touch("base"); if (alone) await saveAll({ note: "склад CRM" }); }
+	} catch (e) { msg = e.message; bad = true; if (st) { st.msg = msg; st.msgErr = true; } }
+	toast(msg, bad, 6000);
+	rerender();
+}
 /** Кількість змінено: для нового товару / товару з crmPending «В наявності» рахується одразу. */
 function crmStockInput(item) {
 	const known = crmStockKnown(item);
@@ -3614,13 +3801,14 @@ function crmIdHint(item) {
 	el.textContent = v ? v.msg : "Постійний ключ товару в CRM (SKU у «Складі»): артикул, а якщо його немає — slug сайту. Після першої синхронізації не змінюється.";
 }
 function crmPanel(item) {
+	if (variantsOf(item).length) return crmSizesPanel(item);
 	const isNew = !!item.isNew;
 	const id = crmIdOf(item);
 	const cur = crmCurBad(item);
 	const pd = item.crmPending;
 	const ready = CRM.ready();
 	const sending = CRM.sending.has(item.id);
-	if (!isNew && id && ready && !cur && !sending && S.crm?.id !== item.id) crmLoadItem(item);
+	if (!isNew && id && ready && !cur && !sending && (S.crm?.id !== item.id || S.crm.forms)) crmLoadItem(item);
 	const st = S.crm?.id === item.id ? S.crm : null;
 	const row = st?.row || null;
 	const gone = st?.status === "missing" && !!item.crmLinked; // був у CRM, а тепер немає: видалили або змінили ID
@@ -3665,6 +3853,7 @@ function crmPanel(item) {
 const SAVE_SELF = "Натисніть «Зберегти» в шапці: є й інші незбережені правки, тож за вас їх не зберігаю";
 /** Надіслати crmPending (новий товар або «Надіслати в CRM»). Без токена / мережі кількість лишається в crmPending. */
 function crmSendPending(p) {
+	if (variantsOf(p).length) return crmSendSizes(p);
 	if (!p.crmPending || CRM.sending.has(p.id)) return Promise.resolve();
 	if (crmCurBad(p)) { toast(`Товар збережено, але не надіслано в CRM: ${CRM_CUR_ERR}`, true); return Promise.resolve(); }
 	if (!CRM.ready() || !crmIdOf(p)) return Promise.resolve();
@@ -3689,9 +3878,28 @@ function crmSendPending(p) {
 			if (S.current?.item === p) { S.crm = null; rerenderSoon(); }
 		});
 }
+/** Те саме для щойно створеного товару з розмірами: усі позиції одним запитом. */
+function crmSendSizes(p) {
+	const units = crmUnits(p).filter((u) => u.crmPending && crmIdOf(u));
+	if (!units.length || CRM.sending.has(p.id) || !CRM.ready()) return Promise.resolve();
+	if (crmCurBad(p)) { toast(`Товар збережено, але не надіслано в CRM: ${CRM_CUR_ERR}`, true); return Promise.resolve(); }
+	CRM.sending.add(p.id);
+	return CRM.push(units.map((u) => ({ ...crmBase(u), ...crmPendingFields(u.crmPending, null) })))
+		.then((r) => {
+			const res = crmApplyResult(units, r), left = units.filter((u) => u.crmPending), alone = Store.alone(p);
+			if (res.changed) { Store.touch("base"); if (alone) saveAll({ note: "склад CRM", auto: true }); }
+			if (left.length) toast(`У CRM уже є позиції ${left.map((u) => `«${crmIdOf(u)}»`).join(", ")}: кількість не змінено. Перевірте залишок у панелі «Склад (CRM)»`, true);
+			else toast(`Створено в CRM: ${(r.added || []).length} із ${units.length}${res.changed && !alone ? `. ${SAVE_SELF}` : ""}`, false, 6000);
+		}, (e) => toast(`Товар збережено, але не надіслано в CRM (піде при синхронізації): ${e.message}`, true))
+		.finally(() => {
+			CRM.sending.delete(p.id);
+			if (S.current?.item === p) { S.crm = null; rerenderSoon(); }
+		});
+}
 /** «Зберегти» / «Створити в CRM» у панелі наявного товару: назва, ціна, мінімум, облік; залишок — compare-and-set. */
 async function crmSaveItem(btn) {
 	const item = S.current?.item, st = S.crm;
+	if (item && variantsOf(item).length) return crmSaveSizes(btn, item);
 	if (!item || !st || st.id !== item.id) return;
 	if (crmCurBad(item)) return toast(CRM_CUR_ERR, true);
 	const idErr = validateItem("products", item).find((x) => x.field === "crm_id");
@@ -3727,6 +3935,13 @@ async function crmSaveItem(btn) {
 
 /* ---------- Список товарів: колонка «Залишок» і синхронізація ---------- */
 function crmStockCell(p) {
+	if (variantsOf(p).length) {
+		const all = crmUnits(p).map((u) => ({ name: u.size.name, pd: u.crmPending, row: CRM.cache.get(crmIdOf(u)) })), num = (x) => (x.pd ? crmInt(x.pd.stock) : x.row?.track === 1 ? x.row.stock : null);
+		if (crmCurBad(p)) return `<span class="faint" title="${esc(CRM_CUR_ERR)}">—</span>`;
+		if (!all.some((x) => x.pd || x.row)) return CRM.ready() && !CRM.all && !CRM.error ? '<span class="faint">…</span>' : `<span class="faint">${CRM.all ? "немає в CRM" : "—"}</span>`;
+		const sum = all.reduce((n, x) => n + (num(x) || 0), 0), out = all.filter((x) => num(x) === 0), tip = esc(all.map((x) => `${x.name}: ${num(x) ?? (x.pd || x.row ? "без обліку" : "немає в CRM")}`).join(", "));
+		return all.some((x) => x.pd) ? `<span class="badge badge-warning" title="Ще не все надіслано в CRM. ${tip}">${sum} · не в CRM</span>` : `<span class="${out.length ? `badge ${out.length === all.length ? "badge-danger" : "badge-warning"}` : ""}" title="${tip}">${sum}</span>`;
+	}
 	const pd = p.crmPending;
 	if (pd) return `<span class="badge badge-warning" title="Ще не надіслано в CRM: піде при синхронізації">${pd.stock ?? "—"} · не в CRM</span>`;
 	const id = crmIdOf(p);
@@ -3759,14 +3974,14 @@ function crmPlan(rows) {
 	const by = new Map(rows.map((r) => [r.slug, r]));
 	const plan = { send: [], noId: [], foreign: [], trash: [], dup: [], gone: [], orphans: [] };
 	const count = new Map();
-	for (const p of live(D.products)) if (crmIdOf(p)) count.set(crmIdOf(p), (count.get(crmIdOf(p)) || 0) + 1);
+	for (const p of live(D.products).flatMap(crmUnits)) if (crmIdOf(p)) count.set(crmIdOf(p), (count.get(crmIdOf(p)) || 0) + 1);
 	const reserved = new Set();
 	const money = (m) => price((m || 0) / 100, "UAH");
-	for (const p of D.products) {
-		const id = crmIdOf(p);
+	for (const p of D.products.flatMap(crmUnits)) {
+		const id = crmIdOf(p), own = crmOwner(p);
 		if (p.deleted) { if (id) plan.trash.push(p); continue; }
-		if (p.title === NO_TITLE) continue; // недописана чернетка: у CRM піде, коли матиме назву
-		if (crmCurBad(p)) { plan.foreign.push(p); continue; }
+		if (own.title === NO_TITLE) continue; // недописана чернетка: у CRM піде, коли матиме назву
+		if (crmCurBad(p)) { if (!plan.foreign.includes(own)) plan.foreign.push(own); continue; }
 		if (!id) {
 			const sid = crmSuggestId(p, reserved);
 			if (sid) reserved.add(sid);
@@ -3784,7 +3999,7 @@ function crmPlan(rows) {
 			const b = crmBase(p), seen = p.crmSeen, rn = row.name || "";
 			// Змінили лише в CRM (в адмінці досі значення останньої синхронізації) — переносимо в адмінку; інакше перемагає адмінка
 			if (rn !== b.name) {
-				if (seen && rn && seen.name === b.name) ch.push({ f: "назва", from: b.name, to: rn, dir: "admin", set: (q) => { q.title = rn; } });
+				if (seen && rn && seen.name === b.name && !p.of) ch.push({ f: "назва", from: b.name, to: rn, dir: "admin", set: (q) => { q.title = rn; } });
 				else ch.push({ f: "назва", from: rn || "—", to: b.name, dir: "crm" });
 			}
 			if (row.price_minor !== b.price_minor) {
@@ -3801,7 +4016,7 @@ function crmPlan(rows) {
 		if (after && after.track === 1 && p.inStock !== after.stock > 0) ch.push({ f: "в наявності", from: p.inStock === false ? "ні" : "так", to: after.stock > 0 ? "так" : "ні", dir: "admin" });
 		plan.send.push({ p, id, row, ch });
 	}
-	const known = new Set(D.products.map(crmIdOf).filter(Boolean));
+	const known = new Set(D.products.flatMap((p) => [p, ...crmUnits(p)]).map(crmIdOf).filter(Boolean)); // і позиція самого товару, якому потім додали розміри
 	plan.orphans = rows.filter((r) => !known.has(r.slug));
 	// ID змінили в CRM: зниклий товар і новий рядок CRM з тією самою назвою — пропонуємо перев'язати
 	for (const g of plan.gone) {
@@ -3833,7 +4048,7 @@ function crmImportRow(r) {
 	return p;
 }
 function crmPlanHTML(plan) {
-	const link = (p) => `<a href="#/content/products/${esc(p.id)}">${esc(p.title || p.slug)}</a>`;
+	const link = (p) => `<a href="#/content/products/${esc(crmOwner(p).id)}">${esc(p.title || p.slug)}</a>`;
 	const changed = plan.send.filter((x) => x.ch.length);
 	const same = plan.send.length - changed.length;
 	const list = (title, items, note, fn) => items.length ? `<h4 style="margin:18px 0 6px">${esc(title)} <span class="faint">· ${items.length}</span></h4>${note ? `<div class="hint" style="margin:0 0 6px">${note}</div>` : ""}<div style="display:grid;gap:4px">${items.map(fn).join("")}</div>` : "";
@@ -3977,8 +4192,8 @@ async function crmAutoSync(force = false) {
 			});
 			const res = crmApplyResult(send.map((x) => x.p), await CRM.push(body), cas);
 			stock += res.stock; changed ||= res.changed; conflicts = res.conflicts;
-			const open = S.crm && !S.crm.row && send.find((x) => x.p.id === S.crm.id);
-			if (open) crmLoadItem(open.p); // панель відкритого товару спитала раніше, ніж він зʼявився в CRM
+			const open = S.crm && !S.crm.row && send.find((x) => crmOwner(x.p).id === S.crm.id);
+			if (open) crmLoadItem(crmOwner(open.p)); // панель відкритого товару спитала раніше, ніж він зʼявився в CRM
 		}
 		// «В наявності» ← залишок CRM для решти
 		const sent = new Set(send.map((x) => x.p));
@@ -4022,9 +4237,10 @@ const REV_AUTO = "автосинхронізація з CRM"; // таких — 
 const REV_SKIP = new Set(["updated", "isNew", "_manualSlug", "_manualCrm", "crmPending", "crmLinked", "crmSeen", "oldSlugs"]); // crm* — службові поля складу CRM; старі адреси лише додаються (trackSlug)
 const REV_KEEP = new Set(["id", "status", "published", "deleted", "created"]); // не відновлюються з ревізії
 const revOn = (slug) => !!COL[slug]?.supports?.includes("revisions");
-const revData = (it) => JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(it).filter(([k]) => !REV_SKIP.has(k) && !REV_KEEP.has(k)))));
+const sizeData = (v) => (v && typeof v === "object" ? (({ crmPending, crmLinked, crmSeen, ...x }) => x)(v) : v); // розмір без службових полів складу
+const revData = (it) => JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(it).filter(([k]) => !REV_SKIP.has(k) && !REV_KEEP.has(k)).map(([k, v]) => [k, k === "variants" && Array.isArray(v) ? v.map(sizeData) : v]))));
 const revKey = (it) => JSON.stringify(revData(it));
-const REV_LABEL = { title: "назва", slug: "slug", blocks: "блоки", price: "ціна", compareAt: "стара ціна", currency: "валюта", description: "опис", image: "фото", gallery: "галерея", active: "показ у магазині", inStock: "наявність", noPostomat: "поштомат", category: "категорія", sku: "артикул", seo: "SEO", faq: "FAQ", brand: "бренд", oem: "номер виробника", condition: "стан", warranty: "гарантія", compat: "сумісність", crmId: "ID в CRM", imageAlt: "alt фото" };
+const REV_LABEL = { title: "назва", slug: "slug", blocks: "блоки", price: "ціна", compareAt: "стара ціна", currency: "валюта", description: "опис", image: "фото", gallery: "галерея", active: "показ у магазині", inStock: "наявність", noPostomat: "поштомат", category: "категорія", sku: "артикул", seo: "SEO", faq: "FAQ", brand: "бренд", oem: "номер виробника", condition: "стан", warranty: "гарантія", compat: "сумісність", variants: "розміри", size_chart: "таблиця розмірів", crmId: "ID в CRM", imageAlt: "alt фото" };
 const revLabel = (k) => REV_LABEL[k] || COL.products?.fields.find((f) => f.slug === k)?.site?.label || k;
 /** Поля, якими версія a відрізняється від b. */
 function revDiff(a, b) {
@@ -4032,7 +4248,10 @@ function revDiff(a, b) {
 	return [...keys].filter((k) => JSON.stringify(a?.[k] ?? null) !== JSON.stringify(b?.[k] ?? null));
 }
 /** Якою стане версія r, якщо її відновити. Товар, звʼязаний зі «Складом», лишається зі своїм ID у CRM: за старим замовлення товару не знайде. */
-const revBack = (it, r) => (it.crmLinked ? { ...r.data, crmId: it.crmId } : r.data);
+const revBack = (it, r) => {
+	const back = it.crmLinked ? { ...r.data, crmId: it.crmId } : r.data, now = new Map(variantsOf(it).filter((v) => v.crmLinked).map((v) => [v.id, v]));
+	return Array.isArray(back.variants) && now.size ? { ...back, variants: back.variants.map((v) => (now.has(v?.id) ? { ...v, crmId: now.get(v.id).crmId, inStock: now.get(v.id).inStock } : v)) } : back;
+};
 /** base.json, яким він лежить у сховищі (без історії версій): лише читати. Розбирається раз на версію. */
 function savedBase() {
 	if (savedBase.src !== Store.saved.base) {
@@ -4188,7 +4407,8 @@ function restoreRevision(i) {
 		const box = (D.revisions ??= {});
 		box[it.id] = [{ at: nowISO(), data: revData(it), note: "перед відновленням" }, ...(box[it.id] || [])]; // новий список, а не доповнений: старий може саме записуватися
 	}
-	const { slug: address, ...data } = JSON.parse(JSON.stringify(revBack(it, r)));
+	const { slug: address, ...data } = JSON.parse(JSON.stringify(revBack(it, r))), sizes = new Map(variantsOf(it).map((v) => [v.id, v]));
+	if (Array.isArray(data.variants)) for (const v of data.variants) for (const k of ["crmPending", "crmLinked", "crmSeen"]) if (sizes.get(v?.id)?.[k] !== undefined) v[k] = sizes.get(v.id)[k]; // звʼязок розмірів зі складом — нинішній
 	for (const k of Object.keys(it)) if (!REV_KEEP.has(k) && !REV_SKIP.has(k) && k !== "slug" && !(k in data)) delete it[k];
 	for (const [k, v] of Object.entries(data)) if (!REV_KEEP.has(k) && !REV_SKIP.has(k)) it[k] = v;
 	if (address) moveSlug(it, address);
@@ -4967,7 +5187,7 @@ document.addEventListener("click", (e) => {
 			}
 			if (op === "dup") {
 				const copy = { ...structuredClone(it), id: uid(), slug: uniqueSlug(arr, `${it.slug}-copy`), title: `${it.title} (копія)`, status: "draft", created: nowISO(), updated: nowISO(), published: null };
-				if (el.dataset.col === "products") { copy.crmId = copy.sku = ""; delete copy.crmLinked; delete copy.crmPending; delete copy.crmSeen; } // crmId унікальний: копії присвоюється при синхронізації; за артикулом імпорт шукає товар
+				if (el.dataset.col === "products") { copy.crmId = copy.sku = ""; delete copy.crmLinked; delete copy.crmPending; delete copy.crmSeen; if (Array.isArray(copy.variants)) copy.variants = copy.variants.map((v) => ({ ...sizeData(v), crmId: "", sku: "" })); } // crmId унікальний: копії присвоюється при синхронізації; за артикулом імпорт шукає товар
 				delete copy.oldSlugs; // перенаправлення зі старих адрес — лише в оригіналу
 				if (copy.seo) delete copy.seo.canonical; // інакше Google вважав би копію сторінкою оригіналу
 				arr.splice(i, 0, copy);
@@ -5753,6 +5973,12 @@ document.addEventListener("wheel", (e) => {
 
 document.addEventListener("keydown", (e) => {
 	if (e.key === "Escape") { closeModal(); closeDropdown(); }
+	if (e.key === "Enter" && !e.isComposing && e.target.id === "f-size-add") {
+		e.preventDefault();
+		document.getElementById("size-add").click();
+		document.getElementById("f-size-add")?.focus();
+		return;
+	}
 	if (e.key === "Enter" && !e.isComposing && e.target.matches?.("#overlay input")) { // у вікні з однією дією Enter у полі — це вона: кнопка з data-enter
 		const go = document.querySelector("#overlay [data-enter]");
 		if (go) { e.preventDefault(); go.click(); }
@@ -5916,7 +6142,7 @@ function loadSettings() {
 	return stLoading ??= import("./settings.js").then((m) => (ST = m.default({
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
-		rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
+		loadKinds, addKindFields, rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
 		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
 	}))).catch((e) => { stLoading = null; throw e; });
 }
@@ -5940,7 +6166,7 @@ let PIO = null, pioLoading = null;
 function loadProductsIO() {
 	return pioLoading ??= import("./products-io.js").then((m) => (PIO = m.default({
 		D, Store, ic, uid, toast, modal, closeModal, rerender, downloadFile, attrFields, fieldLabel, newItem, uniqueSlug,
-		catOf, siteBase, pageURL, itemPath, productDir, shopProducts, moveSlug, crmLocked, crmIdOf,
+		catOf, siteBase, pageURL, itemPath, productDir, shopProducts, moveSlug, crmLocked, crmIdOf, variantField, variantsOf, variantTitle, variantPrice, isAvail, addSizes, dropSize, crmUnits,
 	}))).catch((e) => { pioLoading = null; throw e; });
 }
 const withProductsIO = (fn) => loadProductsIO().then(fn, (e) => {
@@ -6014,7 +6240,7 @@ function siteJSON() {
 			id, slug, title, updated, published, seo,
 			blocks: (blocks || []).map(({ _type, _key, values }) => ({ _type, _key, component: TYPE2COMP[_type] || null, ...values })),
 		})),
-		products: pub(D.products).map(({ deleted, crmPending, crmLinked, crmSeen, ...p }) => p),
+		products: pub(D.products).map(({ deleted, crmPending, crmLinked, crmSeen, ...p }) => (Array.isArray(p.variants) ? { ...p, variants: p.variants.map(sizeData) } : p)),
 		categories: pub(D.categories).map(({ deleted, ...c }) => c),
 		media: D.media.map(({ id, filename, src, mime, width, height, alt }) => ({ id, filename, src, mime, width, height, alt })),
 	};
@@ -6456,7 +6682,9 @@ function viewSites() {
 /** Назва → репозиторій того самого власника: «Мій магазин» → BI4HUU8/mii-mahazyn. */
 const suggestRepo = (name) => { const s = slugify(name), owner = GH.repo.split("/")[0]; return s && owner ? `${owner}/${s}` : ""; };
 function viewSiteNew() {
-	const f = (S.siteNew ??= { name: "", tagline: "", repo: "", siteRepo: "", private: false });
+	const f = (S.siteNew ??= { name: "", tagline: "", kind: "", repo: "", siteRepo: "", private: false });
+	if (!S.kinds) loadKinds().then((list) => { S.kinds = list; if (/^#\/sites\/new/.test(location.hash)) rerenderSoon(); }, (e) => console.warn(e.message));
+	const kind = S.kinds?.find((k) => k.id === f.kind);
 	const sync = () => { if (f.repoTouched) return; f.repo = suggestRepo(f.name); const el = document.getElementById("sf-repo"); if (el) el.value = f.repo; };
 	return `<div class="page page-narrow">${sitesCrumbs("Новий сайт")}
 		${sitesHead("Новий сайт", "Окремий репозиторій зі стартовим шаблоном: головна, каталог, кошик, підвал і чернетки «Про нас», «Доставка», «Контакти»")}
@@ -6464,6 +6692,7 @@ function viewSiteNew() {
 			${tokenField()}
 			${formIn(f, "name", "Назва сайту", { ph: "Мій магазин", after: sync })}
 			${formIn(f, "tagline", "Слоган", { ph: "Що ви продаєте і для кого", hint: "Необовʼязково. Буде на головній і в описі для пошуковиків." })}
+			${S.kinds?.length ? `<div class="field"><label for="sf-kind">Що продаєте</label><select class="select" id="sf-kind" ${bind(f, "kind", { store: false, after: () => rerender() })}><option value="">Інші товари</option>${S.kinds.map((k) => `<option value="${esc(k.id)}" ${k.id === f.kind ? "selected" : ""}>${esc(k.label)}</option>`).join("")}</select><div class="hint">${esc(kind?.note || "Звичайний набір полів товару. Додати поля можна й потім: Налаштування → Поля товару.")}</div></div>` : ""}
 			${formIn(f, "repo", "Репозиторій", { mono: true, ph: "власник/назва", hint: `Тут, в одній гілці, лежатиме все: готовий сайт і його дані — <span class="tag">base.json</span>, <span class="tag">components.json</span>, <span class="tag">revisions/</span>, <span class="tag">media/</span>. Якщо репозиторію немає, адмінка його створить.`, after: () => (f.repoTouched = !!f.repo) })}
 			${formIn(f, "siteRepo", "Окремий репозиторій для готового сайту", { mono: true, ph: "той самий", hint: "Необовʼязково. Порожньо — сайт і дані разом, у репозиторії вище." })}
 			<div class="field"><div class="check-row">${sw(f.private, bind(f, "private", { store: false }))} Приватний репозиторій</div><div class="hint">У публічному тексти й чернетки може прочитати будь-хто. GitHub Pages із приватного репозиторію працює лише на платному тарифі GitHub.</div></div>
@@ -6520,15 +6749,46 @@ async function ensureRepo(repo, isPrivate) {
 	const h = await GH.head(r.default_branch || "main", repo, true);
 	return { branch: r.default_branch || "main", files: (h?.files || []).map((x) => x.path) };
 }
+/* ---------- Види магазинів: kinds.json ----------
+ * Що різниться від магазину до магазину, — даними, а не кодом: які поля має товар і категорія, що показати в новому сайті. Вид: { id, label, note,
+ * fields: { products, product_categories } — поля схеми, after — після якого стати, starter — чим доповнити starter.json }. */
+let kindsLoad = null;
+const loadKinds = () => (kindsLoad ??= fetch("kinds.json", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(`Не прочитано kinds.json (HTTP ${r.status})`); return r.json(); }).catch((e) => { kindsLoad = null; throw e; }));
+/** Дописати в схему поля виду, яких ще немає. Повертає їхні назви. */
+function addKindFields(collections, kind) {
+	const added = [];
+	for (const [slug, list] of Object.entries(kind.fields || {})) {
+		const all = collections.find((c) => c.slug === slug)?.fields;
+		for (const { after, ...f } of all ? list : []) {
+			if (all.some((x) => x.slug === f.slug)) continue;
+			const i = all.findIndex((x) => x.slug === after);
+			all.splice(i < 0 ? all.length : i + 1, 0, structuredClone(f));
+			added.push(f.label);
+		}
+	}
+	return added;
+}
+/** Новий сайт цього виду: поля, приклади товарів, сторінки й вигляд. */
+function applyKind(base, kind) {
+	const x = kind.starter || {}, prod = base.collections.find((c) => c.slug === "products");
+	prod.fields = prod.fields.filter((f) => !(x.dropFields || []).includes(f.slug));
+	addKindFields(base.collections, kind);
+	if (x.products) base.products = x.products;
+	for (const c of base.categories) Object.assign(c, x.categories?.[c.id]);
+	base.pages.push(...(x.pages || []));
+	Object.assign(base.theme, x.theme);
+}
 /** Файли нового сайту: вміст — starter.json; схема блоків і компоненти — ті, що викладені з адмінкою, тож завжди підходять генератору. */
-async function starterFiles(vars, github, has = []) {
+async function starterFiles(vars, github, has = [], kind = "") {
 	const get = async (name) => {
 		const r = await fetch(name, { cache: "no-cache" });
 		if (!r.ok) throw new Error(`Не прочитано ${name} (HTTP ${r.status})`);
 		return r.text();
 	};
-	const [starter, shared, comp] = await Promise.all(["starter.json", FILES.base, FILES.comp].map(get));
-	const base = JSON.parse(starter.replace(/\{\{(\w+)\}\}/g, (_, k) => JSON.stringify(vars[k] ?? "").slice(1, -1)));
+	const [starter, shared, comp, kinds] = await Promise.all(["starter.json", FILES.base, FILES.comp, "kinds.json"].map(get));
+	const parse = (text) => JSON.parse(text.replace(/\{\{(\w+)\}\}/g, (_, k) => JSON.stringify(vars[k] ?? "").slice(1, -1)));
+	const base = parse(starter), what = parse(kinds).find((k) => k.id === kind);
+	if (what) applyKind(base, what);
 	base.blockTypes = JSON.parse(shared).blockTypes;
 	base.site.texts = defaultTexts(base.site.lang);
 	base.admin = { github };
@@ -6574,7 +6834,7 @@ const createSite = () => siteAction(async (say) => {
 		if (!emptyRepo(files) && !confirm(`У ${r} уже є файли (${files.length}):\n\n${files.slice(0, 10).join("\n")}${files.length > 10 ? "\n…" : ""}\n\n${r === repo ? "Дані нового сайту ляжуть поруч із ними." : "Публікація замінить їх файлами сайту."} Продовжити?`)) throw new Error("Скасовано: нічого не записано");
 	}
 	say("Записую стартовий шаблон…");
-	const files = await starterFiles({ site: name, tagline: f.tagline.trim(), now: nowISO() }, cfg, data.files);
+	const files = await starterFiles({ site: name, tagline: f.tagline.trim(), now: nowISO() }, cfg, data.files, f.kind);
 	try {
 		await GH.commit({ repo, branch: cfg.branch, files, message: `Новий сайт «${name}»` });
 	} catch (e) {

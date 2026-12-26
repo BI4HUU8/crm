@@ -124,11 +124,19 @@ function clothes(base, text = (k) => "en:" + k) {
 		business: { city: "London", phone: "+44 000", hours: "Mon-Fri 09:00-18:00", areaServed: "UK" }, seo: { llmsLimit: 1 },
 		checkout: { delivery: ["np_branch", "np_postomat", "np_courier", "address", "ukrposhta", "pickup"].map((type) => ({ id: type, type, label: type, enabled: true })), payment: [{ id: "cod", label: "Cash", enabled: true }, { id: "card", label: "Card", enabled: true }] } };
 	d.site.texts = new Proxy({}, { ownKeys: () => [], get: (_, k) => k === "weekDays" ? "Mon, Tue, Wed, Thu, Fri, Sat, Sun" : k === "priceFormat" && text(k) === "en:" + k ? "{price} {currency}" : text(k) });
-	const F = [["title", "Name", "string"], ["fabric", "Fabric", "string", "specs", "property"], ["sizes", "Sizes", "text", "list", ""], ["ean", "EAN", "string", "", "gtin"], ["condition", "State", "select", "specs", ""], ["fits", "Fits", "text", "list", "product"], ["category", "Type", "reference", "specs", ""]];
-	d.collections = [{ slug: "products", label: "Products", fields: F.map(([slug, label, type, place, role]) => ({ slug, label, type, ...(role == null ? {} : { site: { label: label + "!", place, role } }) })) }];
+	const F = [["title", "Name", "string"], ["fabric", "Fabric", "string", "specs", "property"], ["sizes", "Sizes", "text", "list", ""], ["ean", "EAN", "string", "", "gtin"], ["condition", "State", "select", "specs", ""], ["fits", "Fits", "text", "list", "product"], ["category", "Type", "reference", "specs", ""],
+		["variants", "Cup", "variants", "specs", "size", true], ["color", "Colour", "string", "specs", "color", true], ["style", "Style", "string", "", "model"], ["stuff", "Stuff", "string", "", "material"], ["sex", "For", "select", "", "gender", true], ["years", "Years", "select", "", "age"], ["one", "One", "string", "", "", true]];
+	d.collections = [{ slug: "products", label: "Products", fields: F.map(([slug, label, type, place, role, filter]) => ({ slug, label, type, ...(role == null ? {} : { site: { label: label + "!", place, role, ...(filter ? { filter } : {}) } }) })) }];
 	d.categories = [row("C1", "tees", "Tees", { image: "" }), row("C2", "empty", "Empty", { image: "" })];
 	d.products = [row("P1", "red-tee", "Red tee", { price: 1500.5, compareAt: 2000, currency: "USD", inStock: true, category: "C1", sku: "S1", condition: "Б/в", fabric: "Cotton", sizes: "S\nM", ean: "4 006381 333931", fits: "Men", oem: "HIDDEN-OEM", brand: "HIDDEN-BRAND", compat: "HIDDEN-COMPAT", image: "media/a.webp", gallery: ["media/b.webp"], faq: [{ q: "Q", a: "A" }], oldSlugs: ["old-tee"] }),
-		row("P2", "blue-tee", "Blue tee", { price: 10, currency: "GBP", inStock: false, image: "", noPostomat: true })];
+		row("P2", "blue-tee", "Blue tee", { price: 10, currency: "GBP", inStock: false, image: "", noPostomat: true }),
+		// модель у двох кольорах: у білої розміри з різною ціною (L розпроданий), у чорної — однаковою; таблиця розмірів — своя й з категорії
+		row("P3", "shirt-white", "Shirt white", { price: 40, currency: "USD", inStock: true, category: "C1", sku: "W1", color: "White", style: "Oxford 1", stuff: "Linen", sex: "Women", years: "Adults", one: "same", image: "media/a.webp", size_chart: "Size | Chest\nS | 88\nM | 92",
+			variants: [{ id: "V1", name: "S", crmId: "sw-s", inStock: true }, { id: "V2", name: "M", price: 45, sku: "W1-M", crmId: "sw-m", inStock: true }, { id: "V3", name: "L", price: 30, inStock: false }, { id: "V4", name: "" }] }),
+		row("P4", "shirt-black", "Shirt black", { price: 40, currency: "USD", inStock: true, category: "C1", color: "black", style: "oxford 1", one: "same", image: "", variants: [{ id: "V1", name: "XL", inStock: true }] }),
+		row("P5", "scarf", "Scarf", { price: 5, currency: "USD", inStock: true, color: "White, black", variants: [{ id: "V1", name: "One", inStock: false }] })];
+	d.categories[0].size_chart = "Size\tHips\nXL\t110";
+	d.theme.photoRatio = "portrait";
 	const blocks = [["shop_categories", { headline: L }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }], ["marketing_form", { headline: L }]].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
 	d.pages = [row("H", "about", "About", { blocks }), row("F", "footer", "Footer", { blocks: [{ _type: "site_footer", values: { show_powered_by: true } }] }), row("V", "privacy", "Privacy", { blocks: [] })];
 	d.menus = [{ name: "primary", label: "Main", items: [{ label: "Catalog", url: "/catalog" }] }];
@@ -151,6 +159,19 @@ function editable(files) {
 	for (const f of ["catalog/index.html", "catalog/type/tees/index.html", "basket/index.html", "shop/red-tee/index.html", "goods/kind/tees/index.html", "catalog/old-tee/index.html"]) must(all.has(f), `немає ${f}`);
 	for (const x of ["<dt>Fabric!</dt><dd>Cotton</dd>", "<dt>State!</dt><dd>en:condUsed</dd>", "<dt>Type!</dt><dd>Tees</dd>", '<h2 class="heading">Sizes!</h2><ul><li>S</li><li>M</li></ul>', '"gtin":"4006381333931"', '"additionalProperty":[{"@type":"PropertyValue","name":"Fabric!","value":"Cotton"}]', '"isAccessoryOrSparePartFor":[{"@type":"Product","name":"Men"}]', '"opens":"09:00"', "UsedCondition"]) must(prod.includes(x), `сторінка товару: немає ${x}`);
 	must(!prod.includes("EAN!"), "сторінка товару: видно приховане поле");
+	must(!/data-options|product-options|product-colors|product-sizes__/.test(prod.replace(/<(style|script)[\s\S]*?<\/\1>/g, "")), "товар без розмірів: видно вибір");
+	// товар із розмірами: вибір, сусідній колір, таблиця, розмітка й фід
+	const white = all.get("catalog/shirt-white/index.html") || "", black = all.get("catalog/shirt-black/index.html") || "", shop = all.get("catalog/index.html") || "", item = (id) => new RegExp(`<item><g:id>${id}</g:id>.*?</item>`, "s").exec(feed)?.[0] || "";
+	for (const x of ["<legend>Cup!</legend>", 'value="M" data-crm-id="sw-m" data-sku="W1-M" data-title="Shirt white, cup! M" data-price-minor="4500"', 'data-price-minor="3000" disabled', "data-price-now>en:priceFrom<", " data-product-options ", 'href="../../catalog/shirt-black/" title="black"', 'href="../../catalog/shirt-white/" title="White" aria-current="page"', '<th scope="col">Chest</th>', '<th scope="row">S</th><td>88</td>', "media ratio-4x5 product-main",
+		'"@type":"ProductGroup","productGroupID":"Oxford 1","variesBy":["https://schema.org/size","https://schema.org/color"]', '"url":"https://shirts.test/catalog/shirt-white/?option=M","price":45', '"url":"https://shirts.test/catalog/shirt-black/"', '"suggestedGender":"female","suggestedMinAge":13', '"material":"Linen"', '"size":"L"']) must(white.includes(x), `товар із розмірами: немає ${x}`);
+	must(!white.includes("<dt>Cup!</dt>"), "товар із розмірами: розміри ще й у характеристиках");
+	must(black.includes('<th scope="row">XL</th><td>110</td>') && !black.includes("data-price-now>"), "товар із розмірами: немає таблиці з категорії або зайва «ціна від»");
+	for (const [id, x] of [["P3-V1", "<g:size>S</g:size>"], ["P3-V1", "<g:item_group_id>oxford-1</g:item_group_id>"], ["P3-V2", "<g:price>45.00 USD</g:price>"], ["P3-V3", "<g:availability>out of stock</g:availability>"], ["P3-V2", "?option=M"], ["P3-V1", "<g:gender>female</g:gender><g:age_group>adult</g:age_group>"], ["P4-V1", "<g:color>black</g:color>"], ["P5-V1", "<g:item_group_id>P5</g:item_group_id>"], ["P5-V1", "<g:color>White/black</g:color>"]]) must(item(id).includes(x), `фід, ${id}: немає ${x}`);
+	must(!item("P1").includes("item_group_id"), "фід: група в товару без розмірів");
+	// каталог: картка веде обирати розмір, фільтри — лише там, де є з чого вибрати
+	for (const x of ['aria-label="en:chooseOption: Shirt white"', '<p class="product-card__options">S, M</p>', 'name="color" value="black"', 'name="variants" value="XL"']) must(shop.includes(x), `каталог: немає ${x}`);
+	must(!/name="(sex|one)"/.test(shop) && (shop.match(/name="color"/g) || []).length === 2, "каталог: зайвий фільтр чи повтор «Black» і «black»");
+	must(!/data-shop-filter(?=[\s=>])/.test((all.get("index.html") || "").replace(/<script[\s\S]*?<\/script>/g, "")), "фільтри на головній");
 	must(feed.includes("<g:gtin>4006381333931</g:gtin>") && feed.includes("<g:condition>used</g:condition>"), "фід: немає gtin чи стану");
 	for (const l of ["/shop /catalog 301", "/shop/red-tee /catalog/red-tee 301", "/shop/old-tee /catalog/red-tee 301", "/goods/kind/tees /catalog/type/tees 301", "/bag /basket 301", "/cart /basket 301", "/catalog/old-tee /catalog/red-tee 301"]) must(red.includes("\n" + l + "\n"), `_redirects: немає «${l}»`);
 	return { bad, used };
@@ -209,7 +230,7 @@ const untouched = (base, lang) => {
 
 /** Адмінка, шаблони блоків і заготовка — без тематики конкретного магазину. Дозволено: тип магазину в списку для Google і старі підписи полів у файлах товарів. */
 const THEMED = /запчаст|авторозб|двигун|бампер|амортиз|японськ|черкас|lexus|toyota|nissan|dismantl|gearbox|auto save/i;
-const themed = () => ["index.html", "generator.js", "site-texts.js", "settings.js", "theme.js", "launch.js", "products-io.js", "compon.js", "starter.json", "components.json"].flatMap((f) => work(f)
+const themed = () => ["index.html", "generator.js", "site-texts.js", "settings.js", "theme.js", "launch.js", "products-io.js", "compon.js", "starter.json", "kinds.json", "components.json"].flatMap((f) => work(f)
 	.replace(/\["AutoPartsStore", "[^"]*"\]/, "").replace(/const OLD_NAMES = .*/, "").split("\n").flatMap((l, i) => { const m = THEMED.exec(l); return m ? [`${f}:${i + 1}: …${l.slice(Math.max(0, m.index - 40), m.index + 60).trim()}…`] : []; }));
 
 const br = await chrome();

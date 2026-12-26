@@ -153,6 +153,29 @@ const scenario = async (A) => {
 	ok("поля: порядок змінюється", order.indexOf("rozmir_sm") === order.indexOf("oem") - 1 || order.indexOf("rozmir_sm") < order.indexOf("tsina"), order);
 	for (const slug of ["rozmir_sm", "tsina", "title_2", "constructor_2"]) { panel(slug).querySelector('[title="Прибрати поле"]').click(); delete p[slug]; }
 
+	// ---------- магазин одягу: набір полів, фільтри, розміри ----------
+	{
+		const cols = structuredClone(D.collections.map((c) => c.fields)), was = structuredClone(D.products), fieldsOf = (slug) => D.collections.find((c) => c.slug === slug).fields;
+		go("#/settings/fields");
+		const kit = () => $$("button").find((b) => b.textContent.trim().startsWith("Одяг і взуття"));
+		for (let i = 0; i < 60 && !kit(); i++) await new Promise((r) => setTimeout(r, 50));
+		const mine = fieldsOf("products").map((f) => f.slug);
+		kit().click();
+		ok("набір полів: дописує поля одягу товарам і таблицю розмірів категоріям, решти не чіпає", ["model", "color", "gender", "age", "variants", "size_chart"].every((s) => fieldsOf("products").some((f) => f.slug === s)) && fieldsOf("product_categories").some((f) => f.slug === "size_chart") && mine.every((s) => fieldsOf("products").some((f) => f.slug === s)) && !kit(), fieldsOf("products").map((f) => f.slug));
+		const V = fieldsOf("products").find((f) => f.type === "variants"), area = panel("variants").querySelector("textarea");
+		ok("розміри: замість «Як заповнювати» — готові набори", area && !field("Як заповнювати", panel("variants")) && area.value.startsWith("Одяг: XS, S"), panel("variants").textContent);
+		type(area, "Обхват: 80, 85, 90\nПросто: 1, 2");
+		ok("розміри: набори зберігаються", JSON.stringify(V.validation.sets) === '[["Обхват","80, 85, 90"],["Просто","1, 2"]]', JSON.stringify(V.validation.sets));
+		const goods = D.products.filter((x) => !x.deleted && x.status === "published" && x.active !== false);
+		goods.forEach((x, i) => (x.color = i % 2 ? "Білий" : "Чорний"));
+		const shop = () => site().get("shop/index.html"), flt = () => panel("color").querySelector('input[type="checkbox"]');
+		ok("фільтри: колір увімкнено набором", flt().checked && shop().includes("Чорний") && /data-filter/.test(shop()));
+		flt().click();
+		ok("фільтри: вимкнено — на сайті його немає", !fieldsOf("products").find((f) => f.slug === "color").site.filter && !/data-fv="[^"]*Чорний/.test(shop()));
+		ok("ролі: колір у розмітці Google", site().get(`shop/${p.slug}/index.html`).includes('"color":"Чорний"') || site().get(`shop/${p.slug}/index.html`).includes('"color":"Білий"'));
+		D.collections.forEach((c, i) => (c.fields = cols[i])); D.products.forEach((x, i) => { for (const k of Object.keys(x)) if (!(k in was[i])) delete x[k]; });
+	}
+
 	// ---------- адреси ----------
 	const input = (label) => field(label), change = () => button("Змінити адреси").click();
 	for (const [label, v, part] of [["Каталог", "contact", "Контакти"], ["Каталог", "а б", "лише літери"], ["Каталог", "media", "зарезервовано"], ["Кошик", "a/b", "без «/»"], ["Кошик", "shop", "каталогу"]]) {
