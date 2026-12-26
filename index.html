@@ -443,10 +443,9 @@ function dealBuyer(deal, contact) {
   try { d = JSON.parse(deal.delivery || "{}") || {}; } catch (e) {}
   const known = [c.first_name, c.last_name].filter(Boolean).join(" ");
   const name = d.name || known, phone = d.phone || c.phone || "";
-  const tail = (p) => onlyDigits(p).slice(-9);
   return { ...d, name, phone, email: d.email || c.email || "", ordered: !!d.name,
     saved: known.toLowerCase() === name.toLowerCase() ? "" : known,
-    savedPhone: c.phone && tail(c.phone) !== tail(phone) ? c.phone : "" };
+    savedPhone: c.phone && phoneTail(c.phone) !== phoneTail(phone) ? c.phone : "" };
 }
 
 /* Адреса одним рядком — так само її пише сайт у примітку: «Доставка: …» */
@@ -574,11 +573,20 @@ const stageLabel = (v) => (stages.find(s => s.key === v) || {}).label || v || ""
 const stageIndex = (v) => { const i = stages.findIndex(s => s.key === v); return i < 0 ? 999 : i; };
 const menuStageKeys = () => stages.filter(s => s.menu).map(s => s.key);
 const closedStageKeys = () => stages.filter(s => s.closed).map(s => s.key);
-const telHref = (v) => String(v || "").replace(/[^\d+]/g, "");
+/* Номер для дзвінка без примітки: «0671234567 (Олена, після 18)» → 0671234567. Те саме правило, що й phoneKey у shared.js:
+   номер від примітки відділяють літери, а після українського номера зайвих цифр не беремо */
+function telHref(v) {
+  const parts = String(v || "").split(/\p{L}+/u).map(s => ({ plus: /^[^\d]*\+/.test(s) ? "+" : "", digits: s.replace(/\D/g, "") }));
+  const p = parts.find(x => x.digits.length >= 9) || parts.find(x => x.digits);
+  if (!p) return "";
+  const ua = /^(?:(?:00)?3?800?|0)[3-9]\d{8}/.exec(p.digits);
+  return p.plus + (ua ? ua[0] : p.digits);
+}
+const phoneTail = (p) => telHref(p).replace("+", "").slice(-9); // як contacts.phone_key
 /* Дзвінок клієнту через застосунок Viber на цьому пристрої: відкриває набирач із номером.
    Іншого у Viber CRM не робить: ні бота, ні каналу, ні листування */
 function viberCall(phone) {
-  let d = String(phone || "").replace(/\D/g, "");
+  let d = telHref(phone).replace("+", "");
   if (d.length === 10 && d[0] === "0") d = "38" + d;
   return d.length >= 11 ? ' <a class="btn sm" href="viber://keypad?number=%2B' + d + '">Подзвонити у Viber</a>' : "";
 }
@@ -2169,7 +2177,6 @@ async function sendConv() {
 const dealChat = { deal:null, conv:null, msgs:[], draft:"", turn:0, sending:false };
 /* Де в полі повідомлення курсор (null — пишуть не там): картку перемальовує кожна зміна в замовленні */
 const chatCaret = () => { const a = document.activeElement; return a && a.id === "dcText" ? [a.selectionStart, a.selectionEnd] : null; };
-const phoneTail = (p) => String(p || "").replace(/\D/g, "").slice(-9);
 
 function dealConvFor(deal) {
   const list = state.conv.list || [];

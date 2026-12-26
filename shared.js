@@ -124,7 +124,7 @@ export async function saveSettings(env, values) {
 }
 
 /* Останні 9 цифр телефону: 0671234567, +38 (067) 123–45–67 і «0671234567 (Олена, після 18)» → 671234567; не номер — null.
-   Номер від примітки відділяють літери, а після українського номера зайвих цифр не беремо.
+   Номер від примітки відділяють літери, а після українського номера зайвих цифр не беремо. Те саме в telHref (index.html).
    Кожен запис contacts.phone пише поруч і contacts.phone_key — за ним шукаємо клієнта */
 export function phoneKey(phone) {
   const digits = String(phone || "").split(/\p{L}+/u).map((s) => s.replace(/\D/g, "")).find((s) => s.length >= 9);
