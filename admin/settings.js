@@ -191,8 +191,9 @@ export default function initSettings(ctx) {
 					<button class="btn btn-ghost btn-sm btn-icon" title="Нижче" data-act="run" ${pick(() => move(f, 1))} ${i < list.length - 1 ? "" : "disabled"}>${ic("arrowDown", "i-sm")}</button>
 					${f.slug === "category" ? "" : `<button class="btn btn-ghost btn-sm btn-icon" title="Прибрати поле" data-act="run" ${pick(() => {
 						const n = live(D.products).filter((p) => has(p[f.slug])).length;
-						if (!confirm(`Прибрати поле «${fieldLabel(f)}»?` + (n ? `\n\nВоно заповнене в товарах: ${n}. Значення лишаться в даних, але зникнуть із форми й сайту. Якщо додати поле знову, вони повернуться.` : ""))) return CANCEL;
+						if (!confirm(`Прибрати поле «${fieldLabel(f)}»?` + (n ? `\n\nВоно заповнене в товарах: ${n}. Значення лишаться в даних, але зникнуть із форми й сайту. Якщо додати поле знову, вони повернуться.` : "") + (n && isSizes(f) ? "\n\nТовари з розмірами продаватимуться без вибору, як одна позиція." : ""))) return CANCEL;
 						all.splice(all.indexOf(f), 1);
+						if (isSizes(f)) for (const c of D.collections) if (c.fields) c.fields = c.fields.filter((x) => x.slug !== "size_chart"); // без розмірів таблиця розмірів ні до чого
 					})}>${ic("x", "i-sm")}</button>`}</div>
 				<div class="two-col">
 					${inp("Підпис на сайті", `value="${esc(f.site.label)}" placeholder="${esc(f.label)}" ${bind(f.site, "label")}`)}
@@ -212,7 +213,7 @@ export default function initSettings(ctx) {
 					insert({ slug, label, type: "string", required: false, validation: null, site: { label, place: "specs", role: "property" } });
 				})}>${ic("plus", "i-sm")} Додати</button></div>
 				${spare.length ? `<div class="btn-row" style="margin-top:10px"><span class="hint" style="margin:0">Готові:</span>${spare.map((d) => `<button class="btn btn-sm" data-act="run" ${pick(() => insert({ required: false, validation: null, ...structuredClone(d) }))}>${ic("plus", "i-sm")} ${esc(d.site.label)}</button>`).join("")}</div>` : ""}
-				${kits.length || !hasSizes ? `<div class="btn-row" style="margin-top:10px"><span class="hint" style="margin:0">Набори:</span>${kits.map(([k, miss]) => `<button class="btn btn-sm" data-act="run" title="${esc(miss.map((f) => f.label).join(", "))}" ${pick(() => toast(`Додано поля: ${addKindFields(D.collections, k).join(", ")}`, false, 6000))}>${ic("plus", "i-sm")} ${esc(k.label)}: ${miss.length}</button>`).join("")}${hasSizes ? "" : `<button class="btn btn-sm" data-act="run" ${pick(() => insert({ slug: "variants", label: "Розміри", type: "variants", required: false, validation: { sets: [] }, site: { label: "Розмір", place: "specs", role: "size", filter: true } }))}>${ic("plus", "i-sm")} Розміри чи інший вибір</button>`}</div>` : ""}
+				${kits.length || !hasSizes ? `<div class="btn-row" style="margin-top:10px"><span class="hint" style="margin:0">Набори:</span>${kits.map(([k, miss]) => `<button class="btn btn-sm" data-act="run" title="${esc(miss.map((f) => f.label).join(", "))}" ${pick(() => toast(`Додано поля: ${[...new Set(addKindFields(D.collections, k))].join(", ")}`, false, 6000))}>${ic("plus", "i-sm")} ${esc(k.label)}: ${miss.length}</button>`).join("")}${hasSizes ? "" : `<button class="btn btn-sm" data-act="run" ${pick(() => insert({ slug: "variants", label: "Розміри", type: "variants", required: false, validation: { sets: [] }, site: { label: "Розмір", place: "specs", role: "size", filter: true } }))}>${ic("plus", "i-sm")} Розміри чи інший вибір</button>`}</div>` : ""}
 				<div class="hint" style="margin-top:10px">«Фільтр у каталозі» — покупець відбирає товари за цим полем; фільтр зʼявляється, коли в товарах є хоча б два різні значення.</div>
 				<div class="hint" style="margin-top:10px">Порядок на сторінці товару — як тут. «Окремий список» — кожен рядок поля стає пунктом. Поле, якого не показано, однаково йде в Google, якщо вказано, що це. Поля є і в CSV, і в YML.</div></div>`; },
 

@@ -173,6 +173,9 @@ const scenario = async (A) => {
 		flt().click();
 		ok("фільтри: вимкнено — на сайті його немає", !fieldsOf("products").find((f) => f.slug === "color").site.filter && !/data-fv="[^"]*Чорний/.test(shop()));
 		ok("ролі: колір у розмітці Google", site().get(`shop/${p.slug}/index.html`).includes('"color":"Чорний"') || site().get(`shop/${p.slug}/index.html`).includes('"color":"Білий"'));
+		p.variants = [{ id: "s", name: "S", inStock: true }]; asked = "";
+		panel("variants").querySelector('[title="Прибрати поле"]').click();
+		ok("розміри: прибирають разом із таблицею розмірів, про товари з розмірами попереджено", asked.includes("як одна позиція") && !D.collections.some((c) => c.fields.some((f) => ["variants", "size_chart"].includes(f.slug))) && !/data-options/.test(site().get(`shop/${p.slug}/index.html`)), asked);
 		D.collections.forEach((c, i) => (c.fields = cols[i])); D.products.forEach((x, i) => { for (const k of Object.keys(x)) if (!(k in was[i])) delete x[k]; });
 	}
 

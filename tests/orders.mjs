@@ -51,6 +51,18 @@ test("немає товару, залишку або змінилась ціна
 	assert.deepEqual(await rows("SELECT COUNT(*) AS n FROM deals"), [{ n: 2 }]);
 });
 
+test("розміри одного товару: кожен зі свого залишку й зі своєю ціною", async () => {
+	await DB.prepare("INSERT INTO products (slug, name, price_minor, stock, min_stock, track) VALUES ('F-S', 'Футболка, розмір S', 40000, 2, 0, 1), ('F-M', 'Футболка, розмір M', 45000, 0, 0, 1)").run();
+	const size = (s, price, quantity = 1) => ({ crmId: "F-" + s, quantity, fullSlug: "/shop/futbolka/", name: "Футболка, розмір " + s, clientPriceMinor: price });
+	const place = (items) => orders.place({ ...order({ phone: "0990000002", name: "Ія", checkPrices: true }), items });
+	assert.deepEqual((await place([size("S", 40000), size("M", 45000)])).body.out_of_stock, [{ crmId: "F-M", available: 0 }]);
+	const { status, body } = await place([size("S", 40000, 2)]);
+	assert.deepEqual([status, body.amountMinor], [201, 80000]);
+	const [{ contact_id }] = await rows("SELECT contact_id FROM deals WHERE id = " + body.deal_id);
+	assert.deepEqual(await rows("SELECT name, quantity FROM deal_items WHERE deal_id = " + body.deal_id), [{ name: "Футболка, розмір S", quantity: 2 }]);
+	await DB.batch(["deal_items WHERE deal_id = " + body.deal_id, "deals WHERE id = " + body.deal_id, "contacts WHERE id = " + contact_id, "products WHERE slug LIKE 'F-%'"].map((t) => DB.prepare("DELETE FROM " + t)));
+});
+
 test("назва замовлення й контакт — українською, з правильним відмінком", async () => {
 	const two = await orders.place({ ...order({ phone: "0990000001", name: "Ян" }), items: [1, 2].map(() => ({ crmId: "1", quantity: 1, fullSlug: null, name: "Фара", clientPriceMinor: 0 })) });
 	assert.deepEqual(await rows("SELECT title, notes FROM deals WHERE id = " + two.body.deal_id), [{ title: "Замовлення з сайту (2 позиції)", notes: "Замовлення з сайту" }]);
