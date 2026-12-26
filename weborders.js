@@ -26,7 +26,7 @@ async function findOrCreateContact(env, { name, firstName, lastName, email, phon
       "WHERE id = ? RETURNING *"
     ).bind(email, city, branch, name, phone, found.id).first();
   }
-  // Кошик для Нової Пошти питає прізвище окремо; без нього ділимо імʼя за першим пробілом
+  // Кошик питає прізвище окремо; без нього (давніше опублікований сайт) ділимо імʼя за першим пробілом
   const { first_name, last_name } = firstName && lastName ? { first_name: firstName, last_name: lastName } : splitName(name);
   return env.DB.prepare(
     "INSERT INTO contacts (first_name, last_name, email, phone, status, notes, " +

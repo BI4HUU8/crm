@@ -377,7 +377,7 @@ export default function initSettings(ctx) {
 		};
 		return `<div class="page page-narrow">${(S2[id] || SETTINGS_VIEWS[id] || viewNotFound)()}</div>`;
 	}
-	const DELIVERY_FIELDS = { surname: "прізвище", city: "місто", address: "адреса", street: "вулиця", building: "будинок", flat: "квартира" };
+	const DELIVERY_FIELDS = { city: "місто", address: "адреса", street: "вулиця", building: "будинок", flat: "квартира" };
 	const checkoutDefaults = () => ({
 		delivery: [
 			{ id: "np-branch", type: "np_branch", label: "Нова Пошта — відділення", note: "Вартість — за тарифами перевізника", enabled: true },

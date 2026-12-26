@@ -97,7 +97,7 @@ try {
 	const pick = (type) => s.run(`(() => { document.querySelector('[name=delivery][data-type="${type}"]').click(); const f = document.querySelector("[name=surname]"); return [${pay}, f.getClientRects().length > 0, f.required].join(); })()`);
 	const pays = [await s.run(pay), await pick("np_branch"), await pick("np_postomat"), await pick("np_courier"), await pick("ukrposhta")];
 	ok("накладений платіж обрано одразу; поштомат його знімає, інша доставка повертає", pays.map((x) => x.split(",")[0]).join() === "cod,cod,,cod,cod", pays);
-	ok("прізвище: обовʼязкове поле — лише для Нової Пошти", pays.slice(1).map((x) => x.split(",").slice(1).join()).join("|") === "true,true|true,true|true,true|false,false", pays);
+	ok("прізвище: обовʼязкове поле за будь-якої доставки", pays.slice(1).map((x) => x.split(",").slice(1).join()).join("|") === "true,true|true,true|true,true|true,true", pays);
 	await s.run(`(document.querySelector('[name=payment][value="card"]').click(), 1)`);
 	const byHand = [await pick("np_postomat"), await pick("np_branch")];
 	ok("обрану покупцем оплату зміна доставки не чіпає", byHand.every((x) => x.startsWith("card,")), byHand);
@@ -123,8 +123,13 @@ try {
 	await key("Enter", 13);
 	const noSurname = await np("Іван", " ");
 	ok("прізвище: без нього замовлення не йде, курсор — у полі", !noSurname.sent && noSurname.focus === "surname" && noSurname.status.length > 5, noSurname);
+	const noName = await np(" ", "Петренко");
+	ok("імʼя: без нього замовлення не йде, курсор — у полі", !noName.sent && noName.focus === "name", noName);
 	const full = await np("Іван", " Петренко "), double = await np("Іван Петренко", "Петренко");
 	ok("прізвище: отримувач — «Імʼя Прізвище», без повтору; в адресу не потрапляє", full.sent === 1 && full.name === "Іван Петренко" && double.name === "Іван Петренко" && full.parts === "Іван|Петренко" && double.parts === "Іван|Петренко" && !("surname" in full.delivery) && full.delivery.cityRef === "a", [full, double]);
+	await pick("ukrposhta");
+	const other1 = await np("Іван", "Петренко");
+	ok("прізвище окремо й без Нової Пошти", other1.sent === 1 && other1.parts === "Іван|Петренко", other1);
 	reply = null;
 	await s.run(`(localStorage["${cartKey}"] = ${JSON.stringify(plain)}, 1)`);
 	await go("cart/index.html");
@@ -139,7 +144,7 @@ try {
 		await s.run(`(() => { const f = document.querySelector("[data-cart-form]"); const form = f.matches("form") ? f : f.querySelector("form") || f.closest("form");
 			[...form.querySelectorAll("[name=delivery]")].find((x) => !/^np_/.test(x.dataset.type || "")).click();
 			for (const i of form.querySelectorAll("input:not([type=radio]):not([type=checkbox]):not([name=website])")) if (i.name && !i.value) i.value = "1";
-			form.elements.name.value = ${JSON.stringify(name)}; form.elements.phone.value = ${JSON.stringify(phone)}; form.elements.email && (form.elements.email.value = "");
+			form.elements.name.value = ${JSON.stringify(name)}; form.elements.surname.value = "Тестовий"; form.elements.phone.value = ${JSON.stringify(phone)}; form.elements.email && (form.elements.email.value = "");
 			form.elements.consent.checked = true; form.noValidate = true; form.requestSubmit(); return 1; })()`);
 		await s.run("1", `!document.querySelector("[data-cart-form] [type=submit], form[data-cart-form] [type=submit]").disabled`);
 		if (sent.length !== n + 1) throw new Error("замовлення не надіслано: " + (await s.run(`document.querySelector("[data-cart-status]").textContent`)));
