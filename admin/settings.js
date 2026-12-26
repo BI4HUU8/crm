@@ -377,7 +377,7 @@ export default function initSettings(ctx) {
 		};
 		return `<div class="page page-narrow">${(S2[id] || SETTINGS_VIEWS[id] || viewNotFound)()}</div>`;
 	}
-	const DELIVERY_FIELDS = { city: "місто", address: "адреса", street: "вулиця", building: "будинок", flat: "квартира" };
+	const DELIVERY_FIELDS = { surname: "прізвище", city: "місто", address: "адреса", street: "вулиця", building: "будинок", flat: "квартира" };
 	const checkoutDefaults = () => ({
 		delivery: [
 			{ id: "np-branch", type: "np_branch", label: "Нова Пошта — відділення", note: "Вартість — за тарифами перевізника", enabled: true },
@@ -389,6 +389,7 @@ export default function initSettings(ctx) {
 			{ id: "cod", label: "Накладений платіж", note: "Оплата при отриманні, комісія — за тарифами перевізника", enabled: true },
 			{ id: "card", label: "Передоплата на карту", note: "Реквізити надішлемо після підтвердження замовлення", enabled: true },
 		],
+		paymentDefault: "cod",
 	});
 
 	function viewCheckout() {
@@ -418,7 +419,8 @@ export default function initSettings(ctx) {
 			<div class="panel"><h3>Оплата</h3>
 				${sfIn("Заголовок у кошику", C, "paymentHeading", { ph: siteText("payment"), max: 320 })}
 				${PL.map((x, i) => row(PL, x, i, "payment")).join("")}
-				<button class="btn btn-sm" data-act="run" ${pick(() => PL.push({ id: "p-" + randHex(6), label: "", note: "", enabled: true }))}>${ic("plus", "i-sm")} Додати спосіб оплати</button></div>
+				<button class="btn btn-sm" data-act="run" ${pick(() => PL.push({ id: "p-" + randHex(6), label: "", note: "", enabled: true }))}>${ic("plus", "i-sm")} Додати спосіб оплати</button>
+				<div style="margin-top:14px">${sfSel("Обрано одразу", C, "paymentDefault", [["", "Нічого — покупець обирає сам"], ...PL.filter((x) => x.enabled !== false && x.label).map((x) => [x.id, x.label])], { max: 320, hint: "Цей спосіб уже позначено, коли покупець відкриває кошик. Для поштомата накладений платіж не діє: там покупець обирає інший." })}</div></div>
 			<div class="panel"><h3>Форма Нової Пошти</h3>
 				${sfSw("Підказувати міста, відділення й вулиці", C, "npDirectory", true, "Для типів «Нова Пошта» покупець обирає місто, відділення, поштомат або вулицю зі списку. Вимкнено або довідник не відповідає — ті самі поля заповнюють вручну.")}
 				${sfIn("Адреса довідника", C, "npApiUrl", { mono: true, ph: npUrl() || "https://…/api/public/np", hint: "Порожньо — береться з «Адреси API замовлень»: <span class=\"tag\">…/order</span> → <span class=\"tag\">…/np</span>. Ключ Нової Пошти не потрібен." })}</div>

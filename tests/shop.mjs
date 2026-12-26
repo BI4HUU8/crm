@@ -1,6 +1,6 @@
 /*
  * Зібраний сайт очима покупця: лічильник кошика, межа кількості, підказки Нової Пошти з клавіатури, посилання підвалу під палець,
- * повтор замовлення після обриву звʼязку, категорія-чернетка, своя сторінка кошика без блока «Кошик».
+ * прізвище для Нової Пошти, типова оплата, повтор замовлення після обриву звʼязку, категорія-чернетка, своя сторінка кошика без блока «Кошик».
  *
  *   node tests/shop.mjs
  *
@@ -16,6 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const base = JSON.parse(work("base.json"));
 base.site.orderApiUrl = API;
+base.site.checkout.paymentDefault = "cod";
 base.site.checkout.delivery.push({ id: "ukr", type: "ukrposhta", label: "Укрпошта", note: "", enabled: true });
 const br = await chrome();
 try {
@@ -87,6 +88,40 @@ try {
 	ok("підказки НП: нічого не знайдено — про це каже role=status, а не порожній список", !none.shown && none.note.length > 5, none);
 	await s.run(`(() => { const r = [...document.querySelectorAll("[name=delivery]")].find((x) => !/^np_/.test(x.dataset.type || "")); r?.click(); return 1; })()`);
 	ok("інший спосіб доставки: поле міста — звичайне", !(await s.run(`document.querySelector("[name=city]").hasAttribute("role")`)));
+
+	/* ---------- прізвище й типова оплата ---------- */
+	const plain = await s.run(`localStorage["${cartKey}"]`);
+	await s.run(`(() => { const c = JSON.parse(localStorage["${cartKey}"]); (c.items || c).forEach((x) => delete x.big); localStorage["${cartKey}"] = JSON.stringify(c); return 1; })()`);
+	await go("cart/index.html");
+	const pay = `(document.querySelector("[name=payment]:checked")?.value || "")`;
+	const pick = (type) => s.run(`(() => { document.querySelector('[name=delivery][data-type="${type}"]').click(); const f = document.querySelector("[name=surname]"); return [${pay}, f.getClientRects().length > 0, f.required].join(); })()`);
+	const pays = [await s.run(pay), await pick("np_branch"), await pick("np_postomat"), await pick("np_courier"), await pick("ukrposhta")];
+	ok("накладений платіж обрано одразу; поштомат його знімає, інша доставка повертає", pays.map((x) => x.split(",")[0]).join() === "cod,cod,,cod,cod", pays);
+	ok("прізвище: обовʼязкове поле — лише для Нової Пошти", pays.slice(1).map((x) => x.split(",").slice(1).join()).join("|") === "true,true|true,true|true,true|false,false", pays);
+	await s.run(`(document.querySelector('[name=payment][value="card"]').click(), 1)`);
+	const byHand = [await pick("np_postomat"), await pick("np_branch")];
+	ok("обрану покупцем оплату зміна доставки не чіпає", byHand.every((x) => x.startsWith("card,")), byHand);
+	const np = async (name, surname) => {
+		const n = sent.length;
+		await s.run(`(() => { const form = document.querySelector("[name=surname]").form, E = form.elements;
+			E.name.value = ${JSON.stringify(name)}; E.surname.value = ${JSON.stringify(surname)}; E.phone.value = "+380000000050"; E.consent.checked = true; form.noValidate = true; form.requestSubmit(); return 1; })()`);
+		await s.run("1", `!document.querySelector("[name=surname]").form.querySelector("[type=submit]").disabled`);
+		return { sent: sent.length - n, name: sent.at(-1)?.name, delivery: sent.at(-1)?.delivery, status: await s.run(`document.querySelector("[data-cart-status]").textContent`), focus: await s.run("document.activeElement.name") };
+	};
+	reply = { fail: true };
+	await s.run(`(() => { const c = document.querySelector("[name=city]"); c.focus(); window.scrollBy({ top: c.getBoundingClientRect().bottom - innerHeight + 4, behavior: "instant" }); return 1; })()`);
+	await s.send("Input.insertText", { text: "Киї" });
+	await sleep(1200);
+	const view = await s.run(`(() => { const r = document.getElementById("np-city").getBoundingClientRect(); return [r.height > 0, r.top >= 0, r.bottom <= innerHeight + 1, r.top, r.bottom, innerHeight]; })()`);
+	ok("підказки НП: поле біля нижнього краю екрана — список видно", view.slice(0, 3).every(Boolean), view);
+	await key("Enter", 13);
+	const noSurname = await np("Іван", " ");
+	ok("прізвище: без нього замовлення не йде, курсор — у полі", !noSurname.sent && noSurname.focus === "surname" && noSurname.status.length > 5, noSurname);
+	const full = await np("Іван", " Петренко "), double = await np("Іван Петренко", "Петренко");
+	ok("прізвище: отримувач — «Імʼя Прізвище», без повтору; в адресу не потрапляє", full.sent === 1 && full.name === "Іван Петренко" && double.name === "Іван Петренко" && !("surname" in full.delivery) && full.delivery.cityRef === "a", [full, double]);
+	reply = null;
+	await s.run(`(localStorage["${cartKey}"] = ${JSON.stringify(plain)}, 1)`);
+	await go("cart/index.html");
 
 	/* ---------- повтор замовлення ---------- */
 	const cartNow = await s.run(`localStorage["${cartKey}"]`);

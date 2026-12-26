@@ -63,7 +63,8 @@
      "enabled": true
     }
    ],
-   "npDirectory": true
+   "npDirectory": true,
+   "paymentDefault": "cod"
   },
   "texts": {
    "home": "Головна",
@@ -149,7 +150,7 @@
    "buildingLabel": "Будинок",
    "flatLabel": "Квартира",
    "addressLabel": "Вулиця, будинок, квартира",
-   "fullName": "Ім'я та прізвище",
+   "surnameLabel": "Прізвище",
    "npBranch": "Відділення (номер або адреса)",
    "npPostomat": "Поштомат (номер або адреса)",
    "ukrBranch": "Індекс або номер відділення",

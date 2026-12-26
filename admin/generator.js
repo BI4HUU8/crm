@@ -95,7 +95,7 @@ export const SITE_TEXTS = [
 	]],
 	["Доставка й оплата", [
 		["delivery", "Доставка"], ["payment", "Оплата"], ["cityLabel", "Місто"], ["cityExample", "Київ", "Приклад у полі"], ["branchLabel", "Номер відділення"],
-		["streetLabel", "Вулиця"], ["buildingLabel", "Будинок"], ["flatLabel", "Квартира"], ["addressLabel", "Вулиця, будинок, квартира"], ["fullName", "Ім'я та прізвище"],
+		["streetLabel", "Вулиця"], ["buildingLabel", "Будинок"], ["flatLabel", "Квартира"], ["addressLabel", "Вулиця, будинок, квартира"], ["surnameLabel", "Прізвище"],
 		["npBranch", "Відділення (номер або адреса)"], ["npPostomat", "Поштомат (номер або адреса)"], ["ukrBranch", "Індекс або номер відділення"],
 		["postomatBig", "Не підходить: у кошику є товар, який не вміститься в поштомат."], ["postomatCod", "Поштомат не приймає накладений платіж."],
 		["npNothing", "Нічого не знайдено. Перевірте назву."], ["npCityFirst", "Спочатку оберіть місто зі списку."],
@@ -176,13 +176,14 @@ export const fullPaths = (p) => { const shop = cleanPath(p?.shop) || "shop"; ret
 
 /* ---------- Доставка й оплата (кошик сайту) ----------
  * D.site.checkout = { delivery: [{ id, type, label, note, enabled }], payment: [{ id, label, note, enabled }],
- *                     deliveryHeading, paymentHeading, separateFields, npDirectory, npApiUrl }
+ *                     paymentDefault, deliveryHeading, paymentHeading, separateFields, npDirectory, npApiUrl }
+ * paymentDefault — id способу оплати, обраного в кошику одразу; порожньо чи спосіб вимкнено — покупець обирає сам.
  * Типи np_* беруть місто, відділення й вулицю з довідника Нової Пошти (npUrl), решта — прості текстові поля.
  * Тип доставки визначає, які поля питати в покупця: [тип, назва для адмінки, поля, ключ напису для поля «branch»]. */
 export const DELIVERY_TYPES = [
-	["np_branch", "Нова Пошта: відділення", ["city", "branch"], "npBranch"],
-	["np_postomat", "Нова Пошта: поштомат", ["city", "branch"], "npPostomat"],
-	["np_courier", "Нова Пошта: кур'єр", ["city", "street", "building", "flat"], ""],
+	["np_branch", "Нова Пошта: відділення", ["surname", "city", "branch"], "npBranch"],
+	["np_postomat", "Нова Пошта: поштомат", ["surname", "city", "branch"], "npPostomat"],
+	["np_courier", "Нова Пошта: кур'єр", ["surname", "city", "street", "building", "flat"], ""],
 	["address", "Адресна доставка (кур'єр)", ["city", "address"], ""],
 	["ukrposhta", "Укрпошта", ["city", "branch"], "ukrBranch"],
 	["pickup", "Самовивіз (без адреси)", [], ""],
@@ -838,7 +839,8 @@ const RUNTIME = [
 		if (bl && r && r.dataset.branchLabel) bl.textContent = r.dataset.branchLabel;
 		npLists.forEach((l) => l.reset(!!npType()));
 		form.elements.city.autocomplete = npType() ? "off" : "address-level2";
-		form.elements.name.placeholder = npType(true) ? "@@fullName@@" : "";
+		// Прізвище — окремим полем
+		form.elements.name.autocomplete = f.includes("surname") ? "given-name" : "name";
 	};
 	/* Нова Пошта: підказки міста, відділення й вулиці з довідника (data-np).
 	   Довідник не відповідає (np.fail) — поля лишаються звичайними текстовими, замовлення не блокується. */
@@ -891,6 +893,8 @@ const RUNTIME = [
 				}));
 				show(true);
 				box.scrollTop = 0;
+				// Поле біля нижнього краю екрана — список був би за ним
+				box.scrollIntoView({ block: "nearest" });
 			} catch (err) { if (my === seq) { np.fail = true; note.textContent = ""; show(false); } }
 		};
 		inp.addEventListener("input", () => { if (npType()) onPick?.(null); clearTimeout(timer); timer = setTimeout(run, 300); });
@@ -925,6 +929,9 @@ const RUNTIME = [
 		if (postomat) {
 			setOff(postomat, load().some((x) => x.big));
 			$$("[data-cod]", form).forEach((r) => setOff(r, postomat.checked));
+			// Після поштомата типова оплата повертається, якщо іншої не обрано
+			const usual = form.querySelector("[name=payment][checked]");
+			if (usual && !usual.disabled && !form.querySelector("[name=payment]:checked")) usual.checked = true;
 		}
 		syncDelivery();
 	};
@@ -958,15 +965,18 @@ const RUNTIME = [
 		const phone = String(fd.get("phone") || "").trim();
 		if (phone.replace(/\D/g, "").length < 10) { st.textContent = L.phoneError || "@@phoneError@@"; btn.disabled = false; return; }
 		const email = String(fd.get("email") || "").trim();
-		const payload = { name: fd.get("name"), phone }, notes = [], sep = L.orderFields !== "0";
-		if (email) payload.email = email;
 		const dr = dpick(), pr = form.querySelector("[name=payment]:checked");
+		const name = String(fd.get("name") || "").trim(), needSurname = dfields(dr).includes("surname"), surname = needSurname ? String(fd.get("surname") || "").trim() : "";
+		// Прізвище, вписане ще й у полі «Ім'я», не подвоюємо
+		const twice = (" " + name.toLowerCase() + " ").includes(" " + surname.toLowerCase() + " ") && name.toLowerCase() !== surname.toLowerCase();
+		const payload = { name: surname && !twice ? name + " " + surname : name, phone }, notes = [], sep = L.orderFields !== "0";
+		if (email) payload.email = email;
 		const stop = (msg, field) => { st.textContent = msg; btn.disabled = false; form.elements[field].focus(); };
-		if (npType(true) && String(fd.get("name") || "").trim().split(/\s+/).length < 2) return stop("@@npFullName@@", "name");
+		if (needSurname && !(name && surname)) return stop("@@npFullName@@", name ? "surname" : "name");
 		if (npType() && !np.fail && !np.city) return stop("@@npCity@@", "city");
 		if (dr) {
 			const d = { method: dr.dataset.label, type: dr.dataset.type };
-			dfields(dr).forEach((k) => { const v = String(fd.get(k) || "").trim(); if (v) d[k] = v; });
+			dfields(dr).filter((k) => k !== "surname").forEach((k) => { const v = String(fd.get(k) || "").trim(); if (v) d[k] = v; });
 			if (npType() && np.city) {
 				Object.assign(d, { region: np.city.region || "", cityRef: np.city.ref });
 				["branch", "street"].forEach((k) => { if (d[k] && np.ref[k]) d[k + "Ref"] = np.ref[k]; });
@@ -2411,7 +2421,8 @@ ${cookie}</body>
 		if (dl.length) out += `<fieldset class="shop-cart__choices" data-delivery><legend>${esc(has(C.deliveryHeading) ? C.deliveryHeading : T("delivery"))}</legend>
 ${dl.map((x) => { const [type, , f, bl] = deliveryType(x.type); return choice("delivery", x, dl.length === 1, `data-type="${type}" data-fields="${f.join(",")}" data-branch-label="${bl ? H(bl) : ""}" `, isPostomat(x) ? H("postomatBig") : ""); }).join("\n")}
 <div class="shop-cart__delivery-fields">
-<div data-dfield="city" hidden><label>${H("cityLabel")}<input name="city" autocomplete="address-level2" placeholder="${H("cityExample")}"></label><div class="shop-cart__suggest" data-np-list="city" id="np-city" role="listbox" aria-label="${H("cityLabel")}" hidden></div><p class="shop-cart__note" data-np-note role="status"></p></div>
+${dl.some((x) => deliveryType(x.type)[2].includes("surname")) ? `<div data-dfield="surname" hidden><label>${H("surnameLabel")}<input name="surname" autocomplete="family-name"></label></div>
+` : ""}<div data-dfield="city" hidden><label>${H("cityLabel")}<input name="city" autocomplete="address-level2" placeholder="${H("cityExample")}"></label><div class="shop-cart__suggest" data-np-list="city" id="np-city" role="listbox" aria-label="${H("cityLabel")}" hidden></div><p class="shop-cart__note" data-np-note role="status"></p></div>
 <div data-dfield="branch" hidden><label><span data-branch-label>${H("branchLabel")}</span><input name="branch" autocomplete="off"></label><div class="shop-cart__suggest" data-np-list="branch" id="np-branch" role="listbox" aria-label="${H("branchLabel")}" hidden></div><p class="shop-cart__note" data-np-note role="status"></p></div>
 <div data-dfield="street" hidden><label>${H("streetLabel")}<input name="street" autocomplete="off"></label><div class="shop-cart__suggest" data-np-list="street" id="np-street" role="listbox" aria-label="${H("streetLabel")}" hidden></div><p class="shop-cart__note" data-np-note role="status"></p></div>
 <div data-dfield="building" hidden><label>${H("buildingLabel")}<input name="building" autocomplete="off"></label></div>
@@ -2419,8 +2430,9 @@ ${dl.map((x) => { const [type, , f, bl] = deliveryType(x.type); return choice("d
 <div data-dfield="address" hidden><label>${H("addressLabel")}<input name="address" autocomplete="street-address"></label></div>
 </div></fieldset>
 `;
+		const chosen = (x) => pl.length === 1 || (has(C.paymentDefault) && x.id === C.paymentDefault);
 		if (pl.length) out += `<fieldset class="shop-cart__choices" data-payment><legend>${esc(has(C.paymentHeading) ? C.paymentHeading : T("payment"))}</legend>
-${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, pl.length === 1, "data-cod ", H("postomatCod")) : choice("payment", x, pl.length === 1))).join("\n")}
+${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chosen(x), "data-cod ", H("postomatCod")) : choice("payment", x, chosen(x)))).join("\n")}
 </fieldset>
 `;
 		return out;
