@@ -237,8 +237,8 @@ npLater = (() => {
       : { city: contact.delivery_city || (prev && prev.city), branch: contact.delivery_warehouse || (prev && prev.warehouse) };
     const recName = String(buyer.ordered ? buyer.name : contact.delivery_recipient || (prev && prev.recipient) || buyer.name || "").trim();
     const parts = recName ? recName.split(/\s+/) : [];
-    const rFirst = parts.length > 1 ? parts.slice(0, -1).join(" ") : (parts[0] || "");
-    const rLast = parts.length > 1 ? parts[parts.length - 1] : "";
+    const rFirst = buyer.ordered && buyer.lastName ? buyer.firstName : parts.length > 1 ? parts.slice(0, -1).join(" ") : (parts[0] || "");
+    const rLast = buyer.ordered && buyer.lastName ? buyer.lastName : parts.length > 1 ? parts[parts.length - 1] : "";
     const knownPhone = buyer.ordered ? buyer.phone : contact.delivery_phone || contact.phone || (prev && prev.phone) || "";
     const codDefault = isCod(deal.payment_method || deal.notes);
     const codAmountDefault = Math.round(Number(deal.amount) || 0);

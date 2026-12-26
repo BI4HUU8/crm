@@ -195,3 +195,8 @@ test("перший запит до щойно запущеної CRM обірв�
 	assert.equal((await next.message(letter({ phone: "0932223344" }))).status, 201);
 	await ctx.settle();
 });
+
+test("імʼя й прізвище окремо: контакт записано з ними, а не поділом за пробілом", async () => {
+	await orders.place(order({ name: "Анна Марія Коваль", firstName: "Анна Марія", lastName: "Коваль", phone: "0990000777" }));
+	assert.deepEqual(await rows("SELECT first_name, last_name, delivery_recipient FROM contacts WHERE phone = '0990000777'"), [{ first_name: "Анна Марія", last_name: "Коваль", delivery_recipient: "Анна Марія Коваль" }]);
+});

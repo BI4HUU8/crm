@@ -106,7 +106,7 @@ try {
 		await s.run(`(() => { const form = document.querySelector("[name=surname]").form, E = form.elements;
 			E.name.value = ${JSON.stringify(name)}; E.surname.value = ${JSON.stringify(surname)}; E.phone.value = "+380000000050"; E.consent.checked = true; form.noValidate = true; form.requestSubmit(); return 1; })()`);
 		await s.run("1", `!document.querySelector("[name=surname]").form.querySelector("[type=submit]").disabled`);
-		return { sent: sent.length - n, name: sent.at(-1)?.name, delivery: sent.at(-1)?.delivery, status: await s.run(`document.querySelector("[data-cart-status]").textContent`), focus: await s.run("document.activeElement.name") };
+		return { sent: sent.length - n, name: sent.at(-1)?.name, parts: [sent.at(-1)?.firstName, sent.at(-1)?.lastName].join("|"), delivery: sent.at(-1)?.delivery, status: await s.run(`document.querySelector("[data-cart-status]").textContent`), focus: await s.run("document.activeElement.name") };
 	};
 	reply = { fail: true };
 	await s.run(`(() => { const c = document.querySelector("[name=city]"); c.focus(); window.scrollBy({ top: c.getBoundingClientRect().bottom - innerHeight + 4, behavior: "instant" }); return 1; })()`);
@@ -114,11 +114,17 @@ try {
 	await sleep(1200);
 	const view = await s.run(`(() => { const r = document.getElementById("np-city").getBoundingClientRect(); return [r.height > 0, r.top >= 0, r.bottom <= innerHeight + 1, r.top, r.bottom, innerHeight]; })()`);
 	ok("підказки НП: поле біля нижнього краю екрана — список видно", view.slice(0, 3).every(Boolean), view);
+	await s.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 330, deviceScaleFactor: 2, mobile: true });
+	await s.run(`(() => { const c = document.querySelector("[name=city]"); c.value = "Киї"; c.dispatchEvent(new Event("input", { bubbles: true })); return 1; })()`);
+	await sleep(900);
+	const low = await s.run(`(() => { const r = document.getElementById("np-city").getBoundingClientRect(), f = document.querySelector("[name=city]").getBoundingClientRect(), n = document.querySelector(".site-header .nav").getBoundingClientRect(); return [r.height > 0, f.top >= n.bottom, r.bottom <= innerHeight, document.documentElement.scrollWidth <= innerWidth, f.top, n.bottom, r.bottom]; })()`);
+	ok("телефон із клавіатурою: видно і поле, і список, шапка їх не закриває", low.slice(0, 4).every(Boolean), low);
+	await s.send("Emulation.clearDeviceMetricsOverride");
 	await key("Enter", 13);
 	const noSurname = await np("Іван", " ");
 	ok("прізвище: без нього замовлення не йде, курсор — у полі", !noSurname.sent && noSurname.focus === "surname" && noSurname.status.length > 5, noSurname);
 	const full = await np("Іван", " Петренко "), double = await np("Іван Петренко", "Петренко");
-	ok("прізвище: отримувач — «Імʼя Прізвище», без повтору; в адресу не потрапляє", full.sent === 1 && full.name === "Іван Петренко" && double.name === "Іван Петренко" && !("surname" in full.delivery) && full.delivery.cityRef === "a", [full, double]);
+	ok("прізвище: отримувач — «Імʼя Прізвище», без повтору; в адресу не потрапляє", full.sent === 1 && full.name === "Іван Петренко" && double.name === "Іван Петренко" && full.parts === "Іван|Петренко" && double.parts === "Іван|Петренко" && !("surname" in full.delivery) && full.delivery.cityRef === "a", [full, double]);
 	reply = null;
 	await s.run(`(localStorage["${cartKey}"] = ${JSON.stringify(plain)}, 1)`);
 	await go("cart/index.html");

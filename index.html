@@ -446,7 +446,11 @@ function dealBuyer(deal, contact) {
   try { d = JSON.parse(deal.delivery || "{}") || {}; } catch (e) {}
   const known = [c.first_name, c.last_name].filter(Boolean).join(" ");
   const name = d.name || known, phone = d.phone || c.phone || "";
-  return { ...d, name, phone, email: d.email || c.email || "", ordered: !!d.name,
+  // Окремо імʼя й прізвище надсилає кошик; у давніх замовленнях є лише повне імʼя — ділимо за першим пробілом
+  const cut = (d.name || "").trim().split(/\s+/);
+  const [firstName, lastName] = d.firstName || d.lastName ? [d.firstName || "", d.lastName || ""]
+    : d.name ? [cut[0], cut.slice(1).join(" ")] : [c.first_name || "", c.last_name || ""];
+  return { ...d, name, firstName, lastName, phone, email: d.email || c.email || "", ordered: !!d.name,
     saved: known.toLowerCase() === name.toLowerCase() ? "" : known,
     savedPhone: c.phone && phoneTail(c.phone) !== phoneTail(phone) ? c.phone : "" };
 }
@@ -2208,7 +2212,7 @@ function fillTemplate(text, deal) {
   if (!deal) return text;
   const ship = (state.data.shipments || []).find(s => s.deal_id === deal.id);
   if (/\{ttn\}/.test(text) && !ship) throw new Error("У замовленні ще немає ТТН — спершу створіть накладну.");
-  const name = dealBuyer(deal).name.split(" ")[0];
+  const name = dealBuyer(deal).firstName;
   return (name ? text : text.replace(/,?\s*\{name\}/g, "")).replace(/\{(name|order|sum|ttn)\}/g, (m, k) =>
     k === "name" ? name : k === "order" ? deal.id : k === "sum" ? num(deal.amount) : ship.number);
 }
@@ -2794,10 +2798,10 @@ function openRecipient(id) {
 
   openSheet("Отримувач: замовлення №" + id, { resource:"deals", id, save: async () => {
     const v = (k) => $("#rc_" + k).value.trim();
-    if (!v("name")) throw new Error("Вкажіть ім'я отримувача");
+    if (!v("firstName")) throw new Error("Вкажіть ім'я отримувача");
     if (v("phone") && onlyDigits(v("phone")).length < 10) throw new Error("У номері телефону має бути щонайменше 10 цифр");
     const [key, method, fields] = types.find(t => t[0] === $("#rc_type").value);
-    const d = { name: v("name"), phone: v("phone"), email: v("email"), type: key, method: key && method };
+    const d = { name: [v("firstName"), v("lastName")].filter(Boolean).join(" "), firstName: v("firstName"), lastName: v("lastName"), phone: v("phone"), email: v("email"), type: key, method: key && method };
     for (const k of fields) d[k] = v(k);
     if (d.city && d.city === cityText) Object.assign(d, { city: buyer.city, region: buyer.region });
     if (key.startsWith("np_")) for (const k of ["city", "branch", "street"]) if (d[k]) d[k + "Ref"] = refs[k];
@@ -2812,7 +2816,7 @@ function openRecipient(id) {
     toast("Отримувача збережено");
   } },
     (ship ? '<div class="np-badge" style="margin-bottom:12px">ТТН ' + esc(ship.number) + ' уже створено: ці зміни її не виправлять</div>' : '') +
-    field("name", "Ім'я та прізвище", buyer.name) +
+    '<div class="row">' + field("firstName", "Ім'я", buyer.firstName) + field("lastName", "Прізвище", buyer.lastName) + '</div>' +
     '<div class="row">' + field("phone", "Телефон", buyer.phone) + field("email", "Email", buyer.email) + '</div>' +
     '<div class="field"><label for="rc_type">Спосіб доставки</label><select id="rc_type">' +
       types.map(([k, l]) => '<option value="' + esc(k) + '"' + (k === type ? " selected" : "") + '>' + esc(l) + '</option>').join("") + '</select></div>' +
@@ -2866,7 +2870,8 @@ function openDealCard(id) {
   const place = placeText(buyer), notes = String(deal.notes || "").split("\n").filter(l => !place || l !== "Доставка: " + place).join("\n").trim();
   $("#fields").innerHTML =
     '<div class="row">' +
-      '<div class="field"><span class="lbl">Повне ім&#39;я</span><div>' + esc(buyer.name || "—") + (buyer.saved ? '<div class="muted" style="font-size:13px">контакт: ' + esc(buyer.saved) + '</div>' : '') + '</div></div>' +
+      '<div class="field"><span class="lbl">Ім&#39;я</span><div>' + esc(buyer.firstName || "—") + (buyer.saved ? '<div class="muted" style="font-size:13px">контакт: ' + esc(buyer.saved) + '</div>' : '') + '</div></div>' +
+      '<div class="field"><span class="lbl">Прізвище</span><div>' + esc(buyer.lastName || "—") + '</div></div>' +
       '<div class="field"><span class="lbl">Статус</span><div><span class="pill st"' + stageRowStyle(deal.stage) + '>' + esc(stageLabel(deal.stage)) + '</span></div></div>' +
     '</div>' +
     '<div class="row">' +

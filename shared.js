@@ -76,7 +76,7 @@ export function stageList(settings) {
 
 /* Отримувач і адреса одного замовлення (deals.delivery, JSON). Ті самі ключі пише crm-public (orderDelivery).
    Повертає рядок для бази, null — усі поля порожні, undefined — прислали не те */
-const DELIVERY_KEYS = ["name", "phone", "email", "method", "type", "city", "region", "cityRef", "branch", "branchRef", "street", "streetRef", "building", "flat", "address"];
+const DELIVERY_KEYS = ["name", "firstName", "lastName", "phone", "email", "method", "type", "city", "region", "cityRef", "branch", "branchRef", "street", "streetRef", "building", "flat", "address"];
 export function cleanDelivery(v) {
   let d = v;
   if (typeof v === "string") {

@@ -535,7 +535,7 @@ export const SITE_CSS = `
   .footer__link { display: inline-flex; align-items: center; min-height: 28px; }
   .footer__links { row-gap: 2px; }
   .footer__sub { row-gap: 0; margin-block-start: 0; }
-  @media (pointer: coarse) { .footer__link, .footer__cookie { min-height: 44px; } .footer__links { row-gap: 0; } .theme-btn { height: 40px; } }
+  @media (pointer: coarse) { .footer__link, .footer__cookie { min-height: 44px; } .footer__links { row-gap: 0; } .theme-btn { height: 40px; } .shop-cart__quantity button { min-width: 44px; min-height: 44px; } .shop-cart__remove { min-height: 44px; } }
   .shop-cart { scroll-margin-block-start: 88px; }
   .shop-cart [data-cart-done]:focus { outline: none; }
   .shop-cart__form label[hidden], .shop-cart__form [data-dfield][hidden], .shop-cart__suggest[hidden] { display: none; }
@@ -861,6 +861,16 @@ const RUNTIME = [
 			rows()[i].scrollIntoView({ block: "nearest" });
 		};
 		const show = (on) => { box.hidden = !on; if (inp.hasAttribute("role")) inp.setAttribute("aria-expanded", String(on)); mark(-1); };
+		// Список — у видимій частині екрана (без клавіатури телефона), а поле над ним — не під шапкою
+		const fit = () => {
+			if (box.hidden) return;
+			const v = window.visualViewport, end = (v ? v.offsetTop + v.height : innerHeight) - 8;
+			const top = Math.max(0, document.querySelector(".site-header .nav")?.getBoundingClientRect().bottom || 0) + 8, f = inp.getBoundingClientRect();
+			box.style.maxHeight = Math.max(96, Math.min(264, end - top - f.height - 10)) + "px";
+			const over = Math.min(box.getBoundingClientRect().bottom - end, f.top - top);
+			if (over > 0) window.scrollBy({ top: over, behavior: "instant" });
+		};
+		window.visualViewport?.addEventListener("resize", fit);
 		const hide = () => { seq++; clearTimeout(timer); note.textContent = ""; show(false); };
 		const say = (t) => { show(false); note.textContent = t; };
 		// Без довідника (інший спосіб доставки) поле — звичайне текстове
@@ -893,8 +903,7 @@ const RUNTIME = [
 				}));
 				show(true);
 				box.scrollTop = 0;
-				// Поле біля нижнього краю екрана — список був би за ним
-				box.scrollIntoView({ block: "nearest" });
+				fit();
 			} catch (err) { if (my === seq) { np.fail = true; note.textContent = ""; show(false); } }
 		};
 		inp.addEventListener("input", () => { if (npType()) onPick?.(null); clearTimeout(timer); timer = setTimeout(run, 300); });
@@ -968,8 +977,9 @@ const RUNTIME = [
 		const dr = dpick(), pr = form.querySelector("[name=payment]:checked");
 		const name = String(fd.get("name") || "").trim(), needSurname = dfields(dr).includes("surname"), surname = needSurname ? String(fd.get("surname") || "").trim() : "";
 		// Прізвище, вписане ще й у полі «Ім'я», не подвоюємо
-		const twice = (" " + name.toLowerCase() + " ").includes(" " + surname.toLowerCase() + " ") && name.toLowerCase() !== surname.toLowerCase();
-		const payload = { name: surname && !twice ? name + " " + surname : name, phone }, notes = [], sep = L.orderFields !== "0";
+		const words = name.split(/\s+/), rest = words.filter((w) => w.toLowerCase() !== surname.toLowerCase()), firstName = (rest.length ? rest : words).join(" ");
+		const payload = { name: surname ? firstName + " " + surname : name, phone }, notes = [], sep = L.orderFields !== "0";
+		if (surname) Object.assign(payload, { firstName, lastName: surname });
 		if (email) payload.email = email;
 		const stop = (msg, field) => { st.textContent = msg; btn.disabled = false; form.elements[field].focus(); };
 		if (needSurname && !(name && surname)) return stop("@@npFullName@@", name ? "surname" : "name");

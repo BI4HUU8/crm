@@ -14,7 +14,7 @@ function splitName(full) {
 }
 
 /* Той самий клієнт (телефон у будь-якому форматі) — той самий контакт */
-async function findOrCreateContact(env, { name, email, phone, city, branch }) {
+async function findOrCreateContact(env, { name, firstName, lastName, email, phone, city, branch }) {
   const found = await findContactByPhone(env, phone);
   if (found) {
     // Публічна форма анонімна: чужий номер телефону не дає права міняти збережені дані клієнта.
@@ -26,7 +26,8 @@ async function findOrCreateContact(env, { name, email, phone, city, branch }) {
       "WHERE id = ? RETURNING *"
     ).bind(email, city, branch, name, phone, found.id).first();
   }
-  const { first_name, last_name } = splitName(name);
+  // Кошик для Нової Пошти питає прізвище окремо; без нього ділимо імʼя за першим пробілом
+  const { first_name, last_name } = firstName && lastName ? { first_name: firstName, last_name: lastName } : splitName(name);
   return env.DB.prepare(
     "INSERT INTO contacts (first_name, last_name, email, phone, status, notes, " +
     "delivery_city, delivery_warehouse, delivery_recipient, delivery_phone, phone_key) " +
@@ -71,7 +72,7 @@ function chatLinks(s, token) {
 /* 2 позиції, 5 позицій, 21 позиція */
 const positions = (n) => n % 10 === 1 && n % 100 !== 11 ? "позиція" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "позиції" : "позицій";
 
-/* order: { orderRef, name, phone, email, city, branch, delivery (JSON), payMethod, notes, consent, checkPrices,
+/* order: { orderRef, name (повне), firstName, lastName (або null), phone, email, city, branch, delivery (JSON), payMethod, notes, consent, checkPrices,
    items: [{ crmId, quantity, fullSlug, name, clientPriceMinor }] } — поля вже перевірив і обрізав crm-public.
    Нове замовлення — у відповіді ще й dealId */
 export async function placeOrder(env, order) {
