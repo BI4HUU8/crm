@@ -97,6 +97,7 @@
   /* Текст завдання під темою; довгий розгортається */
   .task-text{max-width:560px;font-size:14px;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere}
   .task-text summary{cursor:pointer}
+  #taskTel:not(:empty){margin-top:8px}
   tr[data-task]{cursor:pointer}
   tr[data-task]:has([data-pick]:checked){background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
   .bulk{align-items:center}
@@ -429,6 +430,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const num = (n) => Number(n||0).toLocaleString("uk-UA",{maximumFractionDigits:2});
 const companyName = (id) => (state.data.companies.find(c => c.id === id) || {}).name || "";
 const contactName = (id) => { const c = state.data.contacts.find(x => x.id === id); return c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : ""; };
+const contactTel = (id) => {
+  const p = String((state.data.contacts.find(c => c.id === id) || {}).phone ?? "").trim();
+  return p ? '<a class="tel" href="tel:' + esc(telHref(p)) + '">' + esc(p) + '</a>' : "";
+};
 /* Отримувач саме цього замовлення: що покупець увів на сайті (deals.delivery). Контакт із тим самим телефоном може бути
    збережений на інше імʼя (saved), а його телефон — виправлений пізніше (savedPhone).
    У замовленнях, створених у CRM, дані беруться з контакта (ordered: false) */
@@ -1346,7 +1351,7 @@ function cell(resource, c, r) {
   const v = r[c.k];
   if (c.fmt === "fullname") return esc([r.first_name, r.last_name].filter(Boolean).join(" ")) || '<span class="muted">—</span>';
   if (c.fmt === "company") return esc(companyName(v)) || '<span class="muted">—</span>';
-  if (c.fmt === "contact") return esc(contactName(v)) || '<span class="muted">—</span>';
+  if (c.fmt === "contact") return [esc(contactName(v)), contactTel(v)].filter(Boolean).join("<br>") || '<span class="muted">—</span>';
   if (c.fmt === "date") return esc(fmtDate(v)) || '<span class="muted">—</span>';
   if (c.fmt === "type") return esc(typeLabel(v)) || '<span class="muted">—</span>';
   if (c.fmt === "status") return '<span class="pill ' + esc(v) + '">' + esc(statusLabel(v)) + '</span>';
@@ -3014,6 +3019,26 @@ function openForm(resource, record, defaults) {
   if (record) editing.was = Object.fromEntries(new FormData($("#form")));
   if (resource === "deals") $("#f_contact_id").onchange = () => { $("#newClient").hidden = $("#f_contact_id").value !== "new"; };
   if (isNewDeal) paintDraft();
+  if (resource === "activities") bindTaskForm(record);
+}
+
+/* Картка завдання: телефон вибраного контакта й «Створити замовлення» */
+function bindTaskForm(record) {
+  const contact = $("#f_contact_id"), tel = document.createElement("div");
+  tel.id = "taskTel";
+  contact.after(tel);
+  contact.onchange = () => { tel.innerHTML = contactTel(Number(contact.value)); };
+  contact.onchange();
+  if (!record) return;
+  $("#fields").insertAdjacentHTML("beforeend", '<button type="button" class="np-wide" id="createDealBtn">+ Створити замовлення</button>');
+  $("#createDealBtn").onclick = async () => {
+    const from = { contact_id: Number(contact.value) || "", notes: $("#f_notes").value,
+      title: record.type === "note" ? "" : $("#f_subject").value }; // тема листа із сайту — не назва замовлення
+    if ([...typed].some(el => $("#modal").contains(el) && unsaved(el)) &&
+      !await ask("Перейти до замовлення? Зміни в завданні ще не збережено, вони зникнуть.", "Перейти")) return;
+    openForm("deals", null, from);
+    editing.task = record.deal_id ? null : record.id; // завдання вже має замовлення — його не підміняємо
+  };
 }
 
 function closeForm() { $("#modal").close(); }
@@ -3065,6 +3090,8 @@ $("#form").onsubmit = async (e) => {
       const row = await (editing.resource === "deals" ? createDeal(body) : send("POST", "/" + editing.resource, body));
       // Нове замовлення одразу відкриваємо: у картці додають товари
       if (editing.resource === "deals") {
+        // Замовлення вже є: збій тут — лише повідомлення, інакше його створять удруге
+        if (editing.task) await api("/activities/" + editing.task, {method:"PUT", body: JSON.stringify({ deal_id: row.id })}).catch(fail("Замовлення створено, але до завдання не привʼязано"));
         await refresh();
         if (state.data.deals.some(d => d.id === row.id)) openDealCard(row.id);
         else { closeForm(); toast("Замовлення №" + row.id + " створено"); } // список не оновився, а форму лишати не можна: збережуть удруге

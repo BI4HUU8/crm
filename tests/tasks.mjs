@@ -1,6 +1,6 @@
 /*
  * «Завдання»: клік по рядку відкриває «Редагувати», згоди з форми сайту не видно, але вона лишається в базі,
- * масові дії міняють лише вибране, випадаючий список відкривається після повного кліку, а не від натискання кнопки миші.
+ * із завдання створюється замовлення, видно телефон контакта, масові дії міняють лише вибране, випадаючий список відкривається після повного кліку, а не від натискання кнопки миші.
  *   node tests/tasks.mjs
  */
 import { site, page, br, ok, result } from "./crm-page.mjs";
@@ -70,6 +70,42 @@ try {
 	ok("видалено лише вибране", left.length === 3 && !left.includes(b) && await q.run("state.data.activities.length") === 3, left);
 	const wrong = await Promise.all([{ ids: [] , action: "done" }, { ids: ["1"], action: "done" }, { ids: [a], action: "drop" }].map((x) => s.api("POST", "/api/activities/bulk", x)));
 	ok("некоректний запит — 400", wrong.every((r) => r.status === 400), wrong);
-	ok("помилок на сторінці немає", !p.tab.errors.length && !q.tab.errors.length, [p.tab.errors, q.tab.errors]);
+
+	const [client] = await s.rows("SELECT id FROM contacts LIMIT 1");
+	const task = (await s.api("POST", "/api/activities", { type: "note", subject: "Лист із сайту", notes: "Потрібна фара\n" + CONSENT, contact_id: client.id })).body;
+	const t = await page(s);
+	const has = (sel) => t.run(`!!document.querySelector(${JSON.stringify(sel)})`);
+	const press = (sel) => t.run(`document.querySelector(${JSON.stringify(sel)}).click()`);
+	const open = () => press(`tr[data-task="${task.id}"] td:nth-child(3)`);
+	await t.go("activities");
+	const tel = `tr[data-task="${task.id}"] a.tel[href="tel:0501112233"]`;
+	ok("телефон контакта в списку", await has(tel));
+	await t.run(`(() => { const a = document.querySelector(${JSON.stringify(tel)}); a.addEventListener("click", (e) => e.preventDefault()); a.click(); })()`);
+	ok("клік по телефону форму не відкриває", !await t.run('document.querySelector("#modal").open'));
+	await open();
+	ok("телефон контакта в картці", await has('#taskTel a[href="tel:0501112233"]'));
+	await t.run('(() => { const c = document.querySelector("#f_contact_id"); c.value = ""; c.onchange(); })()');
+	ok("контакт знято — телефону немає", !await has("#taskTel a"));
+	await press("#cancelBtn");
+	await open();
+	await t.run('(() => { const n = document.querySelector("#f_subject"); n.value = "Інше"; n.dispatchEvent(new Event("input", { bubbles: true })); })()');
+	await press("#createDealBtn");
+	ok("незбережене в завданні — CRM перепитує", await has("dialog.ask"));
+	await press('dialog.ask button[value=""]');
+	await t.until('!document.querySelector("dialog.ask")');
+	ok("«Скасувати» лишає завдання відкритим", await t.run('document.querySelector("#f_subject").value') === "Інше");
+	await press("#cancelBtn");
+	await open();
+	await press("#createDealBtn");
+	const form = await t.run('["title", "contact_id", "notes"].map((k) => document.querySelector("#f_" + k).value)');
+	ok("замовлення має контакт і текст, без згоди", JSON.stringify(form) === JSON.stringify(["", String(client.id), "Потрібна фара"]), form);
+	const before = (await s.rows("SELECT id FROM deals")).length;
+	await t.run('(() => { document.querySelector("#f_title").value = "Фара з листа"; document.querySelector("#saveBtn").click(); })()');
+	await t.until('state.data.deals.some((d) => d.title === "Фара з листа")');
+	const made = await s.rows("SELECT id, contact_id FROM deals WHERE title = 'Фара з листа'");
+	const linked = await s.rows("SELECT deal_id, notes FROM activities WHERE id = " + task.id);
+	ok("одне замовлення, привʼязане до завдання", made.length === 1 && (await s.rows("SELECT id FROM deals")).length === before + 1 && made[0].contact_id === client.id
+		&& linked[0].deal_id === made[0].id && linked[0].notes.includes(CONSENT), { made, linked });
+	ok("помилок на сторінці немає", !p.tab.errors.length && !q.tab.errors.length && !t.tab.errors.length, [p.tab.errors, q.tab.errors, t.tab.errors]);
 } finally { await br.close(); }
 process.exit(result.bad ? 1 : 0);
