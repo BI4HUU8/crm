@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CRM</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23facc15'/%3E%3C/svg%3E">
 <script>
   /* Тема — до першого малювання, щоб темна не блимала білим. Зберігається в браузері цього пристрою. */
   try { if (localStorage.getItem("crm_theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch (e) {}
@@ -40,6 +41,8 @@
   .logo.admin{color:var(--blue);text-decoration:none}
   .logo.admin .dot{background:var(--blue)}
   .logo.admin:hover{text-decoration:underline}
+  .logo:not(.admin){color:#ca8a04}
+  .logo:not(.admin) .dot{background:#eab308}
   .grow{flex:1;order:1}
   input,select,textarea,button{font:inherit;color:inherit}
   input[type=search],input[type=text],input[type=password],input[type=email],input[type=date],input[type=number],select,textarea{

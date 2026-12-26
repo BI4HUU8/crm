@@ -2388,7 +2388,7 @@ function shell() {
 	app.innerHTML = `
 	<div class="app ${S.collapsed ? "collapsed" : ""}">
 		<aside class="sidebar" aria-label="Навігація адмін-панелі">
-			<div class="brand"><a href="#/">Admin</a><a href="${esc(crmHref())}" style="opacity:.7">CRM</a><button class="btn btn-ghost btn-icon nav-hide" data-act="nav-open" title="Сховати бічну панель" aria-label="Сховати бічну панель">${ic("panelL")}</button></div>
+			<div class="brand"><a href="#/" style="color:#3b82f6">Admin</a><a href="${esc(crmHref())}" style="color:#ca8a04">CRM</a><button class="btn btn-ghost btn-icon nav-hide" data-act="nav-open" title="Сховати бічну панель" aria-label="Сховати бічну панель">${ic("panelL")}</button></div>
 			<button class="site-switch" data-act="sites-menu" title="Сайти: перемкнути або створити новий">${ic("globe")}<span class="grow"><b id="site-name">${esc(D.site.title || "Без назви")}</b><small>${esc(Sites.key ? GH.repo : "GitHub не підключено")}</small></span>${ic("chevD", "i-sm chev")}</button>
 			<nav class="nav">
 				${navItem("/", "dashboard", "Панель керування", "/$")}
