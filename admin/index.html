@@ -11,7 +11,7 @@
 	if (localStorage.getItem("as-admin-dark") === "1") document.documentElement.classList.add("dark");
 </script>
 <style>
-/* Auto Save — дизайн адмін-панелі (макет адмін-панелі). */
+/* Дизайн адмін-панелі. */
 
 :root {
 	--bg: #ffffff;
@@ -2465,7 +2465,7 @@ const pager = () => `<div class="pager" id="pager"></div>`;
 const pageSize = () => S.pageSize || reading().perPage;
 /** Номер деталі без пробілів, дефісів і крапок: 32010-4BR1D і 32010 4br1d — те саме. */
 const codeKey = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-/** Поля товару з номерами виробника (OEM) — за роллю в «Полях товару», а не за назвою поля. */
+/** Поля товару з номерами виробника — за роллю в «Полях товару», а не за назвою поля. */
 const codeFields = () => attrFields().filter((f) => f.site.role === "mpn" || f.site.role === "gtin");
 const codesOf = (p) => [p.sku, ...codeFields().flatMap((f) => splitList(p[f.slug]))].filter(has).map(String);
 /** Чи підходить запис під пошук q (code — він же як номер деталі). Текст для пошуку рахується раз на перемалювання. */
@@ -3092,10 +3092,10 @@ const FIELD_HINTS = {
 	products: {
 		sku: "Ваш внутрішній код товару. Якщо заповнено — з нього береться ID у CRM; також іде у фіди (vendorCode).",
 		brand: "Виробник товару. Йде в розмітку Google (бренд) і фід Merchant Center.",
-		oem: "Оригінальні каталожні номери через кому. Покупці шукають запчастини саме за ними — показуються в характеристиках; перший іде в Google як номер виробника (MPN).",
+		oem: "Каталожні номери чи моделі від виробника, через кому. За ними шукають покупці; показуються в характеристиках, перший іде в Google як номер виробника (MPN).",
 		condition: "Нове / Б/в / Відновлене: показується на сторінці й передається в Google Merchant (condition).",
-		warranty: "Наприклад: «14 днів на перевірку». Показується в характеристиках товару.",
-		compat: "Для яких авто підходить: кожен варіант з нового рядка. Допомагає покупцям і пошуку.",
+		warranty: "Наприклад: «12 місяців». Показується в характеристиках товару.",
+		compat: "До чого підходить товар: моделі, розміри чи пристрої, кожен варіант з нового рядка. Допомагає покупцям і пошуку.",
 		compare_at_uah: "Стара ціна, закреслена поруч із поточною. Має бути більшою за ціну, інакше не показується як знижка.",
 		description: "Текст на сторінці товару. Перший абзац стає метаописом для Google, якщо SEO-опис порожній.",
 		image: "Головне фото: у каталозі, кошику, на сторінці товару й у прев'ю для соцмереж.",
@@ -4007,7 +4007,7 @@ const REV_KEEP = new Set(["id", "status", "published", "deleted", "created"]); /
 const revOn = (slug) => !!COL[slug]?.supports?.includes("revisions");
 const revData = (it) => JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(it).filter(([k]) => !REV_SKIP.has(k) && !REV_KEEP.has(k)))));
 const revKey = (it) => JSON.stringify(revData(it));
-const REV_LABEL = { title: "назва", slug: "slug", blocks: "блоки", price: "ціна", compareAt: "стара ціна", currency: "валюта", description: "опис", image: "фото", gallery: "галерея", active: "показ у магазині", inStock: "наявність", noPostomat: "поштомат", category: "категорія", sku: "артикул", seo: "SEO", faq: "FAQ", brand: "бренд", oem: "OEM", condition: "стан", warranty: "гарантія", compat: "сумісність", crmId: "ID в CRM", imageAlt: "alt фото" };
+const REV_LABEL = { title: "назва", slug: "slug", blocks: "блоки", price: "ціна", compareAt: "стара ціна", currency: "валюта", description: "опис", image: "фото", gallery: "галерея", active: "показ у магазині", inStock: "наявність", noPostomat: "поштомат", category: "категорія", sku: "артикул", seo: "SEO", faq: "FAQ", brand: "бренд", oem: "номер виробника", condition: "стан", warranty: "гарантія", compat: "сумісність", crmId: "ID в CRM", imageAlt: "alt фото" };
 const revLabel = (k) => REV_LABEL[k] || COL.products?.fields.find((f) => f.slug === k)?.site?.label || k;
 /** Поля, якими версія a відрізняється від b. */
 function revDiff(a, b) {
@@ -4653,7 +4653,7 @@ function faqEditor(item) {
 	const faq = item.faq || [];
 	return `<div class="field"><label class="label">Питання й відповіді <span class="opt">(необов'язково)</span></label>
 		${faq.map((f, i) => `<div style="border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;display:grid;gap:8px">
-			<input class="input input-sm" placeholder="Питання: чи підходить до моєї моделі?" value="${esc(f.q)}" ${bind(f, "q")}>
+			<input class="input input-sm" placeholder="Питання, яке ставлять покупці" value="${esc(f.q)}" ${bind(f, "q")}>
 			<textarea class="textarea" rows="3" placeholder="Відповідь" ${bind(f, "a")}>${esc(f.a)}</textarea>
 			<div><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => item.faq.splice(i, 1))}>${ic("trash", "i-sm")} Прибрати</button></div></div>`).join("")}
 		<button class="btn btn-sm" data-act="run" ${pick(() => (item.faq ??= []).push({ q: "", a: "" }))}>${ic("plus", "i-sm")} Додати питання</button>
@@ -6003,14 +6003,14 @@ function siteJSON() {
 	};
 }
 
-/** Що можна експортувати. group "site" — типовий сайт, "extra" — додаткові запчастини. */
+/** Що можна експортувати. group "site" — типовий сайт, "extra" — додаткові частини. */
 const EXPORTS = [
 	{ id: "site", group: "site", file: "Сайт: index.html, <сторінка>/index.html, shop/…, 404.html, sitemap.xml, robots.txt, llms.txt, feed.xml, _redirects, _headers (CSS і JS — усередині сторінок)",
 		desc: "Готовий статичний сайт: усі опубліковані сторінки з шапкою, меню й підвалом, сторінки товарів і категорій, кошик. Посилання відносні — папку можна залити на будь-який хостинг.",
 		build: (sel, fileLinks) => buildSite({ fileLinks }) },
 	{ id: "media", group: "site", file: "media/", desc: "Копії картинок, які використовують експортовані файли." },
 	{ id: "parts", group: "extra", file: "parts/: styles.css, theme.css, blocks.html, components/<блок>.html + .css",
-		desc: "Запчастини: CSS компонентів окремо від теми, демо-сторінка з усіма блоками й кожен блок окремо з мінімальним CSS (демо-вміст).",
+		desc: "Частини сайту: CSS компонентів окремо від теми, демо-сторінка з усіма блоками й кожен блок окремо з мінімальним CSS (демо-вміст).",
 		build: () => [
 			["parts/styles.css", bs.exportCSS() + "\n"],
 			["parts/theme.css", themeCSS(true) || "/* Тема сайту: змін немає */\n"],

@@ -39,7 +39,16 @@ export default function initSettings(ctx) {
 	const randHex = (n) => [...crypto.getRandomValues(new Uint8Array(n / 2))].map((b) => b.toString(16).padStart(2, "0")).join("");
 	const TPL_HINT = `Підстановки: <span class="tag">{title}</span> <span class="tag">{site}</span> <span class="tag">{category}</span> <span class="tag">{brand}</span> <span class="tag">{price}</span> <span class="tag">{sku}</span> <span class="tag">{city}</span>`;
 
-	const ORG_TYPES = ["Organization", "LocalBusiness", "Store", "AutoPartsStore", "OnlineStore", "AutoRepair"];
+	/** Типи schema.org: [значення для Google, підпис]. Тип, якого тут немає, лишається в даних і в списку (orgTypes). */
+	const ORG_TYPES = [
+		["Organization", "Організація без фізичної адреси"], ["LocalBusiness", "Місцевий бізнес"], ["OnlineStore", "Інтернет-магазин"], ["Store", "Магазин"],
+		["ClothingStore", "Магазин одягу"], ["ShoeStore", "Магазин взуття"], ["JewelryStore", "Ювелірний магазин"], ["ElectronicsStore", "Магазин електроніки"], ["ComputerStore", "Комп'ютерний магазин"], ["MobilePhoneStore", "Магазин телефонів"],
+		["FurnitureStore", "Меблевий магазин"], ["HomeGoodsStore", "Товари для дому"], ["HardwareStore", "Будівельний магазин"], ["GardenStore", "Товари для саду"], ["GroceryStore", "Продукти"], ["Florist", "Квіти"],
+		["BookStore", "Книгарня"], ["ToyStore", "Іграшки"], ["PetStore", "Зоомагазин"], ["SportingGoodsStore", "Спортивні товари"], ["BikeStore", "Веломагазин"], ["AutoPartsStore", "Магазин автозапчастин"], ["AutoRepair", "Автосервіс"],
+		["Restaurant", "Ресторан"], ["CafeOrCoffeeShop", "Кав'ярня"], ["Bakery", "Пекарня"], ["Hotel", "Готель"], ["BeautySalon", "Салон краси"], ["Dentist", "Стоматологія"], ["MedicalClinic", "Клініка"], ["ExerciseGym", "Спортзал"],
+		["LegalService", "Юридичні послуги"], ["RealEstateAgent", "Нерухомість"], ["TravelAgency", "Туристична агенція"], ["HomeAndConstructionBusiness", "Ремонт і будівництво"], ["ProfessionalService", "Професійні послуги"], ["EducationalOrganization", "Навчальний заклад"],
+	];
+	const orgTypes = (own) => [["", "Автоматично"], ...ORG_TYPES.map(([v, t]) => [v, `${t} (${v})`]), ...(has(own) && !ORG_TYPES.some(([v]) => v === own) ? [[own, own]] : [])];
 
 	const AI_BOTS = [
 		["GPTBot", "OpenAI", "навчання"], ["OAI-SearchBot", "OpenAI", "пошук"], ["ChatGPT-User", "OpenAI", "запит користувача"],
@@ -51,7 +60,7 @@ export default function initSettings(ctx) {
 
 	/* ---------- Поля товару (Налаштування → Поля товару): fields[].site у схемі products, читає generator.js ---------- */
 	const FIELD_PLACES = [["specs", "У характеристиках"], ["list", "Окремим списком"], ["", "Не показувати"]];
-	const FIELD_ROLES = [["", "Нічого"], ["property", "Характеристика"], ["mpn", "Номер виробника (MPN)"], ["gtin", "Штрихкод (GTIN)"], ["vehicle", "До якого авто підходить"], ["product", "До якого товару підходить"]];
+	const FIELD_ROLES = [["", "Нічого"], ["property", "Характеристика"], ["mpn", "Номер виробника (MPN)"], ["gtin", "Штрихкод (GTIN)"], ["product", "До якого товару підходить"], ["vehicle", "До якого транспорту підходить"]];
 	const FIELD_TYPES = [["string", "Один рядок"], ["text", "Кілька рядків"], ["select", "Вибір зі списку"]];
 	/** Ключ нового поля з назви; зайняті полями й службовими даними товару — з номером. */
 	function fieldSlug(label) {
@@ -98,7 +107,7 @@ export default function initSettings(ctx) {
 
 		business: () => { const b = biz(); return `${settingsHead("Бізнес і локація", "Дані організації для Google Maps, розмітки LocalBusiness і відповідей AI")}
 			<div class="panel"><h3>Організація</h3>
-				${sfSel("Тип організації", b, "type", [["", "Автоматично"], ...ORG_TYPES], { hint: "AutoPartsStore — магазин автозапчастин, Store — магазин, LocalBusiness — місцевий бізнес, Organization — без фізичної адреси." })}
+				${sfSel("Тип організації", b, "type", orgTypes(b.type), { max: 420, hint: "За ним Google розуміє, чим ви займаєтеся. Немає точного — «Магазин» або «Місцевий бізнес»; автоматично — «Місцевий бізнес», якщо вказано місто." })}
 				<div class="two-col">${sfIn("Назва", b, "name", { ph: D.site.title })}${sfIn("Юридична назва", b, "legalName")}</div>
 				${sfArea("Опис діяльності", b, "description", { h: 70, ph: D.site.tagline, hint: "1–2 речення: що ви продаєте, для кого, де. Це використовують AI-відповіді." })}
 				<div class="two-col">${sfIn("Телефон", b, "phone", { ph: "+380501234567", mono: true })}${sfIn("E-mail", b, "email", { ph: "info@example.com", mono: true })}</div>
@@ -107,19 +116,19 @@ export default function initSettings(ctx) {
 				${sfIn("Вулиця, будинок", b, "street")}
 				<div class="two-col">${sfIn("Місто", b, "city")}${sfIn("Область / регіон", b, "region")}</div>
 				<div class="two-col">${sfIn("Поштовий індекс", b, "postal", { max: 160 })}${sfIn("Країна (ISO)", b, "country", { ph: "UA", max: 120 })}</div>
-				<div class="two-col">${sfIn("Широта", b, "lat", { ph: "49.4444", mono: true })}${sfIn("Довгота", b, "lng", { ph: "32.0598", mono: true })}</div>
+				<div class="two-col">${sfIn("Широта", b, "lat", { ph: "50.4501", mono: true })}${sfIn("Довгота", b, "lng", { ph: "30.5234", mono: true })}</div>
 				<div class="hint">Координати: у Google Maps клікніть правою кнопкою по точці й скопіюйте числа.</div></div>
 			<div class="panel"><h3>Години роботи й регіон</h3>
 				${sfArea("Години роботи", b, "hours", { h: 90, ph: "Пн-Пт 09:00-18:00\nСб 10:00-15:00", hint: `Кожен рядок: дні й час, напр. <span class="tag">${esc(hoursExample())}</span>. Дні: ${esc(siteText("weekDays"))}.${hoursProblems(b.hours).length ? `<br><b style="color:var(--danger,#c0392b)">Не розпізнано: ${esc(hoursProblems(b.hours).join("; "))}</b>` : ""}` })}
-				${sfArea("Де працюєте (регіон обслуговування)", b, "areaServed", { h: 70, ph: "Вся Україна\nЧеркаська область", hint: "Один рядок — одне місце." })}
+				${sfArea("Де працюєте (регіон обслуговування)", b, "areaServed", { h: 70, ph: "Вся Україна\nКиївська область", hint: "Один рядок — одне місце." })}
 				${sfArea("Додаткові профілі (sameAs)", b, "sameAs", { h: 70, ph: "https://www.olx.ua/…\nhttps://maps.google.com/…", hint: "Посилання на OLX, Google Business Profile, Prom тощо — по одному в рядок. Соцмережі з розділу «Соціальні посилання» додаються самі." })}</div>
 			${siteBase() ? `<div class="panel"><h3>Що побачить пошуковик</h3><textarea class="textarea code-area" readonly style="min-height:200px">${esc(JSON.stringify(cleanLD(orgLD()), null, 2))}</textarea><div class="hint">Це JSON-LD організації, який вбудовується в кожну сторінку.</div></div>` : `<div class="notice"><div><b>Немає URL сайту</b>Без адреси в «Загальних» розмітка JSON-LD не створюється.</div><a class="btn btn-sm" href="#/settings/general">Вказати</a></div>`}`; },
 
 		ai: () => { const S = (D.site.seo ??= {}); S.aiBots ??= {}; return `${settingsHead("AI-пошук: llms.txt і боти", "Як ChatGPT, Claude, Perplexity і Gemini бачать і цитують сайт")}
 			<div class="panel"><h3>llms.txt</h3>
 				${sfSw("Створювати llms.txt", S, "llms", true, "Короткий Markdown-путівник по сайту для мовних моделей: контакти, сторінки, категорії, товари.")}
-				${sfSw("Створювати llms-full.txt", S, "llmsFull", true, "Повний текст сторінок і картки всіх товарів (ціна, OEM, сумісність, FAQ).")}
-				${sfArea("Вступ", S, "llmsIntro", { h: 90, ph: "Авторозбірка у Черкасах. Продаємо вживані запчастини для японських авто, відправляємо Новою поштою.", hint: "Додається під заголовком llms.txt." })}
+				${sfSw("Створювати llms-full.txt", S, "llmsFull", true, "Повний текст сторінок і картки всіх товарів (ціна, характеристики, FAQ).")}
+				${sfArea("Вступ", S, "llmsIntro", { h: 90, ph: "Зразок тексту: хто ви, де працюєте, що продаєте, для кого і як доставляєте.", hint: "Додається під заголовком llms.txt." })}
 				${sfArea("Додатково в кінець (Markdown)", S, "llmsExtra", { h: 80, ph: "## Доставка\n- Нова пошта по всій Україні" })}
 				${sfIn("Скільки товарів у llms.txt", S, "llmsLimit", { max: 120, ph: "200" })}
 				<div class="btn-row"><button class="btn btn-sm" data-act="llms-preview">${ic("eye", "i-sm")} Показати llms.txt</button></div></div>

@@ -1520,6 +1520,9 @@ const TESTS = [
 			c.blocks[0].values = { headline: "Вітаємо", body: { pt: "- Телефон: +38 (063) 111-22-33\\n- Пошта: shop@site.ua" } };
 			delete D.products[0].faq; home.blocks[1].values.primary_cta_url = "/contact"; Object.assign(D.products[1], { title: "Фара", price: 10 });`);
 		ok("готово до запуску: виправлене зникає зі списку", !now.some((x) => need.some((r) => r.test(x))) && !now.some((x) => /^error/.test(x)), now);
+		const demo = await list(`READY.D.pages.find((p) => p.slug === "home").blocks.push({ _type: "marketing_text", _key: "z", values: { headline: "Зразок тексту", body: { pt: "Зразок тексту: одне коротке речення." } } })`);
+		ok("готово до запуску: тексти-зразки блоків видно", demo.some((x) => /^error: .*заглушка.*«Зразок тексту»/.test(x)) && demo.some((x) => /^error: .*текст-зразок.*«Зразок тексту: одне коротке речення\.»/.test(x)), demo);
+		await t.run(`(READY.D.pages.find((p) => p.slug === "home").blocks.pop(), 1)`);
 		const word = await list(`READY.D.admin.launchWords = "вело, розвело"`), clean = await list(`READY.D.products[0].description = "Розвело руками"; READY.D.admin.launchWords = "вело"`);
 		ok("готово до запуску: «Чужі слова» шукає за початком слова", word.filter((x) => /чуже слово «вело» \(1\): «Доставка велосипедів/.test(x)).length === 1 && !clean.some((x) => /чуже слово/.test(x)), [word, clean]);
 		const langs = await t.run(`(() => { const D = READY.D, c = D.pages.find((p) => p.slug === "contact"), was = [D.site.lang, c.blocks[0].values, { ...D.site.texts }], out = {};

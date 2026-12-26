@@ -106,6 +106,16 @@ const scenario = async (A) => {
 	Object.assign(D.site, had);
 	cPage.slug = "contact"; aboutSeo === undefined ? delete about.seo : (about.seo = aboutSeo);
 
+	// ---------- тип організації ----------
+	go("#/settings/business");
+	const kind = () => field("Тип організації"), biz = D.site.business;
+	ok("тип організації: магазини й послуги різних тем", ["", "Store", "ClothingStore", "Restaurant", "BeautySalon", "AutoPartsStore"].every((v) => [...kind().options].some((o) => o.value === v)));
+	type(kind(), "ClothingStore");
+	ok("тип організації: іде в розмітку", site().get("index.html").includes('"@type":"ClothingStore"'));
+	biz.type = "Winery"; go("#/settings/business");
+	ok("тип організації: збережений, якого немає в списку, видно", kind().value === "Winery");
+	delete biz.type;
+
 	// ---------- поля ----------
 	go("#/settings/fields");
 	type(field("Підпис на сайті", panel("compat")), "Підходить до");
@@ -120,8 +130,9 @@ const scenario = async (A) => {
 	ok("поля: прибране зникає із сайту, розмітки й фіду", !panel("oem") && !spec(page()) && !site().get("feed.xml").includes("<g:mpn>") && p.oem);
 	A.ensureSeoSchema();
 	ok("поля: після перезапуску не повертається", !D.collections.find((c) => c.slug === "products").fields.some((f) => f.slug === "oem"));
-	button("OEM-номери").click();
-	ok("поля: готове поле повертає значення", spec(page()) && site().get("feed.xml").includes("<g:mpn>"));
+	button("Номер виробника").click();
+	ok("поля: готове поле повертає значення", /<dt>Номер виробника<\/dt>/.test(page()) && spec(page()) && site().get("feed.xml").includes("<g:mpn>"));
+	ok("поля: файл зі старим підписом «OEM-номери» читається", A.parseYML(A.productsYML().replaceAll('"Номер виробника"', '"OEM-номери"')).find((r) => r.id === p.id).oem === p.oem && A.parseCSV("ID;OEM-номери (через кому)\n1;A-1")[0].oem === "A-1");
 	for (const [name, slug] of [["Розмір (см)", "rozmir_sm"], ["Ціна", "tsina"], ["Title", "title_2"], ["Constructor", "constructor_2"]]) {
 		type($("#nf-label"), name); button("Додати").click();
 		ok(`поля: «${name}» → ${slug}`, panel(slug), $$(".tag").map((x) => x.textContent));

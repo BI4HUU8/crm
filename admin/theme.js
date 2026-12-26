@@ -274,9 +274,9 @@ export default function initTheme(ctx) {
 
 					<h2 class="section-title">Шрифти</h2>
 					<p class="hint" style="margin:-6px 0 12px">Системні шрифти не завантажуються з інтернету, тож сторінки відкриваються швидше. Вебшрифт підключайте посиланням на Google Fonts або Bunny Fonts з кирилицею.</p>
-					${fontBlock("Основний текст", '<span style="font-size:15px">Оригінальні запчастини з перевіркою перед відправкою.</span>', "Body")}
-					${fontBlock("Великі заголовки", "<span>Запчастини для японських авто</span>", "Display", "Georgia, serif")}
-					${fontBlock("Малі заголовки", '<span style="font-size:17px;font-weight:500">Двигун і коробка передач</span>', "Heading")}
+					${fontBlock("Основний текст", '<span style="font-size:15px">Зразок тексту</span>', "Body")}
+					${fontBlock("Великі заголовки", "<span>Зразок заголовка</span>", "Display", "Georgia, serif")}
+					${fontBlock("Малі заголовки", '<span style="font-size:17px;font-weight:500">Зразок заголовка</span>', "Heading")}
 					<div class="field"><label>Посилання на вебшрифти</label><input class="input input-sm mono-input" placeholder="https://fonts.googleapis.com/css2?family=…&subset=cyrillic" value="${esc(t.fontStylesheetUrl)}" data-late ${bind(t, "fontStylesheetUrl")}><div class="hint">Наприклад, з Google Fonts або Bunny Fonts. Назву шрифту впишіть у «Власний font-family».</div></div>
 					${range("fontSizeBase", "Розмір основного тексту")}
 

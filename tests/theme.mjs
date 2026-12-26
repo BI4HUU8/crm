@@ -155,6 +155,7 @@ const scenario = async (A) => {
 	ok("шрифт меню: зразок після повторного входу", nav().fontSize === "14.5px", nav().fontSize);
 
 	// ---------- шрифти тексту й заголовків ----------
+	ok("шрифти: зразки без тематики магазину", texts(document, ".font-sample").join() === "Зразок тексту,Зразок заголовка,Зразок заголовка", texts(document, ".font-sample").join());
 	const panel = (label) => $$("#main .panel").find((p) => p.querySelector(".font-sample") && p.querySelector("label").textContent === label);
 	for (const [key, label] of [["Body", "Основний текст"], ["Display", "Великі заголовки"], ["Heading", "Малі заголовки"]]) {
 		const css = () => new RegExp(`--font-${key.toLowerCase()}: ([^;]+);`).exec(A.themeCSS(true))?.[1] || "";

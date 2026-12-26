@@ -113,8 +113,13 @@ ${offers.join("\n")}
 		toast(`Експортовано товарів: ${list.length}${left ? `. Чернетки, приховані й товари без ціни в YML не йдуть: ${left}` : ""}`, false, left ? 5000 : undefined);
 	}
 
+	/** Типові підписи готових полів до 26.12.2026: з ними лишилися збережені раніше файли. */
+	const OLD_NAMES = { "oem-номер": "oem", "oem-номери": "oem", "oem-номери (через кому)": "oem", "сумісність: марка, модель, роки, двигун (по одному на рядок)": "compat" };
 	/** Назви характеристик у чужому файлі → поле товару: за типовим підписом (файл міг бути збережений до перейменування), нинішнім і за ключем. */
-	const attrNames = () => Object.fromEntries([...PRODUCT_FIELDS.filter((d) => attrFields().some((f) => f.slug === d.slug)), ...attrFields()].flatMap((f) => [f.label, f.site.label, f.slug].filter(has).map((x) => [x.trim().toLowerCase(), f.slug])));
+	const attrNames = () => {
+		const own = attrFields(), mine = (slug) => own.some((f) => f.slug === slug);
+		return Object.fromEntries([...Object.entries(OLD_NAMES).filter(([, slug]) => mine(slug)), ...[...PRODUCT_FIELDS.filter((d) => mine(d.slug)), ...own].flatMap((f) => [f.label, f.site.label, f.slug].filter(has).map((x) => [x.trim().toLowerCase(), f.slug]))]);
+	};
 
 	/** CSV за RFC 4180; роздільник (; , або табуляція) визначається за першим рядком. */
 	function parseCSV(text) {
@@ -154,7 +159,7 @@ ${offers.join("\n")}
 		if (doc.querySelector("parsererror")) throw new Error("файл не схожий на XML");
 		const cats = new Map([...doc.querySelectorAll("categories > category")].map((c) => [c.getAttribute("id"), c.textContent.trim()]));
 		const txt = (el, sel) => el.querySelector(sel)?.textContent.trim() ?? undefined;
-		const PARAM = { ...attrNames(), "oem-номер": "oem", "показувати в магазині": "active" };
+		const PARAM = { ...attrNames(), "показувати в магазині": "active" };
 		const multi = new Set(attrFields().filter((f) => f.type === "text").map((f) => f.slug));
 		const site = siteBase(), own = (u) => /^\/(?!\/)/.test(u) || (site && u.toLowerCase().startsWith(site.toLowerCase() + "/")); // з адреси чужого сайту slug не беремо
 		return [...doc.querySelectorAll("offers > offer")].map((o) => {

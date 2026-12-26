@@ -154,9 +154,9 @@ export const FORM_BLOCK = {
 export const PRODUCT_FIELDS = [
 	{ slug: "brand", label: "Бренд / виробник", type: "string", site: { label: "Бренд", place: "specs", role: "" } },
 	{ slug: "condition", label: "Стан", type: "select", validation: { options: ["", "Нове", "Б/в", "Відновлене"] }, site: { label: "Стан", place: "specs", role: "" } },
-	{ slug: "oem", label: "OEM-номери (через кому)", type: "string", site: { label: "OEM-номери", place: "specs", role: "mpn" } },
+	{ slug: "oem", label: "Номери виробника (через кому)", type: "string", site: { label: "Номер виробника", place: "specs", role: "mpn" } },
 	{ slug: "warranty", label: "Гарантія", type: "string", site: { label: "Гарантія", place: "specs", role: "property" } },
-	{ slug: "compat", label: "Сумісність: марка, модель, роки, двигун (по одному на рядок)", type: "text", site: { label: "Сумісність", place: "list", role: "vehicle" } },
+	{ slug: "compat", label: "Сумісність: до чого підходить (по одному на рядок)", type: "text", site: { label: "Сумісність", place: "list", role: "product" } },
 	{ slug: "category", label: "Категорія товару", type: "reference", site: { label: "Категорія", place: "specs", role: "" } },
 ];
 
