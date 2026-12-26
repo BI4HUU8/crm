@@ -818,8 +818,8 @@ async function syncNow() {
   const d = await api("/poll?" + new URLSearchParams(shownTo));
   applyStats(d); // про нове дзвонимо одразу: решта запитів може затриматися чи не вдатися
   const ch = d.changes;
-  // Статуси й налаштування теж могли змінити деінде; відкритий розділ «Налаштування» не чіпаємо
-  const fresh = ch && ch.settings && state.tab !== "settings" ? await api("/settings") : null;
+  // Статуси й налаштування теж могли змінити деінде
+  const fresh = ch && ch.settings ? await api("/settings") : null;
   const total = ch && ch.full ? (await api("/shell")).stats : null; // скільки всього записів, із самих змін не видно
   // Списки тим часом перечитали або змінили — ця відповідь може бути старішою за них: питаємо ще раз
   if (listsLoading.size || ["changes", ...LIST_RESOURCES].some(r => isStale(r, turn))) return syncNow();
@@ -828,6 +828,7 @@ async function syncNow() {
   markShown(d); // далі збій уже нічого не загубить: списки, що не завантажились, перечитаємо
   if (!ch) return false;
   if (fresh) applySettings(fresh);
+  if (fresh && !state.editingStage) editStage(null); // відкриті «Налаштування» не перемальовуються, крім списку статусів
   if (total) applyStats(total);
   if (ch.full || npLater) await loadLists(); // з токеном статуси посилок міняються й без запису в журналі
   else if (ch.lists.length) await loadLists(ch.lists);
