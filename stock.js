@@ -197,11 +197,14 @@ export async function onItemCreated(env, ctx, row) {
   await notifyLowStock(env, ctx, [row.slug]);
 }
 
-/* Позиція видалена — викликати ПІСЛЯ видалення з даними видаленого рядка */
-export async function onItemDeleted(env, pre) {
-  const deal = await env.DB.prepare("SELECT stock_applied FROM deals WHERE id = ?").bind(pre.deal_id).first();
-  if (deal && deal.stock_applied) await adjust(env, pre.slug, -takenOf(pre)).run();
-}
+/* Видалити позицію (DELETE /api/deal_items/:id). Товар повертається тим самим пакетом і лише за рядком, який ще є в базі:
+   видалили двоє водночас — повернеться один раз. undefined — рядка вже не було */
+export const deleteItem = (env, { id, deal_id }) => changeItem(env, deal_id,
+  env.DB.prepare("DELETE FROM deal_items WHERE id = ? RETURNING id").bind(id),
+  env.DB.prepare(
+    "UPDATE products SET stock = stock + j.qty FROM (SELECT di.slug AS slug, " + TAKEN + " AS qty FROM deal_items di JOIN deals d ON d.id = di.deal_id " +
+    "WHERE di.id = ? AND d.stock_applied = 1) AS j WHERE products.slug = j.slug AND products.track = 1"
+  ).bind(id));
 
 /* Товари замовлення щойно списано — сповістити, якщо якийсь закінчується */
 export async function notifyDealLowStock(env, ctx, deal) {
@@ -226,17 +229,18 @@ export async function beforeDealDelete(env, dealId) {
   if (deal && deal.stock_applied && !(await isSold(env, deal.stage))) await restoreDealStock(env, dealId);
 }
 
-/* Зміна позиції change (запит до бази) разом із сумою замовлення, одним пакетом; повертає змінений рядок.
+/* Зміна позиції change (запит до бази) разом із сумою замовлення, одним пакетом; повертає змінений рядок. before — що зробити в тому ж пакеті до неї.
    Сума = сума позицій. Вписана руками відрізняється від неї на знижку чи доплату: ця різниця лишається й після зміни позицій.
    Доки позицій не було, сума — лише попередня, тож перший товар її замінює */
-export async function changeItem(env, dealId, change) {
+export async function changeItem(env, dealId, change, ...before) {
   const items = "(SELECT SUM(quantity * unit_price_minor) / 100.0 FROM deal_items WHERE deal_id = ?1)"; // NULL — позицій немає
   const out = await env.DB.batch([
     env.DB.prepare("UPDATE deals SET amount = COALESCE(amount - " + items + ", 0) WHERE id = ?1").bind(dealId),
+    ...before,
     change,
     env.DB.prepare("UPDATE deals SET amount = MAX(0, ROUND(COALESCE(amount + " + items + ", 0), 2)) WHERE id = ?1").bind(dealId),
   ]);
-  return out[1].results[0];
+  return out[1 + before.length].results[0];
 }
 
 /* Новий ID товару — і в позиціях замовлень: за ним товар списується й повертається. Лише якщо товар id його справді отримав */

@@ -65,6 +65,16 @@ test("чужий номер телефону не переписує збере�
 	assert.deepEqual(await rows("SELECT first_name, email FROM contacts"), [{ first_name: "Іван", email: "x@y.ua" }]);
 });
 
+test("номер із приміткою в контакті чи в кошику — той самий клієнт, а не другий контакт", async () => {
+	const count = async () => (await rows("SELECT COUNT(*) AS n FROM contacts"))[0].n, before = await count();
+	const contactOf = async (r) => (await rows("SELECT contact_id FROM deals WHERE id = " + r.body.deal_id))[0].contact_id;
+	const a = await contactOf(await orders.place(order({ name: "Олена", phone: "068 444–55–66 (Олена, після 18)" })));
+	const b = await contactOf(await orders.place(order({ name: "Олена", phone: "+380684445566" })));
+	assert.deepEqual([b, await count()], [a, before + 1]);
+	await DB.prepare("DELETE FROM deals WHERE contact_id = " + a).run();
+	await DB.prepare("DELETE FROM contacts WHERE id = " + a).run();
+});
+
 test("повідомлення з форми — контакт і завдання", async () => {
 	const { status, body } = await orders.message({ name: "Оля", email: "a@b.co", phone: null, subject: "Тема", notes: "Привіт", details: "Привіт\nЗгода" });
 	assert.deepEqual([status, body], [201, { ok: true }], "відповідь однакова для нової людини й для наявного контакта");
@@ -96,7 +106,7 @@ test("лист від нової людини: контакт, завдання 
 });
 
 test("лист із відомим телефоном: завдання в наявного контакта, сам контакт не змінено", async () => {
-	await DB.prepare("INSERT INTO contacts (first_name, last_name, phone, status, notes) VALUES ('Петро', 'Сидоренко', '0932223344', 'customer', 'Постійний клієнт')").run();
+	await DB.prepare("INSERT INTO contacts (first_name, last_name, phone, phone_key, status, notes) VALUES ('Петро', 'Сидоренко', '0932223344', '932223344', 'customer', 'Постійний клієнт')").run();
 	const saved = () => rows("SELECT * FROM contacts WHERE phone_key = '932223344'");
 	const before = await saved();
 	const r = await write({ name: "Хтось Інший", phone: "+380 93 222 33 44", email: "new@b.co" });

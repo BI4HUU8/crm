@@ -1,9 +1,10 @@
 /* Автоматична міграція бази.
    Джерело правди — schema.sql (його текст передає worker.js). Один раз на ізолят читається
    settings.schema_version; якщо версія актуальна — більше нічого не виконується (1 рядок читання). */
+import { phoneKey } from "./shared.js";
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -54,13 +55,14 @@ export function splitSql(sql) {
   return out;
 }
 
-const digits = (col) =>
-  "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(" + col +
-  ",''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),'')";
-
-const BACKFILL_PHONE_KEY =
-  "UPDATE contacts SET phone_key = substr(" + digits("phone") + ", -9) " +
-  "WHERE phone_key IS NULL AND length(" + digits("phone") + ") >= 9";
+/* v18: contacts.phone_key рахує phoneKey, а не тригер. Телефон, який саме міняють, запише свій ключ сам */
+async function refillPhoneKeys(env) {
+  const { results } = await env.DB.prepare("SELECT id, phone, phone_key FROM contacts WHERE phone IS NOT NULL OR phone_key IS NOT NULL").all();
+  const wrong = results.map((c) => ({ ...c, key: phoneKey(c.phone) })).filter((c) => c.key !== c.phone_key).map(({ id, phone, key }) => ({ id, phone, key }));
+  if (!wrong.length) return;
+  await env.DB.prepare("UPDATE contacts SET phone_key = j.value ->> 'key' FROM json_each(?) AS j WHERE contacts.id = j.value ->> 'id' AND contacts.phone IS j.value ->> 'phone'")
+    .bind(JSON.stringify(wrong)).run();
+}
 
 /* Старі артикули «AS-0001» → «01» (товари й позиції замовлень; те саме робить crm-public із замовленнями сайту).
    Нуль попереду не дає збігтися зі звичайними номерами 1, 2, 3…, які CRM призначає сама. Якщо «01» уже зайнято іншим товаром,
@@ -144,11 +146,11 @@ async function run(env, sql) {
 
   // Індекси й тригери — після колонок, на які вони посилаються
   await env.DB.batch(rest.map((s) => env.DB.prepare(s)));
-  await env.DB.prepare(BACKFILL_PHONE_KEY).run();
   await env.DB.batch(LEGACY_SKU_RENAME.map((s) => env.DB.prepare(s)));
   if (current < 13) await env.DB.batch(NEW_STAGE_RESTORE.map((s) => env.DB.prepare(s)));
   if (current < 16) await env.DB.prepare(STAGE_LABEL_FIX).run();
   if (current < 17) await env.DB.prepare(TAKEN_BACKFILL).run();
+  if (current < 18) await refillPhoneKeys(env);
 
   await env.DB.prepare(
     "INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"

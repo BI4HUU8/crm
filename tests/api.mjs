@@ -65,6 +65,26 @@ test("видалення статусу переводить усі його з�
 	assert.deepEqual(log, [{ entity: "deals", n: 1500, changes: '{"stage":["Пакування","new"]}' }, { entity: "settings", n: 1, changes: '{"stages":["Пакування","Новий"],"moved":[null,1500]}' }]);
 });
 
+test("статуси з двох вкладок: додане й змінене поруч не зникає, навіть водночас", async () => {
+	const before = await rows("SELECT value FROM settings WHERE key = 'stages'"), keys = async () => JSON.parse((await rows("SELECT value FROM settings WHERE key = 'stages'"))[0].value);
+	await run("DELETE FROM settings WHERE key = 'stages'"); // статусів ще не міняли: у базі їх немає
+	const made = await Promise.all(["Перша вкладка", "Друга вкладка", "Третя"].map((label) => call("POST", "/api/stages", { label, menu: true })));
+	assert.deepEqual(made.map((r) => r.status), [200, 200, 200]);
+	const list = await keys();
+	assert.deepEqual(list.slice(0, 6).map((s) => s.key), ["new", "contacted", "qualified", "proposal", "won", "lost"]);
+	assert.deepEqual(list.slice(6).map((s) => s.label).sort(), ["Друга вкладка", "Перша вкладка", "Третя"]);
+	assert.equal(new Set(list.map((s) => s.key)).size, 9);
+	const [one, two] = list.slice(6);
+	await Promise.all([call("PUT", "/api/stages/" + one.key, { label: "Перейменовано", closed: true }), call("PUT", "/api/stages/contacted", { label: "Розмова" })]);
+	await call("DELETE", "/api/stages/" + two.key);
+	assert.deepEqual((await keys()).find((s) => s.key === one.key), { key: one.key, label: "Перейменовано", menu: false, closed: true });
+	assert.equal((await keys()).find((s) => s.key === "contacted").label, "Розмова");
+	assert.deepEqual([(await call("PUT", "/api/stages/nema", { label: "Х" })).status, (await call("POST", "/api/stages", { label: " " })).status], [404, 400]);
+	assert.equal((await call("GET", "/api/poll?since=0&deal=0&note=0")).body.changes.settings, true, "інші вкладки про зміну дізнаються");
+	await run("DELETE FROM settings WHERE key = 'stages'");
+	for (const { value } of before) await run("INSERT INTO settings (key, value) VALUES ('stages', ?)", value);
+});
+
 test("обовʼязковий статус не видаляється, невідомий — 404, порожній зникає без змін у замовленнях", async () => {
 	for (const key of ["new", "won", "lost"]) assert.equal((await call("DELETE", "/api/stages/" + key)).status, 400, key);
 	assert.equal((await call("DELETE", "/api/stages/qualified")).status, 404);
@@ -279,6 +299,23 @@ test("новий ID товару: замовлення списує й пове�
 	assert.equal(await stockOf("F-2"), 5);
 });
 
+test("ту саму позицію видалили двічі водночас: товар повертається один раз, у журналі один запис", async () => {
+	await shop();
+	const stockOf = async () => (await rows("SELECT stock FROM products WHERE slug = '1'"))[0].stock, was = await stockOf();
+	const { body: d } = await call("POST", "/api/deals", { title: "Двоє", stage: "contacted", items: [{ slug: "1", quantity: 2 }] });
+	const [item] = await rows("SELECT id FROM deal_items WHERE deal_id = " + d.id);
+	assert.equal(await stockOf(), was - 2);
+	const both = await Promise.all([1, 2, 3].map(() => call("DELETE", "/api/deal_items/" + item.id)));
+	assert.deepEqual(both.map((r) => r.status), [200, 200, 200]);
+	assert.equal(await stockOf(), was);
+	assert.deepEqual(await rows("SELECT amount FROM deals WHERE id = " + d.id), [{ amount: 0 }]);
+	assert.equal((await rows("SELECT COUNT(*) AS n FROM audit_log WHERE entity = 'deal_items' AND action = 'delete' AND entity_id = " + item.id))[0].n, 1);
+	// У новому замовленні товар не списано — повертати нічого
+	const { body: fresh } = await call("POST", "/api/deals", { title: "Нове", items: [{ slug: "1", quantity: 2 }] });
+	await call("DELETE", "/api/deal_items/" + (await rows("SELECT id FROM deal_items WHERE deal_id = " + fresh.id))[0].id);
+	assert.equal(await stockOf(), was);
+});
+
 test("«Облік» увімкнули після списання: повертається лише те, що справді списано", async () => {
 	await shop();
 	await run("UPDATE products SET track = 0 WHERE slug = '1'");
@@ -375,6 +412,28 @@ test("замовлення на 200 різних товарів: створює�
 	assert.deepEqual([(await call("PUT", "/api/deals/" + made.body.id, { stage: "new" })).status, await left()], [200, 1000]);
 	const short = await call("POST", "/api/deals", { title: "Забагато", items: items.map((i) => ({ ...i, quantity: 6 })) });
 	assert.equal(short.status, 409);
+});
+
+test("телефон із приміткою, довгим тире чи невидимими знаками — той самий клієнт", async () => {
+	await shop();
+	const add = (phone) => call("POST", "/api/contacts", { first_name: "Оля", phone });
+	const same = [["0671234567 (Олена)", "0671234567"], ["+380 67 222–33–44", "0672223344"], ["0673334455 дод. 12", "0673334455"], ["0674445566 (Іван, після 18:00)", "+380674445566"],
+		["\u202a+380675556677\u202c", "067 555 66 77"], ["Олена: 067,666,77,88", "0676667788"], ["0677778899 / 0501112233", "0677778899"], ["+48 600 123 456", "0048600123456"]];
+	for (const [first, again] of same) {
+		const c = await add(first);
+		assert.equal(c.status, 201, first);
+		assert.equal((await add(again)).body.duplicate?.id, c.body.id, first + " → " + again);
+	}
+	const [c] = (await rows("SELECT id FROM contacts WHERE phone_key = '671234567'"));
+	await call("PUT", "/api/contacts/" + c.id, { phone: "0631110022 (новий)" });
+	assert.deepEqual(await rows("SELECT phone_key FROM contacts WHERE id = " + c.id), [{ phone_key: "631110022" }]);
+	const log = (await rows("SELECT changes FROM audit_log WHERE entity = 'contacts' ORDER BY id DESC LIMIT 1"))[0].changes;
+	assert.equal(log, '{"phone":null}', "у журналі номера немає");
+	await call("PUT", "/api/contacts/" + c.id, { title: "Без зміни номера" });
+	assert.equal((await rows("SELECT phone_key FROM contacts WHERE id = " + c.id))[0].phone_key, "631110022");
+	await call("POST", "/api/contacts/" + c.id + "/erase");
+	assert.deepEqual(await rows("SELECT phone, phone_key FROM contacts WHERE id = " + c.id), [{ phone: null, phone_key: null }], "стертий контакт за номером не знайти");
+	assert.deepEqual([(await add("дод. 12")).status, (await add("дод. 12")).status], [201, 201], "примітка без номера — не дубль");
 });
 
 test("персональні дані: ТТН у виконаному замовленні не заважає; фото й розмова з тим самим номером зникають", async () => {

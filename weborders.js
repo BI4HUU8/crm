@@ -29,9 +29,9 @@ async function findOrCreateContact(env, { name, email, phone, city, branch }) {
   const { first_name, last_name } = splitName(name);
   return env.DB.prepare(
     "INSERT INTO contacts (first_name, last_name, email, phone, status, notes, " +
-    "delivery_city, delivery_warehouse, delivery_recipient, delivery_phone) " +
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
-  ).bind(first_name || "Покупець", last_name, email, phone, "lead", "Створено із замовлення на сайті", city, branch, name, phone).first();
+    "delivery_city, delivery_warehouse, delivery_recipient, delivery_phone, phone_key) " +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
+  ).bind(first_name || "Покупець", last_name, email, phone, "lead", "Створено із замовлення на сайті", city, branch, name, phone, phoneKey(phone)).first();
 }
 
 /* Назва товару на сайті й у «Складі» — та сама, якщо відрізняються лише пробіли */
@@ -198,8 +198,8 @@ export async function saveMessage(env, message) {
   } else {
     const { first_name, last_name } = splitName(name);
     ({ id } = await env.DB.prepare(
-      "INSERT INTO contacts (first_name, last_name, email, phone, status, notes) VALUES (?, ?, ?, ?, 'lead', ?) RETURNING id"
-    ).bind(first_name, last_name, email, phone, notes).first());
+      "INSERT INTO contacts (first_name, last_name, email, phone, phone_key, status, notes) VALUES (?, ?, ?, ?, ?, 'lead', ?) RETURNING id"
+    ).bind(first_name, last_name, email, phone, phoneKey(phone), notes).first());
   }
   await env.DB.prepare(
     "INSERT INTO activities (type, subject, notes, contact_id, done) VALUES ('note', ?, ?, ?, 0)"

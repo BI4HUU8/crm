@@ -4,7 +4,7 @@
 --   1) CREATE TABLE IF NOT EXISTS … — нові таблиці;
 --   2) додає колонки, яких бракує в уже існуючих таблицях (список ADDED_COLUMNS у schema.js);
 --   3) CREATE INDEX / TRIGGER IF NOT EXISTS …;
---   4) одноразово заповнює contacts.phone_key.
+--   4) одноразово перераховує contacts.phone_key.
 -- Стан зберігається в settings.schema_version, тож повторні запити нічого не виконують.
 --
 -- Ручне застосування (за потреби, наприклад для нової бази):
@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   delivery_warehouse  TEXT,
   delivery_recipient  TEXT,
   delivery_phone      TEXT,
-  phone_key           TEXT,                    -- останні 9 цифр phone; веде тригер
+  phone_key           TEXT,                    -- останні 9 цифр phone; пише код (phoneKey у shared.js)
   created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -209,24 +209,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_entity         ON audit_log(entity, entity_
 DROP INDEX IF EXISTS idx_deal_items_deal;
 DROP INDEX IF EXISTS idx_activities_done;
 
--- ---------- Тригери: contacts.phone_key = останні 9 цифр телефону ----------
-CREATE TRIGGER IF NOT EXISTS trg_contacts_phone_key_ins AFTER INSERT ON contacts
-BEGIN
-  UPDATE contacts SET phone_key = CASE
-    WHEN length(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NEW.phone,''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),'')) >= 9
-    THEN substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NEW.phone,''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),''), -9)
-    ELSE NULL END
-  WHERE id = NEW.id;
-END;
-
-CREATE TRIGGER IF NOT EXISTS trg_contacts_phone_key_upd AFTER UPDATE OF phone ON contacts
-BEGIN
-  UPDATE contacts SET phone_key = CASE
-    WHEN length(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NEW.phone,''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),'')) >= 9
-    THEN substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NEW.phone,''),' ',''),'-',''),'(',''),')',''),'+',''),'.',''),'/',''),char(160),''), -9)
-    ELSE NULL END
-  WHERE id = NEW.id;
-END;
+-- contacts.phone_key вели тригери, але SQLite не вміє відділити номер від примітки: тепер його пише код (phoneKey у shared.js)
+DROP TRIGGER IF EXISTS trg_contacts_phone_key_ins;
+DROP TRIGGER IF EXISTS trg_contacts_phone_key_upd;
 
 -- Склад: залишок товару з обліком не може піти в мінус. Блокується лише зменшення нижче нуля,
 -- тож повернення на товар, який уже був у мінусі (старі дані), проходить.

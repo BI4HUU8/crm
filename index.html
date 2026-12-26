@@ -76,6 +76,10 @@
   .fold[open]>summary:after{transform:rotate(-135deg)}
   .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .table-wrap table{min-width:640px}
+  /* Шапка таблиці стоїть під шапкою CRM (--head — її висота), доки список гортають: копія справжньої, див. stickHead */
+  .panel:has(>.table-wrap){overflow:clip}
+  .head-copy{position:sticky;top:var(--head,0px);z-index:5;overflow:hidden}
+  .head-copy table{table-layout:fixed}
   table{width:100%;border-collapse:collapse}
   th,td{text-align:left;padding:11px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
   th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;background:var(--soft);white-space:nowrap}
@@ -674,21 +678,25 @@ function setNet(change) {
 }
 $("#netBanner button").onclick = () => net.expired ? location.reload() : load().catch(fail("Не вдалося завантажити"));
 
+/* Завислий запит обриваємо: інакше на нього чекала б уся черга sync(), а з нею й нові замовлення */
+const READ_MS = 30000, WRITE_MS = 60000;
 async function api(path, opts) {
+  const write = !!(opts && opts.method), signal = AbortSignal.timeout(write ? WRITE_MS : READ_MS);
+  const lost = () => {
+    setNet({down:"Немає звʼязку з CRM: нові замовлення й повідомлення зараз не надходять.", expired:false});
+    throw new Error(!signal.aborted ? "немає звʼязку з CRM" : "CRM не відповіла вчасно" + (write ? ". Можливо, зміну вже збережено: перевірте, перш ніж повторити" : ""));
+  };
   let res;
   try {
     // redirect: manual — коли вхід Cloudflare Access закінчився, замість даних приходить перенаправлення на сторінку входу
-    res = await fetch("/api" + path, Object.assign({headers:{"content-type":"application/json"}, redirect:"manual"}, opts));
-  } catch (e) {
-    setNet({down:"Немає звʼязку з CRM: нові замовлення й повідомлення зараз не надходять.", expired:false});
-    throw new Error("немає звʼязку з CRM");
-  }
+    res = await fetch("/api" + path, Object.assign({headers:{"content-type":"application/json"}, redirect:"manual", signal}, opts));
+  } catch (e) { lost(); }
   if (res.type === "opaqueredirect") {
     setNet({down:"Вхід у CRM закінчився: нові замовлення й повідомлення не надходять, зміни не зберігаються.", expired:true});
     throw new Error("вхід у CRM закінчився");
   }
   if (net.down) setNet({down:"", expired:false});
-  const body = await res.json().catch(() => ({}));
+  const body = await res.json().catch(() => signal.aborted ? lost() : {});
   // Відмова access.js: повторний вхід оновлює токен Cloudflare Access
   if (body.error === "unauthorized") {
     setNet({down:"CRM не підтвердила вхід: дані не завантажуються, зміни не зберігаються.", expired:true});
@@ -807,27 +815,29 @@ async function syncNow() {
   await Promise.allSettled([...listsLoading]);
   if (!state.ready || net.lists.length) { await loadAll(); return true; }
   const turn = nextTurn();
-  const d = await api("/poll?" + new URLSearchParams(shownTo), {signal: AbortSignal.timeout(POLL_MS)}); // завислий запит не тримає чергу
+  const d = await api("/poll?" + new URLSearchParams(shownTo));
+  applyStats(d); // про нове дзвонимо одразу: решта запитів може затриматися чи не вдатися
   const ch = d.changes;
   // Статуси й налаштування теж могли змінити деінде; відкритий розділ «Налаштування» не чіпаємо
   const fresh = ch && ch.settings && state.tab !== "settings" ? await api("/settings") : null;
+  const total = ch && ch.full ? (await api("/shell")).stats : null; // скільки всього записів, із самих змін не видно
   // Списки тим часом перечитали або змінили — ця відповідь може бути старішою за них: питаємо ще раз
   if (listsLoading.size || ["changes", ...LIST_RESOURCES].some(r => isStale(r, turn))) return syncNow();
   takeTurn("changes", turn);
   if (ch && ch.rows) mergeChanges(ch);
-  applyStats(d);
-  markShown(d);
+  markShown(d); // далі збій уже нічого не загубить: списки, що не завантажились, перечитаємо
   if (!ch) return false;
   if (fresh) applySettings(fresh);
-  if (ch.full) applyStats((await api("/shell")).stats); // скільки всього записів, із самих змін тут не видно
+  if (total) applyStats(total);
   if (ch.full || npLater) await loadLists(); // з токеном статуси посилок міняються й без запису в журналі
   else if (ch.lists.length) await loadLists(ch.lists);
   return true;
 }
-/* Після власної дії */
-async function refresh() {
-  await sync();
-  render();
+/* Після власної дії. Її вже виконано, тож збій оновлення — не її помилка: кажемо про нього окремо, інакше дію повторили б.
+   false — на екрані ще старе */
+async function refresh(update = sync) {
+  try { await update(); render(); return true; }
+  catch (e) { fail("Список на екрані не оновлено")(e); return false; }
 }
 
 /* Попередження над списком, якщо показано не всі записи */
@@ -1026,7 +1036,31 @@ function render() {
   else if (state.tab === "deals" || state.tab.indexOf("stage:") === 0) v.innerHTML = banner + viewDeals(state.tab);
   else v.innerHTML = banner + viewTable(state.tab);
   if (left && v.querySelector(".table-wrap")) v.querySelector(".table-wrap").scrollLeft = left;
+  stickHead(v.querySelector(":scope > .panel > .table-wrap"));
   bindView();
+}
+
+/* Шапка таблиці не гортається вниз разом зі списком. .table-wrap гортає широку таблицю вбік, тож position:sticky усередині неї не діє:
+   прилипає копія, що лежить точно поверх справжньої шапки. Читач екрана копії не бачить */
+new ResizeObserver(() => document.documentElement.style.setProperty("--head", $("header").offsetHeight + "px")).observe($("header"));
+function stickHead(wrap) {
+  if (wrap?.previousElementSibling?.matches(".head-copy")) wrap.previousElementSibling.remove();
+  const table = wrap?.querySelector("table");
+  if (!table) return;
+  const top = document.createElement("div"), copy = table.cloneNode(false);
+  top.className = "head-copy";
+  top.setAttribute("aria-hidden", "true");
+  copy.append(table.tHead.cloneNode(true));
+  top.append(copy);
+  wrap.before(top);
+  const aside = () => { top.scrollLeft = wrap.scrollLeft; };
+  wrap.onscroll = aside;
+  new ResizeObserver(() => {
+    copy.style.width = table.offsetWidth + "px";
+    [...table.tHead.rows[0].cells].forEach((th, i) => { copy.tHead.rows[0].cells[i].style.width = th.getBoundingClientRect().width + "px"; });
+    wrap.style.marginTop = -top.offsetHeight + "px";
+    aside();
+  }).observe(table);
 }
 
 function stageRow(s) {
@@ -1278,13 +1312,6 @@ function taskText(notes) {
   return rest ? '<details class="task-text"><summary>' + esc(head) + '</summary>' + esc(rest) + '</details>' : '<div class="task-text">' + esc(head) + '</div>';
 }
 
-async function saveStages(next) {
-  await api("/settings", {method:"PUT", body: JSON.stringify({stages: JSON.stringify(next)})});
-  stages = next;
-  await load();
-  editStage(null);
-}
-
 /* Статуси: додати / редагувати / видалити */
 function bindStages() {
   document.querySelectorAll("[data-stage-add]").forEach(b => b.onclick = () => editStage("__new__"));
@@ -1297,14 +1324,16 @@ function bindStages() {
     const menu = row.querySelector("[data-stage-menu]").checked;
     const closed = row.querySelector("[data-stage-closed]").checked;
     if (!label) { toast("Введіть назву статусу", true); return; }
+    // Лише цей статус: решту списку сервер бере з бази, бо тут він міг застаріти
     const key = b.dataset.stageSave;
-    let next;
-    if (key) {
-      next = stages.map(s => s.key === key ? {...s, label, menu, closed} : s);
-    } else {
-      next = stages.concat([{key: "s" + Date.now().toString(36), label, menu, closed}]);
-    }
-    try { await saveStages(next); toast("Статус збережено"); } catch (e) { fail("Не вдалося зберегти")(e); }
+    b.disabled = true;
+    try {
+      const r = await api("/stages" + (key ? "/" + encodeURIComponent(key) : ""), {method: key ? "PUT" : "POST", body: JSON.stringify({label, menu, closed})});
+      stages = parseStages(r.stages);
+      editStage(null);
+      toast("Статус збережено");
+      await refresh(loadAll);
+    } catch (e) { b.disabled = false; fail("Не вдалося зберегти")(e); }
   });
   document.querySelectorAll("[data-stage-del]").forEach(b => b.onclick = async () => {
     const key = b.dataset.stageDel;
@@ -1317,9 +1346,10 @@ function bindStages() {
       const msg = "Видалити статус «" + (target ? target.label : key) + "»?" +
         (orders ? "\nЗамовлень у ньому: " + num(orders) + ". Усі перейдуть у «" + to.label + "»" + (restock ? ", а їхні товари повернуться на склад." : ".") : "");
       if (!await ask(msg)) return;
-      const { moved } = await api(path, {method:"DELETE"});
-      await load();
+      const { moved, stages: left } = await api(path, {method:"DELETE"});
+      stages = parseStages(left);
       editStage(null);
+      await refresh(loadAll);
       toast("Статус видалено" + (moved ? ", замовлень переведено: " + num(moved) : ""));
     } catch (e) { fail("Не вдалося видалити")(e); }
   });
@@ -1380,7 +1410,7 @@ function bindView() {
     try {
       const r = await api("/contacts/" + id + "/erase", {method:"POST"});
       Object.assign(state.conv, { list:[], active:null, msgs:[], loaded:false });
-      await load();
+      await refresh(loadAll);
       if (r.shared_with) toast("Дані видалено, але листування з тим самим номером лишилося: цей номер є ще в контакті «" + contactName(r.shared_with) + "». Видаліть розмову в «Повідомленнях», якщо вона цього клієнта.", true);
       else toast("Персональні дані видалено");
     } catch (e) { fail("Дані не видалено")(e); }
@@ -1392,13 +1422,13 @@ function bindView() {
       const label = stageLabel(s.value);
       try { await api("/deals/" + s.dataset.stage, {method:"PUT", body: JSON.stringify({stage: s.value})}); toast("Статус: " + label); }
       catch (e) { fail("Статус не змінено")(e); }
-      refresh().catch(fail("Список не оновлено"));
+      refresh();
     };
   });
   document.querySelectorAll("[data-done]").forEach(cb => cb.onchange = async () => {
     try { await api("/activities/" + cb.dataset.done, {method:"PUT", body: JSON.stringify({done: cb.checked})}); }
     catch (e) { fail("Не вдалося зберегти")(e); }
-    refresh().catch(fail("Список не оновлено"));
+    refresh();
   });
 
   /* --- Посилки --- */
@@ -2068,8 +2098,7 @@ function dealConvFor(deal) {
   const byContact = list.find(c => c.contact_id === deal.contact_id);
   if (byContact) return byContact;
   const contact = state.data.contacts.find(c => c.id === deal.contact_id);
-  const tail = contact ? phoneTail(contact.phone) : "";
-  return tail.length === 9 ? list.find(c => phoneTail(c.phone) === tail) || null : null;
+  return contact && contact.phone_key ? list.find(c => phoneTail(c.phone) === contact.phone_key) || null : null;
 }
 
 /* ---------- Готові тексти ----------
@@ -2485,6 +2514,7 @@ function paintAudit() {
   el.innerHTML = (audit.rows.length ? '<table><thead><tr><th>Час</th><th>Хто</th><th>Дія</th><th>Що саме</th></tr></thead><tbody>' + audit.rows.map(auditRow).join("") + '</tbody></table>'
     : '<div class="empty">' + (audit.busy ? "Завантаження…" : "Записів ще немає.") + '</div>') +
     (audit.rows.length && audit.more ? '<div class="empty"><button class="btn sm" id="auditMore">Показати ще</button></div>' : '');
+  stickHead(el);
   const more = $("#auditMore");
   if (more) more.onclick = () => loadAudit(true);
 }
@@ -2505,21 +2535,31 @@ async function loadAudit(more) {
 /* ====================== Прив'язки подій нових розділів ====================== */
 function bindExtra() {
   /* Склад */
-  document.querySelectorAll("[data-prod-field]").forEach(inp => inp.onchange = async () => {
-    const id = Number(inp.dataset.id);
-    const field = inp.dataset.prodField;
-    const val = inp.type === "checkbox" ? (inp.checked ? 1 : 0) : Number(inp.value);
-    try {
-      const row = await api("/products/" + id, {method:"PUT", body: JSON.stringify({[field]: val, ...(field === "stock" ? {stock_was: inp.defaultValue} : {})})});
-      if (inp.type !== "checkbox") inp.defaultValue = String(row[field]);
-      const i = state.data.products.findIndex(p => p.id === id);
-      if (i >= 0) state.data.products[i] = row;
-      takeTurn("products", nextTurn()); // список, який почали завантажувати раніше, цієї зміни ще не має
-      const tr = inp.closest("tr");
-      if (tr) tr.classList.toggle("low", isLow(row));
-      renderNav();
-      toast("Збережено");
-    } catch (e) { if (inp.type === "checkbox") inp.checked = !inp.checked; else inp.value = inp.defaultValue = String((e.body || {}).stock ?? inp.defaultValue); fail("Не вдалося зберегти")(e); }
+  document.querySelectorAll("[data-prod-field]").forEach(inp => {
+    const id = Number(inp.dataset.id), field = inp.dataset.prodField, box = inp.type === "checkbox";
+    let want, saving = false;
+    inp.onchange = async () => {
+      want = box ? (inp.checked ? 1 : 0) : Number(inp.value);
+      // ▲ кілька разів поспіль: пишемо по черзі й лише останнє число, інакше CRM прийняла б власну попередню зміну за чужу
+      if (saving) return;
+      saving = true;
+      let val;
+      try {
+        do {
+          val = want;
+          const row = await api("/products/" + id, {method:"PUT", body: JSON.stringify({[field]: val, ...(field === "stock" ? {stock_was: inp.defaultValue} : {})})});
+          if (!box) inp.defaultValue = String(row[field]);
+          const i = state.data.products.findIndex(p => p.id === id);
+          if (i >= 0) state.data.products[i] = row;
+          takeTurn("products", nextTurn()); // список, який почали завантажувати раніше, цієї зміни ще не має
+          const tr = inp.closest("tr");
+          if (tr) tr.classList.toggle("low", isLow(row));
+        } while (want !== val);
+        renderNav();
+        toast("Збережено");
+      } catch (e) { if (box) inp.checked = !val; else inp.value = inp.defaultValue = String((e.body || {}).stock ?? inp.defaultValue); fail("Не вдалося зберегти")(e); }
+      finally { saving = false; }
+    };
   });
   document.querySelectorAll("[data-prod-import]").forEach(b => b.onclick = async () => {
     b.disabled = true;
@@ -2791,8 +2831,9 @@ function openDealCard(id) {
 
   $("#recipientBtn").onclick = () => openRecipient(id);
   bindItemAdd(async (item) => {
-    await api("/deal_items", {method:"POST", body: JSON.stringify({ deal_id: id, ...item })});
+    const row = await api("/deal_items", {method:"POST", body: JSON.stringify({ deal_id: id, ...item })});
     await refresh();
+    if (!state.data.deal_items.some(i => i.id === row.id)) state.data.deal_items.push(row); // список не оновився — товар у картці все одно видно
     repaintCard(id);
   });
   document.querySelectorAll("#fields [data-item-del]").forEach(b => b.onclick = async () => {
@@ -2802,6 +2843,7 @@ function openDealCard(id) {
     try {
       await api("/deal_items/" + item.id, {method:"DELETE"});
       await refresh();
+      state.data.deal_items = state.data.deal_items.filter(i => i.id !== item.id);
       repaintCard(id);
     } catch (e) { $("#formErr").textContent = e.message; b.disabled = false; }
   });
@@ -2811,8 +2853,8 @@ function openDealCard(id) {
       const q = Number(inp.value);
       try {
         if (!isQty(q)) throw new Error(QTY_ERROR);
-        await api("/deal_items/" + inp.dataset.item, {method:"PUT", body: JSON.stringify({quantity: q})});
-        await refresh();
+        const row = await api("/deal_items/" + inp.dataset.item, {method:"PUT", body: JSON.stringify({quantity: q})});
+        if (!await refresh()) state.data.deal_items = state.data.deal_items.map(i => i.id === row.id ? row : i);
         repaintCard(id);
       } catch (e) { inp.value = inp.defaultValue; fail("Не вдалося зберегти кількість")(e); }
     };
@@ -2944,10 +2986,15 @@ $("#form").onsubmit = async (e) => {
     else {
       const row = await (editing.resource === "deals" ? createDeal(body) : send("POST", "/" + editing.resource, body));
       // Нове замовлення одразу відкриваємо: у картці додають товари
-      if (editing.resource === "deals") { await refresh(); openDealCard(row.id); return; }
+      if (editing.resource === "deals") {
+        await refresh();
+        if (state.data.deals.some(d => d.id === row.id)) openDealCard(row.id);
+        else { closeForm(); toast("Замовлення №" + row.id + " створено"); } // список не оновився, а форму лишати не можна: збережуть удруге
+        return;
+      }
     }
     closeForm();
-    refresh().catch(fail("Список не оновлено"));
+    refresh();
   } catch (err) {
     if (editing.was && err.body && err.body.stock !== undefined) editing.was.stock = String(err.body.stock); // менеджер уже бачить новий залишок
     $("#formErr").textContent = err.message;

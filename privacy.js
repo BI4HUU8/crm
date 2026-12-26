@@ -51,7 +51,7 @@ export async function eraseContact(env, id) {
     run("UPDATE activities SET subject = '" + ERASED + "', notes = NULL WHERE contact_id = ?1 OR deal_id IN " + deals),
     run("UPDATE shipments SET recipient = NULL, phone = NULL, city = NULL, warehouse = NULL, raw = NULL WHERE contact_id = ?1 OR deal_id IN " + deals),
     run("UPDATE deals SET delivery = NULL, notes = NULL, chat_token = NULL, conversation_id = NULL WHERE contact_id = ?1"),
-    run("UPDATE contacts SET first_name = '" + ERASED + "', last_name = NULL, email = NULL, phone = NULL, title = NULL, notes = NULL, " +
+    run("UPDATE contacts SET first_name = '" + ERASED + "', last_name = NULL, email = NULL, phone = NULL, phone_key = NULL, title = NULL, notes = NULL, " +
       "delivery_city = NULL, delivery_warehouse = NULL, delivery_recipient = NULL, delivery_phone = NULL WHERE id = ?1"),
   ]);
   return json({ ok: true, ...(kept ? { shared_with: other.id } : {}) });

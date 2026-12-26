@@ -5,7 +5,7 @@
    - /webhook/media/<id>.jpeg — фото, які CRM надсилає клієнтам
    - API для інтерфейсу: /api/conversations…, /api/messengers…
    ============================================================ */
-import { json, bad, getSettings, saveSettings, findContactByPhone } from "./shared.js";
+import { json, bad, getSettings, saveSettings, findContactByPhone, phoneKey } from "./shared.js";
 import { tgNotify, tgEsc, tgChatIds } from "./telegram.js";
 import { note, writeAudit } from "./audit.js";
 
@@ -541,8 +541,8 @@ async function contactFromConversation(env, conv) {
     const parts = String(conv.name || conv.username || "Клієнт").trim().split(/\s+/);
     const note = (CHANNEL_NAMES[conv.channel] || conv.channel) + (conv.username ? ": @" + conv.username : "");
     contact = await env.DB.prepare(
-      "INSERT INTO contacts (first_name,last_name,phone,status,notes) VALUES (?,?,?,?,?) RETURNING *"
-    ).bind(parts.shift() || "Клієнт", parts.join(" ") || null, conv.phone || null, "lead", note).first();
+      "INSERT INTO contacts (first_name,last_name,phone,phone_key,status,notes) VALUES (?,?,?,?,?,?) RETURNING *"
+    ).bind(parts.shift() || "Клієнт", parts.join(" ") || null, conv.phone || null, phoneKey(conv.phone), "lead", note).first();
   }
   await env.DB.prepare("UPDATE conversations SET contact_id=? WHERE id=?").bind(contact.id, conv.id).run();
   return contact;

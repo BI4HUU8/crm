@@ -160,10 +160,32 @@ function stagesError(raw) {
   return REQUIRED_STAGES.every((k) => list.some((s) => s && s.key === k)) ? null : REQUIRED_ERROR;
 }
 
+/* POST /api/stages — новий статус (key порожній), PUT /api/stages/<key> — змінити. Браузер надсилає лише цей один статус, а решту беремо з бази:
+   його список міг застаріти, і записаний цілком він стер би додане в іншій вкладці */
+async function saveStage(env, key, body) {
+  const label = String((body && body.label) || "").trim();
+  if (!label) return bad("Введіть назву статусу");
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { stages: raw = null } = await getSettings(env), list = stageList({ stages: raw });
+    const old = list.find((s) => s.key === key);
+    if (key && !old) return bad("Такого статусу вже немає", 404);
+    const stage = { ...old, key: key || "s" + crypto.randomUUID().slice(0, 8), label, menu: !!body.menu, closed: !!body.closed };
+    const next = old ? list.map((s) => s === old ? stage : s) : [...list, stage];
+    const saved = await env.DB.prepare(
+      "INSERT INTO settings (key, value) VALUES ('stages', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE settings.value IS ?2 RETURNING key"
+    ).bind(JSON.stringify(next), raw).first();
+    if (!saved) continue; // список щойно змінив інший запит — беремо його знову
+    note(env, { action: "update", entity: "settings", id: null, changes: { stages: [old && old.label !== label ? old.label : null, label] } });
+    return json({ ok: true, stages: next });
+  }
+  return bad("Статуси саме змінюють в іншій вкладці. Спробуйте ще раз", 409);
+}
+
 /* /api/stages/<key>: видалити статус. Його замовлення переходять у перший із решти — разом зі складом і записом у журнал,
    одним пакетом: або все, або нічого. Рахує й переводить база, бо в браузері завантажено лише частину замовлень.
    GET — скільки їх і куди перейдуть (для запитання перед видаленням) */
 async function handleStages(request, env, key) {
+  if (request.method === "PUT") return saveStage(env, key, await request.json().catch(() => null));
   const list = stageList(await getSettings(env));
   const stage = list.find((s) => s.key === key), to = list.find((s) => s.key !== key);
   if (!stage || !to) return bad("Такого статусу вже немає", 404);
@@ -314,6 +336,7 @@ async function handleApi(request, env, url, ctx) {
     return bad("Невідома дія", 404);
   }
 
+  if (resource === "stages" && method === "POST" && !parts[2]) return saveStage(env, "", await request.json().catch(() => null));
   if (resource === "stages" && parts[2]) return handleStages(request, env, decodeURIComponent(parts[2]));
   if (resource === "np") return handleNp(request, env, url, parts, ctx, npLater(env));
   if (resource === "shipments") return handleShipments(request, env, url, parts, ctx, pageParams, npLater(env));
@@ -398,6 +421,7 @@ async function handleApi(request, env, url, ctx) {
       const err = await stock.checkItemCreate(env, data);
       if (err) return bad(err, 409);
     }
+    if (resource === "contacts") { keys.push("phone_key"); data.phone_key = phoneKey(data.phone); }
     let row;
     if (resource === "products" && !data.slug) {
       // ID не вказано — видаємо наступний короткий числовий: 1, 2, 3, … (автоінкремент за максимумом).
@@ -459,8 +483,9 @@ async function handleApi(request, env, url, ctx) {
     if (err) return bad(err, 409);
     // stock_was — залишок, який бачив менеджер: доки він вписував новий, товар могли продати
     const was = resource === "products" && "stock" in data && body.stock_was !== undefined ? [Number(body.stock_was) || 0] : [];
-    const sql = "UPDATE " + resource + " SET " + keys.map((k) => k + " = ?").join(", ") + " WHERE id = ?" + (was.length ? " AND stock = ?" : "") + " RETURNING *";
-    const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]), id, ...was);
+    const values = resource === "contacts" && "phone" in data ? { ...data, phone_key: phoneKey(data.phone) } : data;
+    const sql = "UPDATE " + resource + " SET " + Object.keys(values).map((k) => k + " = ?").join(", ") + " WHERE id = ?" + (was.length ? " AND stock = ?" : "") + " RETURNING *";
+    const stmt = env.DB.prepare(sql).bind(...Object.values(values), id, ...was);
     const renamed = resource === "products" && "slug" in data && data.slug !== pre.slug;
     // Кількість або ціна позиції змінилась — разом із нею міняється й сума замовлення
     const reprice = resource === "deal_items" && ("quantity" in data || "unit_price_minor" in data);
@@ -494,8 +519,7 @@ async function handleApi(request, env, url, ctx) {
     const del = env.DB.prepare("DELETE FROM " + resource + " WHERE id = ?").bind(id);
     const changes = diff(resource, RESOURCES[resource], pre, {});
     if (resource === "deal_items") {
-      await stock.changeItem(env, pre.deal_id, del);
-      await safely("stock", () => stock.onItemDeleted(env, pre));
+      if (!await stock.deleteItem(env, pre)) note(env, { skip: true }); // щойно видалив інший запит
     } else if (resource === "deals") {
       // Посилка без замовлення — лише імʼя й телефон, яких уже ніхто не знеособить
       const [ships] = await env.DB.batch([env.DB.prepare("DELETE FROM shipments WHERE deal_id = ? RETURNING number").bind(id), del]);

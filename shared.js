@@ -123,11 +123,14 @@ export async function saveSettings(env, values) {
   await env.DB.batch(entries.map(([k, v]) => settingStatement(env, k, v)));
 }
 
-/* Останні 9 цифр телефону: 0671234567, +38 (067) 123-45-67 і 380671234567 → 671234567.
-   Те саме обчислює SQL-тригер у schema.sql (колонка contacts.phone_key). */
+/* Останні 9 цифр телефону: 0671234567, +38 (067) 123–45–67 і «0671234567 (Олена, після 18)» → 671234567; не номер — null.
+   Номер від примітки відділяють літери, а після українського номера зайвих цифр не беремо.
+   Кожен запис contacts.phone пише поруч і contacts.phone_key — за ним шукаємо клієнта */
 export function phoneKey(phone) {
-  const digits = String(phone || "").replace(/\D/g, "");
-  return digits.length >= 9 ? digits.slice(-9) : "";
+  const digits = String(phone || "").split(/\p{L}+/u).map((s) => s.replace(/\D/g, "")).find((s) => s.length >= 9);
+  if (!digits) return null;
+  const ua = /^(?:(?:00)?3?800?|0)([3-9]\d{8})/.exec(digits);
+  return ua ? ua[1] : digits.slice(-9);
 }
 
 /* Лишено для сумісності: телефон без пробілів, дужок, дефісів і плюса */

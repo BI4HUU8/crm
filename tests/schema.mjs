@@ -135,3 +135,16 @@ test("списане раніше: за позицією з обліком — �
 	assert.equal(copy.schemaError(), "");
 	assert.deepEqual((await db.prepare("SELECT deal_id, slug, taken FROM deal_items ORDER BY id").all()).results, [{ deal_id: 1, slug: "01", taken: 0 }, { deal_id: 2, slug: "01", taken: 4 }, { deal_id: 2, slug: "5", taken: 0 }]);
 });
+
+test("ключі телефонів перераховано, старі тригери їх більше не псують", async () => {
+	const db = await old(), copy = await fresh("schema.js");
+	await db.batch([
+		"CREATE TRIGGER trg_contacts_phone_key_ins AFTER INSERT ON contacts BEGIN UPDATE contacts SET phone_key = substr(NEW.phone, -9) WHERE id = NEW.id; END",
+		"INSERT INTO contacts (first_name, phone) VALUES ('Олена', '0671234567 (Олена)'), ('Іван', '0501112233'), ('Без номера', NULL), ('Код', 'дод. 12')",
+	].map((sql) => db.prepare(sql)));
+	await Promise.all([check(copy, db), check(copy, db)]);
+	assert.equal(copy.schemaError(), "");
+	const keys = async () => (await db.prepare("SELECT phone_key FROM contacts ORDER BY id").all()).results.map((c) => c.phone_key);
+	assert.deepEqual(await keys(), ["671234567", "501112233", null, null]);
+	assert.deepEqual((await db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%phone%'").all()).results, []);
+});
