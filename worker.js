@@ -267,6 +267,22 @@ async function announceDeal(env, ctx, id) {
   tgNotify(env, ctx, orderMessage({ contact: contacts.results[0] || null, deal, items: items.results }), "order");
 }
 
+/* POST /api/activities/bulk { ids, action: "done" | "undone" | "delete" } — дія для вибраних завдань одним запитом
+   (по одному вперлися б у API_LIMIT). У журналі — запис на кожне змінене завдання */
+async function bulkActivities(env, body) {
+  const ids = body && Array.isArray(body.ids) ? body.ids : [], action = body && body.action;
+  if (!ids.length || !ids.every((id) => Number.isInteger(id) && id > 0) || !["done", "undone", "delete"].includes(action)) return bad("Некоректний запит");
+  const gone = action === "delete", done = action === "done" ? 1 : 0;
+  const chosen = " WHERE id IN (SELECT value FROM json_each(?1))";
+  const { results } = await (gone
+    ? env.DB.prepare("DELETE FROM activities" + chosen + " RETURNING *").bind(JSON.stringify(ids))
+    : env.DB.prepare("UPDATE activities SET done = ?2" + chosen + " AND done IS NOT ?2 RETURNING *").bind(JSON.stringify(ids), done)).all();
+  await writeAudit(env, results.map((r) => ({ action: gone ? "delete" : "update", entity: "activities", id: r.id,
+    changes: gone ? diff("activities", RESOURCES.activities, r, {}) : { done: [1 - done, done] } })));
+  note(env, { skip: true }); // уже записано
+  return json({ ok: true, changed: results.length });
+}
+
 /* POST /api/deals. Поле items — товари нового замовлення: [{ slug, name, quantity, unit_price_minor }] */
 const MAX_DEAL_ITEMS = 200;
 async function createDeal(env, data, list) {
@@ -376,6 +392,8 @@ async function handleApi(request, env, url, ctx) {
     note(env, { action: "import", id: null, changes: { added: [null, added] }, skip: !added });
     return json({ ok: true, added });
   }
+
+  if (resource === "activities" && parts[2] === "bulk" && method === "POST") return bulkActivities(env, await request.json().catch(() => null));
 
   if (!RESOURCES[resource]) return bad("Такого розділу немає", 404);
 

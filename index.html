@@ -97,6 +97,10 @@
   /* Текст завдання під темою; довгий розгортається */
   .task-text{max-width:560px;font-size:14px;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere}
   .task-text summary{cursor:pointer}
+  tr[data-task]{cursor:pointer}
+  tr[data-task]:has([data-pick]:checked){background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
+  .bulk{align-items:center}
+  .bulk .chk{margin:0}
   details.task-text:not([open])>summary:after{content:" … показати все";color:var(--accent-text);white-space:nowrap}
   .it .it-s{margin-left:auto;white-space:nowrap;color:var(--muted);font-size:13px}
   /* Меню «⋯» у рядках таблиць (popover: закривається кліком повз або Esc) */
@@ -522,6 +526,24 @@ function bindWindow(win) {
   };
 }
 const showWindow = (win) => { if (!win.open) win.showModal(); };
+
+/* Браузер відкриває список, щойно кнопку миші натиснули. Довгий список (контакти, замовлення) лягає просто під курсор,
+   і відпускання кнопки одразу вибирає випадковий рядок. Тож відкриваємо самі — після повного кліку */
+let pressedSelect = null;
+const isOpen = (sel) => { try { return sel.matches(":open"); } catch (e) { return false; } }; // старіший браузер не знає :open
+document.addEventListener("mousedown", (e) => {
+  const sel = e.target.closest("select");
+  pressedSelect = null;
+  if (!sel || e.button || sel.disabled || !sel.showPicker || isOpen(sel)) return;
+  e.preventDefault();
+  sel.focus();
+  pressedSelect = sel;
+}, true);
+document.addEventListener("click", (e) => {
+  const sel = pressedSelect;
+  pressedSelect = null;
+  if (sel && e.target === sel) sel.showPicker();
+}, true);
 
 /* Меню «⋯» рядка: кнопки лишаються звичайними [data-edit], [data-del]…, їх прив'язує bindView */
 function rowMenu(id, buttons) {
@@ -1244,6 +1266,42 @@ function viewSettings() {
   viewAudit();
 }
 
+/* Масові дії в «Завданнях»: номери вибраних */
+let picked = new Set();
+function paintPicked() {
+  const all = $("#pickAll");
+  if (!all) return;
+  const boxes = [...document.querySelectorAll("[data-pick]")];
+  boxes.forEach(b => { b.checked = picked.has(Number(b.dataset.pick)); });
+  all.checked = picked.size === boxes.length;
+  all.indeterminate = picked.size > 0 && !all.checked;
+  $("#pickCount").textContent = picked.size ? "Вибрано: " + picked.size : "";
+  document.querySelectorAll("[data-bulk]").forEach(b => { b.hidden = !picked.size; });
+}
+function bindPicked() {
+  if (!$("#pickAll")) return;
+  $("#pickAll").onchange = (e) => {
+    picked = new Set(e.target.checked ? [...document.querySelectorAll("[data-pick]")].map(b => Number(b.dataset.pick)) : []);
+    paintPicked();
+  };
+  document.querySelectorAll("[data-pick]").forEach(b => b.onchange = () => { picked[b.checked ? "add" : "delete"](Number(b.dataset.pick)); paintPicked(); });
+  document.querySelectorAll("[data-bulk]").forEach(b => b.onclick = async () => {
+    const action = b.dataset.bulk, ids = [...picked]; // саме ті, про які питаємо
+    if (action === "delete" && !await ask("Видалити вибрані завдання (" + ids.length + ")? Повернути їх не можна.")) return;
+    const buttons = document.querySelectorAll("[data-bulk]");
+    buttons.forEach(x => { x.disabled = true; });
+    try {
+      const { changed } = await api("/activities/bulk", {method:"POST", body: JSON.stringify({ ids, action })});
+      picked = new Set();
+      await refresh();
+      paintPicked();
+      toast((action === "delete" ? "Видалено: " : "Змінено: ") + changed);
+    } catch (e) { fail(action === "delete" ? "Не вдалося видалити" : "Не вдалося зберегти")(e); }
+    finally { buttons.forEach(x => { x.disabled = false; }); }
+  });
+  paintPicked();
+}
+
 function viewTable(tab) {
   const cfg = SCHEMA[tab];
   const q = state.q.toLowerCase();
@@ -1255,10 +1313,14 @@ function viewTable(tab) {
     else if (k === "none") rows = rows.filter(r => !state.data.deals.some(d => d.contact_id === r.id));
   }
   if (q) rows = rows.filter(r => matchQ(Object.values(r).join(" "), onlyDigits(r.phone) + " " + onlyDigits(r.delivery_phone), q));
-  const head = cfg.cols.map(c => '<th>' + c.l + '</th>').join("") + "<th></th>";
+  const tasks = tab === "activities";
+  // Діють лише на те, що видно: сховане пошуком чи видалене з вибраного випадає
+  if (tasks) picked = new Set(rows.map(r => r.id).filter(id => picked.has(id)));
+  const head = (tasks ? '<th></th>' : '') + cfg.cols.map(c => '<th>' + c.l + '</th>').join("") + "<th></th>";
   const body = rows.map(r => {
     const tds = cfg.cols.map(c => '<td>' + cell(tab, c, r) + '</td>').join("");
-    return '<tr>' + tds + '<td class="actions">' + rowMenu(tab + "-" + r.id,
+    return '<tr' + (tasks ? ' data-task="' + r.id + '"' : '') + '>' +
+      (tasks ? '<td><input type="checkbox" data-pick="' + r.id + '" aria-label="Вибрати: ' + esc(r.subject) + '"' + (picked.has(r.id) ? " checked" : "") + '></td>' : '') + tds + '<td class="actions">' + rowMenu(tab + "-" + r.id,
       '<button class="btn" data-edit="' + tab + ':' + r.id + '">Редагувати</button>' +
       (settings.delete_buttons && tab === "contacts" ? '<button class="btn danger" data-erase="' + r.id + '">Видалити персональні дані</button>' : '') +
       (settings.delete_buttons ? '<button class="btn danger" data-del="' + tab + ':' + r.id + '">Видалити</button>' : '')) +
@@ -1269,6 +1331,10 @@ function viewTable(tab) {
     ? '<div class="filters">' +
         filterSelect("contacts.kind", "Клієнти", [["all","Усі"],["repeat","Повторні (2+ покупки)"],["refused","З відмовами"],["none","Без замовлень"]], state.f.contacts.kind) +
         '<span class="grow-sp"></span>' + csvLink("contacts") + '</div>'
+    : tasks && rows.length ? '<div class="filters bulk">' +
+        '<label class="chk"><input type="checkbox" id="pickAll"> Вибрати всі</label><span class="muted" id="pickCount" role="status"></span>' +
+        '<button type="button" class="btn sm" data-bulk="done">Готово</button><button type="button" class="btn sm" data-bulk="undone">Не готово</button>' +
+        (settings.delete_buttons ? '<button type="button" class="btn sm danger" data-bulk="delete">Видалити</button>' : '') + '</div>'
     : "";
   return '<div class="panel">' + bar + '<div class="table-wrap">' +
     (rows.length ? '<table><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table>'
@@ -1297,11 +1363,13 @@ function cell(resource, c, r) {
     return '<span class="ok-num">' + st.success + '</span> <span class="bad-num">' + st.refused + '</span> ' +
       (esc(name) || '<span class="muted">—</span>');
   }
-  if (c.fmt === "subject") return esc(v) + taskText(r.notes);
+  if (c.fmt === "subject") return esc(v) + taskText(String(r.notes || "").replace(TASK_CONSENT, ""));
   if (c.fmt === "done") return '<input type="checkbox" aria-label="Виконано: ' + esc(r.subject) + '" data-done="' + r.id + '" ' + (v?"checked":"") + '>';
   return esc(v) || '<span class="muted">—</span>';
 }
 
+/* Згода з форми сайту — доказ, тож у базі лишається, але в завданні її не показуємо (рядок пише handleContact у crm-public) */
+const TASK_CONSENT = /(?:\r?\n|^)Згода на обробку даних: .*/;
 /* Текст завдання чи листа із сайту під темою: початок першого рядка видно одразу, решта розгортається */
 const TASK_PREVIEW = 160;
 function taskText(notes) {
@@ -1388,6 +1456,12 @@ function bindView() {
     td.onclick = (e) => e.stopPropagation(); // клік у меню не відкриває картку
   });
   document.querySelectorAll("tr[data-open]").forEach(tr => tr.onclick = () => openDealCard(Number(tr.dataset.open)));
+  bindPicked();
+  document.querySelectorAll("tr[data-task]").forEach(tr => tr.onclick = (e) => {
+    // «Готово», «показати все» й виділення тексту — не відкривають
+    if (e.target.closest("input, summary, a, button") || e.target.querySelector(":scope > [data-done], :scope > [data-pick]") || String(getSelection())) return;
+    openForm("activities", state.data.activities.find(x => x.id === Number(tr.dataset.task)));
+  });
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = (e) => {
     e.stopPropagation();
     const [res, id] = b.dataset.edit.split(":");
@@ -2889,6 +2963,8 @@ function openSheet(title, what, html) {
 
 function openForm(resource, record, defaults) {
   const cfg = SCHEMA[resource];
+  const consent = resource === "activities" && record ? (String(record.notes || "").match(TASK_CONSENT) || [""])[0] : "";
+  if (consent) record = { ...record, notes: record.notes.replace(consent, () => "") };
   const html = cfg.fields.map(f => {
     let val;
     if (f.k === "full_name") {
@@ -2933,7 +3009,7 @@ function openForm(resource, record, defaults) {
     return '<div class="field"><label for="f_' + f.k + '">' + f.l + '</label>' + input + '</div>';
   }).join("");
   const isNewDeal = resource === "deals" && !record;
-  openSheet((record ? "Редагувати: " : "Новий: ") + cfg.singular + (record && resource === "deals" ? " №" + record.id : ""), { resource, id: record ? record.id : null },
+  openSheet((record ? "Редагувати: " : "Новий: ") + cfg.singular + (record && resource === "deals" ? " №" + record.id : ""), { resource, id: record ? record.id : null, consent },
     html + (isNewDeal ? '<div class="deal-card-items"><h4>Товари</h4><div id="draftItems"></div></div>' : ''));
   if (record) editing.was = Object.fromEntries(new FormData($("#form")));
   if (resource === "deals") $("#f_contact_id").onchange = () => { $("#newClient").hidden = $("#f_contact_id").value !== "new"; };
@@ -2971,6 +3047,7 @@ $("#form").onsubmit = async (e) => {
     body.price_minor = Math.round((Number(String(body.price || "0").replace(",", ".")) || 0) * 100);
     delete body.price;
   }
+  if (editing.consent && body.notes !== undefined) body.notes += "\n" + editing.consent.trim(); // прихований рядок згоди не губимо
   const btn = $("#saveBtn");
   if (btn.disabled) return;
   btn.disabled = true; // подвійний клік чи Enter удруге не створить другий запис
