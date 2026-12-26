@@ -5,7 +5,7 @@
  */
 import {
 	DELIVERY_TYPES, ICON_SIZES, PRODUCT_FIELDS, SITE_TEXTS, cleanLD, defaultRobots, defaultTexts, deliveryType, esc, fullPaths,
-	has, imgSrc, isDefaultText, lines, live, pageFaq, pageKind, plain, prodFaq, slugify, splitList,
+	has, imgSrc, isDefaultText, isKidsSet, lines, live, pageFaq, pageKind, plain, prodFaq, slugify, splitList,
 } from "./generator.js";
 import { csvCols } from "./products-io.js";
 
@@ -184,6 +184,20 @@ export default function initSettings(ctx) {
 			const insert = (def) => { const at = all.findLastIndex((f) => f.site && f.slug !== "category"); all.splice((at < 0 ? all.findIndex((f) => f.slug === "sku") : at) + 1, 0, def); };
 			const sel = (label, obj, key, opts, o = {}) => `<div class="field" style="margin:0"><label>${label}</label><select class="select select-sm" ${bind(obj, key, o)}>${opts.map(([v, t]) => `<option value="${v}" ${(obj[key] || "") === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
 			const inp = (label, attrs) => `<div class="field" style="margin:0"><label>${label}</label><input class="input input-sm" ${attrs}></div>`;
+			/** Готові набори розмірів: [назва, розміри через кому, "adult" | "kids"]. Ще не додані зразки — з kinds.json. */
+			const sizeSets = (f) => {
+				const sets = (Array.isArray(f.validation?.sets) ? f.validation.sets : []).filter(Array.isArray), put = (more) => { f.validation = { ...f.validation, sets: [...sets, ...structuredClone(more)] }; };
+				const same = (a, b) => String(a[0]).trim().toLowerCase() === String(b[0]).trim().toLowerCase();
+				const ready = (S.kinds || []).flatMap((k) => k.fields?.products || []).filter(isSizes).flatMap((x) => x.validation?.sets || []).filter((x) => !sets.some((y) => same(x, y)));
+				const offer = (label, list) => (list.length ? `<button class="btn btn-sm" data-act="run" title="${esc(list.map(([n, t]) => `${n}: ${t}`).join("\n"))}" ${pick(() => put(list))}>${ic("plus", "i-sm")} ${label}: ${list.length}</button>` : "");
+				return `<div class="field" style="margin:0;grid-column:1/-1" data-size-sets><label>Готові набори розмірів</label><div class="repeater">
+					${sets.map((x) => `<div class="size-row"><label class="wide">Назва набору<input class="input input-sm" value="${esc(x[0])}" placeholder="Дитяче, зріст" ${bind(x, 0)}></label>
+						<label>Для кого<select class="select select-sm" ${bind(x, 2)}>${[["adult", "Дорослі"], ["kids", "Діти"]].map(([v, t]) => `<option value="${v}" ${isKidsSet(x) === (v === "kids") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+						<label style="flex:3 1 240px">Розміри через кому<input class="input input-sm" value="${esc(x[1])}" placeholder="92, 98, 104" ${bind(x, 1)}></label>
+						<button type="button" class="btn btn-ghost btn-sm btn-icon" title="Прибрати набір" aria-label="Прибрати набір: ${esc(x[0])}" data-act="run" ${pick(() => { f.validation = { ...f.validation, sets: sets.filter((y) => y !== x) }; })}>${ic("trash", "i-sm")}</button></div>`).join("")}
+					<div class="rep-foot"><div class="btn-row"><button class="btn btn-sm" data-act="run" ${pick(() => put([["", "", "adult"]]))}>${ic("plus", "i-sm")} Свій набір</button><button class="btn btn-sm" data-act="run" ${pick(() => put([["", "", "kids"]]))}>${ic("plus", "i-sm")} Свій дитячий набір</button>${offer("Готові дитячі", ready.filter(isKidsSet))}${offer("Готові дорослі", ready.filter((x) => !isKidsSet(x)))}</div></div></div>
+					<div class="hint">У товарі набір додає всі свої розміри одним натисканням. Зміна набору не міняє розмірів у товарах, де їх уже додано.</div></div>`;
+			};
 			return `${settingsHead("Поля товару", "Характеристики, які ви заповнюєте в товарі: що з них бачить покупець і що отримує Google")}
 			${list.map((f, i) => `<div class="panel" style="padding:14px;margin-bottom:10px">
 				<div class="btn-row" style="flex-wrap:nowrap;margin-bottom:12px"><b style="flex:1;min-width:0">${esc(fieldLabel(f))} <span class="tag">${esc(f.slug)}</span></b>
@@ -203,7 +217,7 @@ export default function initSettings(ctx) {
 					${std[f.slug] || isSizes(f) ? "" : sel("Як заповнювати", f, "type", FIELD_TYPES, { after: () => rerender() })}
 					${f.slug === "category" ? "" : inp("Підказка у формі", `value="${esc(f.hint)}" placeholder="${esc(FIELD_HINTS.products[f.slug] || "")}" ${bind(f, "hint")}`)}
 					${f.slug === "category" ? "" : `<div class="field" style="margin:0;align-self:end"><div class="check-row" style="min-height:32px">${sw(f.site.filter, bind(f.site, "filter"))} Фільтр у каталозі</div></div>`}
-					${isSizes(f) ? `<div class="field" style="margin:0;grid-column:1/-1"><label>Готові набори для форми товару, кожен з нового рядка</label><textarea class="textarea" rows="4" style="min-height:0" placeholder="Одяг: S, M, L" ${bind(f, "", { set: (v) => ((f.validation ??= {}).sets = lines(v).map((l) => { const i = l.indexOf(":"); return i < 0 ? [l, l] : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }).filter(([, t]) => t)) })}>${esc((f.validation?.sets || []).map(([n, t]) => `${n}: ${t}`).join("\n"))}</textarea></div>` : ""}
+					${isSizes(f) ? sizeSets(f) : ""}
 					${f.type === "select" && !std[f.slug] ? `<div class="field" style="margin:0;grid-column:1/-1"><label>Варіанти через кому</label><input class="input input-sm" value="${esc((f.validation?.options || []).filter(Boolean).join(", "))}" ${bind(f, "", { set: (v) => ((f.validation ??= {}).options = ["", ...splitList(v)]) })}></div>` : ""}
 				</div></div>`).join("")}
 			<div class="panel"><h3>Додати поле</h3>

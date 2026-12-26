@@ -146,6 +146,8 @@ try {
 		await s.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
 	}
 	ok("телефон 360 px: нічого не вилазить, розміри й фільтри — від 44 px", wide.join() === "360,360", wide);
+	const { bySize } = await import("../admin/generator.js"), ages = ["0–3 міс", "6–9 міс", "12–18 міс", "2–3 роки", "4–5 років", "10–11 років"];
+	ok("дитячі розміри — за віком: місяці перед роками, зріст — за числом", [...ages].reverse().sort(bySize).join() === ages.join() && ["104", "92", "S", "98"].sort(bySize).join() === "S,92,98,104", [...ages].reverse().sort(bySize));
 	ok("на сторінках сайту немає помилок", !s.errors.length, s.errors);
 	ok("адмінка: помилок немає", !admin.errors.length, admin.errors);
 } finally {

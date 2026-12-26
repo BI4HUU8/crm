@@ -701,7 +701,7 @@ details.st > .body { padding: 0 10px 10px; }
  */
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import {
-	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, excerpt,
+	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, excerpt, isKidsSet,
 	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, defaultTexts, pageKind, SITE_IGNORE,
 } from "./generator.js";
 
@@ -3282,6 +3282,8 @@ function sizesField(item, f) {
 	const rows = Array.isArray(item.variants) ? (item.variants = item.variants.filter((v) => v && typeof v === "object")) : [], list = sortList(rows), what = esc(fieldLabel(f));
 	const err = validateItem("products", item).filter((x) => x.field === "variants").map((x) => x.msg);
 	const add = (text) => pick(() => addSizes(item, text()) ? true : CANCEL), typed = () => { const el = document.getElementById("f-size-add"); if (!el.value.trim()) el.focus(); return el.value; };
+	const sets = (Array.isArray(f.validation?.sets) ? f.validation.sets : []).filter((x) => Array.isArray(x) && has(x[1])), kids = sets.filter(isKidsSet), adult = sets.filter((x) => !isKidsSet(x));
+	const setBtns = (title, list) => (list.length ? `<div class="btn-row" style="margin-top:8px">${kids.length ? `<span class="hint" style="margin:0">${title}:</span>` : ""}${list.map(([name, text]) => `<button type="button" class="btn btn-ghost btn-sm" title="${esc(text)}" data-act="run" ${add(() => text)}>${esc(has(name) ? name : text)}</button>`).join("")}</div>` : "");
 	return `<div class="field" id="sizes-field"><label class="label" for="f-size-add">${esc(f.label)} <span class="opt">(необов'язково)</span></label><div class="repeater">
 		${rows.map((v, i) => { const u = has(v.name) ? crmUnit(item, v) : null, known = u && crmStockKnown(u); return `<div class="size-row" ${sortAttr(list, i)}><span class="grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span>
 			<label>${what}<input class="input input-sm" value="${esc(v.name)}" ${bind(v, "name", { after: () => crmSizeIds(item) })}></label>
@@ -3290,7 +3292,7 @@ function sizesField(item, f) {
 			<span class="check-row" title="${known ? "Рахується зі складу CRM" : ""}">${sw(v.inStock !== false, known ? "disabled" : bind(v, "inStock", { after: () => { item.inStock = isAvail(item); rerender(); } }))} Є</span>
 			${moveBtns(list, i)}<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => dropSize(item, v))} title="Прибрати" aria-label="Прибрати: ${esc(v.name)}">${ic("trash", "i-sm")}</button></div>`; }).join("")}
 		<div class="rep-foot"><div class="btn-row" style="flex-wrap:nowrap"><input class="input input-sm" id="f-size-add" placeholder="S, M, L" autocomplete="off" style="min-width:90px"><button type="button" class="btn btn-sm" id="size-add" data-act="run" ${add(typed)}>${ic("plus", "i-sm")} Додати</button></div>
-			${rows.length ? "" : (f.validation?.sets || []).length ? `<div class="btn-row" style="margin-top:8px">${f.validation.sets.map(([name, text]) => `<button type="button" class="btn btn-ghost btn-sm" title="${esc(text)}" data-act="run" ${add(() => text)}>${esc(name)}</button>`).join("")}</div>` : ""}</div></div>
+			${rows.length ? "" : setBtns("Дорослі", adult) + setBtns("Діти", kids)}</div></div>
 		${err.map((x) => `<div class="hint err">${esc(x)}</div>`).join("")}</div>`;
 }
 

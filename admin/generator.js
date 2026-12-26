@@ -1271,12 +1271,16 @@ const GENDERS = [["female", /^(жін|жен|дівч|девоч|fem|wom|lad|gir
 /** [значення у фіді, вік від, до (років), слова] */
 const AGES = [["newborn", 0, 0.25, /^(новонар|новорож|newborn|neugeb|nowor)/i], ["infant", 0.25, 1, /^(немов|груд|младен|infant|bab|niemow)/i], ["toddler", 1, 5, /^(мал[юяы]|toddler|klein)/i], ["kids", 5, 13, /^(діт|дит|дет|підл|подр|kid|child|jun|kind|dzie)/i], ["adult", 13, undefined, /^(дор|взр|adult|erw)/i]];
 const LETTER_SIZES = ["XXXS", "XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "4XL", "5XL", "6XL", "7XL", "8XL"];
-/** Розміри за зростанням: літерні, потім числові, решта — за абеткою. */
+/** Вік у назві розміру: «6–9 міс», «2–3 роки», «12 months», «4 years». */
+const SIZE_MONTHS = /\d\s*(міс|мес|mon|mth|mies)/i, SIZE_YEARS = /\d\s*(р[оі]к|год|лет|year|yr|jahr|lat|rok)/i;
+/** Розміри за зростанням: літерні, потім числові, потім за віком (місяці перед роками), решта — за абеткою. */
 function sizeRank(s) {
 	const t = String(s).trim().toUpperCase().replace(/^2XL/, "XXL").replace(/^3XL/, "XXXL").replace(/^2XS/, "XXS").replace(/^3XS/, "XXXS"), i = LETTER_SIZES.indexOf(t.split(/[\s/–-]/)[0]), n = parseFloat(t.replace(",", "."));
-	return i >= 0 ? [0, i] : Number.isFinite(n) ? [1, n] : [2, 0];
+	return i >= 0 ? [0, i] : !Number.isFinite(n) ? [3, 0] : SIZE_MONTHS.test(t) ? [2, n] : SIZE_YEARS.test(t) ? [2, n * 12] : [1, n];
 }
 export const bySize = (a, b) => { const x = sizeRank(a), y = sizeRank(b); return x[0] - y[0] || x[1] - y[1] || String(a).localeCompare(String(b)); };
+/** Готовий набір розмірів [назва, розміри, "adult" | "kids"] — дитячий? Без позначки (набори, складені до неї) — за назвою: «Дитяче, зріст». */
+export const isKidsSet = ([name, , who]) => (who ? who === "kids" : AGES.some(([id, , , re]) => id !== "adult" && re.test(String(name ?? "").trim())));
 /** Таблиця з тексту: рядок таблиці — рядок тексту, клітинки — через «|» або табуляцію (так вставляється з Excel і Google Таблиць). Перший рядок — заголовки. */
 export const tableRows = (s) => String(s ?? "").split("\n").filter((l) => l.trim()).map((l) => l.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split(/\||\t/).map((c) => c.trim()));
 
