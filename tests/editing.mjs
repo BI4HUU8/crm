@@ -1660,6 +1660,19 @@ const TESTS = [
 		ok("розміри: на сайті — вибір, відсутній розмір не продається", html.includes("data-options") && /data-crm-id="D-7-m"[^>]* disabled/.test(html) && !/data-crm-id="D-7-S"[^>]* disabled/.test(html), html.match(/<fieldset[\s\S]*?<\/fieldset>/)?.[0]);
 		return t;
 	},
+	async function розміриБезID(br) { // товари-приклади нового сайту й імпорт: розміри є, ID у CRM ще немає
+		const t = await admin(br, { hash: `#/content/products/${product}`, crm: [row("t2", 1)], mutate: (d) => { clothes(d); Object.assign(d.products[0], { sku: "N-1", crmId: "", crmLinked: false, variants: ["S", "M"].map((n) => ({ id: n.toLowerCase(), name: n, price: null, sku: "", crmId: "", inStock: true })) }); delete d.products[0].crmSeen; } });
+		t.G.crmStore = true;
+		const PANEL = `document.getElementById("crm-panel")`, assign = `[...${PANEL}.querySelectorAll("button")].find((b) => b.textContent === "Присвоїти ID")`;
+		ok("розміри без ID: панель каже, що робити", (await t.run(`${PANEL}.textContent`, `${PANEL}?.querySelector(".size-row")`)).includes("Немає ID у CRM") && (await t.run(`!${PANEL}.querySelector('[data-act="crm-reload"]')`)));
+		await t.run(`(${assign}.click(), 1)`);
+		const now = await t.run(`({ ids: READY.D.products[0].variants.map((v) => v.crmId), text: ${PANEL}.textContent })`, `${PANEL}.querySelectorAll('input[type="number"]').length === 4`);
+		ok("розміри без ID: присвоєно, зʼявилися кількість і кнопка", now.ids.join() === "N-1-S,N-1-M" && now.text.includes("немає в CRM") && !now.text.includes("Немає ID у CRM") && (await t.run(`!!document.querySelector('[data-act="crm-save"]')`)), now);
+		await t.run(`([5, 0].forEach((n, i) => { const e = ${PANEL}.querySelectorAll(".size-row")[i].querySelector("input"); e.value = n; e.dispatchEvent(new Event("input", { bubbles: true })); }), document.querySelector('[data-act="crm-save"]').click(), 1)`);
+		await t.run("1", `${idle} && READY.D.products[0].variants.every((v) => v.crmLinked)`);
+		ok("розміри без ID: створено на складі з цією кількістю", JSON.stringify(t.G.crm.filter((r) => /^N-1/.test(r.slug)).map((r) => [r.slug, r.stock, r.track])) === '[["N-1-S",5,1],["N-1-M",0,1]]' && (await t.run(`READY.D.products[0].variants.map((v) => v.inStock).join()`)) === "true,false", t.G.crm);
+		return t;
+	},
 	async function розміриНаСкладі(br) {
 		const sized = (d) => { clothes(d); Object.assign(d.products[0], { sku: "T-1", crmId: "", crmLinked: false, variants: ["S", "M"].map((n) => ({ id: n.toLowerCase(), name: n, price: null, sku: "", crmId: `T-1-${n}`, inStock: true, crmLinked: true, crmSeen: { name: `Товар 1, розмір ${n}`, price_minor: 10000 } })) }); delete d.products[0].crmSeen; };
 		const S0 = row("T-1-S", 3, { name: "Товар 1, розмір S" }), M0 = row("T-1-M", 0, { name: "Товар 1, розмір M" });

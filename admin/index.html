@@ -3732,7 +3732,7 @@ function crmSizesPanel(item) {
 	const units = crmUnits(item), isNew = !!item.isNew, cur = crmCurBad(item), ready = CRM.ready(), sending = CRM.sending.has(item.id), what = fieldLabel(variantField());
 	if (!isNew && ready && !cur && !sending && crmSizesKey(item) && (S.crm?.id !== item.id || S.crm.slug !== crmSizesKey(item))) crmLoadSizes(item);
 	const st = S.crm?.id === item.id && S.crm.forms ? S.crm : null, wait = units.filter((u) => u.crmPending).length, state = S.crm?.id === item.id ? S.crm : null;
-	const old = item.crmLinked && crmIdOf(item) ? st?.rows.get(crmIdOf(item)) : null;
+	const old = item.crmLinked && crmIdOf(item) ? st?.rows.get(crmIdOf(item)) : null, noId = !isNew && units.some((u) => !crmIdOf(u)); // приклади нового сайту, імпорт
 	const row = (u) => {
 		const v = u.size, r = st?.rows.get(crmIdOf(u)), pd = u.crmPending, o = pd || st?.forms.get(v.id), store = pd ? "base" : false, locked = crmLocked(u) || !!r;
 		const stockInput = () => { if (pd && crmStockKnown(u)) u.inStock = Number(pd.stock) > 0; };
@@ -3747,9 +3747,10 @@ function crmSizesPanel(item) {
 		: !ready ? `<div class="notice info" style="margin-bottom:12px"><div><b>Склад CRM тут недоступний</b>${esc(CRM.notHere())}. Кількість збережеться й піде в CRM при наступній синхронізації.</div>${CRM.home() ? `<a class="btn btn-sm" href="${esc(CRM.home())}#/content/products/${esc(item.id || "")}">Відкрити в CRM</a>` : `<a class="btn btn-sm" href="#/settings/crm">Налаштувати</a>`}</div>` : "";
 	const err = state?.status === "error" ? `<div class="notice" style="margin:12px 0 0"><div><b>Не вдалося прочитати залишки</b>${esc(state.error)}</div><button type="button" class="btn btn-sm" data-act="crm-reload">Повторити</button></div>` : "";
 	return `<div class="field" id="crm-panel" style="border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px 18px">
-		<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><b>Склад (CRM)</b>${wait ? `<span class="badge badge-warning">не надіслано: ${wait}</span>` : st ? '<span class="badge badge-success">у CRM</span>' : ""}<span style="flex:1"></span>${!isNew && ready && !cur ? `<button type="button" class="btn btn-ghost btn-sm" data-act="crm-reload" title="Перечитати залишки з CRM">${ic("refresh", "i-sm")} Оновити</button>` : ""}</div>
+		<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><b>Склад (CRM)</b>${wait ? `<span class="badge badge-warning">не надіслано: ${wait}</span>` : st ? '<span class="badge badge-success">у CRM</span>' : ""}<span style="flex:1"></span>${!isNew && ready && !cur && crmSizesKey(item) ? `<button type="button" class="btn btn-ghost btn-sm" data-act="crm-reload" title="Перечитати залишки з CRM">${ic("refresh", "i-sm")} Оновити</button>` : ""}</div>
 		${note}<div class="repeater">${units.map(row).join("")}</div>
 		${sending ? `<div class="hint">Надсилаю в CRM…</div>` : state?.status === "loading" ? `<div class="hint">Завантажую залишки з CRM…</div>` : err}
+		${noId ? `<div class="btn-row" style="margin-top:10px"><span class="hint" style="margin:0">Немає ID у CRM: присвойте їх, щоб вписати кількість і надіслати на склад.</span><button type="button" class="btn btn-sm" data-act="run" ${pick(() => crmSizeIds(item))}>Присвоїти ID</button></div>` : ""}
 		${old ? `<div class="notice" style="margin:12px 0 0"><div><b>У CRM лишилася позиція без розміру</b>«${esc(crmIdOf(item))}», залишок ${esc(old.stock)}. Сайт її вже не продає: розподіліть кількість між рядками вище, а ту позицію обнуліть у «Складі» CRM.</div></div>` : ""}
 		<div class="hint">У CRM кожен рядок — окрема позиція: «${esc(crmBase(units[0]).name)}». Нижче мінімуму — сповіщення в Telegram. ${isNew ? "Кількість піде в CRM після «Зберегти чернетку» чи «Опублікувати»." : ""}</div>
 		${!isNew && ready && !cur && !sending && (st || wait) ? `<div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn-sm btn-primary" data-act="crm-save">Зберегти в CRM</button></div>` : ""}
