@@ -4631,9 +4631,7 @@
   "topbarEmail": "",
   "topbarAddress": "",
   "topbarLinks": "",
-  "topbarSocial": true,
-  "btnShape": "md",
-  "btnHover": "lift"
+  "topbarSocial": true
  },
  "admin": {
   "github": {
