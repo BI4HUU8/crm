@@ -55,7 +55,7 @@ try {
 	const qty = (n) => s.run(`(() => { const c = JSON.parse(localStorage["${cartKey}"]); (c.items || c)[0].qty = ${n}; localStorage["${cartKey}"] = JSON.stringify(c); return 1; })()`);
 	await qty(998);
 	await go("cart/index.html");
-	const plus = `(() => { document.querySelector('[data-q="1"]').click(); return [document.querySelector(".shop-cart__quantity-value").textContent, document.querySelector('[data-q="1"]').disabled]; })()`;
+	const plus = `(() => { document.querySelector('[data-q="1"]').click(); return [document.querySelector(".cart__count").textContent, document.querySelector('[data-q="1"]').disabled]; })()`;
 	const max = [await s.run(plus), await s.run(plus)];
 	ok("кількість: не більше 999, далі «+» вимкнено", max.every((x) => x.join() === "999,true"), max);
 	await qty(2);

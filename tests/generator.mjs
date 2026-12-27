@@ -138,7 +138,7 @@ function clothes(base, text = (k) => "en:" + k) {
 	d.categories[0].size_chart = "Size\tHips\nXL\t110";
 	d.theme.photoRatio = "portrait";
 	const blocks = [["shop_categories", { headline: L }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }], ["marketing_form", { headline: L }]].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
-	d.pages = [row("H", "about", "About", { blocks }), row("F", "footer", "Footer", { blocks: [{ _type: "site_footer", values: { show_powered_by: true } }] }), row("V", "privacy", "Privacy", { blocks: [] })];
+	d.pages = [row("H", "about", "About", { blocks }), row("F", "footer", "Footer", { blocks: [{ _type: "site_footer", values: {} }] }), row("V", "privacy", "Privacy", { blocks: [] })];
 	d.menus = [{ name: "primary", label: "Main", items: [{ label: "Catalog", url: "/catalog" }] }];
 	return d;
 }
@@ -169,7 +169,7 @@ function editable(files) {
 	for (const [id, x] of [["P3-V1", "<g:size>S</g:size>"], ["P3-V1", "<g:item_group_id>oxford-1</g:item_group_id>"], ["P3-V2", "<g:price>45.00 USD</g:price>"], ["P3-V3", "<g:availability>out of stock</g:availability>"], ["P3-V2", "?option=M"], ["P3-V1", "<g:gender>female</g:gender><g:age_group>adult</g:age_group>"], ["P4-V1", "<g:color>black</g:color>"], ["P5-V1", "<g:item_group_id>P5</g:item_group_id>"], ["P5-V1", "<g:color>White/black</g:color>"]]) must(item(id).includes(x), `фід, ${id}: немає ${x}`);
 	must(!item("P1").includes("item_group_id"), "фід: група в товару без розмірів");
 	// каталог: картка веде обирати розмір, фільтри — лише там, де є з чого вибрати
-	for (const x of ['aria-label="en:chooseOption: Shirt white"', '<p class="product-card__options">S, M</p>', 'name="color" value="black"', 'name="variants" value="XL"']) must(shop.includes(x), `каталог: немає ${x}`);
+	for (const x of ['aria-label="en:chooseOption: Shirt white"', '<p class="card__options">S, M</p>', 'name="color" value="black"', 'name="variants" value="XL"']) must(shop.includes(x), `каталог: немає ${x}`);
 	must(!/name="(sex|one)"/.test(shop) && (shop.match(/name="color"/g) || []).length === 2, "каталог: зайвий фільтр чи повтор «Black» і «black»");
 	must(!/data-shop-filter(?=[\s=>])/.test((all.get("index.html") || "").replace(/<script[\s\S]*?<\/script>/g, "")), "фільтри на головній");
 	must(feed.includes("<g:gtin>4006381333931</g:gtin>") && feed.includes("<g:condition>used</g:condition>"), "фід: немає gtin чи стану");

@@ -84,7 +84,7 @@ try {
 	const plain = (await cart()).at(-1);
 	ok("товар без розмірів — у кошик одразу, без вибору", plain.crmId === "remin" && !("variant" in plain) && !(await s.run(`!!document.querySelector("[data-options], .product-sizes, .product-colors")`)), plain);
 	await go("shop/kepka/index.html");
-	ok("усі розміри розпродано — кнопки немає", !(await s.run(`!!document.querySelector(".product-detail [data-add-to-cart]")`)) && (await s.run(`!!document.querySelector(".product-detail .product-card__unavailable")`)));
+	ok("усі розміри розпродано — кнопки немає", !(await s.run(`!!document.querySelector(".product-detail [data-add-to-cart]")`)) && (await s.run(`!!document.querySelector(".product-detail .card__soldout")`)));
 
 	/* ---------- замовлення ---------- */
 	await go("cart/index.html");
@@ -112,7 +112,7 @@ try {
 	await go("shop/index.html");
 	const shown = `[...document.querySelectorAll("[data-fv]")].filter((x) => x.getBoundingClientRect().height).map((x) => x.querySelector("a").getAttribute("href").split("/").filter(Boolean).at(-1)).sort().join()`;
 	const tick = (name, value) => s.run(`(() => { const i = document.querySelector('[data-shop-filter] input[name="${name}"][value="${value}"]'); i.closest("details").open = true; i.click(); return 1; })()`), found = `document.querySelector("[data-filter-found]").textContent`;
-	ok("картка з розмірами веде обирати, без розмірів — кладе в кошик", (await s.run(`[...document.querySelectorAll("[data-fv]")].map((x) => x.querySelector("a.btn, button.btn, .product-card__unavailable")?.textContent.trim()).sort().join()`)) === "Немає в наявності,Обрати розмір,Обрати розмір,У кошик" || (await s.run(`document.querySelectorAll("[data-fv] a.btn").length`)) === 2, await s.run(`[...document.querySelectorAll("[data-fv]")].map((x) => x.innerText)`));
+	ok("картка з розмірами веде обирати, без розмірів — кладе в кошик", (await s.run(`[...document.querySelectorAll("[data-fv]")].map((x) => x.querySelector("a.btn, button.btn, .card__soldout")?.textContent.trim()).sort().join()`)) === "Немає в наявності,Обрати розмір,Обрати розмір,У кошик" || (await s.run(`document.querySelectorAll("[data-fv] a.btn").length`)) === 2, await s.run(`[...document.querySelectorAll("[data-fv]")].map((x) => x.innerText)`));
 	const groups = await s.run(`[...document.querySelectorAll("[data-shop-filter] details")].map((d) => d.querySelector("summary").textContent + ":" + [...d.querySelectorAll("input")].map((i) => i.value).join("/")).join()`);
 	ok("фільтри: лише поля, де є з чого вибрати; розміри — за зростанням, «чорний» і «Чорний» — разом", groups === "Колір:Білий/Чорний,Розмір:S/M/L", groups);
 	const all = await s.run(shown);
@@ -171,7 +171,7 @@ try {
 		const cards = await cut("[data-fv] a.media"), empty = await s.run(`[...document.querySelectorAll("[data-fv] a.media.ratio-1")].map((x) => { const r = x.getBoundingClientRect(); return Math.round(r.width - r.height); }).join()`);
 		ok(`${name}: картка товару — за пропорціями фото; без фото — квадрат`, whole(cards, 3) && empty === "0", [cards, empty]);
 		await go("index.html");
-		const row = await inRow(), auto = await cut("#big figure"), feat = await cut(".shop-featured__media");
+		const row = await inRow(), auto = await cut("#big figure"), feat = await cut(".featured__media");
 		ok(`${name}: галерея — фото в ряду за розміром (${rows}), «як саме фото» не обрізає`, row === rows && whole(auto, 8) && whole(feat, 1), [row, auto, feat]);
 		ok(`${name}: галерея й картки не вилазять за екран`, (await s.run("document.documentElement.scrollWidth - innerWidth")) <= 0);
 	}

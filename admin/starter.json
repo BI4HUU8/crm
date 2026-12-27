@@ -482,7 +482,6 @@
       "light_label": "Світла",
       "dark_label": "Темна",
       "system_label": "Авто",
-      "show_powered_by": false,
       "show_wordmark": true
      }
     }

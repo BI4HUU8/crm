@@ -80,7 +80,7 @@ export const SITE_TEXTS = [
 	]],
 	["Шапка, підвал і службові сторінки", [
 		["cart", "Кошик"], ["menu", "Меню"], ["mainMenu", "Головне меню"], ["breadcrumbs", "Хлібні крихти"], ["skipLink", "Перейти до вмісту", "Для керування з клавіатури"],
-		["themeSwitch", "Тема оформлення"], ["themeLight", "Світла"], ["themeDark", "Темна"], ["themeAuto", "Авто"], ["poweredBy", "Працює на AstroCastom"],
+		["themeSwitch", "Тема оформлення"], ["themeLight", "Світла"], ["themeDark", "Темна"], ["themeAuto", "Авто"],
 		["notFound", "Сторінку не знайдено"], ["notFoundText", "Можливо, її перейменували або видалили."], ["toHome", "На головну"],
 		["moved", "Сторінку переміщено"], ["movedLink", "Нова адреса сторінки"],
 		["video", "Відео"], ["htmlBlock", "Вбудований HTML"], ["map", "Карта"], ["route", "Прокласти маршрут"], ["openMap", "Відкрити в Google Maps"],
@@ -499,7 +499,7 @@ export const SITE_CSS = `
   .product-main.ratio-auto img { width: auto; max-width: 100%; max-height: 90svh; }
   .grid--sized { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--min)), 1fr)); }
   .grid--sized, .grid:has(> li > .ratio-auto) { align-items: start; }
-  .product-card__options { margin: 0; font-size: var(--fs-sm, 14px); color: var(--color-muted, inherit); }
+  .card__options { margin: 0; font-size: var(--fs-sm, 14px); color: var(--color-muted, inherit); }
   .shop-item[hidden], .shop-filter[hidden], .shop-filter__foot[hidden], .shop-filter__none[hidden] { display: none; }
   .shop-filter { position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 24px; }
   .shop-filter__group { position: relative; }
@@ -551,31 +551,31 @@ export const SITE_CSS = `
   .footer__link { display: inline-flex; align-items: center; min-height: 28px; }
   .footer__links { row-gap: 2px; }
   .footer__sub { row-gap: 0; margin-block-start: 0; }
-  @media (pointer: coarse) { .footer__link, .footer__cookie { min-height: 44px; } .footer__links { row-gap: 0; } .theme-btn { height: 40px; } .shop-cart__quantity button { min-width: 44px; min-height: 44px; } .shop-cart__remove { min-height: 44px; } }
+  @media (pointer: coarse) { .footer__link, .footer__cookie { min-height: 44px; } .footer__links { row-gap: 0; } .theme-btn { height: 40px; } .cart__qty button { min-width: 44px; min-height: 44px; } .cart__remove { min-height: 44px; } }
   .shop-cart { scroll-margin-block-start: 88px; }
   .shop-cart [data-cart-done]:focus { outline: none; }
-  .shop-cart__form label[hidden], .shop-cart__form [data-dfield][hidden], .shop-cart__suggest[hidden] { display: none; }
-  .shop-cart__suggest { max-height: 264px; margin-block-start: 6px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
-  .shop-cart__suggest [role="option"] { padding: 10px 14px; border-block-end: 1px solid var(--color-border); font-size: var(--fs-sm, 14px); cursor: pointer; }
-  .shop-cart__suggest [role="option"]:last-child { border-block-end: 0; }
-  .shop-cart__suggest [role="option"]:hover, .shop-cart__suggest [aria-selected="true"] { background: var(--color-sunken); }
-  .shop-cart__suggest [aria-selected="true"] { box-shadow: inset 3px 0 0 var(--color-brand, currentColor); }
-  .shop-cart__note { margin: 0; font-size: var(--fs-sm, 14px); }
-  .shop-cart__note:not(:empty) { margin-block-start: 6px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
-  .shop-cart__form select { border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: inherit; padding: 10px 14px; font: inherit; }
-  .shop-cart__choices { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
-  .shop-cart__choices legend { padding: 0; margin-block-end: 10px; font-weight: 600; }
-  .shop-cart__form .shop-cart__choice { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); font-size: var(--fs-sm, 14px); cursor: pointer; }
-  .shop-cart__form .shop-cart__choice:has(input:disabled) { opacity: .65; cursor: not-allowed; }
-  .shop-cart__form .shop-cart__choice:has(input:checked) { border-color: var(--color-brand, currentColor); box-shadow: inset 0 0 0 1px var(--color-brand, currentColor); }
-  .shop-cart__form .shop-cart__choice input { flex: none; width: auto; min-height: 0; margin: 3px 0 0; padding: 0; border: 0; background: none; accent-color: var(--color-brand, currentColor); }
-  .shop-cart__choice > span { display: grid; gap: 2px; }
-  .shop-cart__choice small { color: var(--color-muted, inherit); }
-  .shop-cart__form .shop-cart__consent { display: flex; align-items: flex-start; gap: 12px; font-weight: 400; cursor: pointer; }
-  .shop-cart__form .shop-cart__consent input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 1px 0 0; padding: 0; accent-color: var(--color-brand, currentColor); }
-  .shop-cart__consent a { text-decoration: underline; }
-  .shop-cart__delivery-fields { display: grid; gap: 12px; }
-  .shop-cart__delivery-fields:not(:has([data-dfield]:not([hidden]))) { display: none; }
+  .cart__form label[hidden], .cart__form [data-dfield][hidden], .cart__suggest[hidden] { display: none; }
+  .cart__suggest { max-height: 264px; margin-block-start: 6px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
+  .cart__suggest [role="option"] { padding: 10px 14px; border-block-end: 1px solid var(--color-border); font-size: var(--fs-sm, 14px); cursor: pointer; }
+  .cart__suggest [role="option"]:last-child { border-block-end: 0; }
+  .cart__suggest [role="option"]:hover, .cart__suggest [aria-selected="true"] { background: var(--color-sunken); }
+  .cart__suggest [aria-selected="true"] { box-shadow: inset 3px 0 0 var(--color-brand, currentColor); }
+  .cart__note { margin: 0; font-size: var(--fs-sm, 14px); }
+  .cart__note:not(:empty) { margin-block-start: 6px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
+  .cart__form select { border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: inherit; padding: 10px 14px; font: inherit; }
+  .cart__choices { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .cart__choices legend { padding: 0; margin-block-end: 10px; font-weight: 600; }
+  .cart__form .cart__choice { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); font-size: var(--fs-sm, 14px); cursor: pointer; }
+  .cart__form .cart__choice:has(input:disabled) { opacity: .65; cursor: not-allowed; }
+  .cart__form .cart__choice:has(input:checked) { border-color: var(--color-brand, currentColor); box-shadow: inset 0 0 0 1px var(--color-brand, currentColor); }
+  .cart__form .cart__choice input { flex: none; width: auto; min-height: 0; margin: 3px 0 0; padding: 0; border: 0; background: none; accent-color: var(--color-brand, currentColor); }
+  .cart__choice > span { display: grid; gap: 2px; }
+  .cart__choice small { color: var(--color-muted, inherit); }
+  .cart__form .cart__consent { display: flex; align-items: flex-start; gap: 12px; font-weight: 400; cursor: pointer; }
+  .cart__form .cart__consent input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 1px 0 0; padding: 0; accent-color: var(--color-brand, currentColor); }
+  .cart__consent a { text-decoration: underline; }
+  .cart__delivery { display: grid; gap: 12px; }
+  .cart__delivery:not(:has([data-dfield]:not([hidden]))) { display: none; }
   .contact-form .contact-form__form { max-width: 620px; margin: 0 auto; }
   .contact-form .contact-form__form[hidden] { display: none; }
   .contact-form textarea { width: 100%; min-height: 140px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 16px; resize: vertical; }
@@ -808,18 +808,18 @@ const RUNTIME = [
 		cart.querySelector("[data-cart-full]").hidden = !c.length;
 		cart.querySelector("[data-cart-lines]").replaceChildren(...c.map((x, i) => {
 			const row = document.createElement("div");
-			row.className = "shop-cart__line";
+			row.className = "cart__line";
 			row.dataset.i = i;
-			row.innerHTML = '<div><a class="shop-cart__title"></a><div class="shop-cart__unit-price"></div></div><div class="shop-cart__quantity"><button type="button" data-q="-1" aria-label="@@html:cartLess@@">−</button><span class="shop-cart__quantity-value"></span><button type="button" data-q="1" aria-label="@@html:cartMore@@">+</button></div><b class="shop-cart__line-total"></b><button type="button" class="shop-cart__remove"></button>';
+			row.innerHTML = '<div><a class="cart__title"></a><div class="cart__unit-price"></div></div><div class="cart__qty"><button type="button" data-q="-1" aria-label="@@html:cartLess@@">−</button><span class="cart__count"></span><button type="button" data-q="1" aria-label="@@html:cartMore@@">+</button></div><b class="cart__line-total"></b><button type="button" class="cart__remove"></button>';
 			const a = row.querySelector("a");
 			a.textContent = x.title;
 			if (x.url) a.href = x.url;
-			row.querySelector(".shop-cart__unit-price").textContent = money(x.price, x.currency) + " " + (L.each || "");
-			row.querySelector(".shop-cart__quantity-value").textContent = x.qty;
+			row.querySelector(".cart__unit-price").textContent = money(x.price, x.currency) + " " + (L.each || "");
+			row.querySelector(".cart__count").textContent = x.qty;
 			row.querySelector('[data-q="-1"]').disabled = x.qty <= 1;
 			row.querySelector('[data-q="1"]').disabled = x.qty >= S.max;
-			row.querySelector(".shop-cart__line-total").textContent = money(x.price * x.qty, x.currency);
-			row.querySelector(".shop-cart__remove").textContent = L.remove || "×";
+			row.querySelector(".cart__line-total").textContent = money(x.price * x.qty, x.currency);
+			row.querySelector(".cart__remove").textContent = L.remove || "×";
 			return row;
 		}));
 		const sum = {};
@@ -830,13 +830,13 @@ const RUNTIME = [
 	renderCart();
 
 	cart.addEventListener("click", (e) => {
-		const row = e.target.closest(".shop-cart__line");
+		const row = e.target.closest(".cart__line");
 		if (!row) return;
 		const c = load(), x = c[+row.dataset.i];
 		if (!x) return;
 		const qb = e.target.closest("[data-q]");
 		if (qb) { x.qty = Math.max(1, Math.min(S.max, x.qty + +qb.dataset.q)); save(c); }
-		else if (e.target.closest(".shop-cart__remove")) { c.splice(+row.dataset.i, 1); save(c); }
+		else if (e.target.closest(".cart__remove")) { c.splice(+row.dataset.i, 1); save(c); }
 	});
 	const form = cart.querySelector("[data-cart-form]");
 	// Доставка: показуємо лише поля обраного способу (місто, відділення, адреса)
@@ -1088,13 +1088,13 @@ const RUNTIME = [
 			if (links.length) {
 				const box = document.createElement("div"), p = document.createElement("p"), row = document.createElement("div"), note = document.createElement("p");
 				note.setAttribute("role", "status");
-				box.className = "shop-cart__chat stack";
+				box.className = "cart__chat stack";
 				box.setAttribute("data-cart-chat", "");
 				p.textContent = j.chat.text || "";
 				row.className = "row";
 				links.forEach((l) => {
 					const a = document.createElement("a");
-					a.className = "btn btn--lg shop-cart__chat-" + String(l.channel || "").replace(/\W/g, "");
+					a.className = "btn btn--lg cart__chat-" + String(l.channel || "").replace(/\W/g, "");
 					a.href = l.url;
 					if (/^https:/.test(l.url)) { a.target = "_blank"; a.rel = "noopener"; }
 					a.addEventListener("click", () => { note.textContent = l.hint || ""; });
@@ -1524,12 +1524,12 @@ export function createGenerator(data, theme) {
 
 	/** now — на сторінці товару: ціну в позначці data-price-now скрипт міняє на ціну обраного розміру. */
 	const priceHTML = (p, now = false) =>
-		`<span class="strong"><span class="visually-hidden">${H("price")}: </span>${now && priceOf(p).many ? `<span data-price-now>${esc(priceText(p))}</span>` : esc(priceText(p))}</span>${p.compareAt > priceOf(p).price ? ` <s class="product-card__old-price"><span class="visually-hidden">${H("oldPrice")}: </span>${esc(money(p.compareAt, p.currency))}</s>` : ""}`;
+		`<span class="strong"><span class="visually-hidden">${H("price")}: </span>${now && priceOf(p).many ? `<span data-price-now>${esc(priceText(p))}</span>` : esc(priceText(p))}</span>${p.compareAt > priceOf(p).price ? ` <s class="card__was"><span class="visually-hidden">${H("oldPrice")}: </span>${esc(money(p.compareAt, p.currency))}</s>` : ""}`;
 	const cartData = (p) =>
 		`data-add-to-cart data-product-slug="${esc(p.slug)}" data-product-id="${esc(p.id)}" data-product-crm-id="${esc(p.crmId || "")}" data-product-currency="${esc(p.currency || "UAH")}" data-product-sku="${esc(p.sku || "")}" data-product-title="${esc(p.title)}" data-product-price-minor="${Math.round((p.price || 0) * 100)}"${p.noPostomat ? " data-product-big" : ""}${variantsOf(p).length ? " data-product-options" : ""} aria-label="${H("addToCart")}: ${esc(p.title)}"`;
 	/** here — сторінка самого товару, де розмір обирають. Деінде товар із розмірами веде туди: покласти його в кошик без розміру не можна. */
 	const cartButton = (p, label, cls, unavailable, here = false) =>
-		!isAvail(p) ? `<span class="product-card__unavailable">${esc(unavailable || T("outOfStock"))}</span>`
+		!isAvail(p) ? `<span class="card__soldout">${esc(unavailable || T("outOfStock"))}</span>`
 			: variantsOf(p).length && !here ? `<a class="${cls}" href="${esc(itemPath("products", p))}" aria-label="${esc(label || T("chooseOption"))}: ${esc(p.title)}">${esc(label || T("chooseOption"))}</a>` : `<button class="${cls}" type="button" ${cartData(p)}>${esc(label || T("addToCart"))}</button>`;
 
 	/** Вибір розміру на сторінці товару: кожен несе свій ID у CRM, назву й ціну для кошика. Розпроданий видно, але не обрати. */
@@ -2055,11 +2055,11 @@ export function createGenerator(data, theme) {
 			put(q(f, ".head .lead"), v.subheadline, true);
 			const cats = pubOf(D.categories);
 			const ul = q(f, "ul.grid");
-			if (!cats.length) return ul?.replaceWith(htmlEl(ul, `<p class="shop-categories__empty">${H("noCategories")}</p>`));
+			if (!cats.length) return ul?.replaceWith(htmlEl(ul, `<p class="categories__empty">${H("noCategories")}</p>`));
 			list(ul, cats, (li, c) => {
 				q(li, "a.tile")?.setAttribute("href", itemPath("product_categories", c));
 				const m = q(li, ".media");
-				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title), "sm")) m.innerHTML = `<span class="shop-category__placeholder">${esc(initials(c.title))}</span>`;
+				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title), "sm")) m.innerHTML = `<span class="category__empty">${esc(initials(c.title))}</span>`;
 				put(q(li, ".title"), c.title);
 			});
 		},
@@ -2069,12 +2069,12 @@ export function createGenerator(data, theme) {
 			let prods = v._products || shopProducts(v.category_slug);
 			if (Number(v.limit) > 0) prods = prods.slice(0, Number(v.limit));
 			const ul = q(f, "ul.grid");
-			if (!prods.length) return ul?.replaceWith(htmlEl(ul, `<p class="shop-categories__empty">${esc(v._empty || T("noProducts"))}</p>`));
+			if (!prods.length) return ul?.replaceWith(htmlEl(ul, `<p class="categories__empty">${esc(v._empty || T("noProducts"))}</p>`));
 			// фільтри — лише там, де весь каталог чи категорія: на сторінці каталогу, зібраній самим сайтом або власником, але не в добірці на головній
 			const filters = v._filter || (ctx?.page?.slug === paths().shop && !(Number(v.limit) > 0)) ? filtersOf(prods) : [];
 			if (filters.length && ul) {
 				ul.before(htmlEl(ul, filterHTML(filters)));
-				ul.after(htmlEl(ul, `<p class="shop-categories__empty shop-filter__none" data-filter-none hidden>${H("filterNone")}</p>`));
+				ul.after(htmlEl(ul, `<p class="categories__empty shop-filter__none" data-filter-none hidden>${H("filterNone")}</p>`));
 			}
 			list(ul, prods, (li, p) => {
 				const url = itemPath("products", p);
@@ -2086,12 +2086,12 @@ export function createGenerator(data, theme) {
 				a?.setAttribute("href", url);
 				const shape = photoRatio(imgSrc(p.image)); // копія 300×300 — лише для квадрата: у вертикального вона завузька
 				a?.classList.replace("ratio-1", shape);
-				if (a && !image(q(a, "img"), p.image, prodAlt(p), shape === "ratio-1" ? "sm" : undefined)) a.innerHTML = `<span class="product-card__placeholder">${H("noPhoto")}</span>`;
+				if (a && !image(q(a, "img"), p.image, prodAlt(p), shape === "ratio-1" ? "sm" : undefined)) a.innerHTML = `<span class="card__empty">${H("noPhoto")}</span>`;
 				const ta = q(li, ".title a");
 				if (ta) { ta.textContent = p.title; ta.setAttribute("href", url); }
 				const pr = q(li, ".price");
 				if (pr) pr.innerHTML = priceHTML(p);
-				if (freeVariants(p).length) pr?.after(htmlEl(li, `<p class="product-card__options">${esc(fieldText(variantField(), p))}</p>`));
+				if (freeVariants(p).length) pr?.after(htmlEl(li, `<p class="card__options">${esc(fieldText(variantField(), p))}</p>`));
 				q(li, "[data-add-to-cart]")?.replaceWith(htmlEl(li, cartButton(p, "", "btn btn--sm")));
 			});
 		},
@@ -2177,24 +2177,24 @@ export function createGenerator(data, theme) {
 				+ (has(v.headline) || has(v.subheadline) ? `<h2 class="heading">${esc(String(v.headline || "").trim())}${has(v.subheadline) ? ` <span class="muted">${esc(String(v.subheadline).trim())}</span>` : ""}</h2>` : "");
 			return `<section class="wrap sec contact-form" data-contact-form data-api="${esc(api)}">${top ? `<header class="head">${top}</header>` : ""}
 <p class="lead" data-contact-done tabindex="-1" role="status" hidden>${brText(has(v.success_message) ? v.success_message : T("formDone"))}</p>
-<form class="shop-cart__form contact-form__form">
+<form class="cart__form contact-form__form">
 <label>${H("nameLabel")}<input name="name" required maxlength="120" autocomplete="given-name"></label>
 <label>${H("surnameLabel")}<input name="surname" required maxlength="120" autocomplete="family-name"></label>
 ${phone ? `<label>${H("phoneLabel")}<input name="phone" type="tel"${must} maxlength="40" autocomplete="tel" placeholder="${H("phoneExample")}"></label>\n` : ""}${email ? `<label>${H("emailLabel")}<input name="email" type="email"${must} maxlength="200" autocomplete="email"></label>\n` : ""}<label>${H("messageLabel")}<textarea name="message" required maxlength="4000" rows="5"></textarea></label>
-<div class="shop-cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
-${key ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(key)}" data-size="flexible" data-language="${esc(siteLang())}"></div>\n` : ""}<label class="shop-cart__consent"><input type="checkbox" name="consent" value="1" required><span>${H("formConsent")}${privacyUrl() ? ` <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">${H("privacyLink")}</a>` : ""}</span></label>
+<div class="cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+${key ? `<div class="cf-turnstile cart__captcha" data-sitekey="${esc(key)}" data-size="flexible" data-language="${esc(siteLang())}"></div>\n` : ""}<label class="cart__consent"><input type="checkbox" name="consent" value="1" required><span>${H("formConsent")}${privacyUrl() ? ` <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">${H("privacyLink")}</a>` : ""}</span></label>
 <button class="btn btn--lg" type="submit">${esc(has(v.submit_label) ? v.submit_label : T("formSubmit"))}</button>
-<p class="shop-cart__status" data-contact-status role="status"></p>
+<p class="cart__status" data-contact-status role="status"></p>
 </form></section>`;
 		},
 		shop_featured(v) {
 			const p = has(v.product_slug) ? findProduct(v.product_slug) : shopProducts()[0]; // обраного вже немає — іншого замість нього не радимо
 			if (!p) return "";
 			const url = itemPath("products", p);
-			return `<section class="wrap sec">${has(v.headline) ? `<h2 class="heading shop-featured__heading">${esc(v.headline)}</h2>` : ""}<div class="shop-featured__layout">
-<a class="shop-featured__media${photoRatio(imgSrc(p.image)) === "ratio-auto" ? " ratio-auto" : ""}" href="${esc(url)}">${imgTag(p.image, prodAlt(p), "", "md") || `<span class="shop-featured__placeholder">${H("noPhoto")}</span>`}</a>
-<div><h3 class="display shop-featured__title"><a href="${esc(url)}">${esc(p.title)}</a></h3>${has(p.description) ? `<p class="shop-featured__description">${esc(excerpt(uncenter(p.description), 240))}</p>` : ""}
-<p class="shop-featured__price">${priceHTML(p)}</p><div class="shop-featured__actions">${cartButton(p, v.button_label, "btn")}<a class="btn btn--soft" href="${esc(url)}">${H("details")}</a></div></div></div></section>`;
+			return `<section class="wrap sec">${has(v.headline) ? `<h2 class="heading featured__heading">${esc(v.headline)}</h2>` : ""}<div class="featured__layout">
+<a class="featured__media${photoRatio(imgSrc(p.image)) === "ratio-auto" ? " ratio-auto" : ""}" href="${esc(url)}">${imgTag(p.image, prodAlt(p), "", "md") || `<span class="featured__empty">${H("noPhoto")}</span>`}</a>
+<div><h3 class="display featured__title"><a href="${esc(url)}">${esc(p.title)}</a></h3>${has(p.description) ? `<p class="featured__desc">${esc(excerpt(uncenter(p.description), 240))}</p>` : ""}
+<p class="featured__price">${priceHTML(p)}</p><div class="featured__actions">${cartButton(p, v.button_label, "btn")}<a class="btn btn--soft" href="${esc(url)}">${H("details")}</a></div></div></div></section>`;
 		},
 		shop_product_detail(v, ctx) {
 			const p = ctx.product;
@@ -2203,7 +2203,7 @@ ${key ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(key)}"
 			// слайдер: головне фото 800×800, мініатюри 300×300; повний розмір (до 3000) — лише у повноекранному перегляді
 			const main = pics[0]
 				? `<figure class="media ${photoRatio(pics[0])} product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="${H("openPhoto")}">${imgTag(pics[0], imgSrc(p.image) ? prodAlt(p) : altOf(pics[0], p.title), " data-gallery-main", "md", true)}</a></figure>`
-				: `<div class="media ${photoRatio()} product-main"><span class="product-card__placeholder" style="height:100%">${H("noPhoto")}</span></div>`;
+				: `<div class="media ${photoRatio()} product-main"><span class="card__empty" style="height:100%">${H("noPhoto")}</span></div>`;
 			const thumbs = pics.length > 1 ? `<ul class="grid product-thumbs" role="list">${pics.map((src, i) => `<li><button type="button" class="media ${photoRatio()}" data-gallery-thumb data-i="${i}" data-md="${esc(sizedImg(src, "md").src)}" data-full="${esc(src)}" aria-label="${H("photoWord")} ${i + 1}"${i ? "" : ' aria-current="true"'}>${imgTag(src, !i && has(p.imageAlt) && imgSrc(p.image) ? p.imageAlt : altOf(src, `${p.title}, ${T("photoWord").toLowerCase()} ${i + 1}`), "", "sm")}</button></li>`).join("")}</ul>` : "";
 			const desc = v.show_description !== false && has(p.description) ? `<div class="prose">${richText(p.description)}</div>` : "";
 			const specs = specsOf(p).filter(([f]) => f.type !== "variants"); // розміри — у виборі нижче
@@ -2223,24 +2223,24 @@ ${has(v.payment_note) ? `<p class="meta">${brText(v.payment_note)}</p>` : ""}${d
 			const L = (k) => esc(has(v[k]) ? v[k] : T(CART_TEXTS[k])); // своє в блоці «Кошик», інакше — напис сайту
 			return `<section class="wrap sec shop-cart" data-cart data-api="${esc(D.site.orderApiUrl || "")}" data-np="${esc(npUrl())}" data-order-fields="${D.site.checkout?.separateFields === false ? "0" : "1"}"${usdRate() ? ` data-usd-rate="${usdRate()}"` : ""} data-each="${L("each_label")}" data-remove="${L("remove_label")}" data-success="${L("success_message")}" data-ref="${L("reference_label")}" data-error="${L("error_message")}" data-price-changed="${L("price_changed_message")}">
 <h1 class="display d3">${esc(ctx.page?.title || T("cart"))}</h1>
-<div class="shop-cart__empty" data-cart-empty><p>${L("empty_text")} ${has(v.empty_link_label) ? `<a href="${esc(v.empty_link_url || "/")}">${esc(v.empty_link_label)}</a>` : ""}</p></div>
+<div class="cart__empty" data-cart-empty><p>${L("empty_text")} ${has(v.empty_link_label) ? `<a href="${esc(v.empty_link_url || "/")}">${esc(v.empty_link_label)}</a>` : ""}</p></div>
 <p class="lead" data-cart-done tabindex="-1" role="status" hidden></p>
 <div data-cart-full hidden>
-<div class="shop-cart__lines" data-cart-lines></div>
-<p class="shop-cart__total"><span>${L("total_label")}</span> <b data-cart-total></b></p>
-${has(v.payment_note) ? `<p class="shop-cart__payment-note">${brText(v.payment_note)}</p>` : ""}
-<form class="shop-cart__form" data-cart-form>
+<div class="cart__lines" data-cart-lines></div>
+<p class="cart__total"><span>${L("total_label")}</span> <b data-cart-total></b></p>
+${has(v.payment_note) ? `<p class="cart__pay-note">${brText(v.payment_note)}</p>` : ""}
+<form class="cart__form" data-cart-form>
 <h2>${L("form_heading")}</h2>
 <label>${L("name_label")}<input name="name" required autocomplete="given-name"></label>
 <label>${H("surnameLabel")}<input name="surname" required autocomplete="family-name"></label>
 <label>${L("phone_label")}<input name="phone" type="tel" required minlength="10" autocomplete="tel" placeholder="${H("phoneExample")}"></label>
-<label><span>${L("email_label")} <span class="shop-cart__optional">${L("optional_label")}</span></span><input name="email" type="email" autocomplete="email"></label>
-${checkoutHTML()}<div class="shop-cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+<label><span>${L("email_label")} <span class="cart__optional">${L("optional_label")}</span></span><input name="email" type="email" autocomplete="email"></label>
+${checkoutHTML()}<div class="cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
 ${/* TODO: повернути перед запуском — Turnstile тимчасово вимкнено
-	has(D.site.turnstileSiteKey) ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(D.site.turnstileSiteKey.trim())}" data-size="flexible" data-language="${esc(siteLang())}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer><\/script>` : "" */ ""}
-<label class="shop-cart__consent"><input type="checkbox" name="consent" value="1" required><span>${L("consent_text")}${privacyUrl() ? ` <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">${L("consent_link_label")}</a>` : ""}</span></label>
+	has(D.site.turnstileSiteKey) ? `<div class="cf-turnstile cart__captcha" data-sitekey="${esc(D.site.turnstileSiteKey.trim())}" data-size="flexible" data-language="${esc(siteLang())}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer><\/script>` : "" */ ""}
+<label class="cart__consent"><input type="checkbox" name="consent" value="1" required><span>${L("consent_text")}${privacyUrl() ? ` <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">${L("consent_link_label")}</a>` : ""}</span></label>
 <button class="btn btn--lg" type="submit">${L("submit_label")}</button>
-<p class="shop-cart__status" data-cart-status role="status"></p>
+<p class="cart__status" data-cart-status role="status"></p>
 </form></div></section>`;
 		},
 	};
@@ -2286,7 +2286,7 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 		const t = D.theme || {};
 		if (!t.topbarEnabled) return "";
 		const style = { night: "topbar--night", brand: "topbar--brand", plain: "topbar--plain" }[t.topbarStyle] || "";
-		const under = { solid: "topbar--under-solid", minimal: "topbar--under-minimal" }[headerStyle] || "";
+		const under = { solid: "topbar--on-solid", minimal: "topbar--on-minimal" }[headerStyle] || "";
 		const info = [
 			has(t.topbarText) && `<li class="topbar__text">${icon("time")}<span>${esc(t.topbarText)}</span></li>`,
 			has(t.topbarAddress) && `<li class="topbar__wide">${icon("pin")}<span>${esc(t.topbarAddress)}</span></li>`,
@@ -2302,7 +2302,7 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 			...(t.topbarSocial !== false ? socials().map((s) => `<li><a class="topbar__icon" href="${esc(s.u)}" aria-label="${esc(s.label)}" target="_blank" rel="noopener">${icon(s.k)}</a></li>`) : []),
 		].filter(Boolean);
 		if (!info.length && !links.length) return "";
-		return `<div class="topbar ${style} ${under}"><div class="topbar__inner"><ul class="topbar__group topbar__group--info" role="list">${info.join("")}</ul><ul class="topbar__group topbar__group--links" role="list">${links.join("")}</ul></div></div>`;
+		return `<div class="topbar ${style} ${under}"><div class="topbar__inner"><ul class="topbar__group topbar__info" role="list">${info.join("")}</ul><ul class="topbar__group topbar__links" role="list">${links.join("")}</ul></div></div>`;
 	}
 
 	/* Вигляд шапки й підвалу — з теми; ctx.headerStyle і ctx.footerStyle показують інший варіант (екран «Тема сайту»). */
@@ -2335,7 +2335,7 @@ ${items.length ? `<div class="nav__panel" id="nav-panel" hidden>${items.map((i) 
 		return `<footer class="site-footer ${style}"${anchorAttr(fv)}>${extra ? `<div class="footer__blocks">${extra}</div>` : ""}<div class="wrap">
 <div class="footer__grid"><div class="footer__brand"><a class="footer__logo" href="/">${logo}</a>${has(tagline) ? `<p class="footer__tagline">${brText(tagline)}</p>` : ""}${soc.length ? `<div class="footer__social">${soc.map((s) => `<a href="${esc(s.u)}" aria-label="${esc(s.label)}" target="_blank" rel="noopener">${icon(s.k)}</a>`).join("")}</div>` : ""}</div>
 ${footerMenus().map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2><ul class="footer__links" role="list">${menuItems(m.name).map((i) => `<li>${menuLink(i, "footer__link")}${i.children.length ? `<ul class="footer__sub" role="list">${i.children.map((c) => `<li>${menuLink(c, "footer__link")}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul></div>`).join("\n")}</div>
-<div class="footer__legal"><p>${esc(copy)}</p>${consentOn() ? `<button type="button" class="footer__cookie" data-consent="open">${esc(has(D.site.consent?.settingsLabel) ? D.site.consent.settingsLabel : T("cookieSettings"))}</button>` : ""}${switcher}${fv.show_powered_by ? `<p class="footer__powered">${H("poweredBy")}</p>` : ""}</div>
+<div class="footer__legal"><p>${esc(copy)}</p>${consentOn() ? `<button type="button" class="footer__cookie" data-consent="open">${esc(has(D.site.consent?.settingsLabel) ? D.site.consent.settingsLabel : T("cookieSettings"))}</button>` : ""}${switcher}</div>
 </div>${fv.show_wordmark !== false && title ? `<div class="footer__wordmark" aria-hidden="true" style="--wordmark-length: ${Math.max(3, [...title].length)}">${esc(title)}</div>` : ""}</footer>`;
 	}
 
@@ -2455,21 +2455,21 @@ ${cookie}</body>
 		const C = D.site.checkout || {}, pl = checkoutOn(C.payment);
 		const isPostomat = (x) => deliveryType(x.type)[0] === "np_postomat", onlyCod = pl.length > 0 && pl.every(isCodPay);
 		const dl = checkoutOn(C.delivery).filter((x) => !(onlyCod && isPostomat(x)));
-		const choice = (name, x, one, extra = "", why = "") => `<label class="shop-cart__choice"><input type="radio" name="${name}" value="${esc(x.id || x.label)}" data-label="${esc(x.label)}" ${extra}required${one ? " checked" : ""}><span><b>${esc(x.label)}</b>${has(x.note) ? `<small>${esc(x.note)}</small>` : ""}${why ? `<small data-why hidden>${why}</small>` : ""}</span></label>`;
+		const choice = (name, x, one, extra = "", why = "") => `<label class="cart__choice"><input type="radio" name="${name}" value="${esc(x.id || x.label)}" data-label="${esc(x.label)}" ${extra}required${one ? " checked" : ""}><span><b>${esc(x.label)}</b>${has(x.note) ? `<small>${esc(x.note)}</small>` : ""}${why ? `<small data-why hidden>${why}</small>` : ""}</span></label>`;
 		let out = "";
-		if (dl.length) out += `<fieldset class="shop-cart__choices" data-delivery><legend>${esc(has(C.deliveryHeading) ? C.deliveryHeading : T("delivery"))}</legend>
+		if (dl.length) out += `<fieldset class="cart__choices" data-delivery><legend>${esc(has(C.deliveryHeading) ? C.deliveryHeading : T("delivery"))}</legend>
 ${dl.map((x) => { const [type, , f, bl] = deliveryType(x.type); return choice("delivery", x, dl.length === 1, `data-type="${type}" data-fields="${f.join(",")}" data-branch-label="${bl ? H(bl) : ""}" `, isPostomat(x) ? H("postomatBig") : ""); }).join("\n")}
-<div class="shop-cart__delivery-fields">
-<div data-dfield="city" hidden><label>${H("cityLabel")}<input name="city" autocomplete="address-level2" placeholder="${H("cityExample")}"></label><div class="shop-cart__suggest" data-np-list="city" id="np-city" role="listbox" aria-label="${H("cityLabel")}" hidden></div><p class="shop-cart__note" data-np-note role="status"></p></div>
-<div data-dfield="branch" hidden><label><span data-branch-label>${H("branchLabel")}</span><input name="branch" autocomplete="off"></label><div class="shop-cart__suggest" data-np-list="branch" id="np-branch" role="listbox" aria-label="${H("branchLabel")}" hidden></div><p class="shop-cart__note" data-np-note role="status"></p></div>
-<div data-dfield="street" hidden><label>${H("streetLabel")}<input name="street" autocomplete="off"></label><div class="shop-cart__suggest" data-np-list="street" id="np-street" role="listbox" aria-label="${H("streetLabel")}" hidden></div><p class="shop-cart__note" data-np-note role="status"></p></div>
+<div class="cart__delivery">
+<div data-dfield="city" hidden><label>${H("cityLabel")}<input name="city" autocomplete="address-level2" placeholder="${H("cityExample")}"></label><div class="cart__suggest" data-np-list="city" id="np-city" role="listbox" aria-label="${H("cityLabel")}" hidden></div><p class="cart__note" data-np-note role="status"></p></div>
+<div data-dfield="branch" hidden><label><span data-branch-label>${H("branchLabel")}</span><input name="branch" autocomplete="off"></label><div class="cart__suggest" data-np-list="branch" id="np-branch" role="listbox" aria-label="${H("branchLabel")}" hidden></div><p class="cart__note" data-np-note role="status"></p></div>
+<div data-dfield="street" hidden><label>${H("streetLabel")}<input name="street" autocomplete="off"></label><div class="cart__suggest" data-np-list="street" id="np-street" role="listbox" aria-label="${H("streetLabel")}" hidden></div><p class="cart__note" data-np-note role="status"></p></div>
 <div data-dfield="building" hidden><label>${H("buildingLabel")}<input name="building" autocomplete="off"></label></div>
-<div data-dfield="flat" hidden><label><span>${H("flatLabel")} <span class="shop-cart__optional">${H("optional")}</span></span><input name="flat" autocomplete="off" data-optional></label></div>
+<div data-dfield="flat" hidden><label><span>${H("flatLabel")} <span class="cart__optional">${H("optional")}</span></span><input name="flat" autocomplete="off" data-optional></label></div>
 <div data-dfield="address" hidden><label>${H("addressLabel")}<input name="address" autocomplete="street-address"></label></div>
 </div></fieldset>
 `;
 		const chosen = (x) => pl.length === 1 || (has(C.paymentDefault) && x.id === C.paymentDefault);
-		if (pl.length) out += `<fieldset class="shop-cart__choices" data-payment><legend>${esc(has(C.paymentHeading) ? C.paymentHeading : T("payment"))}</legend>
+		if (pl.length) out += `<fieldset class="cart__choices" data-payment><legend>${esc(has(C.paymentHeading) ? C.paymentHeading : T("payment"))}</legend>
 ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chosen(x), "data-cod ", H("postomatCod")) : choice("payment", x, chosen(x)))).join("\n")}
 </fieldset>
 `;

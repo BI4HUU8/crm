@@ -108,7 +108,6 @@
    "themeLight": "Світла",
    "themeDark": "Темна",
    "themeAuto": "Авто",
-   "poweredBy": "Працює на AstroCastom",
    "notFound": "Сторінку не знайдено",
    "notFoundText": "Можливо, її перейменували або видалили.",
    "toHome": "На головну",
@@ -2281,12 +2280,6 @@
      "defaultValue": "Авто"
     },
     {
-     "slug": "show_powered_by",
-     "label": "Показувати «Працює на AstroCastom»",
-     "type": "boolean",
-     "defaultValue": true
-    },
-    {
      "slug": "show_wordmark",
      "label": "Показувати великий напис із назвою сайту внизу",
      "type": "boolean",
@@ -3310,7 +3303,6 @@
       "light_label": "Світла",
       "dark_label": "Темна",
       "system_label": "Авто",
-      "show_powered_by": false,
       "show_wordmark": true
      }
     }

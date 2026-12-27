@@ -1,7 +1,7 @@
 {
  "version": 2,
  "layerOrder": [
-  "astro.images",
+  "images",
   "reset",
   "base",
   "legacy",
@@ -54,7 +54,7 @@
     "motion",
     "hero"
    ],
-   "html": "<section class=\"hero\"><div class=\"wrap\"><a href=\"#demo-blocks\" class=\"pill pill--raised rise\">Усі блоки сайту на одній сторінці<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" aria-hidden=\"true\" class=\"arrow\" data-icon=\"ph:arrow-right\"><symbol id=\"ai:ph:arrow-right\" viewBox=\"0 0 256 256\"><path fill=\"currentColor\" d=\"m221.66 133.66l-72 72a8 8 0 0 1-11.32-11.32L196.69 136H40a8 8 0 0 1 0-16h156.69l-58.35-58.34a8 8 0 0 1 11.32-11.32l72 72a8 8 0 0 1 0 11.32\"/></symbol><use href=\"#ai:ph:arrow-right\"></use></svg></a><h1 class=\"display d1 hero-title rise\">Заголовок сайту</h1><div class=\"split hero-row rise\"><p class=\"lead\">Зразок тексту: одне-два речення про те, що ви пропонуєте й кому.</p><div class=\"row\"><a href=\"#catalog\" class=\"btn btn--lg\">До каталогу<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" aria-hidden=\"true\" class=\"arrow\" data-icon=\"ph:arrow-right\"><use href=\"#ai:ph:arrow-right\"></use></svg></a><a href=\"/contact\" class=\"btn btn--soft btn--lg\">Контакти</a></div></div></div><figure class=\"panel media settle ratio-21x9 hero-media\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"eager\" decoding=\"async\" fetchpriority=\"high\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"2400\" height=\"1350\"></div><figcaption class=\"chip\">Зразок фото</figcaption></figure></section>\n"
+   "html": "<section class=\"hero\"><div class=\"wrap\"><a href=\"#demo-blocks\" class=\"pill pill--raised rise\">Усі блоки сайту на одній сторінці<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" aria-hidden=\"true\" class=\"arrow\" data-icon=\"ph:arrow-right\"><symbol id=\"ai:ph:arrow-right\" viewBox=\"0 0 256 256\"><path fill=\"currentColor\" d=\"m221.66 133.66l-72 72a8 8 0 0 1-11.32-11.32L196.69 136H40a8 8 0 0 1 0-16h156.69l-58.35-58.34a8 8 0 0 1 11.32-11.32l72 72a8 8 0 0 1 0 11.32\"/></symbol><use href=\"#ai:ph:arrow-right\"></use></svg></a><h1 class=\"display d1 hero-title rise\">Заголовок сайту</h1><div class=\"split hero-row rise\"><p class=\"lead\">Зразок тексту: одне-два речення про те, що ви пропонуєте й кому.</p><div class=\"row\"><a href=\"#catalog\" class=\"btn btn--lg\">До каталогу<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" aria-hidden=\"true\" class=\"arrow\" data-icon=\"ph:arrow-right\"><use href=\"#ai:ph:arrow-right\"></use></svg></a><a href=\"/contact\" class=\"btn btn--soft btn--lg\">Контакти</a></div></div></div><figure class=\"panel media settle ratio-21x9 hero-media\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"eager\" decoding=\"async\" fetchpriority=\"high\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"2400\" height=\"1350\"></div><figcaption class=\"chip\">Зразок фото</figcaption></figure></section>\n"
   },
   {
    "name": "marquee",
@@ -115,7 +115,7 @@
     "checks",
     "motion"
    ],
-   "html": "<section class=\"sec\"><div class=\"wrap split\"><div><p class=\"eyebrow\">Про нас</p><h2 class=\"heading\">Заголовок блоку.</h2><p class=\"body\">Зразок тексту: абзац про вашу справу, товари чи послуги. Розкажіть, чим ви займаєтеся й чому вам можна довіряти.</p><p class=\"body\">Зразок тексту: другий абзац, якщо потрібен.</p><ul class=\"checks\" role=\"list\"><li><span class=\"dot dot--sm\" aria-hidden=\"true\"><svg width=\"1em\" height=\"1em\" data-icon=\"ph:check\"><symbol id=\"ai:ph:check\" viewBox=\"0 0 256 256\"><path fill=\"currentColor\" d=\"m229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32\"/></symbol><use href=\"#ai:ph:check\"></use></svg></span>Перший пункт</li><li><span class=\"dot dot--sm\" aria-hidden=\"true\"><svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" data-icon=\"ph:check\"><use href=\"#ai:ph:check\"></use></svg></span>Другий пункт</li><li><span class=\"dot dot--sm\" aria-hidden=\"true\"><svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" data-icon=\"ph:check\"><use href=\"#ai:ph:check\"></use></svg></span>Третій пункт</li></ul><a href=\"/contact\" class=\"link\">Детальніше<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" aria-hidden=\"true\" class=\"arrow\" data-icon=\"ph:arrow-right\"><symbol id=\"ai:ph:arrow-right\" viewBox=\"0 0 256 256\"><path fill=\"currentColor\" d=\"m221.66 133.66l-72 72a8 8 0 0 1-11.32-11.32L196.69 136H40a8 8 0 0 1 0-16h156.69l-58.35-58.34a8 8 0 0 1 11.32-11.32l72 72a8 8 0 0 1 0 11.32\"/></symbol><use href=\"#ai:ph:arrow-right\"></use></svg></a></div><figure class=\"media settle ratio-4x5\"><div class=\"media-img\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"1200\" height=\"1500\"></div><figcaption class=\"chip\">Зразок фото</figcaption></figure></div></section>\n"
+   "html": "<section class=\"sec\"><div class=\"wrap split\"><div><p class=\"eyebrow\">Про нас</p><h2 class=\"heading\">Заголовок блоку.</h2><p class=\"body\">Зразок тексту: абзац про вашу справу, товари чи послуги. Розкажіть, чим ви займаєтеся й чому вам можна довіряти.</p><p class=\"body\">Зразок тексту: другий абзац, якщо потрібен.</p><ul class=\"checks\" role=\"list\"><li><span class=\"dot dot--sm\" aria-hidden=\"true\"><svg width=\"1em\" height=\"1em\" data-icon=\"ph:check\"><symbol id=\"ai:ph:check\" viewBox=\"0 0 256 256\"><path fill=\"currentColor\" d=\"m229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32\"/></symbol><use href=\"#ai:ph:check\"></use></svg></span>Перший пункт</li><li><span class=\"dot dot--sm\" aria-hidden=\"true\"><svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" data-icon=\"ph:check\"><use href=\"#ai:ph:check\"></use></svg></span>Другий пункт</li><li><span class=\"dot dot--sm\" aria-hidden=\"true\"><svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" data-icon=\"ph:check\"><use href=\"#ai:ph:check\"></use></svg></span>Третій пункт</li></ul><a href=\"/contact\" class=\"link\">Детальніше<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" aria-hidden=\"true\" class=\"arrow\" data-icon=\"ph:arrow-right\"><symbol id=\"ai:ph:arrow-right\" viewBox=\"0 0 256 256\"><path fill=\"currentColor\" d=\"m221.66 133.66l-72 72a8 8 0 0 1-11.32-11.32L196.69 136H40a8 8 0 0 1 0-16h156.69l-58.35-58.34a8 8 0 0 1 11.32-11.32l72 72a8 8 0 0 1 0 11.32\"/></symbol><use href=\"#ai:ph:arrow-right\"></use></svg></a></div><figure class=\"media settle ratio-4x5\"><div class=\"media-img\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"1200\" height=\"1500\"></div><figcaption class=\"chip\">Зразок фото</figcaption></figure></div></section>\n"
   },
   {
    "name": "stats",
@@ -183,7 +183,7 @@
     "tones",
     "bento"
    ],
-   "html": "<section class=\"panel bg-soft sec\"><div class=\"wrap panel-body\"><header class=\"head\"><p class=\"eyebrow\">Можливості</p><h2 class=\"heading\">Заголовок блоку.</h2></header><ul class=\"grid bento\" role=\"list\"><li class=\"card card--flush col bento-wide\"><div class=\"pad\"><h3 class=\"title\">Картка 1</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div><div class=\"media bento-media\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"2400\" height=\"1350\"></div></div></li><li class=\"card card--flush col\"><div class=\"pad\"><h3 class=\"title\">Картка 2</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div></li><li class=\"card card--flush col bento-tall\"><div class=\"pad\"><h3 class=\"title\">Картка 3</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div><div class=\"media bento-media\"><div class=\"media-img\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"1200\" height=\"1500\"></div></div></li><li class=\"card card--flush col\"><div class=\"pad\"><h3 class=\"title\">Картка 4</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div></li><li class=\"card card--flush col\"><div class=\"pad\"><h3 class=\"title\">Картка 5</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div></li></ul></div></section>\n"
+   "html": "<section class=\"panel bg-soft sec\"><div class=\"wrap panel-body\"><header class=\"head\"><p class=\"eyebrow\">Можливості</p><h2 class=\"heading\">Заголовок блоку.</h2></header><ul class=\"grid bento\" role=\"list\"><li class=\"card card--flush col bento-wide\"><div class=\"pad\"><h3 class=\"title\">Картка 1</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div><div class=\"media bento-media\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"2400\" height=\"1350\"></div></div></li><li class=\"card card--flush col\"><div class=\"pad\"><h3 class=\"title\">Картка 2</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div></li><li class=\"card card--flush col bento-tall\"><div class=\"pad\"><h3 class=\"title\">Картка 3</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div><div class=\"media bento-media\"><div class=\"media-img\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"1200\" height=\"1500\"></div></div></li><li class=\"card card--flush col\"><div class=\"pad\"><h3 class=\"title\">Картка 4</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div></li><li class=\"card card--flush col\"><div class=\"pad\"><h3 class=\"title\">Картка 5</h3><p class=\"text\">Зразок тексту: одне коротке речення.</p></div></li></ul></div></section>\n"
   },
   {
    "name": "cards",
@@ -211,7 +211,7 @@
     "pad",
     "media"
    ],
-   "html": "<section class=\"wrap sec\"><header class=\"head\"><h2 class=\"heading\">Заголовок блоку. <span class=\"muted\">Зразок тексту: про що ці картки.</span></h2></header><ul class=\"grid\" role=\"list\"><li class=\"card card--flush col card--lift\"><div class=\"media media--flat ratio-16x10\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"2400\" height=\"1350\"></div></div><div class=\"pad col grow\"><p class=\"eyebrow\">Мітка</p><h3 class=\"title\"><a href=\"/contact\" class=\"stretch\">Назва картки 1</a></h3><p class=\"text\">Зразок тексту: одне коротке речення.</p><span class=\"link foot\" aria-hidden=\"true\">Читати<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" class=\"arrow\" data-icon=\"ph:arrow-right\"><symbol id=\"ai:ph:arrow-right\" viewBox=\"0 0 256 256\"><path fill=\"currentColor\" d=\"m221.66 133.66l-72 72a8 8 0 0 1-11.32-11.32L196.69 136H40a8 8 0 0 1 0-16h156.69l-58.35-58.34a8 8 0 0 1 11.32-11.32l72 72a8 8 0 0 1 0 11.32\"/></symbol><use href=\"#ai:ph:arrow-right\"></use></svg></span></div></li><li class=\"card card--flush col card--lift\"><div class=\"media media--flat ratio-16x10\"><div class=\"media-img\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"1200\" height=\"1500\"></div></div><div class=\"pad col grow\"><p class=\"eyebrow\">Мітка</p><h3 class=\"title\"><a href=\"/contact\" class=\"stretch\">Назва картки 2</a></h3><p class=\"text\">Зразок тексту: одне коротке речення.</p><span class=\"link foot\" aria-hidden=\"true\">Читати<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" class=\"arrow\" data-icon=\"ph:arrow-right\"><use href=\"#ai:ph:arrow-right\"></use></svg></span></div></li><li class=\"card card--flush col card--lift\"><div class=\"media media--flat ratio-16x10\"><div class=\"media-img\"><img src=\"media/m16.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"1200\" height=\"1500\"></div></div><div class=\"pad col grow\"><p class=\"eyebrow\">Мітка</p><h3 class=\"title\"><a href=\"/contact\" class=\"stretch\">Назва картки 3</a></h3><p class=\"text\">Зразок тексту: одне коротке речення.</p><span class=\"link foot\" aria-hidden=\"true\">Читати<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" class=\"arrow\" data-icon=\"ph:arrow-right\"><use href=\"#ai:ph:arrow-right\"></use></svg></span></div></li></ul></section>\n"
+   "html": "<section class=\"wrap sec\"><header class=\"head\"><h2 class=\"heading\">Заголовок блоку. <span class=\"muted\">Зразок тексту: про що ці картки.</span></h2></header><ul class=\"grid\" role=\"list\"><li class=\"card card--flush col card--lift\"><div class=\"media media--flat ratio-16x10\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"2400\" height=\"1350\"></div></div><div class=\"pad col grow\"><p class=\"eyebrow\">Мітка</p><h3 class=\"title\"><a href=\"/contact\" class=\"stretch\">Назва картки 1</a></h3><p class=\"text\">Зразок тексту: одне коротке речення.</p><span class=\"link foot\" aria-hidden=\"true\">Читати<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" class=\"arrow\" data-icon=\"ph:arrow-right\"><symbol id=\"ai:ph:arrow-right\" viewBox=\"0 0 256 256\"><path fill=\"currentColor\" d=\"m221.66 133.66l-72 72a8 8 0 0 1-11.32-11.32L196.69 136H40a8 8 0 0 1 0-16h156.69l-58.35-58.34a8 8 0 0 1 11.32-11.32l72 72a8 8 0 0 1 0 11.32\"/></symbol><use href=\"#ai:ph:arrow-right\"></use></svg></span></div></li><li class=\"card card--flush col card--lift\"><div class=\"media media--flat ratio-16x10\"><div class=\"media-img\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"1200\" height=\"1500\"></div></div><div class=\"pad col grow\"><p class=\"eyebrow\">Мітка</p><h3 class=\"title\"><a href=\"/contact\" class=\"stretch\">Назва картки 2</a></h3><p class=\"text\">Зразок тексту: одне коротке речення.</p><span class=\"link foot\" aria-hidden=\"true\">Читати<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" class=\"arrow\" data-icon=\"ph:arrow-right\"><use href=\"#ai:ph:arrow-right\"></use></svg></span></div></li><li class=\"card card--flush col card--lift\"><div class=\"media media--flat ratio-16x10\"><div class=\"media-img\"><img src=\"media/m16.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"1200\" height=\"1500\"></div></div><div class=\"pad col grow\"><p class=\"eyebrow\">Мітка</p><h3 class=\"title\"><a href=\"/contact\" class=\"stretch\">Назва картки 3</a></h3><p class=\"text\">Зразок тексту: одне коротке речення.</p><span class=\"link foot\" aria-hidden=\"true\">Читати<svg width=\"1em\" height=\"1em\" viewBox=\"0 0 256 256\" class=\"arrow\" data-icon=\"ph:arrow-right\"><use href=\"#ai:ph:arrow-right\"></use></svg></span></div></li></ul></section>\n"
   },
   {
    "name": "testimonials",
@@ -344,7 +344,7 @@
     "dot",
     "motion"
    ],
-   "html": "<section class=\"wrap sec\"><header class=\"head\"><h2 class=\"heading\">Команда. <span class=\"muted\">Зразок тексту: хто працює з клієнтами.</span></h2></header><ul class=\"grid grid--auto grid--tiles\" role=\"list\"><li><div class=\"media settle ratio-4x5\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"2400\" height=\"1350\"></div></div><h3 class=\"title\">Ім'я Прізвище</h3><p class=\"meta\">Посада</p><p class=\"text\">Зразок тексту: одне коротке речення.</p></li><li><div class=\"ratio-4x5 media media--initials\" aria-hidden=\"true\"><span class=\"dot avatar dot--xl\">ІП</span></div><h3 class=\"title\">Ім'я Прізвище</h3><p class=\"meta\">Посада</p><p class=\"text\">Зразок тексту: одне коротке речення.</p></li><li><div class=\"ratio-4x5 media media--initials\" aria-hidden=\"true\"><span class=\"dot avatar dot--xl\">ІП</span></div><h3 class=\"title\">Ім'я Прізвище</h3><p class=\"meta\">Посада</p></li><li><div class=\"ratio-4x5 media media--initials\" aria-hidden=\"true\"><span class=\"dot avatar dot--xl\">ІП</span></div><h3 class=\"title\">Ім'я Прізвище</h3><p class=\"meta\">Посада</p></li></ul></section>\n"
+   "html": "<section class=\"wrap sec\"><header class=\"head\"><h2 class=\"heading\">Команда. <span class=\"muted\">Зразок тексту: хто працює з клієнтами.</span></h2></header><ul class=\"grid grid--auto grid--tiles\" role=\"list\"><li><div class=\"media settle ratio-4x5\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"2400\" height=\"1350\"></div></div><h3 class=\"title\">Ім'я Прізвище</h3><p class=\"meta\">Посада</p><p class=\"text\">Зразок тексту: одне коротке речення.</p></li><li><div class=\"ratio-4x5 media media--initials\" aria-hidden=\"true\"><span class=\"dot avatar dot--xl\">ІП</span></div><h3 class=\"title\">Ім'я Прізвище</h3><p class=\"meta\">Посада</p><p class=\"text\">Зразок тексту: одне коротке речення.</p></li><li><div class=\"ratio-4x5 media media--initials\" aria-hidden=\"true\"><span class=\"dot avatar dot--xl\">ІП</span></div><h3 class=\"title\">Ім'я Прізвище</h3><p class=\"meta\">Посада</p></li><li><div class=\"ratio-4x5 media media--initials\" aria-hidden=\"true\"><span class=\"dot avatar dot--xl\">ІП</span></div><h3 class=\"title\">Ім'я Прізвище</h3><p class=\"meta\">Посада</p></li></ul></section>\n"
   },
   {
    "name": "gallery",
@@ -361,7 +361,7 @@
     "media",
     "motion"
    ],
-   "html": "<section class=\"wrap sec\"><header class=\"head\"><h2 class=\"heading\">Заголовок блоку.</h2></header><ul class=\"grid\" role=\"list\" style=\"--cols: 3\"><li><figure class=\"media settle ratio-4x3\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"2400\" height=\"1350\"></div><figcaption class=\"chip\">Підпис фото</figcaption></figure></li><li><figure class=\"media settle ratio-4x3\"><div class=\"media-img\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"1200\" height=\"1500\"></div></figure></li><li><figure class=\"media settle ratio-4x3\"><div class=\"media-img\"><img src=\"media/m16.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"1200\" height=\"1500\"></div><figcaption class=\"chip\">Підпис фото</figcaption></figure></li></ul></section>\n"
+   "html": "<section class=\"wrap sec\"><header class=\"head\"><h2 class=\"heading\">Заголовок блоку.</h2></header><ul class=\"grid\" role=\"list\" style=\"--cols: 3\"><li><figure class=\"media settle ratio-4x3\"><div class=\"media-img\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"2400\" height=\"1350\"></div><figcaption class=\"chip\">Підпис фото</figcaption></figure></li><li><figure class=\"media settle ratio-4x3\"><div class=\"media-img\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"1200\" height=\"1500\"></div></figure></li><li><figure class=\"media settle ratio-4x3\"><div class=\"media-img\"><img src=\"media/m16.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"1200\" height=\"1500\"></div><figcaption class=\"chip\">Підпис фото</figcaption></figure></li></ul></section>\n"
   },
   {
    "name": "video",
@@ -432,7 +432,7 @@
     "head",
     "media"
    ],
-   "html": "<section id=\"catalog\" class=\"sec\"><div class=\"wrap\"><header class=\"head\"><h2 class=\"heading\">Категорії</h2><p class=\"lead\">Зразок тексту: що є в каталозі.</p></header><ul class=\"grid grid--tiles\" role=\"list\" style=\"--cols-md: 3\"><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 1</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 2</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 3</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m16.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 4</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m17.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 5</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 6</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 7</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 8</h3></a></li></ul></div></section>\n"
+   "html": "<section id=\"catalog\" class=\"sec\"><div class=\"wrap\"><header class=\"head\"><h2 class=\"heading\">Категорії</h2><p class=\"lead\">Зразок тексту: що є в каталозі.</p></header><ul class=\"grid grid--tiles\" role=\"list\" style=\"--cols-md: 3\"><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 1</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 2</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 3</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m16.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 4</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m17.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 5</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 6</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 7</h3></a></li><li><a class=\"tile\" href=\"/shop\"><div class=\"media zoom ratio-4x3\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"400\" height=\"300\"></div><h3 class=\"title\">Назва категорії 8</h3></a></li></ul></div></section>\n"
   },
   {
    "name": "shop-products",
@@ -455,7 +455,7 @@
     "media",
     "price"
    ],
-   "html": "<section class=\"sec\"><div class=\"wrap\"><header class=\"head\"><h2 class=\"heading\">Товари</h2><p class=\"lead\">Зразок тексту: що в цьому списку.</p></header><ul class=\"grid grid--tiles\" role=\"list\" style=\"--cols: 4\"><li><article><a class=\"media zoom ratio-1\" href=\"/shop\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"440\" height=\"440\"></a><div class=\"stack\"><h3 class=\"title\"><a href=\"/shop\">Назва товару 1</a></h3><div class=\"price\"><span class=\"strong\"><span class=\"visually-hidden\">Ціна: </span>₴500</span></div><button class=\"btn btn--sm\" type=\"button\" data-add-to-cart data-product-slug=\"nazva-tovaru-1\" data-product-id=\"1\" data-product-currency=\"UAH\" data-product-title=\"Назва товару 1\" data-product-price-minor=\"50000\" aria-label=\"У кошик: Назва товару 1\">У кошик</button></div></article></li><li><article><a class=\"media zoom ratio-1\" href=\"/shop\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"media/m16.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"440\" height=\"440\"></a><div class=\"stack\"><h3 class=\"title\"><a href=\"/shop\">Назва товару 2</a></h3><div class=\"price\"><span class=\"strong\"><span class=\"visually-hidden\">Ціна: </span>$400</span></div><button class=\"btn btn--sm\" type=\"button\" data-add-to-cart data-product-slug=\"nazva-tovaru-2\" data-product-id=\"2\" data-product-currency=\"USD\" data-product-title=\"Назва товару 2\" data-product-price-minor=\"40000\" aria-label=\"У кошик: Назва товару 2\">У кошик</button></div></article></li><li><article><a class=\"media zoom ratio-1\" href=\"/shop\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"media/m17.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"440\" height=\"440\"></a><div class=\"stack\"><h3 class=\"title\"><a href=\"/shop\">Назва товару 3</a></h3><div class=\"price\"><span class=\"strong\"><span class=\"visually-hidden\">Ціна: </span>$250</span></div><button class=\"btn btn--sm\" type=\"button\" data-add-to-cart data-product-slug=\"nazva-tovaru-3\" data-product-id=\"3\" data-product-currency=\"USD\" data-product-title=\"Назва товару 3\" data-product-price-minor=\"25000\" aria-label=\"У кошик: Назва товару 3\">У кошик</button></div></article></li><li><article><a class=\"media zoom ratio-1\" href=\"/shop\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"440\" height=\"440\"></a><div class=\"stack\"><h3 class=\"title\"><a href=\"/shop\">Назва товару 4</a></h3><div class=\"price\"><span class=\"strong\"><span class=\"visually-hidden\">Ціна: </span>₴350</span></div><button class=\"btn btn--sm\" type=\"button\" data-add-to-cart data-product-slug=\"nazva-tovaru-4\" data-product-id=\"4\" data-product-currency=\"UAH\" data-product-title=\"Назва товару 4\" data-product-price-minor=\"35000\" aria-label=\"У кошик: Назва товару 4\">У кошик</button></div></article></li></ul></div></section>\n"
+   "html": "<section class=\"sec\"><div class=\"wrap\"><header class=\"head\"><h2 class=\"heading\">Товари</h2><p class=\"lead\">Зразок тексту: що в цьому списку.</p></header><ul class=\"grid grid--tiles\" role=\"list\" style=\"--cols: 4\"><li><article><a class=\"media zoom ratio-1\" href=\"/shop\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"media/m15.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"440\" height=\"440\"></a><div class=\"stack\"><h3 class=\"title\"><a href=\"/shop\">Назва товару 1</a></h3><div class=\"price\"><span class=\"strong\"><span class=\"visually-hidden\">Ціна: </span>₴500</span></div><button class=\"btn btn--sm\" type=\"button\" data-add-to-cart data-product-slug=\"nazva-tovaru-1\" data-product-id=\"1\" data-product-currency=\"UAH\" data-product-title=\"Назва товару 1\" data-product-price-minor=\"50000\" aria-label=\"У кошик: Назва товару 1\">У кошик</button></div></article></li><li><article><a class=\"media zoom ratio-1\" href=\"/shop\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"media/m16.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"440\" height=\"440\"></a><div class=\"stack\"><h3 class=\"title\"><a href=\"/shop\">Назва товару 2</a></h3><div class=\"price\"><span class=\"strong\"><span class=\"visually-hidden\">Ціна: </span>$400</span></div><button class=\"btn btn--sm\" type=\"button\" data-add-to-cart data-product-slug=\"nazva-tovaru-2\" data-product-id=\"2\" data-product-currency=\"USD\" data-product-title=\"Назва товару 2\" data-product-price-minor=\"40000\" aria-label=\"У кошик: Назва товару 2\">У кошик</button></div></article></li><li><article><a class=\"media zoom ratio-1\" href=\"/shop\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"media/m17.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"440\" height=\"440\"></a><div class=\"stack\"><h3 class=\"title\"><a href=\"/shop\">Назва товару 3</a></h3><div class=\"price\"><span class=\"strong\"><span class=\"visually-hidden\">Ціна: </span>$250</span></div><button class=\"btn btn--sm\" type=\"button\" data-add-to-cart data-product-slug=\"nazva-tovaru-3\" data-product-id=\"3\" data-product-currency=\"USD\" data-product-title=\"Назва товару 3\" data-product-price-minor=\"25000\" aria-label=\"У кошик: Назва товару 3\">У кошик</button></div></article></li><li><article><a class=\"media zoom ratio-1\" href=\"/shop\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"media/m14.jpg\" alt=\"Зразок фото\" loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"440\" height=\"440\"></a><div class=\"stack\"><h3 class=\"title\"><a href=\"/shop\">Назва товару 4</a></h3><div class=\"price\"><span class=\"strong\"><span class=\"visually-hidden\">Ціна: </span>₴350</span></div><button class=\"btn btn--sm\" type=\"button\" data-add-to-cart data-product-slug=\"nazva-tovaru-4\" data-product-id=\"4\" data-product-currency=\"UAH\" data-product-title=\"Назва товару 4\" data-product-price-minor=\"35000\" aria-label=\"У кошик: Назва товару 4\">У кошик</button></div></article></li></ul></div></section>\n"
   },
   {
    "name": "shop-benefits",
@@ -493,7 +493,7 @@
     "tones",
     "cover"
    ],
-   "html": "<section class=\"panel bg-dark sec cover\"><div class=\"cover-bg\"><img src=\"media/m15.jpg\" alt loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"939\" height=\"700\"></div><div class=\"wrap panel-body\"><div><p class=\"eyebrow\">Акція</p><h2 class=\"heading\">Заголовок акції.</h2><p class=\"body\">Зразок тексту: умови й термін акції.</p><a class=\"btn\" href=\"/shop\">Переглянути</a></div></div></section>\n"
+   "html": "<section class=\"panel bg-dark sec cover\"><div class=\"cover-bg\"><img src=\"media/m15.jpg\" alt loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"939\" height=\"700\"></div><div class=\"wrap panel-body\"><div><p class=\"eyebrow\">Акція</p><h2 class=\"heading\">Заголовок акції.</h2><p class=\"body\">Зразок тексту: умови й термін акції.</p><a class=\"btn\" href=\"/shop\">Переглянути</a></div></div></section>\n"
   },
   {
    "name": "contact",
@@ -577,7 +577,7 @@
     "tones",
     "cover"
    ],
-   "html": "<section class=\"cover cover--tall panel sec bg-dark settle\"><div class=\"cover-bg\"><img src=\"media/m17.jpg\" alt loading=\"lazy\" decoding=\"async\" data-astro-image=\"constrained\" data-astro-image-fit=\"cover\" data-astro-image-pos=\"center\" width=\"2400\" height=\"1350\"></div><div class=\"wrap\"><h2 class=\"display d2\">Заголовок блоку</h2><p class=\"body\">Зразок тексту: що людина отримає, натиснувши кнопку.</p><div class=\"row\"><a href=\"/contact\" class=\"btn btn--lg\">Залишити заявку</a><a href=\"tel:+380441234567\" class=\"btn btn--lg btn--glass\">Подзвонити</a></div></div></section>\n"
+   "html": "<section class=\"cover cover--tall panel sec bg-dark settle\"><div class=\"cover-bg\"><img src=\"media/m17.jpg\" alt loading=\"lazy\" decoding=\"async\" data-image=\"constrained\" data-image-fit=\"cover\" data-image-pos=\"center\" width=\"2400\" height=\"1350\"></div><div class=\"wrap\"><h2 class=\"display d2\">Заголовок блоку</h2><p class=\"body\">Зразок тексту: що людина отримає, натиснувши кнопку.</p><div class=\"row\"><a href=\"/contact\" class=\"btn btn--lg\">Залишити заявку</a><a href=\"tel:+380441234567\" class=\"btn btn--lg btn--glass\">Подзвонити</a></div></div></section>\n"
   }
  ],
  "styles": {
@@ -4697,15 +4697,15 @@
     "topbar--brand",
     "topbar--plain",
     "topbar__inner",
-    "topbar--under-solid",
-    "topbar--under-minimal",
+    "topbar--on-solid",
+    "topbar--on-minimal",
     "topbar__group",
-    "topbar__group--links",
+    "topbar__links",
     "topbar__text",
     "topbar__phone",
     "topbar__icon",
     "topbar__wide",
-    "topbar__group--info"
+    "topbar__info"
    ],
    "related": [],
    "rules": [
@@ -4770,7 +4770,7 @@
       },
       {
        "type": "style",
-       "selector": ".topbar--under-solid .topbar__inner, .topbar--under-minimal .topbar__inner",
+       "selector": ".topbar--on-solid .topbar__inner, .topbar--on-minimal .topbar__inner",
        "decls": {
         "width": "min(100% - var(--gutter) * 2, var(--wide-width))",
         "padding-inline": "0"
@@ -4792,7 +4792,7 @@
       },
       {
        "type": "style",
-       "selector": ".topbar__group--links",
+       "selector": ".topbar__links",
        "decls": {
         "flex": "none",
         "gap": "4px 16px",
@@ -4883,7 +4883,7 @@
       },
       {
        "type": "style",
-       "selector": ".topbar__group--links li:has(.topbar__icon)+li:has(.topbar__icon)",
+       "selector": ".topbar__links li:has(.topbar__icon)+li:has(.topbar__icon)",
        "decls": {
         "margin-inline-start": "-12px"
        }
@@ -4920,7 +4920,7 @@
        "rules": [
         {
          "type": "style",
-         "selector": ".topbar__group--info:has(+.topbar__group--links .topbar__phone)",
+         "selector": ".topbar__info:has(+.topbar__links .topbar__phone)",
          "decls": {
           "display": "none"
          }
@@ -4933,7 +4933,7 @@
        "rules": [
         {
          "type": "style",
-         "selector": ".topbar__group--links",
+         "selector": ".topbar__links",
          "decls": {
           "margin-inline": "auto"
          }
@@ -5389,8 +5389,7 @@
     "footer__wordmark",
     "footer--night",
     "footer__link",
-    "footer__powered",
-    "footer__link--icon",
+    "footer__icon",
     "footer__blocks",
     "footer__logo",
     "footer__logo-img",
@@ -5510,16 +5509,9 @@
       },
       {
        "type": "style",
-       "selector": ".site-footer.footer--night :is(.footer__link:hover,.footer__powered a)",
+       "selector": ".site-footer.footer--night .footer__link:hover",
        "decls": {
         "color": "var(--color-on-night)"
-       }
-      },
-      {
-       "type": "style",
-       "selector": ".site-footer.footer--night .footer__powered a",
-       "decls": {
-        "text-decoration-color": "#ffffff4d"
        }
       },
       {
@@ -5532,7 +5524,7 @@
       },
       {
        "type": "style",
-       "selector": ".site-footer.footer--night .footer__link--icon svg",
+       "selector": ".site-footer.footer--night .footer__icon svg",
        "decls": {
         "color": "var(--color-on-night-muted)"
        }
@@ -5679,7 +5671,7 @@
       },
       {
        "type": "style",
-       "selector": ".footer__link--icon",
+       "selector": ".footer__icon",
        "decls": {
         "align-items": "center",
         "gap": "8px",
@@ -5688,7 +5680,7 @@
       },
       {
        "type": "style",
-       "selector": ".footer__link--icon svg",
+       "selector": ".footer__icon svg",
        "decls": {
         "width": "18px",
         "height": "18px",
@@ -5748,24 +5740,6 @@
         "margin-top": "72px",
         "font-size": "11.47px",
         "display": "flex"
-       }
-      },
-      {
-       "type": "style",
-       "selector": ".footer__powered a",
-       "decls": {
-        "color": "var(--color-text)",
-        "text-decoration": "underline",
-        "text-decoration-color": "var(--color-border-strong)",
-        "text-underline-offset": "3px",
-        "transition": "text-decoration-color var(--transition-fast)"
-       }
-      },
-      {
-       "type": "style",
-       "selector": ".footer__powered a:hover",
-       "decls": {
-        "text-decoration-color": "currentColor"
        }
       },
       {
@@ -5910,7 +5884,7 @@
     }
    ]
   },
-  "astro-image": {
+  "images": {
    "group": "legacy",
    "layers": [
     "legacy"
@@ -5925,11 +5899,11 @@
      "rules": [
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": ":where([data-astro-image])",
+         "selector": ":where([data-image])",
          "decls": {
           "height": "auto"
          }
@@ -5938,11 +5912,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": ":where([data-astro-image=full-width])",
+         "selector": ":where([data-image=full-width])",
          "decls": {
           "width": "100%"
          }
@@ -5951,11 +5925,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": ":where([data-astro-image=constrained])",
+         "selector": ":where([data-image=constrained])",
          "decls": {
           "max-width": "100%"
          }
@@ -5964,11 +5938,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-fit=fill]",
+         "selector": "[data-image-fit=fill]",
          "decls": {
           "object-fit": "fill"
          }
@@ -5977,11 +5951,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-fit=contain]",
+         "selector": "[data-image-fit=contain]",
          "decls": {
           "object-fit": "contain"
          }
@@ -5990,11 +5964,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-fit=cover]",
+         "selector": "[data-image-fit=cover]",
          "decls": {
           "object-fit": "cover"
          }
@@ -6003,11 +5977,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-fit=scale-down]",
+         "selector": "[data-image-fit=scale-down]",
          "decls": {
           "object-fit": "scale-down"
          }
@@ -6016,11 +5990,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=top]",
+         "selector": "[data-image-pos=top]",
          "decls": {
           "object-position": "top"
          }
@@ -6029,11 +6003,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=bottom]",
+         "selector": "[data-image-pos=bottom]",
          "decls": {
           "object-position": "bottom"
          }
@@ -6042,11 +6016,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=left]",
+         "selector": "[data-image-pos=left]",
          "decls": {
           "object-position": "left"
          }
@@ -6055,11 +6029,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=right]",
+         "selector": "[data-image-pos=right]",
          "decls": {
           "object-position": "right"
          }
@@ -6068,11 +6042,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=center]",
+         "selector": "[data-image-pos=center]",
          "decls": {
           "object-position": "center"
          }
@@ -6081,11 +6055,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=top-left]",
+         "selector": "[data-image-pos=top-left]",
          "decls": {
           "object-position": "top left"
          }
@@ -6094,11 +6068,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=top-right]",
+         "selector": "[data-image-pos=top-right]",
          "decls": {
           "object-position": "top right"
          }
@@ -6107,11 +6081,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=top-center]",
+         "selector": "[data-image-pos=top-center]",
          "decls": {
           "object-position": "top center"
          }
@@ -6120,11 +6094,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=bottom-left]",
+         "selector": "[data-image-pos=bottom-left]",
          "decls": {
           "object-position": "bottom left"
          }
@@ -6133,11 +6107,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=bottom-right]",
+         "selector": "[data-image-pos=bottom-right]",
          "decls": {
           "object-position": "bottom right"
          }
@@ -6146,11 +6120,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=bottom-center]",
+         "selector": "[data-image-pos=bottom-center]",
          "decls": {
           "object-position": "bottom center"
          }
@@ -6159,11 +6133,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=left-top]",
+         "selector": "[data-image-pos=left-top]",
          "decls": {
           "object-position": "left top"
          }
@@ -6172,11 +6146,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=left-bottom]",
+         "selector": "[data-image-pos=left-bottom]",
          "decls": {
           "object-position": "left bottom"
          }
@@ -6185,11 +6159,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=left-center]",
+         "selector": "[data-image-pos=left-center]",
          "decls": {
           "object-position": "left center"
          }
@@ -6198,11 +6172,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=right-top]",
+         "selector": "[data-image-pos=right-top]",
          "decls": {
           "object-position": "right top"
          }
@@ -6211,11 +6185,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=right-bottom]",
+         "selector": "[data-image-pos=right-bottom]",
          "decls": {
           "object-position": "right bottom"
          }
@@ -6224,11 +6198,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=right-center]",
+         "selector": "[data-image-pos=right-center]",
          "decls": {
           "object-position": "right center"
          }
@@ -6237,11 +6211,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=center-top]",
+         "selector": "[data-image-pos=center-top]",
          "decls": {
           "object-position": "center top"
          }
@@ -6250,11 +6224,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=center-bottom]",
+         "selector": "[data-image-pos=center-bottom]",
          "decls": {
           "object-position": "center bottom"
          }
@@ -6263,11 +6237,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=center-left]",
+         "selector": "[data-image-pos=center-left]",
          "decls": {
           "object-position": "center left"
          }
@@ -6276,11 +6250,11 @@
       },
       {
        "type": "layer",
-       "name": "astro.images",
+       "name": "images",
        "rules": [
         {
          "type": "style",
-         "selector": "[data-astro-image-pos=center-right]",
+         "selector": "[data-image-pos=center-right]",
          "decls": {
           "object-position": "center right"
          }
@@ -6334,8 +6308,8 @@
    ],
    "order": 504,
    "classes": [
-    "shop-category__placeholder",
-    "shop-categories__empty"
+    "category__empty",
+    "categories__empty"
    ],
    "related": [],
    "rules": [
@@ -6345,7 +6319,7 @@
      "rules": [
       {
        "type": "style",
-       "selector": ".shop-category__placeholder",
+       "selector": ".category__empty",
        "decls": {
         "height": "100%",
         "color": "var(--color-muted)",
@@ -6355,14 +6329,14 @@
       },
       {
        "type": "style",
-       "selector": ".shop-categories__empty",
+       "selector": ".categories__empty",
        "decls": {
         "color": "var(--color-muted)"
        }
       },
       {
        "type": "style",
-       "selector": ".shop-categories__empty a",
+       "selector": ".categories__empty a",
        "decls": {
         "text-underline-offset": "3px",
         "margin-inline-start": "6px",
@@ -6380,14 +6354,14 @@
    ],
    "order": 507,
    "classes": [
-    "shop-featured__heading",
-    "shop-featured__layout",
-    "shop-featured__media",
-    "shop-featured__placeholder",
-    "shop-featured__title",
-    "shop-featured__description",
-    "shop-featured__price",
-    "shop-featured__actions"
+    "featured__heading",
+    "featured__layout",
+    "featured__media",
+    "featured__empty",
+    "featured__title",
+    "featured__desc",
+    "featured__price",
+    "featured__actions"
    ],
    "related": [],
    "rules": [
@@ -6397,14 +6371,14 @@
      "rules": [
       {
        "type": "style",
-       "selector": ".shop-featured__heading",
+       "selector": ".featured__heading",
        "decls": {
         "margin-block-end": "40px"
        }
       },
       {
        "type": "style",
-       "selector": ".shop-featured__layout",
+       "selector": ".featured__layout",
        "decls": {
         "grid-template-columns": "minmax(0,1fr) minmax(0,1fr)",
         "align-items": "center",
@@ -6414,7 +6388,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-featured__media",
+       "selector": ".featured__media",
        "decls": {
         "aspect-ratio": "4/5",
         "border-radius": "var(--radius-media)",
@@ -6425,7 +6399,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-featured__media img",
+       "selector": ".featured__media img",
        "decls": {
         "object-fit": "cover",
         "width": "100%",
@@ -6434,7 +6408,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-featured__placeholder",
+       "selector": ".featured__empty",
        "decls": {
         "color": "var(--color-muted)",
         "place-items": "center",
@@ -6443,7 +6417,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-featured__title",
+       "selector": ".featured__title",
        "decls": {
         "margin-block-start": "16px",
         "font-size": "clamp(27.2px,4vw,51.2px)"
@@ -6451,7 +6425,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-featured__description",
+       "selector": ".featured__desc",
        "decls": {
         "color": "var(--color-text-secondary)",
         "margin-block-start": "20px",
@@ -6460,7 +6434,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-featured__price",
+       "selector": ".featured__price",
        "decls": {
         "margin-block-start": "24px",
         "font-size": "17px",
@@ -6469,7 +6443,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-featured__actions",
+       "selector": ".featured__actions",
        "decls": {
         "flex-wrap": "wrap",
         "gap": "10px",
@@ -6483,7 +6457,7 @@
        "rules": [
         {
          "type": "style",
-         "selector": ".shop-featured__layout",
+         "selector": ".featured__layout",
          "decls": {
           "grid-template-columns": "minmax(0,1fr)"
          }
@@ -6492,7 +6466,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-featured__title",
+       "selector": ".featured__title",
        "decls": {
         "padding-block-end": "18px"
        }
@@ -6508,9 +6482,9 @@
    ],
    "order": 517,
    "classes": [
-    "product-card__placeholder",
-    "product-card__old-price",
-    "product-card__unavailable"
+    "card__empty",
+    "card__was",
+    "card__soldout"
    ],
    "related": [],
    "rules": [
@@ -6520,7 +6494,7 @@
      "rules": [
       {
        "type": "style",
-       "selector": ".product-card__placeholder",
+       "selector": ".card__empty",
        "decls": {
         "color": "var(--color-muted)",
         "place-items": "center",
@@ -6530,7 +6504,7 @@
       },
       {
        "type": "style",
-       "selector": ".product-card__old-price",
+       "selector": ".card__was",
        "decls": {
         "color": "var(--color-muted)",
         "font-size": "11.9px"
@@ -6538,7 +6512,7 @@
       },
       {
        "type": "style",
-       "selector": ".product-card__unavailable",
+       "selector": ".card__soldout",
        "decls": {
         "color": "var(--color-muted)",
         "font-size": "11.9px"
@@ -6555,25 +6529,25 @@
    ],
    "order": 522,
    "classes": [
-    "shop-cart__empty",
-    "shop-cart__lines",
-    "shop-cart__line",
-    "shop-cart__title",
-    "shop-cart__unit-price",
-    "shop-cart__quantity",
-    "shop-cart__remove",
-    "shop-cart__total",
-    "shop-cart__payment-note",
-    "shop-cart__form",
-    "shop-cart__optional",
-    "shop-cart__status",
-    "shop-cart__messengers",
-    "shop-cart__messenger-options",
-    "shop-cart__messenger",
-    "shop-cart__messenger-contact",
-    "shop-cart__quantity-value",
-    "shop-cart__honeypot",
-    "shop-cart__line-total"
+    "cart__empty",
+    "cart__lines",
+    "cart__line",
+    "cart__title",
+    "cart__unit-price",
+    "cart__qty",
+    "cart__remove",
+    "cart__total",
+    "cart__pay-note",
+    "cart__form",
+    "cart__optional",
+    "cart__status",
+    "cart__messengers",
+    "cart__options",
+    "cart__messenger",
+    "cart__contact",
+    "cart__count",
+    "cart__honeypot",
+    "cart__line-total"
    ],
    "related": [
     "btn"
@@ -6585,14 +6559,14 @@
      "rules": [
       {
        "type": "style",
-       "selector": ".shop-cart__empty",
+       "selector": ".cart__empty",
        "decls": {
         "color": "var(--color-muted)"
        }
       },
       {
        "type": "style",
-       "selector": ".shop-cart__empty a",
+       "selector": ".cart__empty a",
        "decls": {
         "text-underline-offset": "3px",
         "text-decoration": "underline"
@@ -6600,7 +6574,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__lines",
+       "selector": ".cart__lines",
        "decls": {
         "gap": "16px",
         "display": "grid"
@@ -6608,7 +6582,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__line",
+       "selector": ".cart__line",
        "decls": {
         "border-bottom": "1px solid var(--color-border)",
         "grid-template-columns": "minmax(0,1fr) auto auto auto",
@@ -6620,14 +6594,14 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__title",
+       "selector": ".cart__title",
        "decls": {
         "font-weight": "600"
        }
       },
       {
        "type": "style",
-       "selector": ".shop-cart__unit-price",
+       "selector": ".cart__unit-price",
        "decls": {
         "color": "var(--color-muted)",
         "margin-block-start": "4px",
@@ -6636,7 +6610,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__quantity",
+       "selector": ".cart__qty",
        "decls": {
         "align-items": "center",
         "gap": "12px",
@@ -6645,7 +6619,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__quantity button, .shop-cart__remove",
+       "selector": ".cart__qty button, .cart__remove",
        "decls": {
         "border": "1px solid var(--color-border)",
         "border-radius": "var(--radius-full)",
@@ -6658,7 +6632,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__quantity button:disabled",
+       "selector": ".cart__qty button:disabled",
        "decls": {
         "opacity": ".45",
         "cursor": "not-allowed"
@@ -6666,14 +6640,14 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__remove",
+       "selector": ".cart__remove",
        "decls": {
         "font-size": "11.05px"
        }
       },
       {
        "type": "style",
-       "selector": ".shop-cart__total",
+       "selector": ".cart__total",
        "decls": {
         "justify-content": "flex-end",
         "gap": "12px",
@@ -6684,7 +6658,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__payment-note",
+       "selector": ".cart__pay-note",
        "decls": {
         "color": "var(--color-muted)",
         "text-align": "right",
@@ -6694,7 +6668,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form",
+       "selector": ".cart__form",
        "decls": {
         "gap": "18px",
         "max-width": "560px",
@@ -6704,14 +6678,14 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form h2",
+       "selector": ".cart__form h2",
        "decls": {
         "font-size": "18.7px"
        }
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form label",
+       "selector": ".cart__form label",
        "decls": {
         "gap": "8px",
         "font-size": "14px",
@@ -6721,7 +6695,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form .shop-cart__optional",
+       "selector": ".cart__form .cart__optional",
        "decls": {
         "color": "var(--color-muted)",
         "font-weight": "400"
@@ -6729,7 +6703,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form input",
+       "selector": ".cart__form input",
        "decls": {
         "border": "1px solid var(--color-border)",
         "background": "var(--color-surface)",
@@ -6744,14 +6718,14 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form .btn",
+       "selector": ".cart__form .btn",
        "decls": {
         "justify-self": "start"
        }
       },
       {
        "type": "style",
-       "selector": ".shop-cart__status",
+       "selector": ".cart__status",
        "decls": {
         "min-height": "1.5em",
         "color": "var(--color-text-secondary)"
@@ -6759,7 +6733,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__messengers",
+       "selector": ".cart__messengers",
        "decls": {
         "border": "0",
         "gap": "10px",
@@ -6771,7 +6745,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__messengers legend",
+       "selector": ".cart__messengers legend",
        "decls": {
         "margin-block-end": "10px",
         "padding": "0",
@@ -6781,7 +6755,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__messenger-options",
+       "selector": ".cart__options",
        "decls": {
         "flex-wrap": "wrap",
         "gap": "8px",
@@ -6790,7 +6764,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form .shop-cart__messenger",
+       "selector": ".cart__form .cart__messenger",
        "decls": {
         "border": "1px solid var(--color-border)",
         "border-radius": "var(--radius-full)",
@@ -6804,14 +6778,14 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form .shop-cart__messenger:has(input:checked)",
+       "selector": ".cart__form .cart__messenger:has(input:checked)",
        "decls": {
         "border-color": "var(--color-text)"
        }
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form .shop-cart__messenger:has(input:focus-visible)",
+       "selector": ".cart__form .cart__messenger:has(input:focus-visible)",
        "decls": {
         "outline-offset": "2px",
         "outline": "2px solid"
@@ -6819,7 +6793,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__form .shop-cart__messenger input",
+       "selector": ".cart__form .cart__messenger input",
        "decls": {
         "width": "auto",
         "min-height": "0",
@@ -6829,14 +6803,14 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__messenger-contact[hidden]",
+       "selector": ".cart__contact[hidden]",
        "decls": {
         "display": "none"
        }
       },
       {
        "type": "style",
-       "selector": ".shop-cart__quantity-value",
+       "selector": ".cart__count",
        "decls": {
         "text-align": "center",
         "min-width": "1.5ch"
@@ -6844,7 +6818,7 @@
       },
       {
        "type": "style",
-       "selector": ".shop-cart__honeypot",
+       "selector": ".cart__honeypot",
        "decls": {
         "width": "1px",
         "height": "1px",
@@ -6859,7 +6833,7 @@
        "rules": [
         {
          "type": "style",
-         "selector": ".shop-cart__line",
+         "selector": ".cart__line",
          "decls": {
           "grid-template-columns": "minmax(0,1fr) auto",
           "gap": "12px"
@@ -6873,7 +6847,7 @@
        "rules": [
         {
          "type": "style",
-         "selector": ".shop-cart__quantity",
+         "selector": ".cart__qty",
          "decls": {
           "grid-column": "1"
          }
@@ -6886,7 +6860,7 @@
        "rules": [
         {
          "type": "style",
-         "selector": ".shop-cart__line-total",
+         "selector": ".cart__line-total",
          "decls": {
           "grid-area": "2/2"
          }
@@ -6899,7 +6873,7 @@
        "rules": [
         {
          "type": "style",
-         "selector": ".shop-cart__remove",
+         "selector": ".cart__remove",
          "decls": {
           "grid-area": "1/2",
           "justify-self": "end"
@@ -6919,7 +6893,7 @@
    "order": 561,
    "classes": [
     "page-header",
-    "page-header__title"
+    "page__title"
    ],
    "related": [],
    "rules": [
@@ -6940,7 +6914,7 @@
       },
       {
        "type": "style",
-       "selector": ".page-header__title",
+       "selector": ".page__title",
        "decls": {
         "max-width": "20ch",
         "font-size": "var(--font-size-h2)",

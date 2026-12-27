@@ -123,7 +123,7 @@ const scenario = async (A) => {
 	home.blocks = [{ _type: "shop_featured", _key: "f", values: { anchor_id: " tyzhden " } }];
 	block("product-template", "shop_product_detail").anchor_id = "product"; block("cart", "shop_cart").anchor_id = "cart"; block("footer", "site_footer").anchor_id = 'fo"ot';
 	h = homeDoc();
-	ok("ID секції: рекомендований товар", h.querySelector("section#tyzhden .shop-featured__layout"));
+	ok("ID секції: рекомендований товар", h.querySelector("section#tyzhden .featured__layout"));
 	ok("ID секції: деталі товару", prodDoc().querySelector("section#product.product-detail"));
 	ok("ID секції: кошик", dom(site().get("cart/index.html")).querySelector("section#cart[data-cart]"));
 	ok("ID секції: підвал", h.querySelector("footer.site-footer")?.id === 'fo"ot');
