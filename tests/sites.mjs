@@ -100,7 +100,7 @@ const TESTS = [
 		const kinds = await t.run(`[...document.querySelectorAll("#sf-kind option")].map((o) => o.value)`);
 		await t.run(typeIn("sf-kind", "clothes"));
 		const about = await t.run(`document.getElementById("sf-kind").closest(".field").textContent`);
-		ok("одяг: вид магазину обирають зі списку, пояснення поруч", kinds.join() === ",clothes" && about.includes("Розміри зі своїм залишком"), [kinds, about]);
+		ok("одяг: вид магазину обирають зі списку, пояснення поруч", kinds.join() === ",clothes,shoes,kids,auto,home" && about.includes("Розміри зі своїм залишком"), [kinds, about]);
 		await t.run(click("#site-go"));
 		await t.on("me/mii-odiah", STATE);
 		const d = G.json("me/mii-odiah", "base.json"), f = d.collections.find((c) => c.slug === "products").fields.map((x) => x.slug);

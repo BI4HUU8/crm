@@ -66,7 +66,8 @@ export default async function initLaunch(ctx) {
 		const r = await fetch("starter.json", { cache: "no-cache" });
 		const j = r.ok ? await r.json() : { pages: [], products: [], categories: [] };
 		const kinds = await fetch("kinds.json", { cache: "no-cache" }).then((k) => (k.ok ? k.json() : [])); // приклади видів магазинів — такі самі зразки
-		for (const { starter: s = {} } of kinds) { j.pages.push(...(s.pages || [])); j.products.push(...(s.products || [])); j.categories.push(...Object.values(s.categories || {})); }
+		for (const { starter: s = {}, kit } of kinds) { j.pages.push(...(s.pages || [])); j.products.push(...(s.products || [])); j.categories.push(...Object.values(s.categories || {}));
+			for (const p of kit?.pages || []) for (const l of lines(p.body)) if (/^(Впишіть|Вкажіть|Опишіть|Перелічіть|Допишіть|Розкажіть) /.test(l)) starter.add(norm(l)); } // решта тексту сторінок набору годиться й так
 		for (const p of j.pages.filter((x) => x.status === "draft")) for (const b of p.blocks || []) for (const l of lines(b.values?.body?.pt)) if (!/^\s*(#|[-*•]\s)/.test(l) && l.length >= 20) starter.add(norm(l));
 		for (const x of [...j.products, ...j.categories]) { if (has(x.title)) samples.add(norm(x.title)); if (has(x.description)) starter.add(norm(x.description)); for (const l of lines(x.size_chart)) samples.add(norm(l)); }
 	} catch (e) { console.warn("starter.json:", e.message); }

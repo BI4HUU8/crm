@@ -154,6 +154,58 @@ async function igFetch(s, path, init) {
   return data;
 }
 
+/* Дописи для «Наповнення» адмінки: GET /api/messengers/instagram/media?username=&after= → { account, posts, next }.
+   Токен — підключений у CRM або разовий у заголовку x-ig-token (акаунт клієнта; ніде не зберігається). Чужий профіль (username) Meta віддає
+   лише токену сторінки Facebook і лише коли той акаунт професійний */
+const IG_MEDIA = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,children{media_type,media_url,thumbnail_url}";
+async function igMedia(s, request, url) {
+  const own = (request.headers.get("x-ig-token") || "").trim(), name = (url.searchParams.get("username") || "").trim().replace(/^@/, ""), after = url.searchParams.get("after") || "";
+  const auth = own ? { ig_token: own, ig_api: own.startsWith("EA") ? "facebook" : "instagram" } : s;
+  if (!auth.ig_token) return bad("Instagram не підключено: додайте токен у CRM → Налаштування → Месенджери або впишіть разовий");
+  if (name && !/^[\w.]{1,30}$/.test(name)) return bad("Назва акаунта — латинські літери, цифри, крапка й підкреслення");
+  if (!/^[\w=-]*$/.test(after)) return bad("Некоректна сторінка списку");
+  try {
+    const page = ".limit(30)" + (after ? ".after(" + after + ")" : "");
+    let account = "", list;
+    if (auth.ig_api === "facebook") {
+      const me = await igFetch(auth, "/me?fields=instagram_business_account{id,username}"), ig = me.instagram_business_account;
+      if (!ig) return bad("До цієї сторінки Facebook не привʼязано професійного акаунта Instagram");
+      const other = name && name.toLowerCase() !== String(ig.username).toLowerCase();
+      const r = await igFetch(auth, "/" + ig.id + "?fields=" + encodeURIComponent(other ? "business_discovery.username(" + name + "){username,media" + page + "{" + IG_MEDIA + "}}" : "username,media" + page + "{" + IG_MEDIA + "}"));
+      const from = other ? r.business_discovery : r;
+      account = from.username; list = from.media;
+    } else {
+      const me = await igFetch(auth, "/me?fields=username");
+      account = me.username || "";
+      if (name && name.toLowerCase() !== account.toLowerCase()) return bad("Цей токен бачить лише дописи @" + account + ". Для іншого акаунта потрібен його токен або токен сторінки Facebook");
+      list = await igFetch(auth, "/me/media?limit=30&fields=" + encodeURIComponent(IG_MEDIA) + (after ? "&after=" + encodeURIComponent(after) : ""));
+    }
+    const paging = list?.paging || {}; // вкладений список (Facebook) не має next, лише cursors
+    return json({ account, posts: (list?.data || []).map(igPost), next: ((paging.next || auth.ig_api === "facebook") && paging.cursors?.after) || "" });
+  } catch (e) {
+    return bad(e.message, 502);
+  }
+}
+/* Допис API → вигляд, який розбирає ig-parse.js. Код із посилання — він же в артикулі «IG-…», тож ручний імпорт і цей не дублюють товарів */
+export function igPost(m) {
+  const code = /\/(?:p|reel|tv)\/([\w-]+)/.exec(m.permalink || "")?.[1] || String(m.id);
+  const photo = (x) => (x.media_type === "VIDEO" ? x.thumbnail_url : x.media_url) || "", parts = m.children?.data?.length ? m.children.data : [m];
+  const pics = [...new Set(parts.map(photo).filter(Boolean))];
+  return { id: code, url: m.permalink || "", caption: m.caption || "", time: m.timestamp || "", pics, video: m.media_type === "VIDEO" && !pics.length };
+}
+/* Фото допису, коли браузер не може взяти його сам. Лише сервери фото Instagram і лише картинки */
+const IG_CDN = /\.(fbcdn\.net|cdninstagram\.com)$/;
+async function igPhoto(url) {
+  let src;
+  try { src = new URL(url.searchParams.get("url")); } catch { return bad("Немає адреси фото"); }
+  if (src.protocol !== "https:" || src.port || !IG_CDN.test(src.hostname)) return bad("Фото не з Instagram");
+  const r = await fetch(src.href, { redirect: "manual", signal: AbortSignal.timeout(20000) }).catch(() => null);
+  if (!r?.ok) return bad("Instagram не віддав фото" + (r ? " (" + r.status + ")" : ""), 502);
+  const type = (r.headers.get("content-type") || "").split(";")[0];
+  if (!/^image\/(jpeg|png|webp)$/.test(type)) return bad("Це не фото", 502);
+  return new Response(r.body, { headers: { "content-type": type, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" } });
+}
+
 async function igProfile(s, id) {
   try {
     const p = await igFetch(s, "/" + encodeURIComponent(id) + "?fields=name,username,profile_pic");
@@ -635,6 +687,9 @@ export async function handleMessengersApi(request, env, url, parts) {
       return json({ ok: false, error: e.message });
     }
   }
+
+  if (channel === "instagram" && action === "media" && method === "GET") return igMedia(s, request, url);
+  if (channel === "instagram" && action === "photo" && method === "GET") return igPhoto(url);
 
   if (channel === "instagram" && action === "refresh" && method === "POST") {
     if (!s.ig_token) return json({ ok: false, error: "Спочатку збережіть токен" });

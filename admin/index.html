@@ -816,6 +816,8 @@ function parseKey(key) {
 	const m = /^([\w.-]+\/[\w.-]+)(?:\/([^@]+))?(?:@(.+))?$/.exec(String(key || "").trim());
 	return m ? { repo: m[1], dir: m[2] || "", branch: m[3] || "main" } : {};
 }
+/** Сторінку відкрило «Оновити всі сайти» у прихованій рамці: опублікувати цей сайт без питань і сказати вікну зверху, що вийшло (updateSelf). */
+const UPDATING = parent !== window && new URLSearchParams(location.search).has("update");
 const Sites = {
 	key: "", // сайт цієї вкладки; "" — GitHub не підключено
 	unknown: "", // ?site=…, якого немає в списку
@@ -842,6 +844,7 @@ const Sites = {
 	},
 	/** Сайт відкрито: закріпити його за вкладкою (оновлення сторінки його не змінить) і запамʼятати для наступної. */
 	opened() {
+		if (UPDATING) return;
 		history.replaceState(null, "", this.href(this.key) + location.hash);
 		this.write(this.list, this.key);
 	},
@@ -1079,7 +1082,7 @@ const GH = {
 /** Скільки щонайбільше класти в один запит із деревом: великий GitHub обриває через 10 секунд. */
 const TREE_MAX = { files: 100, bytes: 2e6 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
-const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "sizes.js", "starter.json", "kinds.json", "README.md", "CNAME", "LICENSE"];
+const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "sizes.js", "fill.js", "ig-parse.js", "ig-words.json", "starter.json", "kinds.json", "README.md", "CNAME", "LICENSE"];
 
 const GitHubIO = {
 	kind: "github",
@@ -2516,6 +2519,7 @@ function shell() {
 					${navItem("/content/products", "tag", "Товари")}
 				</div>
 				${navItem("/media", "image", "Медіа")}
+				${navItem("/fill", "upload", "Наповнення")}
 				<div class="nav-group">Керування</div>
 				${navItem("/menus", "menu", "Меню & Футер")}
 				${navItem("/launch", "checkCircle", "Готово до запуску")}
@@ -4191,6 +4195,20 @@ async function crmSyncApply(btn) {
 		<div class="modal-foot"><button class="btn btn-primary" data-act="close">Готово</button></div></div>`);
 }
 
+/** Звʼязати з CRM лише товари з list, без вікна: дати ID і додати в склад без обліку залишку. Решту товарів і рядків CRM не чіпає. Рядок із таким ID,
+ * але іншою назвою — чужий товар (CRM одна на кілька сайтів): його не перезаписуємо. → { sent, taken: назви пропущених }. Зберігає той, хто викликав. */
+async function crmLinkNew(list) {
+	const own = new Set(list), plan = crmPlan(await CRM.fetchAll()), mine = (x) => own.has(crmOwner(x.p));
+	const fresh = [...plan.noId, ...plan.send.filter((x) => !x.p.crmLinked)].filter((x) => mine(x) && x.id), foreign = (x) => x.row && (x.row.name || "") !== crmBase(x.p).name;
+	const todo = fresh.filter((x) => !foreign(x)), taken = fresh.filter(foreign).map((x) => x.p.title);
+	if (!todo.length) return { sent: 0, taken };
+	const r = await CRM.push(todo.map(({ p, id }) => ({ ...crmBase(p), slug: id })));
+	for (const { p, id } of todo) p.crmId = id;
+	crmApplyResult(todo.map((x) => x.p), r);
+	Store.touch("base");
+	return { sent: todo.length, taken };
+}
+
 /* ---------- Автосинхронізація з CRM: при відкритті адмінки, кожні 5 хв і при поверненні у вкладку ----------
  * Те саме, що «Синхронізувати з CRM», але без вікна: товари без ID у CRM, зниклі з CRM і нові в CRM не чіпає
  * (вирішує власник у ручній синхронізації — про них одне нагадування за сесію). Назву й ціну, змінені лише в CRM, переносить в адмінку.
@@ -4267,6 +4285,7 @@ async function crmAutoSync(force = false) {
 	}
 }
 function crmAutoStart() {
+	if (UPDATING) return;
 	setTimeout(() => crmAutoSync(true), 1500);
 	setInterval(() => document.visibilityState === "visible" && crmAutoSync(true), CRM_AUTO_EVERY);
 	document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && crmAutoSync());
@@ -4636,31 +4655,32 @@ async function prepImage(f) {
 	Object.assign(rec, { mime: main.type || f.type, size: main.size, width: keep ? W : w, height: keep ? H : h, original: { width: W, height: H, size: f.size }, ...(Object.keys(sizes).length ? { sizes } : {}) });
 	return { list, rec };
 }
+/** Файли → media/ одним комітом і записи в медіатеці → [{ f, rec }]. bad(f, помилка) — файл не картинка чи пошкоджений, решта йде далі. */
+async function storeImages(files, bad) {
+	const ready = [];
+	for (const f of files) try { ready.push({ f, ...(await prepImage(f)) }); } catch (e) { bad(f, e); }
+	if (!ready.length) return ready;
+	await putImages(ready.flatMap((x) => x.list), `Адмінка: фото ${ready.map((x) => x.f.name).join(", ").slice(0, 120)}`);
+	for (const { f, rec } of ready) D.media.unshift({ id: uid(), filename: f.name, alt: "", created: nowISO(), ...rec });
+	Store.touch("base");
+	return ready;
+}
 /** Завантажити фото в media/ і медіатеку. files — готові файли (перетягнуті), інакше їх обирають у вікні; put(src) — поставити фото
  * в поле. Повідомлення й перемалювання — тут. */
 async function uploadMedia(files, put) {
 	if (!Store.canWrite) return toast("Для завантаження файлів підключіть GitHub (Налаштування → Сховище і GitHub)", true);
 	files ??= await pickFiles("image/*", true);
 	if (!files.length) return;
-	const ready = [];
+	let ready;
 	toast(resizeOn() ? "Оптимізую й завантажую…" : "Завантажую…");
-	for (const f of files) {
-		try {
-			ready.push({ f, ...(await prepImage(f)) });
-		} catch (e) {
-			toast(`${f.name}: ${e.message}`, true);
-		}
-	}
-	const n = ready.length;
-	if (!n) return;
 	try {
-		await putImages(ready.flatMap((x) => x.list), `Адмінка: фото ${ready.map((x) => x.f.name).join(", ").slice(0, 120)}`);
+		ready = await storeImages(files, (f, e) => toast(`${f.name}: ${e.message}`, true));
 	} catch (e) {
 		return toast(`Фото не завантажено: ${e.message}`, true);
 	}
-	for (const { f, rec } of ready) D.media.unshift({ id: uid(), filename: f.name, alt: "", created: nowISO(), ...rec });
+	const n = ready.length;
+	if (!n) return;
 	if (put) for (const { rec } of ready) put(rec.src);
-	Store.touch("base");
 	S.mediaQ = ""; // нове фото має бути видно
 	const inPicker = !!document.querySelector('#overlay [data-act="pick-media"]');
 	inPicker || !document.getElementById("overlay") ? rerender() : rerenderSoon(); // поки фото вантажилось, могли відкрити інше вікно
@@ -5100,6 +5120,11 @@ function render() {
 		if (LC) html = LC.viewLaunch();
 		else [html, after] = lazyView("launch", "launch.js", loadLaunch);
 	}
+	else if (p[0] === "fill") {
+		title = "Наповнення";
+		if (FL) html = FL.viewFill();
+		else [html, after] = lazyView("fill", "fill.js", loadFill);
+	}
 	else if (p[0] === "export") { html = viewExport(); title = "Експорт"; }
 	else if (p[0] === "settings") {
 		title = "Налаштування";
@@ -5212,6 +5237,9 @@ document.addEventListener("click", (e) => {
 				const key = dataKey(s.github), on = key === Sites.key;
 				return { label: Sites.name(s), icon: on ? "check" : "globe", href: Sites.href(key), hint: (on ? Store.dirtyAny : Sites.hasDraft(key)) ? "не збережено" : "" };
 			}), ...(Sites.list.length ? ["-"] : []), { label: "Новий сайт", icon: "plus", href: "#/sites/new" }, { label: "Керувати сайтами", icon: "settings", href: "#/sites" }]);
+			break;
+		case "sites-update":
+			updateAllSites();
 			break;
 		case "site-create":
 			createSite();
@@ -6256,6 +6284,15 @@ const withProductsIO = (fn) => loadProductsIO().then(fn, (e) => {
 	toast(`Не вдалося завантажити products-io.js: ${e.message}. Оновіть сторінку.`, true);
 });
 
+/* ---------- «Наповнення»: товари з файлів чи Instagram разом із фото, категоріями, CRM і публікацією, готові набори — fill.js ---------- */
+let FL = null, flLoading = null;
+function loadFill() {
+	return flLoading ??= Promise.all([import("./fill.js"), loadProductsIO(), loadKinds()]).then(([m, io, kinds]) => (FL = m.default({
+		D, S, Store, CRM, COL, CANCEL, PIO: io, kinds, ic, uid, plural, bind, pick, pickFiles, toast, rerender, rerenderSoon, downloadFile, zip, storeImages, crmLinkNew, saveAll, deployGitHub, addKindFields, kitItems,
+		uniqueSlug, itemPath, catOf, mediaRel,
+	}))).catch((e) => { flLoading = null; throw e; });
+}
+
 /* ---------- вікно «Розміри фото»: код у sizes.js, підвантажується при першому відкритті ---------- */
 let sizesLoading = null;
 function loadSizes() {
@@ -6541,6 +6578,7 @@ function setDeploy(state, note = "") {
 	}
 	if (state === "ok") setDeploy.t = setTimeout(() => setDeploy(""), 1800);
 }
+/** → { ok, changed, deleted, lost } або undefined, коли до GitHub не дійшло. */
 async function deployGitHub() {
 	if (S.deploying) return;
 	if (!GH.ready()) { location.hash = "#/settings/storage"; return toast("Спершу вкажіть токен і репозиторій GitHub", true); }
@@ -6550,7 +6588,7 @@ async function deployGitHub() {
 	if (!exportErrorsOk("опублікувати")) return;
 	if (Store.pendingAny && !confirm("Є незбережені зміни. Публікується лише збережене.\n\nЗберегти їх і опублікувати сайт?")) return;
 	const log = [];
-	let ok = false, sent = false, version = ""; // sent — коміт є, ok — і на сайті справді все; version — які саме дані туди пішли
+	let ok = false, sent = false, version = "", done; // sent — коміт є, ok — і на сайті справді все; version — які саме дані туди пішли
 	setDeploy("busy");
 	if (location.hash.startsWith("#/export")) rerender();
 	const prog = (t) => { const el = document.getElementById("gh-progress"); if (el) el.textContent = t; };
@@ -6591,6 +6629,7 @@ async function deployGitHub() {
 			if (at) [pub.site, pub.at] = [at, Date.now()];
 			localStorage.setItem(Sites.at("lost"), JSON.stringify({ at, paths: r.failed.map((x) => decodeSafe(x.path.slice(cut))) }));
 		}
+		done = { changed: r.changed.length, deleted: r.deleted.length, lost, cancelled: !!r.cancelled };
 		if (r.cancelled) log.push("Публікацію скасовано");
 		else if (!r.commit && lost) toast(`Не вдалося прочитати фото: ${lost}. Решта сайту без змін. Спробуйте опублікувати ще раз`, true);
 		else if (!r.commit) { log.push(`✓ Без змін: у ${ghTarget()} уже ця версія сайту`); toast(`Без змін: сайт на GitHub уже актуальний${note}`, false, noteMs); ok = true; }
@@ -6623,7 +6662,65 @@ async function deployGitHub() {
 		S.exportLog = log.map(esc).join("<br>");
 		if (location.hash.startsWith("#/export")) rerender();
 	}
+	return done && { ...done, ok };
 }
+
+/* ---------- Оновити всі сайти ----------
+ * Оновили генератор чи стилі — кожен сайт треба зібрати й опублікувати знову. Кожен по черзі відкривається цією ж адмінкою у прихованій рамці (?update) і
+ * публікує себе тим самим deployGitHub: ті самі дані, перевірки й правила, що й руками. Питань рамка не ставить: на кожне відповідь «ні», а текст питання йде в список.
+ * Не чіпає сайтів, де є незбережене, збережене без публікації (недороблене побачили б покупці) або які ще не публікували. */
+const UPDATE_WAIT = 10 * 60 * 1000;
+async function updateSelf() {
+	const tell = (state, text) => parent.postMessage({ siteUpdate: Sites.key, state, text }, location.origin), asked = [];
+	window.confirm = (m) => (asked.push(String(m)), false);
+	window.alert = window.prompt = () => null;
+	try {
+		if (!Store.canWrite) return tell("skip", "GitHub не підключено");
+		if (Store.pendingAny || Store.dirtyAny || Sites.hasDraft(Sites.key)) return tell("skip", "є незбережені зміни: відкрийте сайт і збережіть їх");
+		const [site, same, ...saved] = await Promise.all([siteCommit(), publishedNow(), ...Object.values(FILES).map((f) => lastCommit(GH.repo, GH.branch, joinPath(GH.dir, f)))]);
+		if (!site) return tell("skip", "ще не публікували");
+		if (!same && saved.some((t) => (Date.parse(t) || 0) > (Date.parse(site) || 0))) return tell("skip", "є збережені, але не опубліковані зміни: перегляньте їх і опублікуйте самі");
+		const r = await deployGitHub();
+		if (r?.ok) return tell("ok", r.changed || r.deleted ? `оновлено файлів: ${r.changed}${r.deleted ? `, прибрано: ${r.deleted}` : ""}` : "без змін: сайт уже актуальний");
+		tell("error", asked.length ? excerpt(asked[0].replace(/\s+/g, " "), 260) : r?.lost ? `опубліковано без фото: ${r.lost}` : S.exportLog.replace(/<br>/g, " ") || document.querySelector(".toast")?.textContent || "не опубліковано");
+	} catch (e) { tell("error", e.message); }
+}
+/** Один сайт у прихованій рамці → { state: "ok" | "skip" | "error", text }. */
+function updateSite(key) {
+	return new Promise((resolve) => {
+		const f = Object.assign(document.createElement("iframe"), { src: `${Sites.href(key)}&update=1`, title: "Оновлення сайту", tabIndex: -1 });
+		f.style.cssText = "position:fixed;width:1200px;height:800px;left:-3000px;top:0;border:0;visibility:hidden";
+		const end = (r) => { clearInterval(look); clearTimeout(stop); removeEventListener("message", on); f.remove(); resolve(r); };
+		const on = (e) => { if (e.origin === location.origin && e.source === f.contentWindow && e.data?.siteUpdate === key) end({ state: e.data.state, text: String(e.data.text) }); };
+		const look = setInterval(() => { const x = f.contentDocument?.querySelector(".boot-err"); if (x) end({ state: "error", text: excerpt(x.textContent.replace(/\s+/g, " ").trim(), 200) }); }, 500);
+		const stop = setTimeout(() => end({ state: "error", text: "не відповів за 10 хвилин" }), UPDATE_WAIT);
+		addEventListener("message", on);
+		document.body.append(f);
+	});
+}
+async function updateAllSites() {
+	if (S.updating || S.deploying || S.saving) return;
+	if (!GH.ready()) return toast("Спершу вкажіть токен GitHub", true);
+	if (Store._t) Store.saveDraft(); // правки останньої миті теж видно рамці
+	S.updating = true;
+	S.siteUpdate = new Map();
+	const draw = () => { if (location.hash === "#/sites") rerenderSoon(); };
+	const keys = Sites.list.map((s) => dataKey(s.github));
+	for (const key of keys) S.siteUpdate.set(key, { state: "wait", text: "у черзі" });
+	for (const key of keys) {
+		S.siteUpdate.set(key, { state: "busy", text: "публікую…" });
+		draw();
+		S.siteUpdate.set(key, unsavedSite(key) || await updateSite(key));
+	}
+	S.updating = false;
+	dash.at = 0;
+	draw();
+	const n = (state) => [...S.siteUpdate.values()].filter((x) => x.state === state).length;
+	toast(`Сайти оновлено: ${n("ok")} з ${keys.length}${n("skip") ? `, пропущено: ${n("skip")}` : ""}${n("error") ? `, не вийшло: ${n("error")}` : ""}`, !!n("error"), 6000);
+}
+/** Чернетка сайту — у цьому браузері; у відкритого вона могла туди й не вміститися. */
+const unsavedSite = (key) => (Sites.hasDraft(key) || (key === Sites.key && Store.dirtyAny) ? { state: "skip", text: "є незбережені зміни: збережіть їх" } : null);
+const updateBadge = (key) => { const u = S.siteUpdate?.get(key); return u ? `<div class="hint" role="status" data-update="${u.state}"><span class="badge ${{ ok: "badge-success", error: "badge-danger", skip: "badge-warning" }[u.state] || ""}">${{ ok: "готово", error: "не вийшло", skip: "пропущено" }[u.state] || "…"}</span> ${esc(u.text)}</div>` : ""; };
 
 /* ---------- Налаштування → Сховище і GitHub ---------- */
 const ghSaved = () => GH.saveCfg();
@@ -6766,18 +6863,18 @@ const tokenField = () => GH.auth.token ? "" : formIn(GH.auth, "token", "Перс
 function viewSites() {
 	const list = Sites.list;
 	return `<div class="page page-narrow">
-		${sitesHead("Сайти", "У кожного сайту свій репозиторій і своя чернетка", `<div class="btn-row"><a class="btn" href="#/sites/add">${ic("link", "i-sm")} Підключити наявний</a><a class="btn btn-primary" href="#/sites/new">${ic("plus", "i-sm")} Новий сайт</a></div>`)}
+		${sitesHead("Сайти", "У кожного сайту свій репозиторій і своя чернетка", `<div class="btn-row">${list.length ? `<button class="btn" data-act="sites-update" ${S.updating ? "disabled" : ""} title="Зібрати кожен сайт нинішнім генератором і стилями та опублікувати">${ic("refresh", "i-sm")} ${S.updating ? "Оновлюю…" : "Оновити всі сайти"}</button>` : ""}<a class="btn" href="#/sites/add">${ic("link", "i-sm")} Підключити наявний</a><a class="btn btn-primary" href="#/sites/new">${ic("plus", "i-sm")} Новий сайт</a></div>`)}
 		<div class="card">${list.map((s) => {
 			const key = dataKey(s.github), on = key === Sites.key, to = parseKey(pubKey(s.github));
 			return `<div class="site-row">
 				<div class="grow"><b>${esc(Sites.name(s))}</b> ${on ? '<span class="badge badge-success">відкрито</span>' : ""} ${(on ? Store.dirtyAny : Sites.hasDraft(key)) ? '<span class="badge badge-warning" title="Чернетка в цьому браузері">не збережено</span>' : ""}
 					${together(s.github) ? `<div class="hint">Сайт і дані: <span class="mono">${esc(key)}</span></div>` : `<div class="hint">Дані: <span class="mono">${esc(key)}</span></div>
-					<div class="hint">Публікація: <span class="mono">${esc(normRepo(s.github.siteRepo) || normRepo(s.github.repo))}</span>, гілка <span class="mono">${esc(to.branch)}</span>${to.dir ? `, тека <span class="mono">${esc(to.dir)}</span>` : ""}</div>`}</div>
+					<div class="hint">Публікація: <span class="mono">${esc(normRepo(s.github.siteRepo) || normRepo(s.github.repo))}</span>, гілка <span class="mono">${esc(to.branch)}</span>${to.dir ? `, тека <span class="mono">${esc(to.dir)}</span>` : ""}</div>`}${updateBadge(key)}</div>
 				${/^https?:\/\//i.test(s.url || "") ? `<a class="btn btn-ghost btn-sm" href="${esc(s.url)}" target="_blank" rel="noopener">${ic("external", "i-sm")} Живий сайт</a>` : ""}
 				${on ? "" : `<a class="btn btn-sm" href="${esc(Sites.href(key))}">Відкрити</a>`}
 				<button class="btn btn-ghost btn-sm btn-icon" data-act="site-remove" data-key="${esc(key)}" title="Прибрати зі списку" aria-label="Прибрати зі списку: ${esc(Sites.name(s))}">${ic("x", "i-sm")}</button></div>`;
 		}).join("") || empty("globe", "Сайтів ще немає", "Створіть новий або підключіть репозиторій, де вже є дані сайту.")}</div>
-		<div class="hint" style="margin-top:12px">Список зберігається в цьому браузері. На іншому компʼютері підключіть ті самі репозиторії кнопкою «Підключити наявний».</div>
+		<div class="hint" style="margin-top:12px">«Оновити всі сайти» публікує кожен заново — після змін генератора чи стилів. Сайти з незбереженим або ще не опублікованим пропускає. Не закривайте сторінку, доки не скінчить.<br>Список зберігається в цьому браузері. На іншому компʼютері підключіть ті самі репозиторії кнопкою «Підключити наявний».</div>
 	</div>`;
 }
 
@@ -6794,7 +6891,7 @@ function viewSiteNew() {
 			${tokenField()}
 			${formIn(f, "name", "Назва сайту", { ph: "Мій магазин", after: sync })}
 			${formIn(f, "tagline", "Слоган", { ph: "Що ви продаєте і для кого", hint: "Необовʼязково. Буде на головній і в описі для пошуковиків." })}
-			${S.kinds?.length ? `<div class="field"><label for="sf-kind">Що продаєте</label><select class="select" id="sf-kind" ${bind(f, "kind", { store: false, after: () => rerender() })}><option value="">Інші товари</option>${S.kinds.map((k) => `<option value="${esc(k.id)}" ${k.id === f.kind ? "selected" : ""}>${esc(k.label)}</option>`).join("")}</select><div class="hint">${esc(kind?.note || "Звичайний набір полів товару. Додати поля можна й потім: Налаштування → Поля товару.")}</div></div>` : ""}
+			${S.kinds?.length ? `<div class="field"><label for="sf-kind">Що продаєте</label><select class="select" id="sf-kind" ${bind(f, "kind", { store: false, after: () => rerender() })}><option value="">Інші товари</option>${S.kinds.map((k) => `<option value="${esc(k.id)}" ${k.id === f.kind ? "selected" : ""}>${esc(k.label)}</option>`).join("")}</select><div class="hint">${esc(kind ? `${kind.note}${kind.kit?.categories ? ` Готові категорії (${kind.kit.categories.length}) і сторінки додамо чернетками.` : ""}` : "Звичайний набір полів товару. Додати поля можна й потім: Налаштування → Поля товару, а категорії й сторінки за тематикою — у «Наповненні».")}</div></div>` : ""}
 			${formIn(f, "repo", "Репозиторій", { mono: true, ph: "власник/назва", hint: `Тут, в одній гілці, лежатиме все: готовий сайт і його дані — <span class="tag">base.json</span>, <span class="tag">components.json</span>, <span class="tag">revisions/</span>, <span class="tag">media/</span>. Якщо репозиторію немає, адмінка його створить.`, after: () => (f.repoTouched = !!f.repo) })}
 			${formIn(f, "siteRepo", "Окремий репозиторій для готового сайту", { mono: true, ph: "той самий", hint: "Необовʼязково. Порожньо — сайт і дані разом, у репозиторії вище." })}
 			<div class="field"><div class="check-row">${sw(f.private, bind(f, "private", { store: false }))} Приватний репозиторій</div><div class="hint">У публічному тексти й чернетки може прочитати будь-хто. GitHub Pages із приватного репозиторію працює лише на платному тарифі GitHub.</div></div>
@@ -6853,9 +6950,11 @@ async function ensureRepo(repo, isPrivate) {
 }
 /* ---------- Види магазинів: kinds.json ----------
  * Що різниться від магазину до магазину, — даними, а не кодом: які поля має товар і категорія, що показати в новому сайті. Вид: { id, label, note,
- * fields: { products, product_categories } — поля схеми, after — після якого стати, starter — чим доповнити starter.json }. */
+ * fields: { products, product_categories } — поля схеми, after — після якого стати, starter — чим доповнити starter.json (sizes — розміри прикладів, set — їхні поля),
+ * kit — готовий набір: categories (chart — ключ із charts, find — як упізнати вже наявну), charts — таблиці розмірів, pages; like — узяти fields і starter іншого виду }. */
 let kindsLoad = null;
-const loadKinds = () => (kindsLoad ??= fetch("kinds.json", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(`Не прочитано kinds.json (HTTP ${r.status})`); return r.json(); }).catch((e) => { kindsLoad = null; throw e; }));
+const loadKinds = () => (kindsLoad ??= fetch("kinds.json", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(`Не прочитано kinds.json (HTTP ${r.status})`); return r.json(); }).then(kindsFull).catch((e) => { kindsLoad = null; throw e; }));
+const kindsFull = (list) => list.map((k) => { const b = list.find((x) => x.id === k.like); return b ? { ...k, fields: k.fields || b.fields, starter: { ...b.starter, ...k.starter } } : k; });
 /** Дописати в схему поля виду, яких ще немає. Повертає їхні назви. */
 function addKindFields(collections, kind) {
 	const added = [];
@@ -6870,14 +6969,27 @@ function addKindFields(collections, kind) {
 	}
 	return added;
 }
+/** Готовий набір виду → записи для base.json, усе чернетками: порожня категорія чи незаповнена сторінка покупцю ні до чого. */
+function kitItems(kind) {
+	const now = nowISO(), one = (x) => ({ id: uid(), slug: x.slug, title: x.title, status: "draft", created: now, updated: now, published: null, deleted: null });
+	const { categories = [], pages = [], charts = {} } = kind.kit || {}, sizes = kind.fields?.product_categories?.some((f) => f.slug === "size_chart");
+	return {
+		categories: categories.map((c) => ({ ...one(c), description: c.description || "", image: null, ...(sizes && charts[c.chart] ? { size_chart: charts[c.chart] } : {}) })),
+		pages: pages.map((p) => ({ ...one(p), blocks: [{ _type: "marketing_text", _key: "text", summary: p.title, values: { headline: p.title, body: { pt: p.body } } }] })),
+	};
+}
 /** Новий сайт цього виду: поля, приклади товарів, сторінки й вигляд. */
 function applyKind(base, kind) {
 	const x = kind.starter || {}, prod = base.collections.find((c) => c.slug === "products");
 	prod.fields = prod.fields.filter((f) => !(x.dropFields || []).includes(f.slug));
 	addKindFields(base.collections, kind);
-	if (x.products) base.products = x.products;
+	if (x.products) base.products = structuredClone(x.products);
+	if (x.sizes) for (const p of base.products) p.variants = p.variants.map((v, i) => ({ ...v, name: x.sizes[i] || v.name }));
+	for (const p of x.set ? base.products : []) Object.assign(p, x.set);
 	for (const c of base.categories) Object.assign(c, x.categories?.[c.id]);
-	base.pages.push(...(x.pages || []));
+	const kit = kitItems(kind);
+	base.pages.push(...(x.pages || []), ...kit.pages);
+	base.categories.push(...kit.categories);
 	Object.assign(base.theme, x.theme);
 }
 /** Файли нового сайту: вміст — starter.json; схема блоків і компоненти — ті, що викладені з адмінкою, тож завжди підходять генератору. */
@@ -6889,7 +7001,7 @@ async function starterFiles(vars, github, has = [], kind = "") {
 	};
 	const [starter, shared, comp, kinds] = await Promise.all(["starter.json", FILES.base, FILES.comp, "kinds.json"].map(get));
 	const parse = (text) => JSON.parse(text.replace(/\{\{(\w+)\}\}/g, (_, k) => JSON.stringify(vars[k] ?? "").slice(1, -1)));
-	const base = parse(starter), what = parse(kinds).find((k) => k.id === kind);
+	const base = parse(starter), what = kindsFull(parse(kinds)).find((k) => k.id === kind);
 	if (what) applyKind(base, what);
 	base.blockTypes = JSON.parse(shared).blockTypes;
 	base.site.texts = defaultTexts(base.site.lang);
@@ -7025,7 +7137,7 @@ onDirty();
 siteSeen();
 // Сторінку закривають або перемикають сайт: дописати в чернетку останні правки (saveDraft чекає 0,4 с), а запис у GitHub не обривати мовчки
 window.addEventListener("pagehide", () => Store._t && Store.saveDraft());
-window.addEventListener("beforeunload", (e) => { if ((Store.draftLost && Store.dirtyAny) || S.saving || S.deploying || S.siteBusy) e.preventDefault(); });
+window.addEventListener("beforeunload", (e) => { if ((Store.draftLost && Store.dirtyAny) || S.saving || S.deploying || S.siteBusy || S.filling || S.updating) e.preventDefault(); });
 window.addEventListener("hashchange", (e) => {
 	navOpen(false);
 	const [from, to] = [e.oldURL, e.newURL].map((u) => String(u).split("#/content/")[1]?.split("/") || []);
@@ -7039,6 +7151,7 @@ if (migrated) toast(`Товарам (${migrated}) призначено кате�
 else if (Store.restored) toast("Відновлено незбережені зміни з минулого сеансу");
 if (Sites.copiedFrom) Store.touch("base"), toast(`Дані скопійовано з іншого сайту (${Sites.copiedFrom}): перевірте, куди публікувати, у Налаштування → Сховище і GitHub`, true);
 crmAutoStart();
+if (UPDATING) updateSelf();
 for (const ev of ["error", "unhandledrejection"]) window.removeEventListener(ev, onStuck); // запуск удався
 </script>
 </body>

@@ -176,7 +176,7 @@ export default function initSettings(ctx) {
 		fields: () => {
 			if (!S.kinds) loadKinds().then((list) => { S.kinds = list; if (/^#\/settings\/fields/.test(location.hash)) rerender(); }, (e) => console.warn(e.message));
 			/** Набори полів для виду магазину: лише ті, з яких тут чогось бракує. */
-			const kits = (S.kinds || []).map((k) => [k, Object.entries(k.fields || {}).flatMap(([slug, fs]) => fs.filter((f) => COL[slug] && !COL[slug].fields.some((x) => x.slug === f.slug)))]).filter(([, miss]) => miss.length);
+			const kits = (S.kinds || []).map((k) => [k, Object.entries(k.fields || {}).flatMap(([slug, fs]) => fs.filter((f) => COL[slug] && !COL[slug].fields.some((x) => x.slug === f.slug)))]).filter(([, miss], i, all) => miss.length && all.findIndex(([, m]) => m.map((f) => f.slug).join() === miss.map((f) => f.slug).join()) === i); // види з тими самими полями — одна кнопка
 			const isSizes = (f) => f.type === "variants", hasSizes = COL.products.fields.some(isSizes);
 			const all = COL.products.fields, list = all.filter((f) => f.site), spare = PRODUCT_FIELDS.filter((d) => !all.some((f) => f.slug === d.slug));
 			const std = { brand: "Google отримує його як бренд.", condition: "Google отримує стан сам. Як звуться «Нове», «Б/в», «Відновлене», задають «Написи сайту».", category: "Береться з категорії товару." };
@@ -188,7 +188,7 @@ export default function initSettings(ctx) {
 			const sizeSets = (f) => {
 				const sets = (Array.isArray(f.validation?.sets) ? f.validation.sets : []).filter(Array.isArray), put = (more) => { f.validation = { ...f.validation, sets: [...sets, ...structuredClone(more)] }; };
 				const same = (a, b) => String(a[0]).trim().toLowerCase() === String(b[0]).trim().toLowerCase();
-				const ready = (S.kinds || []).flatMap((k) => k.fields?.products || []).filter(isSizes).flatMap((x) => x.validation?.sets || []).filter((x) => !sets.some((y) => same(x, y)));
+				const ready = (S.kinds || []).flatMap((k) => k.fields?.products || []).filter(isSizes).flatMap((x) => x.validation?.sets || []).filter((x, i, all) => !sets.some((y) => same(x, y)) && all.findIndex((y) => same(x, y)) === i);
 				const offer = (label, list) => (list.length ? `<button class="btn btn-sm" data-act="run" title="${esc(list.map(([n, t]) => `${n}: ${t}`).join("\n"))}" ${pick(() => put(list))}>${ic("plus", "i-sm")} ${label}: ${list.length}</button>` : "");
 				return `<div class="field" style="margin:0;grid-column:1/-1" data-size-sets><label>Готові набори розмірів</label><div class="repeater">
 					${sets.map((x) => `<div class="size-row"><label class="wide">Назва набору<input class="input input-sm" value="${esc(x[0])}" placeholder="Дитяче, зріст" ${bind(x, 0)}></label>

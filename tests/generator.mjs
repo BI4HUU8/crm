@@ -230,7 +230,7 @@ const untouched = (base, lang) => {
 
 /** Адмінка, шаблони блоків і заготовка — без тематики конкретного магазину. Дозволено: тип магазину в списку для Google і старі підписи полів у файлах товарів. */
 const THEMED = /запчаст|авторозб|двигун|бампер|амортиз|японськ|черкас|lexus|toyota|nissan|dismantl|gearbox|auto save/i;
-const themed = () => ["index.html", "generator.js", "site-texts.js", "settings.js", "theme.js", "launch.js", "products-io.js", "crop.js", "sizes.js", "compon.js", "starter.json", "kinds.json", "components.json"].flatMap((f) => work(f)
+const themed = () => ["index.html", "generator.js", "site-texts.js", "settings.js", "theme.js", "launch.js", "products-io.js", "crop.js", "sizes.js", "fill.js", "compon.js", "starter.json", "kinds.json", "components.json"].flatMap((f) => (f === "kinds.json" ? JSON.stringify(JSON.parse(work(f)).filter((k) => k.id !== "auto"), null, 1) : work(f)) // вид «Автозапчастини» — сам про тематику
 	.replace(/\["AutoPartsStore", "[^"]*"\]/, "").replace(/const OLD_NAMES = .*/, "").split("\n").flatMap((l, i) => { const m = THEMED.exec(l); return m ? [`${f}:${i + 1}: …${l.slice(Math.max(0, m.index - 40), m.index + 60).trim()}…`] : []; }));
 
 const br = await chrome();
