@@ -1731,7 +1731,7 @@ export function createGenerator(data, theme) {
 		if (!img || !src) return false;
 		const r = sizedImg(src, size);
 		img.setAttribute("src", r.src);
-		["style", "srcset", "sizes", "data-emdash-placeholder", "fetchpriority"].forEach((a) => img.removeAttribute(a));
+		["style", "srcset", "sizes", "fetchpriority"].forEach((a) => img.removeAttribute(a));
 		if (r.width && r.height) { img.setAttribute("width", r.width); img.setAttribute("height", r.height); }
 		else { img.removeAttribute("width"); img.removeAttribute("height"); }
 		// без size — картинки блоків: усі варіанти (300/800/оригінал), браузер бере найменший достатній
