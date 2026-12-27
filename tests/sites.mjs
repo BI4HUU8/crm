@@ -6,7 +6,8 @@
  * Справжня адмінка з робочої теки в Google Chrome (див. chrome.mjs), а замість GitHub — його підробка в памʼяті (github.mjs):
  * у мережу нічого не йде, справжні репозиторії не змінюються.
  */
-import { work, chrome, newTab, adminFiles } from "./chrome.mjs";
+import { execFileSync } from "node:child_process";
+import { work, commit, chrome, newTab, adminFiles } from "./chrome.mjs";
 import { gitHub, blobSha } from "./github.mjs";
 
 /* ---------- два сайти: «Магазин А» (його дані лежать і поруч з адмінкою) і «Магазин Б» ---------- */
@@ -24,7 +25,7 @@ const world = (o) => {
 };
 const TAIL = `globalThis.READY = { D, S, Store, Sites, GH, CRM, crmAuth, render, saveAll, deployGitHub, buildSite, validateSite, mediaRefs, siteClash, crmAutoSync, openPagePreview, dataKey, pubKey, parseKey };`;
 const admin = adminFiles(work, A, JSON.parse(comp), TAIL);
-const files = admin;
+const files = (f) => (f === "components.json" ? comp : admin(f)); // байт у байт: адмінка впізнає заводський файл за git sha
 
 const out = [];
 const ok = (name, x, more = "") => out.push([!!x, name, x ? "" : JSON.stringify(more)?.slice(0, 400)]);
@@ -122,7 +123,7 @@ const TESTS = [
 		await t.run(typeIn("sf-tagline", "Пледи й подушки"));
 		await t.run(click("#site-go"));
 		const s = await t.on("me/dim-teplo-ko", STATE), d = G.json("me/dim-teplo-ko", "base.json");
-		ok("новий: репозиторій створено, у ньому дані й компоненти", G.files("me/dim-teplo-ko").join() === ".assetsignore,README.md,base.json,components.json,wrangler.jsonc" && G.text("me/dim-teplo-ko", "components.json") === JSON.stringify(JSON.parse(comp)), G.files("me/dim-teplo-ko"));
+		ok("новий: репозиторій створено, у ньому дані й компоненти", G.files("me/dim-teplo-ko").join() === ".assetsignore,README.md,base.json,components.json,wrangler.jsonc" && G.text("me/dim-teplo-ko", "components.json") === comp, G.files("me/dim-teplo-ko"));
 		ok("новий: відкрито саме його, без чужої чернетки", s.title === 'Дім "Тепло" & \\ko' && !s.dirty && !s.stale && s.siteRepo === "me/dim-teplo-ko", s);
 		const state = () => t.run(`document.querySelector("#main .card").textContent.replace(/\\s+/g, " ")`, `READY.Sites.key === "me/dim-teplo-ko" && /опубл/.test(document.querySelector("#main .card")?.textContent) && !/перевіряю|Публікую/.test(document.querySelector("#main .card").textContent)`);
 		const st = await state();
@@ -265,6 +266,26 @@ const TESTS = [
 		await t.run(click("#boot-gh"), `document.getElementById("boot-gh")`);
 		ok("посилання на невідомий сайт: після підтвердження відкрито", (await t.on(BKEY, STATE)).title === "Магазин Б");
 		return t;
+	},
+	async function старіСтилі(br) {
+		const old = commit("d188e7b")("components.json"), sha = (x) => blobSha(Buffer.from(x)).slice(0, 8);
+		const log = execFileSync("git", ["log", "--format=%h", "--", "admin/components.json"], { cwd: new URL("..", import.meta.url), encoding: "utf8" }).trim().split("\n");
+		const known = /FACTORY_COMP = (\[.*?\])/.exec(work("index.html"))[1], lost = [...new Set([comp, ...log.map((c) => commit(c)("components.json"))].map(sha))].filter((x) => !known.includes(x));
+		ok("стилі: усі заводські components.json є у FACTORY_COMP", !lost.length, `допишіть у FACTORY_COMP: ${lost}`);
+		const look = `({ now: JSON.stringify(READY.Store.comp.styles).includes('".cart__honeypot"'), dirty: READY.Store.pendingAny, bad: READY.validateSite().some((x) => x.level === "error" && x.msg.includes("Компоненти цього сайту старі")), css: READY.buildSite().some(([, x]) => String(x).includes(".cart__honeypot")) })`;
+		const open = async (text) => {
+			const G = world();
+			G.create("me/site-b", { "base.json": JSON.stringify(B), "components.json": text });
+			const t = await tab(br, G, { ...TOKEN, "admin:sites": LIST }, `index.html?site=${BKEY}`);
+			return { G, t, s: await t.on(BKEY, look) };
+		};
+		const same = await open(old);
+		ok("стилі: незмінена стара копія — сайт збирається з нинішніми", same.s.now && same.s.css && !same.s.bad, same.s);
+		ok("стилі: незбережених змін від цього немає, файл сайту цілий", !same.s.dirty && same.G.text("me/site-b", "components.json") === old && !same.G.log.length, same.s);
+		const own = await open(old.replace(/\n$/, "\n\n"));
+		ok("стилі: правлену копію не підмінено, перевірка попереджає", !own.s.now && own.s.bad && !own.s.dirty, own.s);
+		await own.t.close();
+		return same.t;
 	},
 	async function безГітхабу(br) {
 		const G = world(), t = await tab(br, G, {});

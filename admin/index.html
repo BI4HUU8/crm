@@ -712,6 +712,10 @@ import {
  * а без нього — завантажує їх. Незбережене тримається в localStorage як чернетка.
  */
 const FILES = { base: "base.json", comp: "components.json" };
+/** Усі заводські components.json, разом із нинішнім (git sha). У кожного сайту своя копія; якщо в ній нічого не міняли, адмінка бере
+ * нинішню, бо generator.js пише вже нові назви класів. Змінив components.json — допиши сюди його sha (tests/sites.mjs нагадає). */
+const FACTORY_COMP = ["2b9d1d5a", "e6d6612e", "95dfd805", "1ffa66d7", "2b055b17", "663f078f", "aaa07049"];
+const isFactory = (sha) => FACTORY_COMP.includes(String(sha || "").slice(0, 8));
 
 /* ================= Сховище: де живуть файли проєкту =================
  * Єдине сховище — репозиторій GitHub через REST API (токен у localStorage), GitHubIO нижче.
@@ -1162,6 +1166,10 @@ const Store = {
 			};
 			[this.base, this.comp, Sites.home] = await Promise.all([get(FILES.base), get(FILES.comp), Sites.key ? homeSite() : ""]);
 		}
+		if (Sites.key !== Sites.home && isFactory(sha[FILES.comp])) try {
+			const b = await (await fetch(FILES.comp, { cache: "no-cache" })).blob();
+			if (isFactory(await GH.blobSha(await toBytes(b)))) this.comp = JSON.parse(await b.text()); // правлене під сайт поруч з адмінкою іншим не роздаємо
+		} catch (e) { console.warn("Нинішні стилі не завантажено, лишається копія сайту", e); }
 		for (const k of Object.keys(FILES)) if (fileProblem(k, this[k])) throw new Error(`${FILES[k]}: ${fileProblem(k, this[k])}`);
 		this.saved = Object.fromEntries(Object.keys(FILES).map((k) => [k, JSON.stringify(this.body(k))]));
 		await this.status();
@@ -2396,6 +2404,7 @@ function validateSite() {
 	for (const x of bs.faults()) out.push({ level: "error", msg: `Компоненти, стиль «${x.style}»: ${excerpt(x.text, 90)} — ${x.fault}. На сайті цього немає`, href: x.style === "tokens" ? "#/components/tokens" : `#/components/style/${x.style}` });
 	for (const [k, name] of [["Body", "Основний текст"], ["Display", "Великі заголовки"], ["Heading", "Малі заголовки"], ["Nav", "Шрифт меню"]]) if (cssFault(D.theme?.[`font${k}Custom`])) out.push({ level: "error", msg: `Тема сайту, «${name}»: власний font-family — ${cssFault(D.theme[`font${k}Custom`])}. Сайт цього шрифту не бере`, href: "#/theme" });
 	if (cssFault(D.theme?.customCss, { many: true })) out.push({ level: "error", msg: `Тема сайту, «Додатковий CSS» — ${cssFault(D.theme.customCss, { many: true })}: правила після цього місця не діють`, href: "#/theme" });
+	if (!JSON.stringify(C.styles || C).includes(".cart__honeypot")) out.push({ level: "error", msg: "Компоненти цього сайту старі: стилі кошика, меню й підвалу мають колишні назви й на сайті не діятимуть. Імпортуйте нинішній components.json (меню «…» вгорі) і повторіть свої правки", href: "#/components" });
 	const an = D.site.analytics || {};
 	if (has(an.ga4) && !/^G-[A-Z0-9]+$/i.test(an.ga4.trim())) out.push({ level: "warn", msg: "Google Analytics 4: ID має вигляд G-XXXXXXXXXX", href: "#/settings/analytics" });
 	if (has(an.gtm) && !/^GTM-[A-Z0-9]+$/i.test(an.gtm.trim())) out.push({ level: "warn", msg: "Google Tag Manager: ID має вигляд GTM-XXXXXXX", href: "#/settings/analytics" });
