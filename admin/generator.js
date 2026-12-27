@@ -494,7 +494,9 @@ export const SITE_CSS = `
   .product-sizes thead th { background: var(--color-sunken); }
   .ratio-auto { aspect-ratio: auto; }
   .ratio-auto img, .ratio-auto .media-img { width: 100%; height: auto; }
-  .product-main.ratio-auto img { max-height: 90svh; object-fit: contain; }
+  .product-main.ratio-auto { width: fit-content; max-width: 100%; margin-inline: auto; }
+  .product-main.ratio-auto .media-img { width: auto; }
+  .product-main.ratio-auto img { width: auto; max-width: 100%; max-height: 90svh; }
   .grid--sized { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--min)), 1fr)); }
   .grid--sized, .grid:has(> li > .ratio-auto) { align-items: start; }
   .product-card__options { margin: 0; font-size: var(--fs-sm, 14px); color: var(--color-muted, inherit); }

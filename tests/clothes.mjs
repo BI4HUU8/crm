@@ -183,6 +183,9 @@ try {
 	await s.run(`(document.querySelectorAll("[data-gallery-thumb]")[1].click(), 1)`);
 	const after = await cut(".product-main");
 	ok("сторінка товару: головне фото ціле й після вибору іншого", whole(before, 1) && whole(after, 1), [before, after]);
+	await s.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 300, deviceScaleFactor: 1, mobile: false });
+	const low = await cut(".product-main"), high = await s.run(`document.querySelector(".product-main").getBoundingClientRect().height`);
+	ok("сторінка товару: фото, вище за екран, зменшене разом із рамкою — без смуг з боків", whole(low, 1) && high <= 271, [low, high]);
 	await s.send("Emulation.clearDeviceMetricsOverride");
 	const { bySize } = await import("../admin/generator.js"), ages = ["0–3 міс", "6–9 міс", "12–18 міс", "2–3 роки", "4–5 років", "10–11 років"];
 	ok("дитячі розміри — за віком: місяці перед роками, зріст — за числом", [...ages].reverse().sort(bySize).join() === ages.join() && ["104", "92", "S", "98"].sort(bySize).join() === "S,92,98,104", [...ages].reverse().sort(bySize));
