@@ -69,6 +69,8 @@ export const SITE_TEXTS = [
 	]],
 	["Фільтри каталогу", [
 		["filters", "Фільтри", "Для читачів екрана"], ["filterFound", "Знайдено: {n}", "{n} — кількість товарів"], ["filterReset", "Скинути фільтри"], ["filterNone", "За цими фільтрами товарів немає."],
+		["searchLabel", "Пошук товарів", "Поле пошуку в каталозі"], ["searchNone", "Нічого не знайдено. Спробуйте інше слово."],
+		["sortLabel", "Сортування", "Для читачів екрана"], ["sortDefault", "Звичайний порядок"], ["sortCheap", "Спочатку дешевші"], ["sortDear", "Спочатку дорожчі"],
 	]],
 	["Фото", [
 		["noPhoto", "Без фото"], ["photoWord", "Фото", "«Фото 1», «Фото 2» — для читачів екрана"], ["photoViewer", "Фото товару"], ["openPhoto", "Відкрити фото на весь екран"],
@@ -91,6 +93,7 @@ export const SITE_TEXTS = [
 		["orderDone", "Замовлення прийнято!"], ["orderNumber", "Номер замовлення:"], ["orderError", "Не вдалося надіслати замовлення. Спробуйте ще раз."], ["priceChanged", "Ціни змінилися. Перевірте суму й надішліть ще раз."],
 		["contactHeading", "Контактні дані"], ["nameLabel", "Ім'я"], ["surnameLabel", "Прізвище"], ["phoneLabel", "Телефон"], ["phoneExample", "+380501234567", "Приклад номера в полі"], ["emailLabel", "Email"], ["optional", "(необов'язково)"],
 		["consentLabel", "Я погоджуюся на обробку моїх персональних даних для виконання замовлення."], ["privacyLink", "Політика конфіденційності"], ["orderSubmit", "Надіслати замовлення"],
+		["commentLabel", "Примітка до замовлення"], ["commentExample", "Колір, принт чи інше побажання", "Підказка в порожньому полі примітки"],
 		["phoneError", "Вкажіть телефон (мінімум 10 цифр)."], ["captchaError", "Зачекайте перевірку «я не робот» і надішліть ще раз."],
 	]],
 	["Доставка й оплата", [
@@ -186,6 +189,7 @@ export const fullPaths = (p) => { const shop = cleanPath(p?.shop) || "shop"; ret
 /* ---------- Доставка й оплата (кошик сайту) ----------
  * D.site.checkout = { delivery: [{ id, type, label, note, enabled }], payment: [{ id, label, note, enabled }],
  *                     paymentDefault, deliveryHeading, paymentHeading, separateFields, npDirectory, npApiUrl }
+ * payment[].when — для якої доставки цей спосіб: "delivery" (усе, крім самовивозу), "pickup" (лише самовивіз), порожньо — для будь-якої.
  * paymentDefault — id способу оплати, обраного в кошику одразу; порожньо чи спосіб вимкнено — покупець обирає сам.
  * Типи np_* беруть місто, відділення й вулицю з довідника Нової Пошти (npUrl), решта — прості текстові поля.
  * Тип доставки визначає, які поля питати в покупця: [тип, назва для адмінки, поля, ключ напису для поля «branch»]. */
@@ -200,7 +204,7 @@ export const DELIVERY_TYPES = [
 export const deliveryType = (t) => DELIVERY_TYPES.find((x) => x[0] === t) || DELIVERY_TYPES[0];
 const checkoutOn = (list) => (list || []).filter((x) => x.enabled !== false && has(x.label));
 /** Оплата при отриманні: у поштоматі Нова Пошта її не приймає. */
-const isCodPay = (x) => x.id === "cod" || /накладен|налож|післяплат|при отриман/i.test(x.label);
+export const isCodPay = (x) => x.id === "cod" || /накладен|налож|післяплат|при отриман/i.test(x.label);
 
 /* ---------- тема сайту → CSS-змінні поверх токенів ---------- */
 export const THEME_TOKENS = {
@@ -444,7 +448,7 @@ function siteURL(u, ctx) {
 }
 const localize = (html, ctx) =>
 	html
-		.replace(/(\s(?:href|src|poster|action|data-md|data-full)=")([^"]*)"/g, (m, a, u) => `${a}${siteURL(u, ctx)}"`)
+		.replace(/(\s(?:href|src|poster|action|data-md|data-full|data-product-image)=")([^"]*)"/g, (m, a, u) => `${a}${siteURL(u, ctx)}"`)
 		.replace(/(\ssrcset=")([^"]*)"/g, (m, a, v) => `${a}${v.split(",").map((x) => { const [u, ...w] = x.trim().split(/\s+/); return [siteURL(u, ctx), ...w].join(" "); }).join(", ")}"`)
 		.replace(/url\((['"]?)\/?(media\/[^'")]+)\1\)/g, (m, qt, u) => `url(${qt}${ctx.prefix}${u}${qt})`);
 const ICON_TYPE = { png: "image/png", svg: "image/svg+xml", ico: "image/x-icon", webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", avif: "image/avif" };
@@ -512,9 +516,12 @@ export const SITE_CSS = `
   .shop-filter__list label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; border-radius: 10px; cursor: pointer; }
   .shop-filter__list label:hover { background: var(--color-sunken); }
   .shop-filter__list input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--color-brand, currentColor); }
+  .shop-filter__search, .shop-filter__sort { min-height: 44px; padding: 8px 16px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: inherit; font: inherit; }
+  .shop-filter__search { flex: 1 1 220px; min-width: 0; max-width: 320px; font-size: 16px; }
+  .shop-filter__sort { max-width: 100%; cursor: pointer; }
   .shop-filter__foot { display: flex; align-items: center; gap: 12px; margin: 0; font-size: var(--fs-sm, 14px); }
   .shop-filter__reset { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
-  @media (max-width: 640px) { .shop-filter__group { position: static; } .shop-filter__list { inset-inline: 0; } }
+  @media (max-width: 640px) { .shop-filter__search { flex-basis: 100%; max-width: none; } .shop-filter__group { position: static; } .shop-filter__list { inset-inline: 0; } }
   .product-faq { margin-block-start: 32px; display: grid; gap: 8px; }
   .product-faq details { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 10px; padding: 12px 16px; }
   .product-faq summary { cursor: pointer; font-weight: 600; }
@@ -554,7 +561,9 @@ export const SITE_CSS = `
   @media (pointer: coarse) { .footer__link, .footer__cookie { min-height: 44px; } .footer__links { row-gap: 0; } .theme-btn { height: 40px; } .cart__qty button { min-width: 44px; min-height: 44px; } .cart__remove { min-height: 44px; } }
   .shop-cart { scroll-margin-block-start: 88px; }
   .shop-cart [data-cart-done]:focus { outline: none; }
-  .cart__form label[hidden], .cart__form [data-dfield][hidden], .cart__suggest[hidden] { display: none; }
+  .cart__item { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .cart__photo { flex: none; width: 64px; height: 80px; object-fit: cover; border-radius: 10px; background: var(--color-sunken); }
+  .cart__form label[hidden], .cart__choices[hidden], .cart__form [data-dfield][hidden], .cart__suggest[hidden] { display: none; }
   .cart__suggest { max-height: 264px; margin-block-start: 6px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
   .cart__suggest [role="option"] { padding: 10px 14px; border-block-end: 1px solid var(--color-border); font-size: var(--fs-sm, 14px); cursor: pointer; }
   .cart__suggest [role="option"]:last-child { border-block-end: 0; }
@@ -578,7 +587,8 @@ export const SITE_CSS = `
   .cart__delivery:not(:has([data-dfield]:not([hidden]))) { display: none; }
   .contact-form .contact-form__form { max-width: 620px; margin: 0 auto; }
   .contact-form .contact-form__form[hidden] { display: none; }
-  .contact-form textarea { width: 100%; min-height: 140px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 16px; resize: vertical; }
+  .cart__form textarea { width: 100%; min-height: 88px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 16px; resize: vertical; }
+  .contact-form .contact-form__form textarea { min-height: 140px; }
   .contact-form [data-contact-done] { margin-inline: auto; text-align: center; }
   .contact-form [data-contact-done]:focus { outline: none; }
   .cookie-banner { position: fixed; z-index: 900; inset-inline: 16px; inset-block-end: 16px; max-width: 560px; margin-inline: auto; display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--color-border); border-radius: var(--radius-lg, 16px); background: var(--color-surface); color: var(--color-text); box-shadow: 0 10px 40px rgb(0 0 0 / .18); font-size: var(--fs-sm, 14px); }
@@ -646,7 +656,7 @@ const RUNTIME = [
 		if (it) it.qty = Math.min(S.max, it.qty + 1);
 		else {
 			const card = b.closest("article");
-			c.push(it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: 1, url: card ? (card.querySelector("a[href]") || {}).href : location.href, ...(d.productVariant ? { variant: d.productVariant } : {}) });
+			c.push(it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: 1, ...(d.productImage ? { img: new URL(d.productImage, location.href).href } : {}), url: card ? (card.querySelector("a[href]") || {}).href : location.href, ...(d.productVariant ? { variant: d.productVariant } : {}) });
 		}
 		it.big = "productBig" in d; // не вміщується в поштомат
 		S.save(c);
@@ -682,34 +692,49 @@ const RUNTIME = [
 		return { productVariant: i.value, productTitle: i.dataset.title, productCrmId: i.dataset.crmId, productSku: i.dataset.sku, productPriceMinor: i.dataset.priceMinor };
 	};
 	} },
-	/* Фільтри каталогу: ховають картки на місці; обране лежить в адресі, тож «Назад» і надіслане посилання його повертають */
+	/* Каталог: фільтри й пошук ховають картки на місці, сортування їх переставляє; обране лежить в адресі, тож «Назад» і надіслане посилання його повертають */
 	{ when: /\sdata-shop-filter(?=[\s=>])/, run: function shopFilter({ $$ }) {
 	$$("[data-shop-filter]").forEach((form) => {
-		const box = form.parentElement, groups = $$("details", form), inputs = $$("input", form);
-		const items = $$("[data-fv]", box).map((el) => [el, JSON.parse(el.dataset.fv)]), names = new Set(inputs.map((i) => i.name));
+		const box = form.parentElement, groups = $$("details", form), inputs = $$("input[type=checkbox]", form), find = form.querySelector("[data-filter-search]"), sort = form.querySelector("[data-filter-sort]"), none = box.querySelector("[data-filter-none]");
+		const flat = (t) => t.toLowerCase().replace(/[ʼ’‘`]/g, "'");
+		const items = $$("[data-fv]", box).map((el) => { const v = JSON.parse(el.dataset.fv); return { el, v, price: +el.dataset.price || 0, text: flat([el.querySelector(".title")?.textContent, el.dataset.find, ...Object.values(v).flat()].join(" ")) }; }), names = new Set(inputs.map((i) => i.name));
+		let order = "";
 		const apply = (store) => {
 			const on = {};
 			let n = 0;
 			inputs.forEach((i) => { if (i.checked) (on[i.name] = on[i.name] || []).push(i.value); });
-			const keys = Object.keys(on);
-			items.forEach(([el, v]) => { el.hidden = !keys.every((k) => (v[k] || []).some((x) => on[k].includes(x))); if (!el.hidden) n++; });
+			// без останньої літери довгого слова: «куртки» знаходить «куртка»
+			const keys = Object.keys(on), text = find ? find.value.trim() : "", words = flat(text).split(/\s+/).filter(Boolean).map((w) => (/^\p{L}{5,}$/u.test(w) ? w.slice(0, -1) : w));
+			items.forEach(({ el, v, text: t }) => { el.hidden = !(keys.every((k) => (v[k] || []).some((x) => on[k].includes(x))) && words.every((w) => t.includes(w))); if (!el.hidden) n++; });
 			groups.forEach((g) => { const k = g.querySelectorAll("input:checked").length, s = g.querySelector("summary"); k ? s.setAttribute("data-n", k) : s.removeAttribute("data-n"); });
-			form.querySelector("[data-filter-foot]").hidden = !keys.length;
-			form.querySelector("[data-filter-found]").textContent = keys.length ? "@@filterFound@@".replace("{n}", n) : "";
-			box.querySelector("[data-filter-none]").hidden = n > 0;
+			const by = sort ? sort.value : "";
+			if (by !== order && items.length) {
+				order = by;
+				const list = by ? [...items].sort((a, b) => (by === "dear" ? b.price - a.price : a.price - b.price)) : items;
+				items[0].el.parentElement.append(...list.map((x) => x.el));
+			}
+			form.querySelector("[data-filter-foot]").hidden = !keys.length && !words.length;
+			form.querySelector("[data-filter-found]").textContent = keys.length || words.length ? "@@filterFound@@".replace("{n}", n) : "";
+			none.textContent = words.length ? "@@searchNone@@" : "@@filterNone@@";
+			none.hidden = n > 0;
 			if (!store) return;
 			const q = new URLSearchParams(location.search);
-			names.forEach((k) => q.delete(k));
+			[...names, "q", "sort"].forEach((k) => q.delete(k));
 			keys.forEach((k) => on[k].forEach((x) => q.append(k, x)));
+			if (text) q.set("q", text);
+			if (by) q.set("sort", by);
 			try { history.replaceState(history.state, "", location.pathname + (String(q) ? "?" + q : "") + location.hash); } catch (err) {}
 		};
 		const q = new URLSearchParams(location.search);
 		inputs.forEach((i) => { i.checked = q.getAll(i.name).includes(i.value); });
+		if (find) find.value = q.get("q") || "";
+		if (sort) sort.value = ["cheap", "dear"].includes(q.get("sort")) ? q.get("sort") : "";
 		form.hidden = false;
 		apply();
 		form.addEventListener("change", () => apply(true));
+		find?.addEventListener("input", () => apply()); // адресу міняє change: Safari обмежує кількість її змін
 		form.addEventListener("submit", (e) => e.preventDefault());
-		form.querySelector("[data-filter-reset]").addEventListener("click", () => { inputs.forEach((i) => { i.checked = false; }); apply(true); groups[0].querySelector("summary").focus(); });
+		form.querySelector("[data-filter-reset]").addEventListener("click", () => { inputs.forEach((i) => { i.checked = false; }); if (find) find.value = ""; apply(true); (find || groups[0].querySelector("summary")).focus(); });
 		const shut = (but) => groups.forEach((g) => { if (g !== but) g.open = false; });
 		document.addEventListener("click", (e) => shut(e.target.closest("details")));
 		document.addEventListener("keydown", (e) => { const g = e.key === "Escape" && groups.find((x) => x.open); if (g) { g.open = false; g.querySelector("summary").focus(); } });
@@ -810,10 +835,18 @@ const RUNTIME = [
 			const row = document.createElement("div");
 			row.className = "cart__line";
 			row.dataset.i = i;
-			row.innerHTML = '<div><a class="cart__title"></a><div class="cart__unit-price"></div></div><div class="cart__qty"><button type="button" data-q="-1" aria-label="@@html:cartLess@@">−</button><span class="cart__count"></span><button type="button" data-q="1" aria-label="@@html:cartMore@@">+</button></div><b class="cart__line-total"></b><button type="button" class="cart__remove"></button>';
+			row.innerHTML = '<div class="cart__item"><div><a class="cart__title"></a><div class="cart__unit-price"></div></div></div><div class="cart__qty"><button type="button" data-q="-1" aria-label="@@html:cartLess@@">−</button><span class="cart__count"></span><button type="button" data-q="1" aria-label="@@html:cartMore@@">+</button></div><b class="cart__line-total"></b><button type="button" class="cart__remove"></button>';
 			const a = row.querySelector("a");
 			a.textContent = x.title;
 			if (x.url) a.href = x.url;
+			if (x.img) {
+				const pic = document.createElement("img");
+				pic.className = "cart__photo";
+				pic.alt = ""; // назва поруч
+				pic.addEventListener("error", () => pic.remove()); // фото вже немає на сайті
+				pic.src = x.img;
+				row.querySelector(".cart__item").prepend(pic);
+			}
 			row.querySelector(".cart__unit-price").textContent = money(x.price, x.currency) + " " + (L.each || "");
 			row.querySelector(".cart__count").textContent = x.qty;
 			row.querySelector('[data-q="-1"]').disabled = x.qty <= 1;
@@ -941,21 +974,26 @@ const RUNTIME = [
 	});
 	npField("branch", (q) => (np.city ? "/warehouses?city=" + np.city.ref + "&kind=" + (npType() === "np_postomat" ? "postomat" : "branch") + "&q=" + encodeURIComponent(q) : np.fail ? "" : npNeedCity), (x) => { np.ref.branch = x?.ref; });
 	npField("street", (q) => (!np.city ? (np.fail ? "" : npNeedCity) : q.length < 2 ? "" : "/streets?city=" + np.city.ref + "&q=" + encodeURIComponent(q)), (x) => { np.ref.street = x?.ref; });
-	/* Поштомат: великий товар (позначка в товарі) не вміститься, а накладений платіж там не приймають */
-	const postomat = dset?.querySelector('[data-type="np_postomat"]');
-	const setOff = (r, off) => {
-		r.disabled = off;
-		if (off) r.checked = false;
-		r.closest("label").querySelector("[data-why]").hidden = !off;
+	/* Поштомат: великий товар (позначка в товарі) не вміститься, а накладений платіж там не приймають.
+	   Оплата «лише самовивіз» і «лише з доставкою» (data-when) — видно ту, що підходить до обраної доставки */
+	const postomat = dset?.querySelector('[data-type="np_postomat"]'), pays = form ? $$("[name=payment]", form) : [];
+	const setOff = (r, off, gone) => {
+		const box = r.closest("label"), why = box.querySelector("[data-why]");
+		r.disabled = off || gone;
+		if (r.disabled) r.checked = false;
+		box.hidden = gone;
+		if (why) why.hidden = !off;
 	};
 	const syncForm = () => {
-		if (postomat) {
-			setOff(postomat, load().some((x) => x.big));
-			$$("[data-cod]", form).forEach((r) => setOff(r, postomat.checked));
-			// Після поштомата типова оплата повертається, якщо іншої не обрано
-			const usual = form.querySelector("[name=payment][checked]");
-			if (usual && !usual.disabled && !form.querySelector("[name=payment]:checked")) usual.checked = true;
+		if (postomat) setOff(postomat, load().some((x) => x.big), false);
+		const pickup = dpick()?.dataset.type === "pickup";
+		pays.forEach((r) => setOff(r, "cod" in r.dataset && !!postomat?.checked, !!r.dataset.when && (r.dataset.when === "pickup") !== pickup));
+		// Обраний спосіб більше не підходить — повертається типовий, а для самовивозу — його власний
+		if (!pays.some((r) => r.checked)) {
+			const free = pays.filter((r) => !r.disabled), usual = free.find((r) => r.defaultChecked) || (pickup && free.find((r) => r.dataset.when));
+			if (usual) usual.checked = true;
 		}
+		if (pays.length) pays[0].closest("fieldset").hidden = pays.every((r) => r.closest("label").hidden);
 		syncDelivery();
 	};
 	S.render = () => { renderCart(); syncForm(); };
@@ -1015,6 +1053,8 @@ const RUNTIME = [
 			if (sep) payload.payment = { method: pr.dataset.label };
 			notes.push("Оплата: " + pr.dataset.label);
 		}
+		const comment = String(fd.get("comment") || "").replace(/\s+/g, " ").trim(); // одним рядком: CRM шукає в нотатках рядок «Доставка: …»
+		if (comment) notes.push("Примітка: " + comment);
 		if (notes.length) payload.notes = notes.join("\n");
 		payload.source = location.href;
 		// Згода на обробку персональних даних: без неї сервер замовлення не прийме, а час і текст згоди збереже
@@ -1283,6 +1323,7 @@ const idOnly = (s) => String(s ?? "").replace(/[^\w-]/g, "");
 const CONDITIONS = { "Нове": ["NewCondition", "new", "condNew"], "Б/в": ["UsedCondition", "used", "condUsed"], "Відновлене": ["RefurbishedCondition", "refurbished", "condRefurbished"] };
 
 /** Стать і вік у полях товару — словами мовою магазину → значення Google. Невпізнане у фід не йде: чуже значення Google відхиляє. */
+const FOR_WHOM = /^(для|for|für|dla)\s+/i; // «Для хлопчика»
 const GENDERS = [["female", /^(жін|жен|дівч|девоч|fem|wom|lad|girl|dam|kob|dziewcz|mädch)/i], ["male", /^(чол|муж|хлоп|мальч|male|men|man|boy|herr|jung|męs|mes|chłop)/i], ["unisex", /^(уні|уни|uni)/i]];
 /** [значення у фіді, вік від, до (років), слова] */
 const AGES = [["newborn", 0, 0.25, /^(новонар|новорож|newborn|neugeb|nowor)/i], ["infant", 0.25, 1, /^(немов|груд|младен|infant|bab|niemow)/i], ["toddler", 1, 5, /^(мал[юяы]|toddler|klein)/i], ["kids", 5, 13, /^(діт|дит|дет|підл|подр|kid|child|jun|kind|dzie)/i], ["adult", 13, undefined, /^(дор|взр|adult|erw)/i]];
@@ -1493,12 +1534,21 @@ export function createGenerator(data, theme) {
 	let MODELS = null; // код моделі → товари; buildSite складає раз на збірку
 	const modelMap = () => { const m = new Map(); for (const p of shopProducts()) { const k = modelOf(p).toLowerCase(); if (k) m.set(k, [...(m.get(k) || []), p]); } return m; };
 	const sameModel = (p) => (modelOf(p) && (MODELS || modelMap()).get(modelOf(p).toLowerCase())) || [];
-	const genderOf = (p) => byRole(p, "gender").map((f) => GENDERS.find(([, re]) => re.test(String(p[f.slug]).trim()))?.[0]).find(Boolean) || "";
+	const genderOf = (p) => byRole(p, "gender").map((f) => GENDERS.find(([, re]) => re.test(String(p[f.slug]).trim().replace(FOR_WHOM, "")))?.[0]).find(Boolean) || "";
 	const ageOf = (p) => byRole(p, "age").map((f) => AGES.find((a) => a[3].test(String(p[f.slug]).trim()))).find(Boolean) || null;
 	/** Таблиця розмірів: своя в товарі, а без неї — категорії (лише для товару з розмірами). Одного заголовка без рядків мало. */
 	const sizeChartOf = (p) => [p.size_chart, variantsOf(p).length ? siteCat(p)?.size_chart : ""].map(tableRows).find((t) => t.length > 1) || null;
+	const capital = (s) => s.charAt(0).toLocaleUpperCase(numLocale()) + s.slice(1);
+	/** Розміри для фільтра. Подвійний «98/104» підходить на обидва, тож знаходиться і за 98, і за 104. «32/34» джинсів — обхват і довжина, а не
+	 * подвійний розмір: там перше чи друге число повторюється або друге не більше за перше. */
+	function sizeValues(p) {
+		const pair = (n) => /^(\d{1,3})\s*[/–-]\s*(\d{1,3})$/.exec(n)?.slice(1), names = (list) => list.map((v) => String(v.name).trim());
+		const all = names(variantsOf(p)).map(pair).filter(Boolean), once = (i) => new Set(all.map((x) => x[i])).size === all.length;
+		const both = once(0) && once(1) && all.every(([a, b]) => +b > +a && +b - a <= a * 0.13);
+		return uniqList(names(freeVariants(p)).flatMap((n) => (both && pair(n)) || n));
+	}
 	/** За чим товар можна відібрати в каталозі: значення поля f. */
-	const filterValues = (f, p) => f.type === "variants" ? freeVariants(p).map((v) => String(v.name).trim()) : f.site.role === "color" ? splitList(p[f.slug]) : f.type === "text" ? lines(p[f.slug]) : [fieldText(f, p)].filter(has);
+	const filterValues = (f, p) => f.type === "variants" ? sizeValues(p) : f.site.role === "color" ? splitList(p[f.slug]).map(capital) : f.type === "text" ? lines(p[f.slug]) : [fieldText(f, p)].filter(has);
 	/** Фільтри для цих товарів: [{ slug, label, values, of(товар) }]. Поле, де вибирати немає з чого, пропускається; «чорний» і «Чорний» — одне значення. */
 	function filtersOf(prods) {
 		return siteFields().filter((f) => f.site.filter).map((f) => {
@@ -1508,7 +1558,10 @@ export function createGenerator(data, theme) {
 			return { slug: f.slug, label: fieldLabel(f), values, of: (p) => uniqList(filterValues(f, p).map((v) => seen.get(v.toLowerCase()))) };
 		}).filter((x) => x.values.length > 1);
 	}
-	const filterHTML = (list) => `<form class="shop-filter" data-shop-filter aria-label="${H("filters")}" hidden>${list.map((x) => `<details class="shop-filter__group"><summary>${esc(x.label)}</summary><div class="shop-filter__list">${x.values.map((v) => `<label><input type="checkbox" name="${esc(x.slug)}" value="${esc(v)}" autocomplete="off"><span>${esc(v)}</span></label>`).join("")}</div></details>`).join("")}<p class="shop-filter__foot" data-filter-foot hidden><span data-filter-found role="status"></span><button class="shop-filter__reset" type="button" data-filter-reset>${H("filterReset")}</button></p></form>`;
+	/** Пошук — від 6 товарів, сортування — коли ціни різні. */
+	const catalogTools = (prods) => ({ search: prods.length > 5, sort: new Set(prods.map(sortPrice)).size > 1 });
+	const sortPrice = (p) => (Number(priceOf(p).price) || 0) * (p.currency === "USD" ? usdRate() || 1 : 1);
+	const filterHTML = (list, { search, sort }) => `<form class="shop-filter" data-shop-filter aria-label="${H("filters")}" hidden>${search ? `<input class="shop-filter__search" type="search" data-filter-search aria-label="${H("searchLabel")}" placeholder="${H("searchLabel")}" maxlength="80" autocomplete="off" enterkeyhint="search">` : ""}${list.map((x) => `<details class="shop-filter__group"><summary>${esc(x.label)}</summary><div class="shop-filter__list">${x.values.map((v) => `<label><input type="checkbox" name="${esc(x.slug)}" value="${esc(v)}" autocomplete="off"><span>${esc(v)}</span></label>`).join("")}</div></details>`).join("")}${sort ? `<select class="shop-filter__sort" data-filter-sort aria-label="${H("sortLabel")}" autocomplete="off"><option value="">${H("sortDefault")}</option><option value="cheap">${H("sortCheap")}</option><option value="dear">${H("sortDear")}</option></select>` : ""}<p class="shop-filter__foot" data-filter-foot hidden><span data-filter-found role="status"></span><button class="shop-filter__reset" type="button" data-filter-reset>${H("filterReset")}</button></p></form>`;
 
 	/** Значення поля одним рядком. */
 	function fieldText(f, p) {
@@ -1526,7 +1579,7 @@ export function createGenerator(data, theme) {
 	const priceHTML = (p, now = false) =>
 		`<span class="strong"><span class="visually-hidden">${H("price")}: </span>${now && priceOf(p).many ? `<span data-price-now>${esc(priceText(p))}</span>` : esc(priceText(p))}</span>${p.compareAt > priceOf(p).price ? ` <s class="card__was"><span class="visually-hidden">${H("oldPrice")}: </span>${esc(money(p.compareAt, p.currency))}</s>` : ""}`;
 	const cartData = (p) =>
-		`data-add-to-cart data-product-slug="${esc(p.slug)}" data-product-id="${esc(p.id)}" data-product-crm-id="${esc(p.crmId || "")}" data-product-currency="${esc(p.currency || "UAH")}" data-product-sku="${esc(p.sku || "")}" data-product-title="${esc(p.title)}" data-product-price-minor="${Math.round((p.price || 0) * 100)}"${p.noPostomat ? " data-product-big" : ""}${variantsOf(p).length ? " data-product-options" : ""} aria-label="${H("addToCart")}: ${esc(p.title)}"`;
+		`data-add-to-cart data-product-slug="${esc(p.slug)}" data-product-id="${esc(p.id)}" data-product-crm-id="${esc(p.crmId || "")}" data-product-currency="${esc(p.currency || "UAH")}" data-product-sku="${esc(p.sku || "")}" data-product-title="${esc(p.title)}" data-product-price-minor="${Math.round((p.price || 0) * 100)}"${p.noPostomat ? " data-product-big" : ""}${variantsOf(p).length ? " data-product-options" : ""}${imgSrc(p.image) ? ` data-product-image="${esc(sizedImg(imgSrc(p.image), "sm").src)}"` : ""} aria-label="${H("addToCart")}: ${esc(p.title)}"`;
 	/** here — сторінка самого товару, де розмір обирають. Деінде товар із розмірами веде туди: покласти його в кошик без розміру не можна. */
 	const cartButton = (p, label, cls, unavailable, here = false) =>
 		!isAvail(p) ? `<span class="card__soldout">${esc(unavailable || T("outOfStock"))}</span>`
@@ -1725,7 +1778,7 @@ export function createGenerator(data, theme) {
 		return t.content;
 	}
 
-	/** size: "sm" — картки й мініатюри (лише 300×300, без srcset), "md" — слайдер (800×800); без size — основний файл. */
+	/** size: "sm" — мініатюри й квадратні картки товарів (лише мала копія, без srcset: ширшим за неї місцям не годиться), "md" — слайдер (800×800); без size — основний файл. */
 	function image(img, v, alt, size) {
 		const src = imgSrc(v);
 		if (!img || !src) return false;
@@ -1895,7 +1948,7 @@ export function createGenerator(data, theme) {
 			head(q(f, ".heading"), v.headline, v.subheadline);
 			list(q(f, "ul.grid"), v.cards, (li, c) => {
 				const m = q(li, ".media");
-				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title), "sm")) m.remove();
+				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title))) m.remove();
 				put(q(li, ".pad > .eyebrow"), c.label);
 				const t = q(li, ".title");
 				const a = q(t, "a");
@@ -1988,7 +2041,7 @@ export function createGenerator(data, theme) {
 				const photo = imgSrc(m.photo) && withPhoto;
 				const li = (photo ? withPhoto : noPhoto || withPhoto)?.cloneNode(true);
 				if (!li) continue;
-				if (photo) image(q(li, "img"), m.photo, altOf(m.photo, m.name), "sm");
+				if (photo) image(q(li, "img"), m.photo, altOf(m.photo, m.name));
 				else {
 					const md = q(li, ".media");
 					if (md && !q(md, ".avatar")) { md.className = "ratio-4x5 media media--initials"; md.innerHTML = '<span class="dot avatar dot--xl"></span>'; md.setAttribute("aria-hidden", "true"); }
@@ -2059,7 +2112,7 @@ export function createGenerator(data, theme) {
 			list(ul, cats, (li, c) => {
 				q(li, "a.tile")?.setAttribute("href", itemPath("product_categories", c));
 				const m = q(li, ".media");
-				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title), "sm")) m.innerHTML = `<span class="category__empty">${esc(initials(c.title))}</span>`;
+				if (m && !image(q(m, "img"), c.image, altOf(c.image, c.title))) m.innerHTML = `<span class="category__empty">${esc(initials(c.title))}</span>`;
 				put(q(li, ".title"), c.title);
 			});
 		},
@@ -2071,15 +2124,18 @@ export function createGenerator(data, theme) {
 			const ul = q(f, "ul.grid");
 			if (!prods.length) return ul?.replaceWith(htmlEl(ul, `<p class="categories__empty">${esc(v._empty || T("noProducts"))}</p>`));
 			// фільтри — лише там, де весь каталог чи категорія: на сторінці каталогу, зібраній самим сайтом або власником, але не в добірці на головній
-			const filters = v._filter || (ctx?.page?.slug === paths().shop && !(Number(v.limit) > 0)) ? filtersOf(prods) : [];
-			if (filters.length && ul) {
-				ul.before(htmlEl(ul, filterHTML(filters)));
+			const catalog = v._filter || (ctx?.page?.slug === paths().shop && !(Number(v.limit) > 0)), filters = catalog ? filtersOf(prods) : [], tools = catalog ? catalogTools(prods) : {};
+			const bar = filters.length > 0 || tools.search || tools.sort;
+			if (bar && ul) {
+				ul.before(htmlEl(ul, filterHTML(filters, tools)));
 				ul.after(htmlEl(ul, `<p class="categories__empty shop-filter__none" data-filter-none hidden>${H("filterNone")}</p>`));
 			}
 			list(ul, prods, (li, p) => {
 				const url = itemPath("products", p);
-				if (filters.length) {
+				if (bar) {
 					li.classList.add("shop-item");
+					if (tools.sort) li.setAttribute("data-price", sortPrice(p));
+					if (tools.search) li.setAttribute("data-find", [p.sku, brandOf(p), siteCat(p)?.title].filter(has).join(" "));
 					li.setAttribute("data-fv", JSON.stringify(Object.fromEntries(filters.map((x) => [x.slug, x.of(p)]).filter(([, x]) => x.length))));
 				}
 				const a = q(li, "a.media");
@@ -2235,7 +2291,8 @@ ${has(v.payment_note) ? `<p class="cart__pay-note">${brText(v.payment_note)}</p>
 <label>${H("surnameLabel")}<input name="surname" required autocomplete="family-name"></label>
 <label>${L("phone_label")}<input name="phone" type="tel" required minlength="10" autocomplete="tel" placeholder="${H("phoneExample")}"></label>
 <label><span>${L("email_label")} <span class="cart__optional">${L("optional_label")}</span></span><input name="email" type="email" autocomplete="email"></label>
-${checkoutHTML()}<div class="cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+${checkoutHTML()}<label><span>${H("commentLabel")} <span class="cart__optional">${L("optional_label")}</span></span><textarea name="comment" maxlength="500" rows="3" placeholder="${H("commentExample")}"></textarea></label>
+<div class="cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
 ${/* TODO: повернути перед запуском — Turnstile тимчасово вимкнено
 	has(D.site.turnstileSiteKey) ? `<div class="cf-turnstile cart__captcha" data-sitekey="${esc(D.site.turnstileSiteKey.trim())}" data-size="flexible" data-language="${esc(siteLang())}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer><\/script>` : "" */ ""}
 <label class="cart__consent"><input type="checkbox" name="consent" value="1" required><span>${L("consent_text")}${privacyUrl() ? ` <a href="${esc(privacyUrl())}" target="_blank" rel="noopener">${L("consent_link_label")}</a>` : ""}</span></label>
@@ -2373,13 +2430,14 @@ ${footerMenus().map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2
 			const small = isSvg(fav) ? fav : sizedImg(fav, "sm").src;
 			const type = ICON_TYPE[String(small).split(/[?#]/)[0].split(".").pop().toLowerCase()];
 			out.push(`<link rel="icon" href="${esc(small)}"${type ? ` type="${type}"` : ""}>`, `<link rel="apple-touch-icon" href="${esc(small)}">`);
-		}
+		} else if (letterIcon()) out.push('<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
 		if (!seo) return out.join("\n");
 		const canonical = has(seo.canonical) ? seo.canonical : seo.dir != null ? pageURL(seo.dir) : "";
 		if (has(canonical)) out.push(`<link rel="canonical" href="${esc(canonical)}">`);
 		if (seo.dir != null && !seo.noindex) out.push(...hreflangLinks(seo.dir));
-		const img = absURL(seo.image || D.site.seo?.image, ctx);
-		const ogTitle = seo.title || title, imgAlt = img ? seo.imageAlt || altOf(seo.image || D.site.seo?.image, ogTitle) : "";
+		const pic = seo.image || D.site.seo?.image || seo.share;
+		const img = absURL(pic, ctx);
+		const ogTitle = seo.title || title, imgAlt = img ? seo.imageAlt || altOf(pic, ogTitle) : "";
 		const desc = has(description) ? excerpt(description, 200) : "";
 		const og = [
 			["og:type", seo.type || "website"],
@@ -2393,7 +2451,7 @@ ${footerMenus().map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2
 			...(seo.og || []),
 		];
 		for (const [k, v] of og) if (has(v)) out.push(`<meta property="${k}" content="${esc(v)}">`);
-		const m = img && D.media.find((x) => x.src === (seo.image || D.site.seo?.image));
+		const m = img && D.media.find((x) => x.src === pic);
 		if (m?.width && m?.height) out.push(`<meta property="og:image:width" content="${m.width}">`, `<meta property="og:image:height" content="${m.height}">`);
 		out.push(`<meta name="twitter:card" content="${img ? "summary_large_image" : "summary"}">`);
 		const tw = has(S.twitterSite) ? "@" + String(S.twitterSite).trim().replace(/^@/, "") : "";
@@ -2452,9 +2510,10 @@ ${cookie}</body>
 
 	/** Доставка й оплата у формі кошика (Налаштування → Доставка й оплата). Порожньо, якщо нічого не ввімкнено. */
 	function checkoutHTML() {
-		const C = D.site.checkout || {}, pl = checkoutOn(C.payment);
+		const C = D.site.checkout || {}, ways = checkoutOn(C.delivery), pick = (x) => deliveryType(x.type)[0] === "pickup";
+		const pl = checkoutOn(C.payment).filter((x) => !ways.length || !x.when || ways.some((w) => pick(w) === (x.when === "pickup"))); // самовивозу немає — немає й оплати для нього
 		const isPostomat = (x) => deliveryType(x.type)[0] === "np_postomat", onlyCod = pl.length > 0 && pl.every(isCodPay);
-		const dl = checkoutOn(C.delivery).filter((x) => !(onlyCod && isPostomat(x)));
+		const dl = ways.filter((x) => !(onlyCod && isPostomat(x)));
 		const choice = (name, x, one, extra = "", why = "") => `<label class="cart__choice"><input type="radio" name="${name}" value="${esc(x.id || x.label)}" data-label="${esc(x.label)}" ${extra}required${one ? " checked" : ""}><span><b>${esc(x.label)}</b>${has(x.note) ? `<small>${esc(x.note)}</small>` : ""}${why ? `<small data-why hidden>${why}</small>` : ""}</span></label>`;
 		let out = "";
 		if (dl.length) out += `<fieldset class="cart__choices" data-delivery><legend>${esc(has(C.deliveryHeading) ? C.deliveryHeading : T("delivery"))}</legend>
@@ -2470,7 +2529,7 @@ ${dl.map((x) => { const [type, , f, bl] = deliveryType(x.type); return choice("d
 `;
 		const chosen = (x) => pl.length === 1 || (has(C.paymentDefault) && x.id === C.paymentDefault);
 		if (pl.length) out += `<fieldset class="cart__choices" data-payment><legend>${esc(has(C.paymentHeading) ? C.paymentHeading : T("payment"))}</legend>
-${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chosen(x), "data-cod ", H("postomatCod")) : choice("payment", x, chosen(x)))).join("\n")}
+${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice("payment", x, chosen(x), (cod ? "data-cod " : "") + (dl.length && ["pickup", "delivery"].includes(x.when) ? `data-when="${x.when}" ` : ""), cod ? H("postomatCod") : ""); }).join("\n")}
 </fieldset>
 `;
 		return out;
@@ -2744,10 +2803,17 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chose
 		}).join("\n");
 		return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>${esc(D.site.title)}</title><link>${esc(base)}/</link><description>${esc(D.site.tagline || D.site.title)}</description>\n${body}\n</channel></rss>\n`;
 	}
+	/** Іконка вкладки, доки немає ні favicon, ні логотипа: літери назви сайту на кольорі кнопок. */
+	const letterIcon = () => !has(D.site.favicon || D.site.logo) && has(D.site.title);
+	function letterSvg() {
+		const t = { ...bs.tokens(), ...themeDecls() }, color = (k, or) => { const c = splitLD(t[k])[0]; return has(c) && !/var\(/.test(c) ? c : or; }, text = initials(D.site.title);
+		return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${esc(color("--color-brand", "#333"))}"/><text x="32" y="33" fill="${esc(color("--color-on-brand", "#fff"))}" font-family="system-ui, sans-serif" font-weight="700" font-size="${[...text].length > 1 ? 32 : 40}" text-anchor="middle" dominant-baseline="central">${esc(text)}</text></svg>\n`;
+	}
+	/* Шляхи в маніфесті — від нього самого: сайт може лежати й у теці домену */
 	function webManifest() {
 		const icon = D.site.favicon || D.site.logo;
 		const type = ICON_TYPE[String(icon || "").split(/[?#]/)[0].split(".").pop().toLowerCase()];
-		return JSON.stringify({ name: D.site.title, short_name: excerpt(D.site.title, 12), description: D.site.tagline || undefined, lang: siteLang(), start_url: "/", display: "browser", background_color: D.site.seo?.themeColor || undefined, theme_color: D.site.seo?.themeColor || undefined, icons: iconSet() ? [192, 512].map((n) => ({ src: "/" + iconSet()[n].replace(/^\/+/, ""), sizes: `${n}x${n}`, type: "image/png" })) : has(icon) ? [{ src: /^https?:/i.test(icon) ? icon : "/" + String(icon).replace(/^\/+/, ""), sizes: "any", type: type || undefined }] : [] }, null, 1) + "\n";
+		return JSON.stringify({ name: D.site.title, short_name: excerpt(D.site.title, 12), description: D.site.tagline || undefined, lang: siteLang(), start_url: "./", display: "browser", background_color: D.site.seo?.themeColor || undefined, theme_color: D.site.seo?.themeColor || undefined, icons: iconSet() ? [192, 512].map((n) => ({ src: iconSet()[n].replace(/^\/+/, ""), sizes: `${n}x${n}`, type: "image/png" })) : has(icon) ? [{ src: /^https?:/i.test(icon) ? icon : String(icon).replace(/^\/+/, ""), sizes: "any", type: type || undefined }] : [] }, null, 1) + "\n";
 	}
 	/** Усі адреси для IndexNow (ті самі, що в sitemap.xml). */
 	function indexNowUrls() {
@@ -2756,6 +2822,8 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chose
 		return [...(own.has("") ? [] : [""]), ...pages.map(dirOf), ...cats.map(categoryDir), ...products.map(productDir), ...(shopProducts().length && !own.has(shopDir()) ? [shopDir()] : [])].map(pageURL).filter(Boolean);
 	}
 
+	/** Корінь сайту на його домені: «/», а для сайту в теці — «/назва/». */
+	const rootPath = () => { try { return new URL(siteBase()).pathname.replace(/\/*$/, "/"); } catch { return "/"; } };
 	const siteBase = () => String(D.site.url || "").trim().replace(/\/+$/, "");
 	function sitemapXml(urls) {
 		const b = siteBase();
@@ -2795,11 +2863,15 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chose
 		const emit = (dir, title, body, ctx, description, meta = {}) => {
 			body = withH1(body, meta.h1 || homeH1);
 			const seo = { dir, type: "website", ...(meta.seo || {}) };
+			if (!has(seo.image) && !has(D.site.seo?.image) && seo.type !== "product") seo.share = sharePic(meta.blocks) || homePic();
 			const ld = meta.noindex || !meta.ld ? null : buildLD({ dir, title: seo.title || title, desc: description, image: absURL(seo.image || D.site.seo?.image) || "", ...meta.ld });
 			files.push([dir + "index.html", sitePage({ title, body, ctx, description, noindex: meta.noindex, seo, ld })]);
 			if (!meta.noindex) urls.push({ dir, lastmod: meta.lastmod, images: [...new Set((meta.images || []).filter(Boolean))].slice(0, 20) });
 		};
 		const pageTitle = (p) => seoTitle("pages", p);
+		// Фото для соцмереж, коли власного немає ні в сторінки, ні в налаштуваннях: перше фото самої сторінки, потім головної, потім першого товару
+		const sharePic = (blocks) => (siteBase() ? blockImgs(blocks).find((u) => /\.(png|jpe?g|webp|gif)$/i.test(u)) : "") || "";
+		const homePic = () => sharePic(pages.find((p) => p.slug === "home")?.blocks) || sharePic([{ values: products.map((p) => imgSrc(p.image)) }]);
 		const blockImgs = (blocks) => { const o = []; const w = (v) => { if (typeof v === "string") { if (/^media\/.+\.(png|jpe?g|webp|gif|avif)$/i.test(v)) o.push(v); } else if (Array.isArray(v)) v.forEach(w); else if (v && typeof v === "object") Object.values(v).forEach(w); }; (blocks || []).forEach((b) => w(b.values)); return o; };
 		const ogExtra = (p) => [["og:updated_time", p.updated], ...(has(priceOf(p).price) ? [["product:price:amount", priceOf(p).price], ["product:price:currency", p.currency || "UAH"], ["product:availability", isAvail(p) ? "in stock" : "out of stock"], ["product:condition", CONDITIONS[condOf(p)]?.[1]], ["product:brand", brandOf(p)]] : [])];
 		const header = (title, sub, crumb, nav = "") => `<section class="wrap sec page-header">${nav}<header class="head">${crumb && !nav ? `<p class="eyebrow"><a href="${esc(shopURL())}">${esc(crumb)}</a></p>` : ""}<h1 class="display d2">${esc(title)}</h1>${has(sub) ? `<p class="lead">${brText(sub)}</p>` : ""}</header></section>`;
@@ -2811,7 +2883,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chose
 			taken.add(dir);
 			const ctx = ctxFor(dir, { page: p });
 			const kind = p.slug === "home" ? "home" : "page";
-			emit(dir, pageTitle(p), renderBlocks(pageBlocks(p), ctx), ctx, seoDesc("pages", p), { h1: p.slug === "home" ? "" : p.title, noindex: p.seo?.noindex || p.slug === paths().cart, lastmod: p.updated, images: [p.seo?.image, ...blockImgs(p.blocks)], ld: { kind, item: p, crumbs: crumbsFor(kind, p), faq: pageFaq(p.blocks) }, seo: { title: p.seo?.title || (p.slug === "home" ? site : p.title), canonical: p.seo?.canonical, image: p.seo?.image, og: [["og:updated_time", p.updated]] } });
+			emit(dir, pageTitle(p), renderBlocks(pageBlocks(p), ctx), ctx, seoDesc("pages", p), { blocks: p.blocks, h1: p.slug === "home" ? "" : p.title, noindex: p.seo?.noindex || p.slug === paths().cart, lastmod: p.updated, images: [p.seo?.image, ...blockImgs(p.blocks)], ld: { kind, item: p, crumbs: crumbsFor(kind, p), faq: pageFaq(p.blocks) }, seo: { title: p.seo?.title || (p.slug === "home" ? site : p.title), canonical: p.seo?.canonical, image: p.seo?.image, og: [["og:updated_time", p.updated]] } });
 		}
 		if (!taken.has("")) {
 			const ctx = ctxFor("");
@@ -2830,7 +2902,7 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chose
 			for (const c of pubOf(D.categories)) {
 				const dir = categoryDir(c);
 				const ctx = ctxFor(dir);
-				emit(dir, seoTitle("product_categories", c), header(c.title, c.description, T("catalog"), breadcrumbNav(crumbsFor("category", c))) + renderBlock({ _type: "shop_products", values: { _products: shopProducts(c.slug), _empty: T("emptyCategory"), _filter: true } }, ctx), ctx, seoDesc("product_categories", c), { noindex: c.seo?.noindex, lastmod: c.updated, images: [c.image], ld: { kind: "category", item: c, crumbs: crumbsFor("category", c), list: shopProducts(c.slug) }, seo: { title: c.seo?.title || c.title, canonical: c.seo?.canonical, image: c.seo?.image || c.image, og: [["og:updated_time", c.updated]] } });
+				emit(dir, seoTitle("product_categories", c), header(c.title, c.description, T("catalog"), breadcrumbNav(crumbsFor("category", c))) + renderBlock({ _type: "shop_products", values: { _products: shopProducts(c.slug), _empty: T("emptyCategory"), _filter: true } }, ctx), ctx, seoDesc("product_categories", c), { blocks: [{ values: shopProducts(c.slug).map((p) => imgSrc(p.image)) }], noindex: c.seo?.noindex, lastmod: c.updated, images: [c.image], ld: { kind: "category", item: c, crumbs: crumbsFor("category", c), list: shopProducts(c.slug) }, seo: { title: c.seo?.title || c.title, canonical: c.seo?.canonical, image: c.seo?.image || c.image, og: [["og:updated_time", c.updated]] } });
 			}
 			if (!taken.has(shopDir())) {
 				const ctx = ctxFor(shopDir());
@@ -2842,8 +2914,8 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chose
 			}
 		}
 
-		// 404.html віддає хостинг за будь-якою адресою, тож шляхи в ній від кореня сайту
-		const c404 = { prefix: "/", fileLinks: false, scripts: new Set(), hasCart };
+		// 404.html віддає хостинг за будь-якою адресою, тож шляхи в ній від кореня сайту, а він буває й у теці: власник.github.io/назва/
+		const c404 = { prefix: rootPath(), fileLinks: false, scripts: new Set(), hasCart };
 		files.push(["404.html", sitePage({ title: T("notFound") + sep + site, noindex: true, ctx: c404, body: `<section class="wrap sec site-404"><p class="eyebrow">404</p><h1 class="display d2">${H("notFound")}</h1><p class="lead">${H("notFoundText")}</p><div class="row"><a class="btn" href="/">${H("toHome")}</a>${hasCart ? `<a class="btn btn--soft" href="${esc(shopURL())}">${H("catalog")}</a>` : ""}</div></section>` })]);
 
 		files.push(["robots.txt", robotsTxt()]);
@@ -2852,13 +2924,14 @@ ${pl.map((x) => (isCodPay(x) && dl.some(isPostomat) ? choice("payment", x, chose
 		if (SEOC.llms !== false) { files.push(["llms.txt", llmsTxt(false)]); if (SEOC.llmsFull !== false) files.push(["llms-full.txt", llmsTxt(true)]); }
 		if (siteBase() && SEOC.feed !== false) { const fx = feedXml(); if (fx) files.push(["feed.xml", fx]); }
 		if (SEOC.manifest !== false && has(D.site.favicon || D.site.logo)) files.push(["manifest.json", webManifest()]);
+		if (letterIcon()) files.push(["favicon.svg", letterSvg()]);
 		if (/^[a-f0-9]{16,64}$/i.test(SEOC.indexNowKey || "")) files.push([SEOC.indexNowKey + ".txt", SEOC.indexNowKey]);
 		files.push(...redirectFiles(files), ["_headers", SITE_HEADERS], [".assetsignore", SITE_IGNORE]);
 		return files;
 	}
 
 	return {
-		buildSite, indexNowUrls, llmsTxt, redirectList, indexable,
+		sizeChartOf, buildSite, indexNowUrls, llmsTxt, redirectList, indexable,
 		resetTheme,
 		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon, iconSource,
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,

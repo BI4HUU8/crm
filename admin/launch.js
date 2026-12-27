@@ -6,7 +6,7 @@
  * Український текст про інше сама не впізнає: для цього власник вписує «Чужі слова» (D.admin.launchWords).
  * level: "error" — заважає запуску, "warn" — варто перевірити, "ok" — перевірено. Позначене «Так і треба» — D.admin.launchOk (ключі).
  */
-import { badHost, defaultTexts, esc, has, htmlToText, isDefaultText, live, lines } from "./generator.js";
+import { badHost, defaultTexts, deliveryType, esc, has, htmlToText, imgSrc, isCodPay, isDefaultText, live, lines } from "./generator.js";
 
 const AREAS = [["text", "Тексти"], ["photo", "Фото"], ["contact", "Контакти"], ["link", "Кнопки й посилання"], ["shop", "Магазин і замовлення"], ["base", "Основне"]];
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -58,7 +58,7 @@ const STUB = /^(заголовок( (блоку|сайту|акції))?|під�
 const TEST_TITLE = /(?<![\p{L}\d])(?:тест|тестов(?:ий|а|е|і)|test|testing|копія)(?![\p{L}\d])/iu;
 
 export default async function initLaunch(ctx) {
-	const { D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName } = ctx;
+	const { D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName, siteFields, fieldLabel, variantsOf, sizeChartOf } = ctx;
 
 	/* Тексти заготовки «Новий сайт», які треба замінити своїми: сторінки-чернетки й приклади записів. Не прочиталась — перевірка йде без неї. */
 	const starter = new Set(), samples = new Set();
@@ -210,13 +210,21 @@ export default async function initLaunch(ctx) {
 		const lack = (list, level, msg) => (list.length ? [{ level, href: first(list), msg: `${msg} (${list.length}): ${names(list)}` }] : []);
 		if (goods.length) {
 			check("shop", `У всіх товарів є ціна, фото й опис (${goods.length})`, [...lack(goods.filter((p) => !(Number(p.price) > 0)), "error", "Товари без ціни"), ...lack(goods.filter((p) => !has(p.image?.image ?? p.image)), "warn", "Товари без фото"), ...lack(goods.filter((p) => !has(p.description)), "warn", "Товари без опису")]);
+			// чого покупець питає перед покупкою: лише поля, які на цьому сайті є
+			const role = (r) => siteFields().find((f) => f.site.role === r), stuff = role("material"), care = siteFields().find((f) => f.slug === "care"), sized = goods.filter((p) => variantsOf(p).length);
+			check("shop", "Фото з різних боків, склад, догляд і таблиці розмірів є", [
+				...lack(goods.filter((p) => has(imgSrc(p.image)) && !(p.gallery || []).some((x) => has(imgSrc(x)))), "warn", "Товари з одним фото"),
+				...[stuff, care].filter(Boolean).flatMap((f) => lack(goods.filter((p) => !has(p[f.slug])), "warn", `Товари, де не заповнено «${fieldLabel(f)}»`)),
+				...lack(sized.filter((p) => !sizeChartOf(p)), "warn", "Товари з розмірами, але без таблиці розмірів у сантиметрах"),
+			]);
 			const used = new Set(goods.map((p) => catOf(p)?.id)), idle = pub(D.categories).filter((c) => !used.has(c.id));
 			check("shop", "Порожніх категорій немає", idle.length ? [{ level: "warn", key: "empty-cats", href: "#/content/product_categories", msg: `Категорії без жодного товару (${idle.length}): ${names(idle)}` }] : []);
-			const on = (k) => (D.site.checkout?.[k] || []).some((x) => x.enabled !== false && has(x.label));
+			const ways = (k) => (D.site.checkout?.[k] || []).filter((x) => x.enabled !== false && has(x.label)), on = (k) => ways(k).length > 0;
 			check("shop", "Кошик надсилає замовлення, доставку й оплату налаштовано", [
 				...(has(D.site.orderApiUrl) ? [] : [{ level: "error", href: "#/settings/crm", msg: "Кошик не надсилає замовлень: немає адреси API замовлень" }]),
 				...(on("delivery") ? [] : [{ level: "warn", href: "#/settings/checkout", msg: "Жодного способу доставки: покупець не вкаже, куди надіслати" }]),
 				...(on("payment") ? [] : [{ level: "warn", href: "#/settings/checkout", msg: "Жодного способу оплати" }]),
+				...(ways("delivery").some((x) => deliveryType(x.type)[0] === "pickup") && ways("payment").some((x) => isCodPay(x) && !x.when) ? [{ level: "warn", href: "#/settings/checkout", msg: "Для самовивозу пропонується накладений платіж: поставте йому «Лише з доставкою» й додайте «Оплату в магазині» з «Лише самовивіз»" }] : []),
 			]);
 			if (has(D.site.orderApiUrl)) check("shop", "Кошик захищено перевіркою «я не робот»", /cf-turnstile/.test(renderBlocks([{ _type: "shop_cart", values: {} }], { prefix: "", scripts: new Set() })) ? [] : [{ level: "warn", key: "cart-captcha", href: "#/settings/crm", msg: has(D.site.turnstileSiteKey) ? "Кошик приймає замовлення без перевірки «я не робот»: ключ Turnstile є, але в коді її тимчасово вимкнено" : "Кошик приймає замовлення без перевірки «я не робот»: немає ключа Turnstile" }]);
 		}
@@ -225,8 +233,9 @@ export default async function initLaunch(ctx) {
 		check("base", "Назва, слоган і логотип є", [
 			...(has(D.site.title) ? [] : [{ level: "error", href: "#/settings/general", msg: "Немає назви сайту" }]),
 			...(has(D.site.tagline) ? [] : [{ level: "warn", href: "#/settings/general", msg: "Немає слогана: він іде в заголовок головної та опис для Google" }]),
-			...(has(D.site.favicon || D.site.logo) ? [] : [{ level: "warn", href: "#/settings/general", msg: "Немає ні логотипа, ні favicon" }]),
+			...(has(D.site.favicon || D.site.logo) ? [] : [{ level: "warn", href: "#/settings/general", msg: "Немає ні логотипа, ні favicon: у вкладці браузера — літери назви, а на телефоні іконки не буде" }]),
 			...(/^http:\/\//i.test(siteBase()) ? [{ level: "warn", href: "#/settings/general", msg: "URL сайту починається з http://, а не https://" }] : []),
+			...(/^https?:\/\/[^/]+\.github\.io(\/|$)/i.test(siteBase()) ? [{ level: "warn", key: "github-pages", href: "#/settings/general", msg: "Сайт на GitHub Pages: файл _headers там не діє, тож заголовків безпеки немає, а base.json із чернетками відкритий усім. Для справжнього магазину підключіть репозиторій до Cloudflare" }] : []),
 		]);
 		check("base", "Обов'язкові поля заповнено, налаштування без помилок", issues.filter((x) => !x.link && !x.photo).map((x) => ({ level: x.level, href: x.href, msg: x.msg })));
 

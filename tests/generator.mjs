@@ -143,7 +143,7 @@ function clothes(base, text = (k) => "en:" + k) {
 	return d;
 }
 /** Що лишається українською за задумом: коментарі в коді, коди стану в даних, слова в примітці замовлення (її читає CRM). */
-const SERVICE = ["# Створено адмінкою", "# AI-боти", "Відділення", "Доставка: ", "Оплата: ", "буд. ", "кв. "];
+const SERVICE = ["# Створено адмінкою", "# AI-боти", "Відділення", "Доставка: ", "Оплата: ", "Примітка: ", "буд. ", "кв. "];
 function editable(files) {
 	const bad = [], all = new Map(files), used = new Set();
 	const must = (ok, msg) => { if (!ok) bad.push(msg); };
@@ -169,7 +169,7 @@ function editable(files) {
 	for (const [id, x] of [["P3-V1", "<g:size>S</g:size>"], ["P3-V1", "<g:item_group_id>oxford-1</g:item_group_id>"], ["P3-V2", "<g:price>45.00 USD</g:price>"], ["P3-V3", "<g:availability>out of stock</g:availability>"], ["P3-V2", "?option=M"], ["P3-V1", "<g:gender>female</g:gender><g:age_group>adult</g:age_group>"], ["P4-V1", "<g:color>black</g:color>"], ["P5-V1", "<g:item_group_id>P5</g:item_group_id>"], ["P5-V1", "<g:color>White/black</g:color>"]]) must(item(id).includes(x), `фід, ${id}: немає ${x}`);
 	must(!item("P1").includes("item_group_id"), "фід: група в товару без розмірів");
 	// каталог: картка веде обирати розмір, фільтри — лише там, де є з чого вибрати
-	for (const x of ['aria-label="en:chooseOption: Shirt white"', '<p class="card__options">S, M</p>', 'name="color" value="black"', 'name="variants" value="XL"']) must(shop.includes(x), `каталог: немає ${x}`);
+	for (const x of ['aria-label="en:chooseOption: Shirt white"', '<p class="card__options">S, M</p>', 'name="color" value="Black"', 'name="variants" value="XL"']) must(shop.includes(x), `каталог: немає ${x}`);
 	must(!/name="(sex|one)"/.test(shop) && (shop.match(/name="color"/g) || []).length === 2, "каталог: зайвий фільтр чи повтор «Black» і «black»");
 	must(!/data-shop-filter(?=[\s=>])/.test((all.get("index.html") || "").replace(/<script[\s\S]*?<\/script>/g, "")), "фільтри на головній");
 	must(feed.includes("<g:gtin>4006381333931</g:gtin>") && feed.includes("<g:condition>used</g:condition>"), "фід: немає gtin чи стану");
@@ -208,7 +208,7 @@ const run = async (br, way, d, look = theme) => { const r = await inPage(br, way
 
 /** Ключі написів — із самого модуля; UNUSED — ті, що в наборі «одяг» не показуються. */
 const KEYS = [...(/export const SITE_TEXTS = \[([\s\S]*?)\n\];/.exec(work("generator.js"))?.[1] || "").matchAll(/\["(\w+)", "/g)].map((m) => m[1]);
-const UNUSED = new Set(["weekDays", "priceFormat", "curUAH", "curEUR", "curPLN", "condNew", "condRefurbished", "siteName", "noCategories", "noProducts", "products"]);
+const UNUSED = new Set(["weekDays", "priceFormat", "curUAH", "curEUR", "curPLN", "condNew", "condRefurbished", "siteName", "noCategories", "noProducts", "products", "searchLabel"]);
 
 /** Переклади типових написів: усі ключі, ті самі підстановки, жодної української літери. Без перекладу — лише однакове для всіх мов. */
 const SAME = new Set(["curUAH", "curUSD", "curEUR", "curPLN", "phoneExample"]);

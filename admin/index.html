@@ -1536,7 +1536,7 @@ const {
 	iconSource, navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, contactUrl, themeCSS,
 	blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, findProduct, findCategory, renderBlocks, resetTheme,
 	siteText, usdRate, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel, pageBlocks, cartMissing,
-	variantField, variantsOf, variantTitle, variantPrice, isAvail,
+	variantField, variantsOf, variantTitle, variantPrice, isAvail, sizeChartOf,
 } = createGenerator(D, C);
 /* Налаштування адмінки в base.json: D.admin = { github: { repo, branch, dir, siteBranch, siteDir, mirror, nojekyll, message }, mediaResize, mediaSizes: { max, md, sm }, exportFileLinks }.
  * Не потрапляють ні в експорт, ні в parts/site.json. Токен GitHub сюди не пишеться ніколи — він лише в localStorage. */
@@ -6195,7 +6195,7 @@ function loadSettings() {
 let LC = null, lcLoading = null;
 function loadLaunch() {
 	return lcLoading ??= import("./launch.js").then((m) => m.default({
-		D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName,
+		D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName, siteFields, fieldLabel, variantsOf, sizeChartOf,
 	})).then((x) => (LC = x)).catch((e) => { lcLoading = null; throw e; });
 }
 /** Рядок на головній: скільки заважає запуску. */
