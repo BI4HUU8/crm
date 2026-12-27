@@ -43,6 +43,11 @@ test("чужий профіль: токену Instagram — відмова, то
 	assert.equal(r.j.account, "other"); assert.equal(r.j.next, "z"); assert.equal(r.j.posts.length, 1);
 	assert.match(asked[1][0].searchParams.get("fields"), /^business_discovery\.username\(other\)\{username,media\.limit\(30\)\.after\(y\)\{/);
 });
+test("Meta не приймає токен — сказано, що робити", async () => {
+	answer = () => ({ error: { message: "Cannot call API", code: 200 } });
+	const r = await get("media", { "x-ig-token": "EAtest" });
+	assert.equal(r.status, 502); assert.match(r.j.error, /код 200\)\. Meta не приймає цей токен: візьміть новий/);
+});
 test("назва акаунта й курсор не можуть дописати щось у запит", async () => {
 	asked.length = 0;
 	for (const q of ["username=a){x}", "username=a%26b", "after=c){id}"]) assert.equal((await get("media?" + q, { "x-ig-token": "EAtest" })).status, 400, q);

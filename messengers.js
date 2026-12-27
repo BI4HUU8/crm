@@ -183,7 +183,9 @@ async function igMedia(s, request, url) {
     const paging = list?.paging || {}; // вкладений список (Facebook) не має next, лише cursors
     return json({ account, posts: (list?.data || []).map(igPost), next: ((paging.next || auth.ig_api === "facebook") && paging.cursors?.after) || "" });
   } catch (e) {
-    return bad(e.message, 502);
+    // 190 — токен прострочено чи відкликано, 200 і 10 — застосунку Meta не дано доступу до цього акаунта
+    const lost = /\(код (190|200|10)\)$/.test(e.message);
+    return bad(e.message + (lost ? ". Meta не приймає цей токен: " + (own ? "візьміть новий" : "підключіть Instagram у CRM заново (Налаштування → Месенджери)") : ""), 502);
   }
 }
 /* Допис API → вигляд, який розбирає ig-parse.js. Код із посилання — він же в артикулі «IG-…», тож ручний імпорт і цей не дублюють товарів */

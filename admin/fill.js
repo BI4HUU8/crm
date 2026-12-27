@@ -175,7 +175,7 @@ export default function initFill(ctx) {
 			setPack({ from: `@${j.account}`, ig: true, notes, cats: [], photos: shots.map((x) => ({ path: `${x.name}.webp`, url: x.src })), records: rows.map((r) => ({ ...r, price: r.price ?? "" })) });
 			for (const x of F.pack.rows) { const was = old.get(x.r.sku); if (was) Object.assign(x, { on: was.on, live: was.live, r: { ...x.r, title: was.r.title, price: was.r.price, category: was.r.category } }); }
 			syncCats();
-		} catch (e) { toast(`Instagram: ${e.message}`, true, 9000); }
+		} catch (e) { toast(`Instagram: ${e.message.replace(/^Instagram: /, "")}`, true, 12000); }
 		F.loading = false;
 		rerender();
 	}
