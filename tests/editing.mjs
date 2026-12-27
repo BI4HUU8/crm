@@ -19,6 +19,7 @@
  * нові замовлення на головній, назва вкладки браузера.
  * Ще: 3000 товарів у списку, пошук без збігів, повідомлення не стирають помилок, ціна 0, «⋯» блока без наведення.
  * Магазин одягу: розміри нового й наявного товару, їхній склад у CRM, конфлікт залишку, ціна з CRM, історія версій, копія.
+ * Обрізання фото (crop.js): рамка мишкою, клавішами й числами, заміна скрізь, копія, повторне обрізання, повернення оригіналу.
  * І ще: публікація без непрочитаного фото — не «усе опубліковано», чернетки у вікні меню позначено, поля не стиснуті на жодній ширині.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
@@ -814,6 +815,79 @@ const TESTS = [
 		await t.run(`(window.fetch0 = window.fetch, window.fetch = (u, o) => String(u).includes("git/blobs") ? Promise.reject(new Error("немає мережі")) : fetch0(u, o), PNG("fresh.png", 210, 210).then((f) => (window.FILES_IN = [f], 1)))`); // нова: відоме GitHub удруге не надсилається
 		const n = await t.run("READY.D.media.length"), fail = await commits("READY.uploadMedia()");
 		ok("фото: не записалося — у медіатеці порожнього запису немає", fail === 0 && (await t.run("READY.D.media.length")) === n, fail);
+		return t;
+	},
+	async function обрізанняФото(br) {
+		const t = await admin(br, { hash: "#/media", mutate: (d) => { d.revisions = {}; } });
+		const files = () => t.G.files("me/crm").filter((f) => /media\/shot/.test(f)).map((f) => f.replace("admin/media/", "")).join(" ");
+		const click = (sel) => t.run(`(document.querySelector('${sel}').click(), 1)`, `document.querySelector('${sel}:not([disabled])')`);
+		const rec = () => t.run("READY.D.media.find((m) => m.id === 'shot')"), at = `READY.D.media.find((m) => m.id === "shot")`;
+		const loaded = () => t.run(`performance.getEntriesByType("resource").some((r) => r.name.endsWith("/crop.js"))`);
+		const size = () => t.run(`["crop-w", "crop-h"].map((id) => +document.getElementById(id).value).join("x")`, `document.querySelector("#crop-w")`);
+		const set = (id, v) => t.run(`(() => { const e = document.getElementById("${id}"); e.value = "${v}"; e.dispatchEvent(new Event(e.tagName === "SELECT" ? "change" : "input", { bubbles: true })); return 1; })()`);
+		// ліва половина фото червона, права синя: видно, яку частину вирізано
+		await t.run(`(async () => {
+			const c = Object.assign(document.createElement("canvas"), { width: 1200, height: 900 }), x = c.getContext("2d");
+			x.fillStyle = "#f00"; x.fillRect(0, 0, 600, 900); x.fillStyle = "#00f"; x.fillRect(600, 0, 600, 900);
+			const f = new File([await new Promise((r) => c.toBlob(r, "image/png"))], "shot.png", { type: "image/png" });
+			await READY.uploadMedia([f]);
+			const m = READY.D.media[0], p = READY.D.products[0];
+			Object.assign(m, { id: "shot", alt: "Опис" });
+			p.image = m.src; p.gallery = [m.src]; p.description = "![фото](/" + m.src + ") і https://other.test/" + m.src;
+			READY.D.pages.find((x) => x.slug === "home").blocks.push({ _type: "marketing_hero", _key: "h", values: { headline: "Г", image: { image: m.src } } });
+			READY.D.site.logo = READY.D.site.logoSource = m.src;
+			await READY.saveAll();
+			READY.rerender();
+			return 1;
+		})()`);
+		const src0 = (await rec()).src;
+		ok("обрізання: до першого «Обрізати» модуль не вантажиться", !(await loaded()));
+		await click('.media-tile[data-id="shot"]');
+		await click('[data-act="media-crop"]');
+		ok("обрізання: вікно відкривається з рамкою на все фото, «Обрізати» ще не натиснути", (await size()) === "1200x900" && (await loaded()) && (await t.run(`document.querySelector('[data-crop="cut"]').disabled`)), await size());
+		const box = await t.run(`(() => { const r = document.querySelector(".crop-box").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+		const mouse = async (x1, y1, x2, y2) => { for (const [type, x, y] of [["mousePressed", x1, y1], ["mouseMoved", (x1 + x2) / 2, (y1 + y2) / 2], ["mouseMoved", x2, y2], ["mouseReleased", x2, y2]]) await t.send("Input.dispatchMouseEvent", { type, x: box[0] + box[2] * x, y: box[1] + box[3] * y, button: "left", buttons: 1, clickCount: 1 }); };
+		await mouse(1, 1, 0.5, 0.5);
+		const [w1, h1] = (await size()).split("x").map(Number);
+		ok("обрізання: мишкою за кут", Math.abs(w1 - 600) < 6 && Math.abs(h1 - 450) < 6, [w1, h1]);
+		await set("crop-ratio", "1"); await set("crop-w", "400");
+		ok("обрізання: пропорції тримають і поле ширини", (await size()) === "400x400", await size());
+		await mouse(0.3, 0.3, 3, 3);
+		await t.run(`(document.querySelector(".crop-frame").focus(), 1)`);
+		await t.key("ArrowLeft", 37);
+		ok("обрізання: рамка не виходить за фото, стрілки її рухають", (await size()) === "400x400" && Math.abs((await t.run(`parseFloat(document.querySelector(".crop-frame").style.left)`)) - 788 / 12) < 0.01, await t.run(`document.querySelector(".crop-frame").style.cssText`));
+		await click('[data-crop="cut"]');
+		await t.run("1", `${at}.before && document.querySelector('[data-act="media-uncrop"]') && ${idle}`);
+		const m1 = await rec();
+		ok("обрізання: запис той самий, файл новий, оригінал памʼятає", m1.src !== src0 && m1.width === 400 && m1.height === 400 && m1.alt === "Опис" && m1.before.src === src0 && m1.before.width === 1200 && !!m1.sizes?.sm && !m1.sizes.md, m1);
+		const px = await t.run(`(async () => { const b = await READY.Store.read(${at}.src), i = await createImageBitmap(b), c = document.createElement("canvas").getContext("2d"); c.drawImage(i, 0, 0); return [i.width, i.height, ...c.getImageData(100, 100, 1, 1).data]; })()`);
+		ok("обрізання: вирізано саме те, що в рамці", px[0] === 400 && px[1] === 400 && px[2] < 40 && px[4] > 200, px);
+		const use = await t.run(`(() => { const p = READY.D.products[0]; return [p.image, p.gallery[0], p.description, READY.D.pages.find((x) => x.slug === "home").blocks.at(-1).values.image.image, READY.D.site.logoSource]; })()`);
+		ok("обрізання: нове фото стоїть скрізь, адреса чужого сайту ціла", use.join("|") === [m1.src, m1.src, `![фото](/${m1.src}) і https://other.test/${src0}`, m1.src, m1.src].join("|"), use);
+		await t.run("READY.saveAll()", idle);
+		ok("обрізання: після збереження оригінал з копіями лишився в media/", [src0.slice(6), "shot-800.webp", "shot-300.webp"].every((f) => files().split(" ").includes(f)) && t.saved().media.find((m) => m.id === "shot").before.src === src0, files());
+
+		await click('[data-act="media-crop"]');
+		ok("обрізання: удруге — з оригіналу, рамка на старому місці", (await size()) === "400x400" && /1200 × 900/.test(await t.run(`document.getElementById("crop-note").textContent`)));
+		await set("crop-w", "300"); await set("crop-h", "200");
+		await click('[data-crop="copy"]');
+		await t.run("1", `READY.D.media[0].id !== "shot" && ${idle}`);
+		const copy = await t.run("READY.D.media[0]");
+		ok("обрізання: копія — окремий запис, саме фото не змінилося", copy.width === 300 && copy.height === 200 && !copy.before && (await rec()).src === m1.src && (await t.run("READY.D.products[0].image")) === m1.src, copy);
+
+		await t.run(`(READY.closeModal(), 1)`);
+		await click('.media-tile[data-id="shot"]');
+		await click('[data-act="media-crop"]');
+		await size(); await set("crop-w", "250");
+		await click('[data-crop="cut"]');
+		await t.run("1", `${at}.width === 250 && document.querySelector('[data-act="media-uncrop"]') && ${idle}`);
+		const m2 = await rec();
+		await click('[data-act="media-uncrop"]');
+		await t.run("1", `!${at}.before && !document.querySelector('[data-act="media-uncrop"]') && ${idle}`);
+		const back = await rec();
+		await t.run("READY.saveAll()", idle);
+		const left = files().split(" ").map((f) => "media/" + f);
+		ok("обрізання: «Повернути оригінал» — той самий файл скрізь, обрізані стерто збереженням", back.src === src0 && back.width === 1200 && back.sizes.md && (await t.run("READY.D.products[0].image")) === src0 && !left.includes(m1.src) && !left.includes(m2.src) && left.includes(src0) && left.includes(copy.src), [back, left]);
 		return t;
 	},
 	async function видаленеФото(br) {

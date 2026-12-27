@@ -1048,7 +1048,7 @@ const GH = {
 /** Скільки щонайбільше класти в один запит із деревом: великий GitHub обриває через 10 секунд. */
 const TREE_MAX = { files: 100, bytes: 2e6 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
-const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "starter.json", "kinds.json", "README.md", "CNAME", "LICENSE"];
+const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "starter.json", "kinds.json", "README.md", "CNAME", "LICENSE"];
 
 const GitHubIO = {
 	kind: "github",
@@ -1284,7 +1284,7 @@ const Store = {
 	/** Файли, на які посилаються медіатека, логотип та іконки: їх не стирати, навіть якщо вони в gone. */
 	mediaKept() {
 		const { logo, favicon, icons } = this.base.site;
-		return new Set([logo, favicon, ...Object.values(icons || {}), ...this.base.media.flatMap(ownFiles)]);
+		return new Set([logo, favicon, ...Object.values(icons || {}), ...this.base.media.flatMap(keptFiles)]);
 	},
 	/** Стерти файли media/ разом із найближчим збереженням, тим самим комітом. */
 	drop(paths) {
@@ -1359,6 +1359,8 @@ const ownFiles = (m) => {
 	const [main, ...copies] = [m.src, ...Object.values(m.sizes || {}).map((v) => v.src)].map((src) => { const rel = String(src || "").replace(/^\.?\//, ""); return /^media\/[^?#]+$/.test(rel) ? rel : ""; });
 	return [main, ...copies.filter(Boolean)];
 };
+/** Те саме разом із необрізаним фото (m.before, crop.js): на сайті його немає, а стирати можна лише із самим записом. */
+const keptFiles = (m) => [...ownFiles(m), ...(m.before ? ownFiles(m.before).filter(Boolean) : [])];
 
 /** Який сайт викладено поруч з адмінкою (його base.json і media/ — у цій самій теці). Дізнаємося раз на браузер. */
 async function homeSite() {
@@ -1700,6 +1702,7 @@ const P = {
 	search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
 	grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
 	list: '<path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"/>',
+	crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2"/>',
 	upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
 	download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
 	more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
@@ -4543,7 +4546,7 @@ const putImages = async (list, message) => {
 };
 /** Зменшені копії (sm, md) для картинки img; stem — основа імені файлу. */
 async function prepSizes(list, img, stem, srcType, only = IMG_SIZES) {
-	const W = img.naturalWidth, H = img.naturalHeight, out = {};
+	const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, out = {}; // img — картинка або canvas (crop.js)
 	for (const [key, max] of only) {
 		if (Math.max(W, H) <= max) continue;
 		const [w, h] = fitIn(W, H, max);
@@ -4728,7 +4731,7 @@ async function refreshIcons(force = false) {
 function deleteMedia(id) {
 	const m = D.media.find((x) => x.id === id);
 	if (!m) return;
-	const [rel, ...copies] = ownFiles(m); // copies — 800 / 300
+	const [rel, ...copies] = keptFiles(m); // copies — 800 / 300 і необрізане фото
 	const onDisk = Store.canWrite && rel && !D.media.some((x) => x !== m && ownFiles(x)[0] === rel);
 	const { use, trash } = usesOf(m.src);
 	const warn = (use.length ? "\n\nФайл ще використовується на сайті — ці зображення зникнуть." : "")
@@ -4754,8 +4757,8 @@ function openMediaDetail(id) {
 					<div class="field"><label>Альтернативний текст</label><input class="input input-sm" value="${esc(m.alt)}" placeholder="Опишіть зображення для незрячих читачів" ${bind(m, "alt")}><div class="hint">Іде на сайт скрізь, де є це фото. Для товару головніший його «Alt-текст фото».</div></div>
 					<div class="field"><label>Підпис</label><textarea class="textarea" style="min-height:70px" ${bind(m, "caption")}>${esc(m.caption)}</textarea><div class="hint">Показується під фото в блоках із підписом (перший екран, текст із фото, галерея), якщо в самому блоці підпису немає.</div></div>
 					<dl class="dl"><dt>Файл</dt><dd class="mono">${esc(m.src)}</dd><dt>Тип</dt><dd>${esc(m.mime)}</dd><dt>Розмір</dt><dd>${size(m.size)}</dd><dt>Розміри</dt><dd>${dims(m, " × ")}${m.original && (m.original.width !== m.width || m.original.size !== m.size) ? ` <span class="faint">(оригінал ${dims(m.original, " × ")}, ${size(m.original.size)})</span>` : ""}</dd>
-					<dt>Копії</dt><dd>${m.sizes ? Object.entries(m.sizes).map(([k, v]) => `<a class="tag" href="${esc(v.src)}" target="_blank" title="${esc(v.src)}">${k === "md" ? "слайдер" : "картка"} ${dims(v)}${v.size ? " · " + size(v.size) : ""}</a>`).join(" ") : `<span class="faint">немає</span>${Store.canWrite && RASTER.test(m.mime || "") && Math.max(m.width || 0, m.height || 0) > 300 ? ` <button class="btn btn-ghost btn-sm" data-act="media-sizes" data-id="${esc(m.id)}">Створити 800 / 300</button>` : ""}`}</dd><dt>Завантажено</dt><dd>${fmtLong(m.created)}</dd><dt>Де використано</dt><dd>${usedIn(m.src)}</dd></dl>
-					<div class="btn-row"><button class="btn btn-sm" data-act="copy-url" data-src="${esc(m.src)}">${ic("copy", "i-sm")} Копіювати URL</button><a class="btn btn-sm" href="${esc(m.src)}" download>${ic("download", "i-sm")} Завантажити</a><button class="btn btn-sm btn-danger" data-act="media-del" data-id="${esc(m.id)}">${ic("trash", "i-sm")} ${Store.canWrite ? "Видалити" : "Прибрати"}</button></div>
+					<dt>Копії</dt><dd>${m.sizes ? Object.entries(m.sizes).map(([k, v]) => `<a class="tag" href="${esc(v.src)}" target="_blank" title="${esc(v.src)}">${k === "md" ? "слайдер" : "картка"} ${dims(v)}${v.size ? " · " + size(v.size) : ""}</a>`).join(" ") : `<span class="faint">немає</span>${Store.canWrite && RASTER.test(m.mime || "") && Math.max(m.width || 0, m.height || 0) > 300 ? ` <button class="btn btn-ghost btn-sm" data-act="media-sizes" data-id="${esc(m.id)}">Створити 800 / 300</button>` : ""}`}</dd>${m.before ? `<dt>Обрізано</dt><dd>з ${dims(m.before, " × ")}${Store.canWrite ? ` <button class="btn btn-ghost btn-sm" data-act="media-uncrop" data-id="${esc(m.id)}">${ic("undo", "i-sm")} Повернути оригінал</button>` : ""}</dd>` : ""}<dt>Завантажено</dt><dd>${fmtLong(m.created)}</dd><dt>Де використано</dt><dd>${usedIn(m.src)}</dd></dl>
+					<div class="btn-row">${Store.canWrite && RASTER.test(m.mime || "") ? `<button class="btn btn-sm" data-act="media-crop" data-id="${esc(m.id)}">${ic("crop", "i-sm")} Обрізати</button>` : ""}<button class="btn btn-sm" data-act="copy-url" data-src="${esc(m.src)}">${ic("copy", "i-sm")} Копіювати URL</button><a class="btn btn-sm" href="${esc(m.src)}" download>${ic("download", "i-sm")} Завантажити</a><button class="btn btn-sm btn-danger" data-act="media-del" data-id="${esc(m.id)}">${ic("trash", "i-sm")} ${Store.canWrite ? "Видалити" : "Прибрати"}</button></div>
 				</div></div></div>
 			<div class="modal-foot"><button class="btn btn-primary" data-act="close">Готово</button></div>
 		</div>`);
@@ -5397,6 +5400,12 @@ document.addEventListener("click", (e) => {
 			if (m) buildSizes([m]).then(() => openMediaDetail(m.id));
 			break;
 		}
+		case "media-crop":
+			withCrop((x) => x.open(el.dataset.id));
+			break;
+		case "media-uncrop":
+			withCrop((x) => x.restore(el.dataset.id));
+			break;
 		case "media-sizes-all":
 			buildSizes(D.media);
 			break;
@@ -6179,6 +6188,18 @@ const withProductsIO = (fn) => loadProductsIO().then(fn, (e) => {
 	toast(`Не вдалося завантажити products-io.js: ${e.message}. Оновіть сторінку.`, true);
 });
 
+/* ---------- обрізання фото: код у crop.js, підвантажується при першому натисканні «Обрізати» ---------- */
+let cropLoading = null;
+function loadCrop() {
+	return cropLoading ??= import("./crop.js").then((m) => m.default({
+		D, C, S, Store, ic, uid, toast, modal, rerender, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, IMG_MAX, setLogo, setFavicon,
+	})).catch((e) => { cropLoading = null; throw e; });
+}
+const withCrop = (fn) => loadCrop().then(fn).catch((e) => {
+	console.error("crop.js", e);
+	toast(`Обрізання не відкрилося: ${e.message}`, true, 8000);
+});
+
 /* ================= SEO · AEO · GEO =================
  * Самі заголовки, JSON-LD, llms.txt, фід і редіректи робить generator.js; тут — те, що потрібно лише екранам адмінки.
  * Налаштування: D.site.seo, D.site.business, D.site.analytics, D.redirects, item.oldSlugs. */
@@ -6616,7 +6637,7 @@ async function ghEnablePages() {
 function mediaFiles() {
 	const out = new Set();
 	const add = (src) => { const r = String(src || "").replace(/^\.?\//, ""); if (/^media\/[^/?#]+$/.test(r)) out.add(r); };
-	for (const m of D.media) { add(m.src); Object.values(m.sizes || {}).forEach((v) => add(v.src)); }
+	for (const m of D.media) keptFiles(m).forEach(add);
 	[D.site.logo, D.site.logoSource, D.site.favicon].forEach(add);
 	Object.entries(D.site.icons || {}).forEach(([k, v]) => k !== "from" && add(v));
 	return [...out];
