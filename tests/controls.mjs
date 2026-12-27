@@ -55,6 +55,14 @@ const scenario = async (A) => {
 	prod.imageAlt = null; img.alt = ""; delete img.caption;
 	ok("медіа: без alt — назва товару", $("[data-gallery-main]", prodDoc()).alt === prod.title);
 
+	// ---------- галерея: розмір і форма ----------
+	home.blocks = [{ _type: "marketing_gallery", _key: "g", values: { images: [{ image: { image: img.src } }] } }];
+	A.S.openBlocks.add("g"); go(`#/content/pages/${home.id}`);
+	const pickIn = (label) => $$(".bf").find((x) => $(".bl", x)?.textContent === label)?.querySelector("select");
+	ok("галерея: розмір і форма — у списках, спершу як було", pickIn("Розмір фото")?.selectedOptions[0].textContent === "За кількістю колонок" && pickIn("Форма фото")?.options.length === 5 && pickIn("Колонок на широких екранах")?.value === "3");
+	type(pickIn("Розмір фото"), "l"); type(pickIn("Форма фото"), "auto"); go("#/media"); go(`#/content/pages/${home.id}`);
+	ok("галерея: обране — в даних, на сайті й у списку після повернення", home.blocks[0].values.size === "l" && pickIn("Форма фото").selectedOptions[0].textContent === "Як саме фото" && !!$("main ul.grid--sized figure.ratio-auto", homeDoc()), home.blocks[0].values);
+
 	// ---------- порядок ----------
 	home.blocks = ["а", "б", "в"].map((x) => ({ _type: "marketing_features", _key: x, values: { headline: x, features: [{ title: x + 1 }, { title: x + 2 }, { title: x + 3 }] } }));
 	A.S.openBlocks.add("б"); go(`#/content/pages/${home.id}`);

@@ -41,7 +41,8 @@ try {
 		if (/\/order$/.test(url.pathname) && method === "POST") { sent.push(JSON.parse(body)); return reply || { status: 201, body: '{"ok":true,"orderNumber":"7"}' }; }
 		return null;
 	};
-	const pic = (f) => { if (shots && f.startsWith("media/")) try { return readFileSync(new URL("../admin/" + f, import.meta.url)); } catch {} return null; }; // фото потрібні лише знімкам
+	let real = !!shots;
+	const pic = (f) => { if (real && f.startsWith("media/")) try { return readFileSync(new URL("../admin/" + f, import.meta.url)); } catch {} return null; }; // фото потрібні лише знімкам і перевірці форми фото
 	const s = await newTab(br, (f) => pic(f) ?? files.get(f) ?? files.get(f.replace(/\/?$/, "/index.html")) ?? null, { net });
 	const go = async (f, q = "") => { await s.open(f + q); await s.run("(globalThis.READY = 1)", `document.readyState === "complete" && location.pathname === "/${f}"`); };
 	const shot = async (name, at = "body", width = 1280, height = 900) => {
@@ -146,6 +147,43 @@ try {
 		await s.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
 	}
 	ok("телефон 360 px: нічого не вилазить, розміри й фільтри — від 44 px", wide.join() === "360,360", wide);
+
+	/* ---------- форма фото: «як саме фото» і галерея ---------- */
+	real = true;
+	const shapes = base.media.filter((m) => m.sizes && m.width && m.height).sort((a, b) => a.width / a.height - b.width / b.height), few = [shapes[0], shapes.at(-1), shapes[shapes.length >> 1]];
+	const second = await admin.run(`(() => {
+		const { D } = READY, pics = ${JSON.stringify(few.map((m) => m.src))}, home = D.pages.find((p) => p.slug === "home" && !p.deleted);
+		D.theme.photoRatio = "auto";
+		D.products.slice(0, 3).forEach((p, i) => { p.image = pics[i]; p.gallery = i ? [] : [pics[1]]; });
+		const images = Array.from({ length: 8 }, (_, i) => ({ image: { image: pics[i % 3] } })), g = (key, v) => ({ _type: "marketing_gallery", _key: key, values: { images, anchor_id: key, ...v } });
+		home.blocks = [g("old", { columns: "4" }), g("small", { size: "s", ratio: "1x1" }), g("big", { size: "l", ratio: "auto" }), g("full", { size: "full", ratio: "16x9" }), g("odd", { size: "constructor", ratio: "constructor" }), { _type: "shop_featured", _key: "f", values: { product_slug: D.products[0].slug } }];
+		return READY.buildSite().filter(([, t]) => typeof t === "string");
+	})()`);
+	for (const [k, t] of second) files.set(k, t);
+	const loaded = `Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode().catch(() => 0); })).then(() => 1)`;
+	/** Наскільки форма рамки відрізняється від форми самого фото; 0 — нічого не обрізано. */
+	const cut = (at) => s.run(`${loaded}.then(() => [...document.querySelectorAll(${JSON.stringify(at)})].filter((x) => x.querySelector("img")).map((x) => { const r = x.getBoundingClientRect(), i = x.querySelector("img"); return Math.abs(r.width / r.height / (i.naturalWidth / i.naturalHeight) - 1); }))`);
+	const whole = (list, n) => list.length === n && list.every((x) => x < 0.02);
+	const inRow = () => s.run(`${loaded}.then(() => [...document.querySelectorAll("main ul.grid")].slice(0, 5).map((u) => { const top = [...u.children].map((x) => Math.round(x.getBoundingClientRect().top)); return top.filter((t) => t === top[0]).length; }).join())`);
+	for (const [name, width, rows] of [["компʼютер", 1280, "4,8,3,1,3"], ["телефон", 360, "1,2,1,1,1"]]) {
+		await s.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 700 });
+		await go("shop/index.html");
+		const cards = await cut("[data-fv] a.media"), empty = await s.run(`[...document.querySelectorAll("[data-fv] a.media.ratio-1")].map((x) => { const r = x.getBoundingClientRect(); return Math.round(r.width - r.height); }).join()`);
+		ok(`${name}: картка товару — за пропорціями фото; без фото — квадрат`, whole(cards, 3) && empty === "0", [cards, empty]);
+		await go("index.html");
+		const row = await inRow(), auto = await cut("#big figure"), feat = await cut(".shop-featured__media");
+		ok(`${name}: галерея — фото в ряду за розміром (${rows}), «як саме фото» не обрізає`, row === rows && whole(auto, 8) && whole(feat, 1), [row, auto, feat]);
+		ok(`${name}: галерея й картки не вилазять за екран`, (await s.run("document.documentElement.scrollWidth - innerWidth")) <= 0);
+	}
+	const forms = await s.run(`["old", "small", "full", "odd"].map((k) => [...document.querySelector("#" + k + " figure").classList].find((c) => c.startsWith("ratio-"))).join()`);
+	ok("галерея: форма фото; чуже значення — як типове", forms === "ratio-4x3,ratio-1,ratio-16x9,ratio-4x3", forms);
+	await s.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+	await go("shop/sorochka-bila/index.html");
+	const before = await cut(".product-main");
+	await s.run(`(document.querySelectorAll("[data-gallery-thumb]")[1].click(), 1)`);
+	const after = await cut(".product-main");
+	ok("сторінка товару: головне фото ціле й після вибору іншого", whole(before, 1) && whole(after, 1), [before, after]);
+	await s.send("Emulation.clearDeviceMetricsOverride");
 	const { bySize } = await import("../admin/generator.js"), ages = ["0–3 міс", "6–9 міс", "12–18 міс", "2–3 роки", "4–5 років", "10–11 років"];
 	ok("дитячі розміри — за віком: місяці перед роками, зріст — за числом", [...ages].reverse().sort(bySize).join() === ages.join() && ["104", "92", "S", "98"].sort(bySize).join() === "S,92,98,104", [...ages].reverse().sort(bySize));
 	ok("на сторінках сайту немає помилок", !s.errors.length, s.errors);

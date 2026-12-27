@@ -81,7 +81,7 @@ const scenario = async (A) => {
 
 	const photos = $$("#main .field").find((x) => x.querySelector("label")?.textContent === "Фото товарів").querySelector("select");
 	type(photos, "portrait");
-	ok("фото товарів: вертикальні — одразу в темі сайту", T.photoRatio === "portrait" && [...photos.options].map((o) => o.value).join() === ",portrait");
+	ok("фото товарів: вертикальні — одразу в темі сайту", T.photoRatio === "portrait" && [...photos.options].map((o) => o.value).join() === ",portrait,auto");
 	type(photos, "");
 
 	// ---------- палітра, пристрій, шапка й підвал ----------

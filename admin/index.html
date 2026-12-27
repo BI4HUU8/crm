@@ -702,7 +702,7 @@ details.st > .body { padding: 0 10px 10px; }
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import {
 	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, excerpt, isKidsSet,
-	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, defaultTexts, pageKind, SITE_IGNORE,
+	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, GALLERY_FIELDS, defaultTexts, pageKind, SITE_IGNORE,
 } from "./generator.js";
 
 /* ================= Дані: base.json + components.json =================
@@ -3414,8 +3414,8 @@ function blockBody(b, t) {
 
 /** Варіанти списку в блоці. def — що сайт бере, коли нічого не обрано: його й показуємо, а не перший варіант. Збережене, якого в списку немає, теж видно. */
 function selectOptions(options, saved, def) {
-	const cur = has(saved) ? saved : def;
-	return (has(cur) && !options.includes(cur) ? [cur, ...options] : options).map((o) => `<option ${o === cur ? "selected" : ""}>${esc(o)}</option>`).join("");
+	const cur = has(saved) ? saved : def, list = options.map((o) => (Array.isArray(o) ? o : [o, o])); // [значення, напис] або просто значення
+	return (has(cur) && !list.some(([o]) => o === cur) ? [[cur, cur], ...list] : list).map(([o, name]) => `<option value="${esc(o)}" ${o === (cur ?? "") ? "selected" : ""}>${esc(name)}</option>`).join("");
 }
 function repeaterBlock(f, v, b) {
 	const rows = Array.isArray(v[f.slug]) ? v[f.slug] : [];
@@ -3469,6 +3469,8 @@ function ensureSeoSchema() {
 		const allowed = COL.pages?.fields.find((x) => x.type === "blocks")?.validation?.allowedTypes;
 		if (allowed && !allowed.includes(FORM_BLOCK.type)) allowed.push(FORM_BLOCK.type);
 	}
+	const gallery = BT.marketing_gallery?.fields; // розмір і форма фото зʼявилися 27.12.2026
+	if (gallery) for (const def of GALLERY_FIELDS.toReversed()) if (!gallery.some((x) => x.slug === def.slug)) gallery.splice(gallery.findIndex((x) => x.slug === "columns") + 1, 0, structuredClone(def));
 	const X = (D.site.texts ??= {});
 	for (const [k, v] of Object.entries(defaultTexts(D.site.lang))) X[k] ??= v; // усі тексти сайту — в base.json: їх видно й texts.py
 	const f = COL.products?.fields;

@@ -151,6 +151,15 @@ export const FORM_BLOCK = {
 	],
 };
 
+/** Розмір і форма фото в блоці «Галерея»: [значення, напис у списку]. Порожньо — як було до появи полів: за колонками, 4:3.
+ * Поля дописує в наявні base.json ensureSeoSchema (після «Колонок»). */
+export const GALLERY_FIELDS = [
+	{ slug: "size", label: "Розмір фото", type: "select", options: [["", "За кількістю колонок"], ["s", "Дрібні"], ["m", "Середні"], ["l", "Великі"], ["full", "На всю ширину"]] },
+	{ slug: "ratio", label: "Форма фото", type: "select", options: [["", "Горизонтальні, 4:3"], ["1x1", "Квадратні"], ["4x5", "Вертикальні, 4:5"], ["16x9", "Широкі, 16:9"], ["auto", "Як саме фото"]] },
+];
+const GALLERY_MIN = new Map([["s", "136px"], ["m", "240px"], ["l", "360px"], ["full", "100%"]]); // найменша ширина фото: скільки їх у ряду, вирішує ширина екрана
+const GALLERY_RATIO = new Map([["1x1", "ratio-1"], ["4x5", "ratio-4x5"], ["16x9", "ratio-16x9"], ["auto", "ratio-auto"]]);
+
 /* ---------- Поля товару на сайті ----------
  * Яке поле показати покупцю, каже схема base.json → collections (products) → fields[].site = { label, place, role }:
  * place — "specs" (рядок характеристик), "list" (окремий список, пункт на рядок), "" (не показувати);
@@ -483,6 +492,11 @@ export const SITE_CSS = `
   .product-sizes table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm, 14px); }
   .product-sizes th, .product-sizes td { padding: 8px 12px; border: 1px solid var(--color-border); text-align: start; white-space: nowrap; }
   .product-sizes thead th { background: var(--color-sunken); }
+  .ratio-auto { aspect-ratio: auto; }
+  .ratio-auto img, .ratio-auto .media-img { width: 100%; height: auto; }
+  .product-main.ratio-auto img { max-height: 90svh; object-fit: contain; }
+  .grid--sized { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--min)), 1fr)); }
+  .grid--sized, .grid:has(> li > .ratio-auto) { align-items: start; }
   .product-card__options { margin: 0; font-size: var(--fs-sm, 14px); color: var(--color-muted, inherit); }
   .shop-item[hidden], .shop-filter[hidden], .shop-filter__foot[hidden], .shop-filter__none[hidden] { display: none; }
   .shop-filter { position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 24px; }
@@ -1531,9 +1545,12 @@ export function createGenerator(data, theme) {
 		const cols = Math.max(...t.map((r) => r.length)), row = (r, tag) => Array.from({ length: cols }, (_, i) => tag(esc(r[i] ?? ""), i)).join("");
 		return `<details class="product-sizes"><summary>${H("sizeChart")}</summary><div class="product-sizes__scroll"><table><thead><tr>${row(t[0], (x) => `<th scope="col">${x}</th>`)}</tr></thead><tbody>${t.slice(1).map((r) => `<tr>${row(r, (x, i) => (i ? `<td>${x}</td>` : `<th scope="row">${x}</th>`))}</tr>`).join("")}</tbody></table></div></details>`;
 	}
-	/** Форма фото товару в каталозі й на його сторінці (тема → photoRatio): квадрат або вертикальне 4:5. */
-	const tallPhotos = () => D.theme?.enabled !== false && D.theme?.photoRatio === "portrait";
-	const photoRatio = () => (tallPhotos() ? "ratio-4x5" : "ratio-1");
+	/** Форма фото товару в каталозі й на його сторінці (тема → photoRatio): квадрат, вертикальне 4:5 або пропорції самого фото.
+	 * src — фото, якому форма потрібна: без нього (товар без фото) «як саме фото» — квадрат, бо підлаштовуватись ні до чого. */
+	const photoRatio = (src) => {
+		const want = D.theme?.enabled !== false && D.theme?.photoRatio;
+		return want === "portrait" ? "ratio-4x5" : want === "auto" && src ? "ratio-auto" : "ratio-1";
+	};
 
 	/** «Пн-Пт 09:00-18:00» → OpeningHoursSpecification. Назви днів — напис weekDays; рядки іншого вигляду пропускаються. */
 	function hoursSpec(text) {
@@ -1987,9 +2004,12 @@ export function createGenerator(data, theme) {
 		marketing_gallery(f, v) {
 			head(q(f, ".heading"), v.headline, v.subheadline);
 			const ul = q(f, "ul.grid");
-			ul?.setAttribute("style", `--cols: ${v.columns || 3}`);
+			const min = GALLERY_MIN.get(v.size), shape = GALLERY_RATIO.get(v.ratio);
+			ul?.setAttribute("style", min ? `--min: ${min}` : `--cols: ${v.columns || 3}`);
+			if (min) ul?.classList.add("grid--sized");
 			list(ul, (v.images || []).filter((x) => imgSrc(x.image)), (li, it) => {
 				const text = captionOf(it.image, it.caption);
+				if (shape) q(li, "figure")?.classList.replace("ratio-4x3", shape);
 				image(q(li, "img"), it.image, altOf(it.image, text));
 				let cap = q(li, "figcaption");
 				if (!cap && has(text)) cap = q(li, "figure")?.appendChild(mk(li, "figcaption", "chip"));
@@ -2062,8 +2082,9 @@ export function createGenerator(data, theme) {
 				}
 				const a = q(li, "a.media");
 				a?.setAttribute("href", url);
-				if (tallPhotos()) a?.classList.replace("ratio-1", "ratio-4x5");
-				if (a && !image(q(a, "img"), p.image, prodAlt(p), tallPhotos() ? undefined : "sm")) a.innerHTML = `<span class="product-card__placeholder">${H("noPhoto")}</span>`;
+				const shape = photoRatio(imgSrc(p.image)); // копія 300×300 — лише для квадрата: у вертикального вона завузька
+				a?.classList.replace("ratio-1", shape);
+				if (a && !image(q(a, "img"), p.image, prodAlt(p), shape === "ratio-1" ? "sm" : undefined)) a.innerHTML = `<span class="product-card__placeholder">${H("noPhoto")}</span>`;
 				const ta = q(li, ".title a");
 				if (ta) { ta.textContent = p.title; ta.setAttribute("href", url); }
 				const pr = q(li, ".price");
@@ -2169,7 +2190,7 @@ ${key ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(key)}"
 			if (!p) return "";
 			const url = itemPath("products", p);
 			return `<section class="wrap sec">${has(v.headline) ? `<h2 class="heading shop-featured__heading">${esc(v.headline)}</h2>` : ""}<div class="shop-featured__layout">
-<a class="shop-featured__media" href="${esc(url)}">${imgTag(p.image, prodAlt(p), "", "md") || `<span class="shop-featured__placeholder">${H("noPhoto")}</span>`}</a>
+<a class="shop-featured__media${photoRatio(imgSrc(p.image)) === "ratio-auto" ? " ratio-auto" : ""}" href="${esc(url)}">${imgTag(p.image, prodAlt(p), "", "md") || `<span class="shop-featured__placeholder">${H("noPhoto")}</span>`}</a>
 <div><h3 class="display shop-featured__title"><a href="${esc(url)}">${esc(p.title)}</a></h3>${has(p.description) ? `<p class="shop-featured__description">${esc(excerpt(uncenter(p.description), 240))}</p>` : ""}
 <p class="shop-featured__price">${priceHTML(p)}</p><div class="shop-featured__actions">${cartButton(p, v.button_label, "btn")}<a class="btn btn--soft" href="${esc(url)}">${H("details")}</a></div></div></div></section>`;
 		},
@@ -2179,7 +2200,7 @@ ${key ? `<div class="cf-turnstile shop-cart__captcha" data-sitekey="${esc(key)}"
 			const pics = [imgSrc(p.image), ...(v.show_gallery === false ? [] : (p.gallery || []).map(imgSrc))].filter(Boolean);
 			// слайдер: головне фото 800×800, мініатюри 300×300; повний розмір (до 3000) — лише у повноекранному перегляді
 			const main = pics[0]
-				? `<figure class="media ${photoRatio()} product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="${H("openPhoto")}">${imgTag(pics[0], imgSrc(p.image) ? prodAlt(p) : altOf(pics[0], p.title), " data-gallery-main", "md", true)}</a></figure>`
+				? `<figure class="media ${photoRatio(pics[0])} product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="${H("openPhoto")}">${imgTag(pics[0], imgSrc(p.image) ? prodAlt(p) : altOf(pics[0], p.title), " data-gallery-main", "md", true)}</a></figure>`
 				: `<div class="media ${photoRatio()} product-main"><span class="product-card__placeholder" style="height:100%">${H("noPhoto")}</span></div>`;
 			const thumbs = pics.length > 1 ? `<ul class="grid product-thumbs" role="list">${pics.map((src, i) => `<li><button type="button" class="media ${photoRatio()}" data-gallery-thumb data-i="${i}" data-md="${esc(sizedImg(src, "md").src)}" data-full="${esc(src)}" aria-label="${H("photoWord")} ${i + 1}"${i ? "" : ' aria-current="true"'}>${imgTag(src, !i && has(p.imageAlt) && imgSrc(p.image) ? p.imageAlt : altOf(src, `${p.title}, ${T("photoWord").toLowerCase()} ${i + 1}`), "", "sm")}</button></li>`).join("")}</ul>` : "";
 			const desc = v.show_description !== false && has(p.description) ? `<div class="prose">${richText(p.description)}</div>` : "";
