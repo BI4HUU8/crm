@@ -463,6 +463,26 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .color-cell { display: flex; align-items: center; gap: 8px; }
 .color-cell .chip { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border-strong); flex: none; }
 .color-cell input { width: 90px; height: 30px; font-family: var(--mono); font-size: 12.5px; }
+.theme-tabs { flex-wrap: wrap; margin-top: 2px; }
+.tab-lead { margin: 14px 0 12px; }
+.section-title + .tab-lead { margin-top: -6px; }
+.own-palette { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 0; }
+.own-palette b { font-weight: 500; font-size: 14px; }
+.own-palette .chip { width: 40px; height: 32px; }
+.btn-samples { margin-bottom: 10px; }
+@media (min-height: 700px) { .btn-samples.pin { position: sticky; top: 10px; z-index: 2; border-radius: var(--radius-lg); box-shadow: 0 10px 24px -12px #0006; } } /* налаштування нижче, а зразок лишається перед очима */
+.btn-samples .site-view { border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.btn-samples.narrow { max-width: 390px; }
+/* Вибір із кількох варіантів, усі на видноті (theme.js, seg) */
+.seg-field { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
+.seg-field legend { font-size: 13.5px; font-weight: 500; margin-bottom: 7px; padding: 0; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.seg span { display: block; padding: 6px 13px; font-size: 13px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); }
+.seg label:hover span { background: var(--bg-muted); }
+.seg input:checked + span { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); color: var(--brand); font-weight: 500; }
+.seg input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
 .pv { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; margin-bottom: 12px; }
 .pv-head { font-size: 12px; color: var(--text-2); padding: 8px 12px; border-bottom: 1px solid var(--border); }
 /* Рамка зі справжнім сайтом: ширина — як у справжнього екрана, зменшується під місце (theme.js, fit) */
@@ -565,6 +585,10 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 	.color-table td:last-child { text-align: end; }
 	.color-cell .input { flex: 1; width: 0; }
 	.bots-table td:last-child { grid-area: 1 / 2 / 4; }
+}
+@media (max-width: 420px) { /* зразок — над кодом: поруч код кольору не вміщався */
+	.color-table .color-cell { flex-direction: column; align-items: stretch; gap: 4px; }
+	.color-table .color-cell :is(.chip, .input) { width: 100%; flex: none; }
 }
 
 /* ============ Єдиний застосунок: збереження, компоненти, експорт ============ */
@@ -712,6 +736,9 @@ import {
  * а без нього — завантажує їх. Незбережене тримається в localStorage як чернетка.
  */
 const FILES = { base: "base.json", comp: "components.json" };
+/** Екран «Компоненти» (compon.js) вимкнено: власнику там незрозуміло, вигляд сайту він міняє в «Темі сайту». Самі components.json і стилі
+ * блоків працюють, як і раніше. true — повернути екран і посилання на нього. */
+const COMPONENTS = false;
 /** Усі заводські components.json, разом із нинішнім (git sha). У кожного сайту своя копія; якщо в ній нічого не міняли, адмінка бере
  * нинішню, бо generator.js пише вже нові назви класів. Змінив components.json — допиши сюди його sha (tests/sites.mjs нагадає). */
 const FACTORY_COMP = ["2b9d1d5a", "e6d6612e", "95dfd805", "1ffa66d7", "2b055b17", "663f078f", "aaa07049"];
@@ -1799,6 +1826,7 @@ const S = {
 	pageSlug: "",
 	mediaView: "grid",
 	themeDevice: "desktop",
+	themeTab: "colors",
 	openBlocks: new Set(), // розгорнуті блоки сторінки (_key)
 	openRows: new Set(), // розгорнуті елементи повторювачів і меню
 	pickFn: null, // куди вставити обране зображення
@@ -2242,7 +2270,7 @@ function linkIssues() {
 	}
 	if (D.theme?.topbarEnabled) for (const l of lines(D.theme.topbarLinks)) {
 		const [label, url = label] = l.split("|").map((x) => x.trim());
-		add("Верхня смуга", "#/theme", { label, url }, linkProblem(url));
+		add("Верхня смуга", "#/theme/header", { label, url }, linkProblem(url));
 	}
 	for (const [k, v] of Object.entries(D.site.social || {})) if (has(v)) {
 		const url = v.trim(), top = /^https?:\/\/[^/]+\/*$/i.test(url);
@@ -2401,10 +2429,10 @@ function validateSite() {
 		else if (bad) out.push({ level: "warn", msg: `Посилання на політику конфіденційності ${u}: ${bad}`, href: "#/settings/analytics" });
 	}
 	// Недописане в стилях на сайт не потрапляє (blocks-css.js), але й без нього вигляд уже не той
-	for (const x of bs.faults()) out.push({ level: "error", msg: `Компоненти, стиль «${x.style}»: ${excerpt(x.text, 90)} — ${x.fault}. На сайті цього немає`, href: x.style === "tokens" ? "#/components/tokens" : `#/components/style/${x.style}` });
-	for (const [k, name] of [["Body", "Основний текст"], ["Display", "Великі заголовки"], ["Heading", "Малі заголовки"], ["Nav", "Шрифт меню"]]) if (cssFault(D.theme?.[`font${k}Custom`])) out.push({ level: "error", msg: `Тема сайту, «${name}»: власний font-family — ${cssFault(D.theme[`font${k}Custom`])}. Сайт цього шрифту не бере`, href: "#/theme" });
-	if (cssFault(D.theme?.customCss, { many: true })) out.push({ level: "error", msg: `Тема сайту, «Додатковий CSS» — ${cssFault(D.theme.customCss, { many: true })}: правила після цього місця не діють`, href: "#/theme" });
-	if (!JSON.stringify(C.styles || C).includes(".cart__honeypot")) out.push({ level: "error", msg: "Компоненти цього сайту старі: стилі кошика, меню й підвалу мають колишні назви й на сайті не діятимуть. Імпортуйте нинішній components.json (меню «…» вгорі) і повторіть свої правки", href: "#/components" });
+	for (const x of bs.faults()) out.push({ level: "error", msg: `Компоненти, стиль «${x.style}»: ${excerpt(x.text, 90)} — ${x.fault}. На сайті цього немає`, href: !COMPONENTS ? "#/settings/storage" : x.style === "tokens" ? "#/components/tokens" : `#/components/style/${x.style}` });
+	for (const [k, name] of [["Body", "Основний текст"], ["Display", "Великі заголовки"], ["Heading", "Малі заголовки"], ["Nav", "Шрифт меню"]]) if (cssFault(D.theme?.[`font${k}Custom`])) out.push({ level: "error", msg: `Тема сайту, «${name}»: власний font-family — ${cssFault(D.theme[`font${k}Custom`])}. Сайт цього шрифту не бере`, href: "#/theme/fonts" });
+	if (cssFault(D.theme?.customCss, { many: true })) out.push({ level: "error", msg: `Тема сайту, «Додатковий CSS» — ${cssFault(D.theme.customCss, { many: true })}: правила після цього місця не діють`, href: "#/theme/more" });
+	if (!JSON.stringify(C.styles || C).includes(".cart__honeypot")) out.push({ level: "error", msg: "Компоненти цього сайту старі: стилі кошика, меню й підвалу мають колишні назви й на сайті не діятимуть. Імпортуйте нинішній components.json (меню «…» вгорі) і повторіть свої правки", href: COMPONENTS ? "#/components" : "#/settings/storage" });
 	const an = D.site.analytics || {};
 	if (has(an.ga4) && !/^G-[A-Z0-9]+$/i.test(an.ga4.trim())) out.push({ level: "warn", msg: "Google Analytics 4: ID має вигляд G-XXXXXXXXXX", href: "#/settings/analytics" });
 	if (has(an.gtm) && !/^GTM-[A-Z0-9]+$/i.test(an.gtm.trim())) out.push({ level: "warn", msg: "Google Tag Manager: ID має вигляд GTM-XXXXXXX", href: "#/settings/analytics" });
@@ -2490,11 +2518,11 @@ function shell() {
 				${navItem("/media", "image", "Медіа")}
 				<div class="nav-group">Керування</div>
 				${navItem("/menus", "menu", "Меню & Футер")}
-				${navItem("/theme", "palette", "Тема сайту")}
 				${navItem("/launch", "checkCircle", "Готово до запуску")}
 				<a class="nav-item" href="${esc(crmHref())}" ${crmUrl() ? 'target="_blank" rel="noopener"' : ""} title="Відкрити CRM">${ic("external")}<span>CRM</span></a>
-					<div class="nav-group">Дизайн</div>
-					${navItem("/components", "component", "Компоненти")}
+				<div class="nav-group">Дизайн</div>
+				${navItem("/theme", "palette", "Тема сайту")}
+				${COMPONENTS ? navItem("/components", "component", "Компоненти") : ""}
 				<div class="nav-group">Система</div>
 				${navItem("/export", "folderOut", "Експорт")}
 				${navItem("/settings", "settings", "Налаштування")}
@@ -3361,7 +3389,7 @@ function blockHTML(b, i, list) {
 		<div class="block-row" data-act="block-toggle">
 			<button type="button" class="row-btn" aria-expanded="${S.openBlocks.has(bkey(b))}">${ic("chevR", "i-sm chev")} ${ic(t.icon, "i-sm")}
 			<b>${esc(t.label)}</b><span class="sum">${esc(b.summary || "")}</span>${linkBadge([...blockLinks([b])].map((l) => linkBad(l, S.current?.item)))}</button>
-			${comp ? `<a class="btn btn-ghost btn-sm btn-icon more" href="#/components/block/${esc(comp)}" title="Стилі компонента «${esc(comp)}»">${ic("palette", "i-sm")}</a>` : ""}
+			${comp && COMPONENTS ? `<a class="btn btn-ghost btn-sm btn-icon more" href="#/components/block/${esc(comp)}" title="Стилі компонента «${esc(comp)}»">${ic("palette", "i-sm")}</a>` : ""}
 			<button class="btn btn-ghost btn-sm btn-icon more" data-act="block-menu" data-i="${i}" aria-label="Дії: ${esc(t.label)}">${ic("more", "i-sm")}</button>
 		</div>
 		<div class="block-body">${blockBody(b, t)}</div>
@@ -3630,7 +3658,7 @@ function viewEditor(slug, id) {
 				<button class="btn btn-sm" data-act="item-create" data-status="draft">Зберегти чернетку</button>
 				<button class="btn btn-sm btn-primary" data-act="item-create" data-status="published"><span>Опублікувати<span class="wide">: ${esc(col.singular)}</span></span></button>`
 			: `${url ? `<a class="btn btn-ghost btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${ic("external", "i-sm")} Перегляд наживо</a>` : ""}
-				${slug === "pages" ? `<button class="btn btn-ghost btn-sm" data-act="page-preview" title="Сторінка з компонентів components.json">${ic("eye", "i-sm")} Макет із компонентів</button>` : ""}
+				${slug === "pages" ? `<button class="btn btn-ghost btn-sm" data-act="page-preview" title="Як виглядатиме сторінка разом із незбереженими змінами">${ic("eye", "i-sm")} Макет сторінки</button>` : ""}
 				${gone ? restore : `<button class="btn btn-sm" data-act="item-publish">${ic(published ? "eyeOff" : "globe", "i-sm")} <span>${published ? "Зняти з публікації" : "Опублікувати"}<span class="wide">: ${esc(col.singular)}</span></span></button>`}`}
 			<button class="btn btn-ghost btn-sm btn-icon" data-act="panel" title="${S.panel ? "Сховати налаштування" : "Показати налаштування"}">${ic("panelR", "i-sm")}</button>
 		</div>
@@ -5039,6 +5067,7 @@ const lazyView = (section, file, load) => {
 function render() {
 	const path = location.hash.replace(/^#/, "") || "/";
 	const p = path.split("/").filter(Boolean).map(decodeSafe);
+	if (p[0] === "components" && !COMPONENTS) return location.replace("#/theme"); // стара закладка
 	clearTimeout(soonTimer);
 	closeModal();
 	if (path !== S.crmPath || !document.getElementById("dropdown")?.dataset.shell) closeDropdown(); // меню шапки й сайтів не зникає, коли екран сам перемалювався
@@ -5058,7 +5087,7 @@ function render() {
 	else if (p[0] === "menus") { html = viewMenus(); title = "Меню & Футер"; }
 	else if (p[0] === "theme") {
 		title = "Тема сайту";
-		if (TH) { html = TH.viewTheme(); after = TH.mounted; }
+		if (TH) { html = TH.viewTheme(p[1]); after = TH.mounted; }
 		else [html, after] = lazyView("theme", "theme.js", loadTheme);
 	}
 	else if (p[0] === "components") {
@@ -5196,7 +5225,7 @@ document.addEventListener("click", (e) => {
 		case "dash-more":
 			dropdown(el, [{ label: "Категорія товару", icon: "grid", href: "#/content/product_categories/new" }, { label: "Меню", icon: "menu", href: "#/menus" }]);
 			break;
-		case "theme-more": case "preset": case "choice": case "device": case "color-reset": case "theme-export": case "theme-import": case "theme-reset": case "theme-blocks": case "theme-zoom": // є лише на екрані теми, тож theme.js уже завантажено
+		case "theme-more": case "preset": case "choice": case "device": case "color-reset": case "theme-export": case "theme-import": case "theme-reset": case "theme-blocks": case "theme-zoom": case "theme-tab": case "theme-undo": case "btn-reset": case "palette-own": // є лише на екрані теми, тож theme.js уже завантажено
 			TH.act(act, el);
 			break;
 		case "row-menu": {
@@ -6185,7 +6214,7 @@ let TH = null, thLoading = null;
 function loadTheme() {
 	return thLoading ??= import("./theme.js").then((m) => (TH = m.default({
 		D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, navFontFamily, openBlocksPreview,
-		C, bs, renderFrame, frameFont, openPreview, themeCSS, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, resetTheme,
+		C, bs, renderFrame, frameFont, openPreview, themeCSS, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, resetTheme, siteText,
 	}))).catch((e) => { thLoading = null; throw e; });
 }
 
@@ -6279,7 +6308,7 @@ function openPagePreview(item) {
 	const ctx = { prefix: "", scripts: new Set(), hasCart: true, page: item, product: item.slug === "product-template" ? shopProducts()[0] : null };
 	const html = renderBlocks(pageBlocks(item), ctx);
 	if (!html) return toast("На сторінці ще немає блоків", true);
-	openBlocksPreview(`Сторінка «${item.title || "Без назви"}» з компонентів`, [{ html: html + [...ctx.scripts].join("\n"), styles: Object.keys(C.styles) }]);
+	openBlocksPreview(`Макет сторінки «${item.title || "Без назви"}»`, [{ html: html + [...ctx.scripts].join("\n"), styles: Object.keys(C.styles) }]);
 }
 
 /* ================= Експорт: ZIP-архів ================= */

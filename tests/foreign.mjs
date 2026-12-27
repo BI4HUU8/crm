@@ -47,7 +47,7 @@ hero.html += `<script>top.PWN = "script"</script><img src="x" onerror="top.PWN =
 const br = await chrome();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function open(d, c) {
-	const t = await newTab(br, adminFiles(code, d, c, TAIL));
+	const t = await newTab(br, adminFiles((f) => (f === "index.html" ? code(f).replace("const COMPONENTS = false;", "const COMPONENTS = true;") : code(f)), d, c, TAIL)); // екран «Компоненти» вимкнено, та перевіряється й він
 	await t.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.CSPS = []; document.addEventListener("securitypolicyviolation", (e) => CSPS.push(e.violatedDirective + " " + e.blockedURI + " " + (e.sample || "") + " " + e.lineNumber));` });
 	await t.open("index.html");
 	await t.run(`(window.confirm = () => true, 1)`);

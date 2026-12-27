@@ -114,7 +114,7 @@ export default async function initLaunch(ctx) {
 		const shown = new Set(mediaIn([pub(D.pages), pub(D.products), pub(D.categories)])); // опис і підпис фото, яке ніде не стоїть, покупець не прочитає
 		add("photos", "Описи фото", "#/media", D.media.filter((m) => shown.has(m.src)).flatMap((m) => [m.alt, m.caption]).map((text) => ({ text, kind: "text" })));
 		const t = D.theme || {};
-		if (t.topbarEnabled) add("topbar", "Верхня смуга", "#/theme", [{ text: t.topbarText, kind: "text" }, { text: t.topbarAddress, kind: "name" }, { text: t.topbarEmail, kind: "url" }]);
+		if (t.topbarEnabled) add("topbar", "Верхня смуга", "#/theme/header", [{ text: t.topbarText, kind: "text" }, { text: t.topbarAddress, kind: "name" }, { text: t.topbarEmail, kind: "url" }]);
 		add("site", "Назва і слоган сайту", "#/settings/general", [{ text: D.site.title, kind: "name" }, { text: D.site.tagline, kind: "text" }]);
 		add("texts", "Написи сайту", "#/settings/texts", Object.values(D.site.texts || {}).map((text) => ({ text: String(text ?? ""), kind: "text" })));
 		add("business", "Бізнес і локація", "#/settings/business", Object.entries(biz()).filter(([k, v]) => typeof v === "string" && k !== "type").map(([k, text]) => ({ text, kind: k === "description" ? "text" : "url" })));
@@ -191,7 +191,7 @@ export default async function initLaunch(ctx) {
 		const urls = X.flatMap((p) => p.items.filter((x) => x.kind === "url").map((x) => ({ ...x, p }))), prose = X.filter((p) => p.key !== "texts").flatMap((p) => p.items.filter((x) => x.kind !== "url").map((x) => ({ ...x, p })));
 		const mdTel = prose.flatMap((x) => [...x.text.matchAll(/\]\(tel:([^)\s]*)\)/g)].map((m) => ({ n: m[1], p: x.p })));
 		const phones = [
-			...(has(b.phone) ? [{ n: b.phone, p: { where: "Бізнес і локація", href: "#/settings/business" } }] : []), ...(has(topPhone) ? [{ n: topPhone, p: { where: "Верхня смуга", href: "#/theme" } }] : []),
+			...(has(b.phone) ? [{ n: b.phone, p: { where: "Бізнес і локація", href: "#/settings/business" } }] : []), ...(has(topPhone) ? [{ n: topPhone, p: { where: "Верхня смуга", href: "#/theme/header" } }] : []),
 			...urls.filter((x) => /^\s*tel:/i.test(x.text)).map((x) => ({ n: x.text.replace(/^\s*tel:/i, ""), p: x.p })), ...mdTel,
 			...prose.flatMap((x) => (x.text.match(/(?<![\w-])(?:\+\d|0\d)[\d\s()-]{7,}\d(?![\w-])/g) || []).map((n) => ({ n, p: x.p }))),
 		];

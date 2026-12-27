@@ -68,7 +68,7 @@ async function admin(br, { hash = "#/", crm = [row("t1", 1), row("t2", 1)], muta
 	G.create("me/crm", { "admin/base.json": JSON.stringify(d), "admin/components.json": comp, ...Object.fromEntries([...photos].map((p) => ["admin/" + decodeURIComponent(p), "фото"])) });
 	G.create("me/shop", { "index.html": "старий сайт", ...shop });
 	G.crm = crm;
-	const files = adminFiles(work, d, JSON.parse(comp), TAIL);
+	const files = adminFiles((f) => (f === "index.html" ? work(f).replace("const COMPONENTS = false;", "const COMPONENTS = true;") : work(f)), d, JSON.parse(comp), TAIL); // екран «Компоненти» вимкнено, та перевіряється й він
 	const t = await newTab(br, (f) => (f === "blank.html" ? "<!doctype html>" : files(f)), { net: async (q) => (await web(q)) || G.net(q) });
 	await t.open("blank.html");
 	await t.run(`(localStorage.setItem("admin:github:token", "t"), localStorage.setItem("admin:sites", ${JSON.stringify(JSON.stringify({ last: KEY, list: [{ name: "Тест", github: REPO }] }))}), 1)`, 'location.pathname === "/blank.html"');
@@ -1700,7 +1700,7 @@ const TESTS = [
 		ok("дрібний сірий текст читається на кожному тлі в обох темах (контраст ≥ 4,5)", grey.length === 10 && grey.every(([, k]) => k >= 4.5), grey);
 		await t.run(`(document.documentElement.className = "", 1)`);
 		const wide = [];
-		for (const hash of ["#/", "#/content/products", `#/content/products/${product}`, `#/content/pages/${page}`, "#/theme", "#/settings/ai", "#/settings/audit", "#/settings/storage", "#/components/tokens", "#/export", "#/launch"]) {
+		for (const hash of ["#/", "#/content/products", `#/content/products/${product}`, `#/content/pages/${page}`, "#/theme/colors", "#/theme/buttons", "#/theme/fonts", "#/theme/header", "#/theme/shape", "#/theme/more", "#/settings/ai", "#/settings/audit", "#/settings/storage", "#/components/tokens", "#/export", "#/launch"]) {
 			await t.run(`(document.getElementById("main").innerHTML = "", location.hash = "${hash}", 1)`);
 			await t.run("1", `document.getElementById("main").innerText.length > 40 && !/Завантажую/.test(document.getElementById("main").innerText)`);
 			await sleep(150);
@@ -1846,7 +1846,7 @@ const TESTS = [
 		const bad = [];
 		for (const w of [320, 375, 768, 1024, 1120, 1280]) {
 			await t.send("Emulation.setDeviceMetricsOverride", { width: w, height: 800, deviceScaleFactor: 1, mobile: w < 700 });
-			for (const hash of ["#/settings/checkout", "#/settings/ai", `#/content/pages/${page}`, `#/content/products/${product}`, "#/settings/fields", "#/components/tokens", "#/components/block/hero"]) {
+			for (const hash of ["#/settings/checkout", "#/settings/ai", `#/content/pages/${page}`, `#/content/products/${product}`, "#/settings/fields", "#/theme/colors", "#/theme/buttons", "#/theme/fonts", "#/theme/header", "#/theme/shape", "#/theme/more", "#/components/tokens", "#/components/block/hero"]) {
 				await t.run(`(document.getElementById("main").innerHTML = "", location.hash = "${hash}", 1)`);
 				await t.run("1", `document.getElementById("main").innerText.length > 40 && !/Завантажую/.test(document.getElementById("main").innerText)`);
 				await t.run(`(document.querySelector(".block:not(.open) .block-row")?.click(), 1)`);

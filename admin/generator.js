@@ -214,6 +214,42 @@ export const THEME_TOKENS = {
 };
 const RADIUS = { none: [0, 0, 0, 0, 0], sm: [6, 10, 12, 14, 14], lg: [16, 24, 28, 36, 40] };
 const SPACE = { compact: "clamp(40px, 4vw, 60px)", spacious: "clamp(72px, 8vw, 128px)" };
+
+/* ---------- тема → кнопки ----------
+ * Правила поверх .btn: тема стоїть поза шарами, тож перекриває components.json і в сайтів зі своєю копією стилів. Порожнє поле — правила
+ * немає, кнопка стандартна. На темній панелі --color-brand уже світлий, а на панелі кольору кнопок (.bg-brand) кольори міняються місцями. */
+const BTN_RADIUS = { square: "0", sm: "6px", md: "12px" };
+/** Розмір: [висота, відступи] звичайної, малої й великої кнопки. */
+const BTN_SIZE = { sm: [["40px", "10px 20px"], ["36px", "8px 13px"], ["44px", "12px 22px"]], lg: [["56px", "17px 32px"], ["46px", "13px 20px"], ["60px", "18px 34px"]] };
+const BTN_SHADOW = { soft: "0 2px 6px light-dark(#0000002e, #00000080)", glow: "0 8px 20px -6px color-mix(in srgb, var(--btn-c, var(--color-brand)) 60%, transparent)" };
+/** Друга кнопка: [вигляд, під курсором]. */
+const BTN_SECOND = {
+	outline: ["background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 45%, transparent)", "background: color-mix(in srgb, currentColor 8%, transparent); box-shadow: inset 0 0 0 1.5px currentColor"],
+	plain: ["background: transparent; box-shadow: none", "background: color-mix(in srgb, currentColor 8%, transparent); box-shadow: none"],
+	sunken: ["background: color-mix(in srgb, currentColor 9%, transparent); box-shadow: none", "background: color-mix(in srgb, currentColor 16%, transparent); box-shadow: none"],
+};
+const BTN_HOVER = { lift: "translate: 0 -2px", grow: "scale: 1.04" };
+function buttonCSS(t) {
+	const out = [], rule = (sel, ...decls) => { const d = decls.filter(Boolean); if (d.length) out.push(`${sel} {\n${d.join("; ").split("; ").map((x) => `  ${x};`).join("\n")}\n}`); };
+	const own = (map, key) => (Object.hasOwn(map, key || "") ? map[key] : undefined);
+	const main = ".btn:where(:not(.btn--soft, .btn--glass))", c = "var(--btn-c, var(--color-brand))", on = "var(--btn-on, var(--color-on-brand))";
+	const size = own(BTN_SIZE, t.btnSize), px = Number(t.fontSizeBtn) || 0, shadow = own(BTN_SHADOW, t.btnShadow), move = own(BTN_HOVER, t.btnHover), second = own(BTN_SECOND, t.btnSecond);
+	const outline = t.btnStyle === "outline", tint = t.btnStyle === "tint", box = (i) => size && `min-height: ${size[i][0]}; padding: ${size[i][1]}`;
+	if (outline || tint) rule(".bg-brand", "--btn-c: var(--color-on-brand); --btn-on: var(--color-brand)");
+	rule(".btn", box(0), own(BTN_RADIUS, t.btnShape) && `border-radius: ${BTN_RADIUS[t.btnShape]}`, px && `font-size: ${px}px`,
+		/^[1-9]00$/.test(t.fontWeightBtn) && `font-weight: ${t.fontWeightBtn}`, t.btnUppercase === true && "text-transform: uppercase; letter-spacing: .04em", t.btnSolid === true && "opacity: 1",
+		move && "transition: background-color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), scale var(--transition-fast), translate var(--transition-fast)");
+	rule(".btn--sm", box(1), px && `font-size: ${+(px * 0.93).toFixed(2)}px`); // у стандарті мала теж на 7% дрібніша
+	rule(".btn--lg", box(2));
+	if (px) rule(".btn .arrow", "font-size: 1em");
+	rule(main, outline && `background: transparent; color: ${c}; opacity: 1`, tint && `background: color-mix(in srgb, ${c} 14%, transparent); color: ${c}; opacity: 1`,
+		(outline || shadow) && `box-shadow: ${[outline && "inset 0 0 0 1.5px currentColor", shadow].filter(Boolean).join(", ")}`);
+	rule(main + ":hover", outline && `background: ${c}; color: ${on}; box-shadow: ${shadow || "none"}`, tint && `background: color-mix(in srgb, ${c} 24%, transparent)`);
+	if (second) { rule(".btn--soft", second[0], "opacity: 1"); rule(".btn--soft:hover", second[1]); }
+	if (move) out.push(`@media (hover: hover) {\n  .btn:hover:not(:active, :disabled) { ${move}; }\n}`);
+	if (t.btnWide === true) out.push("@media (max-width: 640px) {\n  .btn--lg { width: 100%; }\n}");
+	return out.join("\n");
+}
 /** light-dark(a, b) → [a, b]; звичайне значення → [v, v] */
 function splitLD(v = "") {
 	const m = /^light-dark\((.*)\)$/s.exec(String(v).trim());
@@ -1750,6 +1786,8 @@ export function createGenerator(data, theme) {
 		if (withImport && t.enabled !== false && t.fontStylesheetUrl) parts.push(`@import url("${t.fontStylesheetUrl.replace(/"/g, "%22")}");`);
 		if (decls.length) parts.push(`:root {\n${decls.map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}`);
 		if (t.enabled !== false && /^[1-9]00$/.test(t.fontWeightBody)) parts.push(`body {\n  font-weight: ${t.fontWeightBody};\n}`); // токена для цього немає; у заголовків, кнопок і меню насиченість своя
+		const buttons = t.enabled === false ? "" : buttonCSS(t);
+		if (buttons) parts.push(buttons);
 		if (t.enabled !== false && t.customCss?.trim()) parts.push(t.customCss.trim());
 		return parts.join("\n\n") + (parts.length ? "\n" : "");
 	}
