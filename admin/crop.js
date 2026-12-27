@@ -28,7 +28,7 @@ const CSS = `
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
 export default function initCrop(ctx) {
-	const { D, C, S, Store, ic, uid, toast, modal, rerender, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, IMG_MAX, setLogo, setFavicon } = ctx;
+	const { D, C, S, Store, ic, uid, toast, modal, rerender, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon } = ctx;
 
 	/** Поставити рамку r у межі фото W×H цілими пікселями. */
 	const fix = (r, W, H) => {
@@ -55,12 +55,12 @@ export default function initCrop(ctx) {
 		return fix({ x: hx < 0 ? x2 - w : hx > 0 ? x1 : cx - w / 2, y: hy < 0 ? y2 - h : hy > 0 ? y1 : cy - h / 2, w, h }, W, H);
 	}
 
-	/** Файли обрізаного фото: основний і копії 800 / 300, одним комітом. → поля FILE для запису медіатеки. */
+	/** Файли обрізаного фото: основний і зменшені копії, одним комітом. → поля FILE для запису медіатеки. */
 	async function cutFiles(m, img, r) {
 		const from = m.before || m, list = [], rec = { src: "" };
 		let pic = Object.assign(document.createElement("canvas"), { width: r.w, height: r.h });
 		pic.getContext("2d").drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
-		if (resizeOn()) { const [w, h] = fitIn(r.w, r.h, IMG_MAX); if (w < r.w) pic = scaleTo(pic, w, h); }
+		if (resizeOn()) { const [w, h] = fitIn(r.w, r.h, imgSet().max); if (w < r.w) pic = scaleTo(pic, w, h); }
 		const blob = await encodeImg(pic, from.mime);
 		if (!blob) throw new Error("браузер не зміг записати зображення");
 		const stem = (slugify(decodeSafe(String(from.src).split(/[?#]/)[0].split("/").pop().replace(/\.[^.]+$/, ""))) || "image") + "-crop";
@@ -152,7 +152,7 @@ export default function initCrop(ctx) {
 			shade.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}% ${t}%, ${R}% ${t}%, ${R}% ${B}%, ${l}% ${B}%, ${l}% ${t}%)`;
 			if (document.activeElement !== wIn) wIn.value = r.w;
 			if (document.activeElement !== hIn) hIn.value = r.h;
-			note.textContent = whole() ? `Рамка займає все фото: ${W} × ${H}. Потягніть за кут чи край.` : `Було ${W} × ${H}, стане ${r.w} × ${r.h}.${Math.max(r.w, r.h) < 800 ? " Для великого фото товару цього замало: буде нечітко." : ""}`;
+			note.textContent = whole() ? `Рамка займає все фото: ${W} × ${H}. Потягніть за кут чи край.` : `Було ${W} × ${H}, стане ${r.w} × ${r.h}.${Math.max(r.w, r.h) < imgSet().md ? " Для великого фото товару цього замало: буде нечітко." : ""}`;
 			$('[data-crop="copy"]').disabled = whole();
 			$('[data-crop="cut"]').disabled = whole() && !m.before;
 		}

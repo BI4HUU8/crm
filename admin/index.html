@@ -1048,7 +1048,7 @@ const GH = {
 /** Скільки щонайбільше класти в один запит із деревом: великий GitHub обриває через 10 секунд. */
 const TREE_MAX = { files: 100, bytes: 2e6 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
-const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "starter.json", "kinds.json", "README.md", "CNAME", "LICENSE"];
+const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "sizes.js", "starter.json", "kinds.json", "README.md", "CNAME", "LICENSE"];
 
 const GitHubIO = {
 	kind: "github",
@@ -1354,7 +1354,7 @@ const Store = {
 	},
 };
 
-/** Файли запису медіатеки в media/ цього сайту: основний (або "", якщо він деінде) і копії 800 / 300. */
+/** Файли запису медіатеки в media/ цього сайту: основний (або "", якщо він деінде) і зменшені копії. */
 const ownFiles = (m) => {
 	const [main, ...copies] = [m.src, ...Object.values(m.sizes || {}).map((v) => v.src)].map((src) => { const rel = String(src || "").replace(/^\.?\//, ""); return /^media\/[^?#]+$/.test(rel) ? rel : ""; });
 	return [main, ...copies.filter(Boolean)];
@@ -1538,7 +1538,7 @@ const {
 	siteText, usdRate, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel, pageBlocks, cartMissing,
 	variantField, variantsOf, variantTitle, variantPrice, isAvail,
 } = createGenerator(D, C);
-/* Налаштування адмінки в base.json: D.admin = { github: { repo, branch, dir, siteBranch, siteDir, mirror, nojekyll, message }, mediaResize, exportFileLinks }.
+/* Налаштування адмінки в base.json: D.admin = { github: { repo, branch, dir, siteBranch, siteDir, mirror, nojekyll, message }, mediaResize, mediaSizes: { max, md, sm }, exportFileLinks }.
  * Не потрапляють ні в експорт, ні в parts/site.json. Токен GitHub сюди не пишеться ніколи — він лише в localStorage. */
 const AD = (D.admin && typeof D.admin === "object" ? D.admin : (D.admin = {}));
 {
@@ -4439,6 +4439,7 @@ function viewMedia() {
 	const list = `<table class="table"><thead><tr><th style="width:56px"></th><th>Файл</th><th>Тип</th><th>Розмір</th><th>Розміри</th><th>Завантажено</th></tr></thead><tbody>
 		${D.media.map((m) => `<tr data-act="media-open" data-id="${esc(m.id)}" data-name="${esc(mediaName(m).toLowerCase())}" style="cursor:pointer"><td><img class="thumb" src="${esc(m.sizes?.sm?.src || m.src)}" alt="" loading="lazy"></td><td class="title-cell"><button type="button" class="row-btn" style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis">${esc(mediaName(m))}</button></td><td><span class="tag">${ext(m)}</span></td><td class="muted">${size(m.size)}</td><td class="muted">${dims(m)}</td><td class="muted">${fmtDate(m.created)}</td></tr>`).join("")}
 		</tbody></table>`;
+	const { max, md, sm } = imgSet(), stale = D.media.filter((m) => staleSizes(m).length).length;
 	return `<div class="page" data-drop="media">
 		<div class="page-head"><h1>Медіатека</h1>
 			<div class="btn-row"><button class="btn" data-act="media-upload">${ic("upload", "i-sm")} Завантажити файли</button></div></div>
@@ -4447,8 +4448,9 @@ function viewMedia() {
 			<div class="input-icon" style="width:300px">${ic("search", "i-sm")}<input class="input input-sm" placeholder="Шукати за іменем файлу…" value="${esc(S.mediaQ || "")}" data-act-input="filter-media"></div>
 			<span class="muted" style="font-size:13px">${D.media.length} ${plural(D.media.length, "файл", "файли", "файлів")} у media/${Store.canWrite ? ". Нові фото можна перетягнути просто сюди" : ""}</span>
 			<span style="flex:1"></span>
-			<label class="check-row" style="font-size:12.5px" title="Під час завантаження: WebP, оригінал до 3000×3000 (повноекранний слайдер), копії 800×800 (слайдер) і 300×300 (картки, мініатюри)"><input type="checkbox" class="checkbox" data-act-input="media-resize" ${resizeOn() ? "checked" : ""}> Оптимізувати: 3000 / 800 / 300</label>
-			${Store.canWrite ? `<button class="btn btn-sm" data-act="media-sizes-all" title="Створити копії 800×800 і 300×300 для файлів, у яких їх ще немає">${ic("image", "i-sm")} Створити розміри</button>` : ""}
+			<label class="check-row" style="font-size:12.5px" title="Під час завантаження: WebP, оригінал до ${max}×${max} (повноекранний слайдер), копії ${md}×${md} (слайдер) і ${sm}×${sm} (картки, мініатюри)"><input type="checkbox" class="checkbox" data-act-input="media-resize" ${resizeOn() ? "checked" : ""}> Оптимізувати</label>
+			<button class="btn btn-sm" data-act="media-sizes-set" title="Змінити розміри фото: основне / сторінка товару / картки" aria-label="Розміри фото: ${max} / ${md} / ${sm}. Змінити">${ic("pencil", "i-sm")} ${max} / ${md} / ${sm}</button>
+			${Store.canWrite ? `<button class="btn btn-sm" data-act="media-sizes-all" title="Зробити копії ${md}×${md} і ${sm}×${sm} для фото, у яких їх немає або вони іншого розміру">${ic("image", "i-sm")} ${stale ? `Оновити копії: ${stale}` : "Створити розміри"}</button>` : ""}
 			<div class="btn-row" style="gap:2px"><button class="btn btn-sm btn-icon ${S.mediaView === "grid" ? "" : "btn-ghost"}" data-act="media-view" data-v="grid" title="Сітка">${ic("grid", "i-sm")}</button><button class="btn btn-sm btn-icon ${S.mediaView === "list" ? "" : "btn-ghost"}" data-act="media-view" data-v="list" title="Список">${ic("list", "i-sm")}</button></div>
 		</div>
 		${noneHTML("Файлу з такою назвою немає.")}
@@ -4466,7 +4468,7 @@ function usesOf(src) {
 	const needle = JSON.stringify(src).slice(1, -1), inside = (o) => (JSON.stringify(o) || "").includes(needle);
 	const items = [...D.pages, ...D.products, ...D.categories].filter(inside), trash = items.filter((x) => x.deleted);
 	const comps = C.blocks.filter((b) => b.html.includes(src)).length, content = items.length - trash.length;
-	// у CSS адресу пишуть руками: з «/» чи без, закодовану, а то й копію 800 / 300 — вона видаляється разом із файлом
+	// у CSS адресу пишуть руками: з «/» чи без, закодовану, а то й зменшену копію — вона видаляється разом із файлом
 	const m = D.media.find((x) => x.src === src), own = new Set((m ? ownFiles(m) : [mediaRel(src)]).filter(Boolean).map(decodeSafe)), css = (o) => mediaIn(o).some((x) => own.has(x));
 	return { use: [content && `записи: ${content}`, comps && `компоненти: ${comps}`, inside(D.site) && "налаштування сайту", css(D.theme) && "тема сайту", css(C.styles) && "стилі компонентів"].filter(Boolean), trash: trash.map((x) => x.title || x.slug) };
 }
@@ -4476,12 +4478,25 @@ function usedIn(src) {
 }
 /* ---------- Розміри зображень ----------
  * Під час завантаження растрові картинки (JPG, PNG, WebP, AVIF) перекодовуються у WebP:
- *   основний файл (src) — не більше 3000×3000, відкривається лише в повноекранному слайдері;
- *   sizes.md — 800×800, головне фото слайдера на сторінці товару;
- *   sizes.sm — 300×300, картки товарів і категорій, мініатюри слайдера.
+ *   основний файл (src) — не більше imgMax() (типово 3000×3000), відкривається лише в повноекранному слайдері;
+ *   sizes.md — типово 800×800, головне фото слайдера на сторінці товару;
+ *   sizes.sm — типово 300×300, картки товарів і категорій, мініатюри слайдера.
  * Пропорції зберігаються (вписування в квадрат), менші картинки не збільшуються. */
-const IMG_MAX = 3000;
-const IMG_SIZES = [["md", 800], ["sm", 300]];
+const IMG_DEF = { max: 3000, md: 800, sm: 300 };
+const IMG_LIMITS = { max: [800, 6000], md: [300, 2400], sm: [100, 1200] };
+/** Розміри цього сайту: AD.mediaSizes (вікно — sizes.js); хибні чи не за порядком — типові. */
+function imgSet() {
+	const v = AD.mediaSizes, fine = v && Object.entries(IMG_LIMITS).every(([k, [a, b]]) => Number.isInteger(v[k]) && v[k] >= a && v[k] <= b) && v.sm < v.md && v.md < v.max;
+	return fine ? { max: v.max, md: v.md, sm: v.sm } : { ...IMG_DEF };
+}
+const imgMax = () => imgSet().max;
+const imgSizes = () => { const { md, sm } = imgSet(); return [["md", md], ["sm", sm]]; };
+/** Копії фото m, яких немає, які іншого розміру або вже зайві (фото не більше за них): [[ключ, розмір], …]. Розмір самого фото невідомий — не чіпаємо. */
+function staleSizes(m) {
+	const side = Math.max(Number(m.width) || 0, Number(m.height) || 0);
+	if (!side || !RASTER.test(m.mime || "")) return [];
+	return imgSizes().filter(([k, max]) => { const v = m.sizes?.[k]; return side > max ? !v || Math.max(v.width, v.height) !== max : !!v; });
+}
 const IMG_Q = 0.85;
 const RASTER = /^image\/(jpeg|png|webp|avif|bmp)$/i;
 const resizeOn = () => AD.mediaResize !== false;
@@ -4545,7 +4560,7 @@ const putImages = async (list, message) => {
 	if (list.length) (await Store.putMany(list, message)).forEach((j, i) => list[i][2](j.path));
 };
 /** Зменшені копії (sm, md) для картинки img; stem — основа імені файлу. */
-async function prepSizes(list, img, stem, srcType, only = IMG_SIZES) {
+async function prepSizes(list, img, stem, srcType, only = imgSizes()) {
 	const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, out = {}; // img — картинка або canvas (crop.js)
 	for (const [key, max] of only) {
 		if (Math.max(W, H) <= max) continue;
@@ -4556,7 +4571,7 @@ async function prepSizes(list, img, stem, srcType, only = IMG_SIZES) {
 	}
 	return out;
 }
-/** Файл для media/: растр — оптимізований оригінал (≤3000) і копії 800 / 300. → { list, rec }; адреси в rec зʼявляться після putImages. */
+/** Файл для media/: растр — оптимізований оригінал (≤ imgMax()) і зменшені копії. → { list, rec }; адреси в rec зʼявляться після putImages. */
 async function prepImage(f) {
 	const list = [], rec = { src: "" };
 	const add = (name, body) => {
@@ -4575,7 +4590,7 @@ async function prepImage(f) {
 	}
 	const img = await loadImg(f);
 	const W = img.naturalWidth, H = img.naturalHeight;
-	const [w, h] = fitIn(W, H, IMG_MAX);
+	const [w, h] = fitIn(W, H, imgMax());
 	let main = await encodeImg(scaleTo(img, w, h), f.type);
 	const keep = w === W && main.size >= f.size; // перекодування нічого не дало — лишаємо оригінал
 	if (keep) main = f;
@@ -4615,20 +4630,20 @@ async function uploadMedia(files, put) {
 	if (inPicker) openMediaPicker();
 	toast(put ? (n > 1 ? `Додано фото: ${n}` : "Фото завантажено й поставлено") : `Завантажено в media/: ${n}`);
 }
-/** Створити копії 800 / 300 для вже завантажених картинок (без зміни основного файлу). */
+/** Створити або оновити зменшені копії вже завантажених картинок (без зміни основного файлу). */
 async function buildSizes(items) {
 	if (!Store.canWrite) return toast("Для створення розмірів підключіть GitHub (Налаштування → Сховище і GitHub)", true);
-	const todo = items.filter((m) => RASTER.test(m.mime || "") && IMG_SIZES.some(([k, max]) => !m.sizes?.[k] && Math.max(m.width || 0, m.height || 0) > max));
+	const todo = items.filter((m) => staleSizes(m).length);
 	if (!todo.length) return toast("Усі розміри вже є");
-	const list = [], ready = [];
+	const list = [], ready = [], { md, sm } = imgSet();
 	for (const m of todo) {
 		toast(`Створюю розміри: ${ready.length + 1} з ${todo.length}…`);
 		try {
 			const img = await loadImg(m.src);
-			if (!m.width) [m.width, m.height] = [img.naturalWidth, img.naturalHeight];
 			const stem = m.src.split("/").pop().replace(/\.[^.]+$/, "");
-			const need = IMG_SIZES.filter(([k]) => !m.sizes?.[k]);
-			ready.push([m, await prepSizes(list, img, stem, m.mime, need)]);
+			[m.width, m.height] = [img.naturalWidth, img.naturalHeight]; // у чужих даних міг бути вписаний інший розмір
+			const need = staleSizes(m);
+			ready.push([m, await prepSizes(list, img, stem, m.mime, need), need]);
 		} catch (e) {
 			toast(`${mediaName(m)}: ${e.message}`, true);
 		}
@@ -4636,14 +4651,23 @@ async function buildSizes(items) {
 	const n = ready.length;
 	if (!n) return;
 	try {
-		await putImages(list, `Адмінка: розміри 800 і 300 для ${n} фото`);
+		await putImages(list, `Адмінка: копії ${md} і ${sm} для ${n} фото`);
 	} catch (e) {
 		return toast(`Розміри не створено: ${e.message}`, true);
 	}
-	for (const [m, sizes] of ready) m.sizes = { ...(m.sizes || {}), ...sizes };
+	const dead = [];
+	for (const [m, sizes, need] of ready) {
+		const next = { ...(m.sizes || {}) };
+		for (const [k] of need) { if (next[k]) dead.push(...ownFiles({ sizes: { [k]: next[k] } }).filter(Boolean)); delete next[k]; }
+		Object.assign(next, sizes);
+		if (Object.keys(next).length) m.sizes = next; else delete m.sizes;
+	}
+	const named = new Set(mediaIn([D.pages, D.products, D.categories, D.theme, D.site, C.blocks, C.styles])); // копію вписали руками в CSS чи текст — файл лишається
+	const drop = dead.filter((p) => !named.has(decodeSafe(p)));
+	if (drop.length) Store.drop(drop);
 	Store.touch("base");
 	rerender();
-	toast(`Розміри 800 і 300 створено для ${n} ${plural(n, "файлу", "файлів", "файлів")}`);
+	toast(`Копії ${md} і ${sm} готові для ${n} ${plural(n, "файлу", "файлів", "файлів")}. Натисніть «Зберегти»`);
 }
 
 /* ---------- Логотип і favicon ----------
@@ -4731,7 +4755,7 @@ async function refreshIcons(force = false) {
 function deleteMedia(id) {
 	const m = D.media.find((x) => x.id === id);
 	if (!m) return;
-	const [rel, ...copies] = keptFiles(m); // copies — 800 / 300 і необрізане фото
+	const [rel, ...copies] = keptFiles(m); // copies — зменшені копії й необрізане фото
 	const onDisk = Store.canWrite && rel && !D.media.some((x) => x !== m && ownFiles(x)[0] === rel);
 	const { use, trash } = usesOf(m.src);
 	const warn = (use.length ? "\n\nФайл ще використовується на сайті — ці зображення зникнуть." : "")
@@ -4757,7 +4781,7 @@ function openMediaDetail(id) {
 					<div class="field"><label>Альтернативний текст</label><input class="input input-sm" value="${esc(m.alt)}" placeholder="Опишіть зображення для незрячих читачів" ${bind(m, "alt")}><div class="hint">Іде на сайт скрізь, де є це фото. Для товару головніший його «Alt-текст фото».</div></div>
 					<div class="field"><label>Підпис</label><textarea class="textarea" style="min-height:70px" ${bind(m, "caption")}>${esc(m.caption)}</textarea><div class="hint">Показується під фото в блоках із підписом (перший екран, текст із фото, галерея), якщо в самому блоці підпису немає.</div></div>
 					<dl class="dl"><dt>Файл</dt><dd class="mono">${esc(m.src)}</dd><dt>Тип</dt><dd>${esc(m.mime)}</dd><dt>Розмір</dt><dd>${size(m.size)}</dd><dt>Розміри</dt><dd>${dims(m, " × ")}${m.original && (m.original.width !== m.width || m.original.size !== m.size) ? ` <span class="faint">(оригінал ${dims(m.original, " × ")}, ${size(m.original.size)})</span>` : ""}</dd>
-					<dt>Копії</dt><dd>${m.sizes ? Object.entries(m.sizes).map(([k, v]) => `<a class="tag" href="${esc(v.src)}" target="_blank" title="${esc(v.src)}">${k === "md" ? "слайдер" : "картка"} ${dims(v)}${v.size ? " · " + size(v.size) : ""}</a>`).join(" ") : `<span class="faint">немає</span>${Store.canWrite && RASTER.test(m.mime || "") && Math.max(m.width || 0, m.height || 0) > 300 ? ` <button class="btn btn-ghost btn-sm" data-act="media-sizes" data-id="${esc(m.id)}">Створити 800 / 300</button>` : ""}`}</dd>${m.before ? `<dt>Обрізано</dt><dd>з ${dims(m.before, " × ")}${Store.canWrite ? ` <button class="btn btn-ghost btn-sm" data-act="media-uncrop" data-id="${esc(m.id)}">${ic("undo", "i-sm")} Повернути оригінал</button>` : ""}</dd>` : ""}<dt>Завантажено</dt><dd>${fmtLong(m.created)}</dd><dt>Де використано</dt><dd>${usedIn(m.src)}</dd></dl>
+					<dt>Копії</dt><dd>${m.sizes ? Object.entries(m.sizes).map(([k, v]) => `<a class="tag" href="${esc(v.src)}" target="_blank" title="${esc(v.src)}">${k === "md" ? "слайдер" : "картка"} ${dims(v)}${v.size ? " · " + size(v.size) : ""}</a>`).join(" ") : `<span class="faint">немає</span>`}${Store.canWrite && staleSizes(m).length ? ` <button class="btn btn-ghost btn-sm" data-act="media-sizes" data-id="${esc(m.id)}">${m.sizes ? "Оновити" : "Створити"} ${imgSizes().map(([, n]) => n).join(" / ")}</button>` : ""}</dd>${m.before ? `<dt>Обрізано</dt><dd>з ${dims(m.before, " × ")}${Store.canWrite ? ` <button class="btn btn-ghost btn-sm" data-act="media-uncrop" data-id="${esc(m.id)}">${ic("undo", "i-sm")} Повернути оригінал</button>` : ""}</dd>` : ""}<dt>Завантажено</dt><dd>${fmtLong(m.created)}</dd><dt>Де використано</dt><dd>${usedIn(m.src)}</dd></dl>
 					<div class="btn-row">${Store.canWrite && RASTER.test(m.mime || "") ? `<button class="btn btn-sm" data-act="media-crop" data-id="${esc(m.id)}">${ic("crop", "i-sm")} Обрізати</button>` : ""}<button class="btn btn-sm" data-act="copy-url" data-src="${esc(m.src)}">${ic("copy", "i-sm")} Копіювати URL</button><a class="btn btn-sm" href="${esc(m.src)}" download>${ic("download", "i-sm")} Завантажити</a><button class="btn btn-sm btn-danger" data-act="media-del" data-id="${esc(m.id)}">${ic("trash", "i-sm")} ${Store.canWrite ? "Видалити" : "Прибрати"}</button></div>
 				</div></div></div>
 			<div class="modal-foot"><button class="btn btn-primary" data-act="close">Готово</button></div>
@@ -5400,6 +5424,12 @@ document.addEventListener("click", (e) => {
 			if (m) buildSizes([m]).then(() => openMediaDetail(m.id));
 			break;
 		}
+		case "media-sizes-set":
+			loadSizes().then((x) => x.open()).catch((e) => {
+				console.error("sizes.js", e);
+				toast(`Вікно розмірів не відкрилося: ${e.message}`, true, 8000);
+			});
+			break;
 		case "media-crop":
 			withCrop((x) => x.open(el.dataset.id));
 			break;
@@ -5840,7 +5870,7 @@ document.addEventListener("input", (e) => {
 		box.querySelectorAll(".picker-grid").forEach((g) => (g.hidden = g.previousElementSibling.hidden = !g.querySelector(".picker-item:not([hidden])"))); // разом із назвою групи
 		noneShow(box, !box.querySelector(".picker-item:not([hidden])"));
 	}
-	if (act === "media-resize") { AD.mediaResize = el.checked; Store.touch("base"); toast(el.checked ? "Нові картинки оптимізуються: 3000 / 800 / 300" : "Нові картинки завантажуються як є"); }
+	if (act === "media-resize") { AD.mediaResize = el.checked; Store.touch("base"); toast(el.checked ? `Нові картинки оптимізуються: ${Object.values(imgSet()).join(" / ")}` : "Нові картинки завантажуються як є"); }
 	if (act === "filter-texts") {
 		const q = el.value.trim().toLowerCase();
 		document.querySelectorAll("[data-text]").forEach((t) => (t.hidden = q && !t.dataset.text.includes(q)));
@@ -6188,11 +6218,19 @@ const withProductsIO = (fn) => loadProductsIO().then(fn, (e) => {
 	toast(`Не вдалося завантажити products-io.js: ${e.message}. Оновіть сторінку.`, true);
 });
 
+/* ---------- вікно «Розміри фото»: код у sizes.js, підвантажується при першому відкритті ---------- */
+let sizesLoading = null;
+function loadSizes() {
+	return sizesLoading ??= import("./sizes.js").then((m) => m.default({
+		AD, D, Store, IMG_DEF, IMG_LIMITS, imgSet, staleSizes, buildSizes, ic, modal, closeModal, rerender, toast, plural,
+	})).catch((e) => { sizesLoading = null; throw e; });
+}
+
 /* ---------- обрізання фото: код у crop.js, підвантажується при першому натисканні «Обрізати» ---------- */
 let cropLoading = null;
 function loadCrop() {
 	return cropLoading ??= import("./crop.js").then((m) => m.default({
-		D, C, S, Store, ic, uid, toast, modal, rerender, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, IMG_MAX, setLogo, setFavicon,
+		D, C, S, Store, ic, uid, toast, modal, rerender, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon,
 	})).catch((e) => { cropLoading = null; throw e; });
 }
 const withCrop = (fn) => loadCrop().then(fn).catch((e) => {

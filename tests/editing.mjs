@@ -19,6 +19,7 @@
  * нові замовлення на головній, назва вкладки браузера.
  * Ще: 3000 товарів у списку, пошук без збігів, повідомлення не стирають помилок, ціна 0, «⋯» блока без наведення.
  * Магазин одягу: розміри нового й наявного товару, їхній склад у CRM, конфлікт залишку, ціна з CRM, історія версій, копія.
+ * Розміри фото (sizes.js): свої числа, хибні числа, оновлення копій наявних фото.
  * Обрізання фото (crop.js): рамка мишкою, клавішами й числами, заміна скрізь, копія, повторне обрізання, повернення оригіналу.
  * І ще: публікація без непрочитаного фото — не «усе опубліковано», чернетки у вікні меню позначено, поля не стиснуті на жодній ширині.
  *
@@ -888,6 +889,52 @@ const TESTS = [
 		await t.run("READY.saveAll()", idle);
 		const left = files().split(" ").map((f) => "media/" + f);
 		ok("обрізання: «Повернути оригінал» — той самий файл скрізь, обрізані стерто збереженням", back.src === src0 && back.width === 1200 && back.sizes.md && (await t.run("READY.D.products[0].image")) === src0 && !left.includes(m1.src) && !left.includes(m2.src) && left.includes(src0) && left.includes(copy.src), [back, left]);
+		return t;
+	},
+	async function розміриФото(br) {
+		const t = await admin(br, { hash: "#/media", mutate: (d) => { d.media = d.media.filter((m) => /^image\/svg/.test(m.mime)); } });
+		const shots = () => t.G.files("me/crm").filter((f) => /media\/(big|small|next)/.test(f)).map((f) => f.replace("admin/media/", "")).sort().join(" ");
+		const long = (name) => t.run(`(() => { const m = READY.D.media.find((m) => m.filename === "${name}.png"); return [m, m.sizes?.md, m.sizes?.sm].map((v) => (v ? Math.max(v.width, v.height) : 0)).join("/"); })()`);
+		const loaded = () => t.run(`performance.getEntriesByType("resource").some((r) => r.name.endsWith("/sizes.js"))`);
+		const open = async () => { await t.run(`(document.querySelector('[data-act="media-sizes-set"]').click(), 1)`, `document.querySelector('[data-act="media-sizes-set"]')`); await t.run("1", `document.getElementById("size-max")`); };
+		const fill = (max, md, sm) => t.run(`(() => { for (const [k, v] of Object.entries(${JSON.stringify({ max, md, sm })})) document.getElementById("size-" + k).value = v; document.querySelector('[data-size="ok"]').click(); return document.getElementById("size-bad")?.textContent || ""; })()`);
+		await t.run(`(async () => {
+			window.PNG = async (name, w, h) => {
+				const c = Object.assign(document.createElement("canvas"), { width: w, height: h }), x = c.getContext("2d");
+				for (let i = 0; i < 300; i++) { x.fillStyle = "hsl(" + i * 37 % 360 + " 70% 50%)"; x.fillRect(i * 97 % w, i * 61 % h, 90, 70); }
+				return new File([await new Promise((r) => c.toBlob(r, "image/png"))], name + ".png", { type: "image/png" });
+			};
+			await READY.uploadMedia([await PNG("big", 1600, 1200), await PNG("small", 700, 500)]);
+			READY.D.media.forEach((m, i) => (m.id = "s" + i)); // годинник і random зафіксовано — id інакше однакові
+			await READY.saveAll();
+			return 1;
+		})()`);
+		ok("розміри: типово 800 і 300, менші за копію фото її не мають", (await long("big")) === "1600/800/300" && (await long("small")) === "700/0/300", [await long("big"), await long("small")]);
+		const before = await loaded(); await open();
+		ok("розміри: вікно вантажиться лише при відкритті й показує нинішні числа", !before && (await loaded()) && (await t.run(`["max", "md", "sm"].map((k) => document.getElementById("size-" + k).value).join()`)) === "3000,800,300");
+		const bad = [await fill(3000, 300, 400), await fill(1000, 1000, 300), await fill("", 800, 300), await fill(3000, 800.5, 300), await fill(99999, 800, 300)];
+		ok("розміри: хибні числа не приймаються й пояснено чому", bad.every(Boolean) && !(await t.run("READY.D.admin.mediaSizes ?? null")), bad);
+
+		await t.run("(window.ASKED = [], window.ANSWER = false, 1)");
+		await fill(1200, 600, 400);
+		ok("розміри: відмова — копії старих фото ті самі, кнопка каже, скільки оновити", (await t.run("ASKED.length")) === 1 && (await long("big")) === "1600/800/300" && /: 2$/.test(await t.run(`document.querySelector('[data-act="media-sizes-all"]').textContent.trim()`)), await t.run("ASKED"));
+		t.G.log.length = 0;
+		await t.run(`(async () => { await READY.buildSizes(READY.D.media); return 1; })()`);
+		const one = t.G.log.filter((x) => x === "PATCH /repos/me/crm/git/refs/heads/main").length, kept = shots();
+		ok("розміри: копії оновлено одним комітом, основні фото не змінилися", one === 1 && (await long("big")) === "1600/600/400" && (await long("small")) === "700/600/400" && kept.includes("big-800.webp"), [one, await long("big"), await long("small"), kept]);
+		await t.run("READY.saveAll()", idle);
+		ok("розміри: старі копії стерто збереженням, числа записано в base.json", !/-(800|300)\./.test(shots()) && /big-600\.webp/.test(shots()) && JSON.stringify(t.saved().admin.mediaSizes) === '{"max":1200,"md":600,"sm":400}', shots());
+		await t.run(`(async () => { await READY.uploadMedia([await PNG("next", 1600, 1200)]); return 1; })()`);
+		ok("розміри: нове фото — вже за новими числами", (await long("next")) === "1200/600/400", await long("next"));
+
+		await t.run(`(READY.D.theme.testCSS = "url(/" + READY.D.media.find((m) => m.filename === "big.png").sizes.sm.src + ")", window.ANSWER = true, 1)`);
+		await open();
+		await t.run(`(document.querySelector('[data-size="def"]').click(), document.querySelector('[data-size="ok"]').click(), 1)`);
+		await t.run("1", `!READY.D.media.some((m) => m.sizes?.sm && Math.max(m.sizes.sm.width, m.sizes.sm.height) !== 300) && ${idle}`);
+		await t.run("READY.saveAll()", idle);
+		ok("розміри: «Типові» повертає 800 і 300, копія, вписана в стилі, лишається", (await long("big")) === "1600/800/300" && (await long("small")) === "700/0/300" && !t.saved().admin.mediaSizes && /big-400\.webp/.test(shots()) && !/small-400|big-600/.test(shots()), [await long("big"), await long("small"), shots()]);
+		const alien = await t.run(`(READY.D.admin.mediaSizes = { max: "<b>", md: 1, sm: 9 }, READY.rerender(), document.querySelector('[data-act="media-sizes-set"]').textContent.trim())`);
+		ok("розміри: хибні числа в чужому base.json — типові", alien === "3000 / 800 / 300", alien);
 		return t;
 	},
 	async function видаленеФото(br) {

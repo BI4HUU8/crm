@@ -320,7 +320,7 @@ ${offers.join("\n")}
 			}
 			return c;
 		};
-		/** Свої адреси (https://сайт/media/x.webp) → шлях медіатеки media/x.webp, щоб працювали копії 800 / 300. */
+		/** Свої адреси (https://сайт/media/x.webp) → шлях медіатеки media/x.webp, щоб працювали зменшені копії. */
 		const base = siteBase();
 		const localPic = (u) => {
 			u = String(u || "").trim();
