@@ -1626,6 +1626,22 @@ const TESTS = [
 		const [link, btn] = await s.run(`[...document.querySelectorAll(".nav__links a")].map((a) => { const c = getComputedStyle(a); return { bg: c.backgroundColor, pad: parseFloat(c.paddingLeft), h: a.getBoundingClientRect().height }; })`, `document.querySelector(".nav__links a")`);
 		ok("меню: пункт із класами з підказки — кнопка в шапці, у полі ті самі класи", hint === cls && link.bg === "rgba(0, 0, 0, 0)" && btn.bg !== link.bg && btn.pad > link.pad, [cls, hint, link, btn]);
 		await s.close();
+		// Під мишкою й поруч з іншими пунктами — у кожному вигляді шапки й у мобільному меню
+		const kinds = { "": "", solid: "header--solid", minimal: "header--minimal", dark: "header--night" }, bad = [];
+		for (const [kind, cls] of Object.entries(kinds)) for (const width of [1280, 375]) {
+			const page = await t.run(`(READY.D.theme.headerStyle = "${kind}", READY.buildSite().find(([p]) => p === "index.html")[1])`); // CSS сторінки — лише для її шапки
+			if (!page.includes(`class="site-header ${cls}"`)) bad.push(["немає шапки", kind]);
+			const v = await newTab(br, (f) => (f === "site.html" ? page : null)), box = width > 960 ? ".nav__links" : ".nav__panel";
+			await v.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+			await v.open("site.html");
+			const look = () => v.run(`(async () => { await new Promise((r) => setTimeout(r, 400)); const [a, b] = document.querySelectorAll("${box} a"), c = getComputedStyle(b), mid = (e) => { const r = document.createRange(); r.selectNodeContents(e); const q = r.getBoundingClientRect(); return q.y + q.height / 2; }, r = b.getBoundingClientRect(), brand = document.body.appendChild(document.createElement("i")); brand.style.color = "var(--color-brand-strong)"; const strong = getComputedStyle(brand).color; brand.remove(); return { over: b.matches(":hover"), color: c.color, bg: c.backgroundColor, strong, line: c.textDecorationLine === "none" ? "" : c.textDecorationColor, off: Math.abs(mid(a) - mid(b)), x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`, `document.readyState === "complete" && (${width > 960} || (document.querySelector(".nav__panel").hidden && document.querySelector(".nav__menu-btn").click(), !document.querySelector(".nav__panel").hidden))`);
+			const was = await look();
+			await v.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: was.x, y: was.y });
+			const now = await look();
+			if (!now.over || now.color !== was.color || now.bg !== now.strong || (now.line && !/, 0\)$/.test(now.line)) || (width > 960 && was.off > 1)) bad.push([kind, width, was, now]);
+			await v.close();
+		}
+		ok("меню: кнопка врівень з іншими пунктами, під мишкою лишається кнопкою в усіх виглядах шапки", !bad.length, bad);
 		return t;
 	},
 	async function складНеЗдається(br) {

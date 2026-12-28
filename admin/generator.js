@@ -590,6 +590,8 @@ export const SITE_CSS = `
   li.text-center { list-style-position: inside; }
   .site-404 { text-align: center; }
   .site-404 .row { justify-content: center; }
+  .nav__links { align-items: center; }
+  .site-header :is(.nav__links, .nav__panel) .btn.btn:hover { background: revert-layer; color: revert-layer; text-decoration-color: #0000 !important; }
   .nav__item { position: relative; display: flex; align-items: center; padding-block: 14px; }
   .nav__item--sub > a::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-start: 8px; border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
   .nav__sub { position: absolute; inset-block-start: 100%; inset-inline-start: -14px; min-width: 210px; padding: 8px; display: none; flex-direction: column; gap: 2px; background: var(--color-surface); color: var(--color-text-secondary); border: 1px solid var(--color-border); border-radius: 16px; box-shadow: var(--shadow-glass); z-index: 20; }
