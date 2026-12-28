@@ -543,6 +543,43 @@ const TESTS = [
 		ok("публікація: не збереглося — не викладено", t.G.text("me/shop", "index.html") === before && t.saved().site.title === "Чуже", await t.run("ASKED"));
 		return t;
 	},
+	async function публікаціяЗіСтароїВкладки(br) {
+		const t = await admin(br);
+		const go = () => t.run(`(document.querySelectorAll(".toast").forEach((x) => x.remove()), READY.deployGitHub().then((r) => [r ?? null, document.querySelector(".toast")?.textContent.trim(), localStorage.getItem(READY.Sites.at("published")), READY.S.deploying]))`);
+		t.outside("Новіша назва");
+		const old = await go();
+		ok("стара вкладка: новіше на сайті не відкочує, каже оновити сторінку", G_same(t) && old[0] === null && /не опубліковано: base\.json змінено.*Оновіть сторінку/.test(old[1]) && old[2] === null && !old[3], old);
+		await t.open("blank.html");
+		await t.run("1", 'location.pathname === "/blank.html"');
+		await t.open("index.html");
+		await t.run("(window.confirm = () => true, 1)");
+		await t.run("1", "READY.crmAuto.last && !READY.crmAuto.busy && !READY.S.saving");
+		const now = await go();
+		ok("стара вкладка: після оновлення публікує новіше", now[0]?.ok && t.G.text("me/shop", "index.html").includes("Новіша назва"), now);
+		t.G.write("me/crm", "admin/components.json", comp + "\n");
+		const css = await t.run(`(READY.D.site.title = "Своя правка", READY.Store.touch("base"), 1)`).then(go);
+		ok("стара вкладка: своє збережено, але стилі тим часом змінили — не публікує", css[0] === null && /components\.json змінено/.test(css[1]) && t.saved().site.title === "Своя правка" && !t.G.text("me/shop", "index.html").includes("Своя правка"), css);
+		t.G.offline = true;
+		const off = await go();
+		t.G.offline = false;
+		ok("GitHub не відповів — не публікує", off[0] === null && /Публікація не вдалася/.test(off[1]) && !off[3], off);
+		return t;
+	},
+	async function автосинхронізаціяНеСтираєЧужоїЧернетки(br) {
+		const t = await admin(br);
+		await t.run(`(localStorage.setItem(READY.Sites.at("draft"), JSON.stringify({ ts: 1, tab: "інша", from: {}, base: { ...READY.D, site: { ...READY.D.site, title: "З іншої вкладки" } } })), 1)`);
+		const left = () => t.run(`JSON.parse(localStorage.getItem(READY.Sites.at("draft")) || "null")?.base.site.title ?? null`);
+		t.G.crm.find((r) => r.slug === "t1").price_minor = 25000; // ціну змінили лише в CRM: синхронізація збереже її сама
+		const go = t.G.pause("PATCH /repos/me/crm/git/refs/heads/main");
+		await t.run("(READY.crmAutoSync(true), 1)");
+		await go.reached;
+		await sleep(700); // довше, ніж чекає запис чернетки
+		const during = await left();
+		go();
+		await t.run("1", idle);
+		ok("автосинхронізація зберігає своє, а чернетка іншої вкладки ціла", t.saved().products[0].price === 250 && t.saved().site.title === "Тест" && during === "З іншої вкладки" && (await left()) === during, [t.saved().products[0].price, during, await left()]);
+		return t;
+	},
 	async function новийЗапис(br) {
 		const t = await admin(br, { hash: "#/content/products/new" });
 		const count = () => t.run("READY.D.products.length"), n = await count();

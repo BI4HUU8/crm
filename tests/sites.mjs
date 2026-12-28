@@ -79,6 +79,50 @@ const TESTS = [
 		ok("А: чернетка чекала на своєму сайті", a.title === "А змінено" && a.dirty && !a.stale, a);
 		return t;
 	},
+	async function чернеткиДвохВкладокОдногоСайту(br) {
+		const G = world(), DRAFT = `JSON.parse(localStorage.getItem("admin:site:${AKEY}:draft") || "null")`, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+		const one = await tab(br, G, { ...TOKEN, "admin:sites": LIST });
+		await one.on(AKEY, "1");
+		const two = await tab(br, G, null, `index.html?site=${AKEY}`, one);
+		await two.on(AKEY, "1");
+		const put = async (t, title) => { await t.run(edit(title)); await t.run("1", "READY.Store._t === 0"); await wait(200); }; // чернетку записано, сусідня вкладка про це знає
+		const draft = () => one.run(`${DRAFT}?.base.site.title ?? null`);
+		const leaves = (t) => t.run(`(() => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented; })()`);
+
+		await put(one, "Перша"); await put(two, "Друга");
+		ok("дві вкладки: чию чернетку перекрито, та без питання не закриється", (await draft()) === "Друга" && !(await leaves(one)) && (await leaves(two)), [await draft(), await leaves(one), await leaves(two)]);
+		await one.run("READY.saveAll()");
+		await wait(300);
+		ok("дві вкладки: збереження не стирає чужої чернетки", G.json("me/crm", "admin/base.json").site.title === "Перша" && (await draft()) === "Друга", await draft());
+
+		await put(one, "Перша ще раз");
+		await one.run("READY.saveAll()");
+		await wait(300);
+		ok("дві вкладки: місце звільнилось — друга записала свою чернетку знову", (await draft()) === "Друга" && (await leaves(two)), await draft());
+		await two.open("blank.html");
+		await two.run("1", 'location.pathname === "/blank.html"');
+		await two.open(`index.html?site=${AKEY}`);
+		const again = await two.run(`document.getElementById("stale-draft").textContent`, `document.getElementById("stale-draft")`);
+		ok("дві вкладки: після оновлення правка на місці, адмінка питає, що взяти", again.includes("Відрізняються: налаштування"), again);
+		await two.run(click("#stale-draft-open"), `document.getElementById("stale-draft")`);
+		ok("дві вкладки: взята чернетка — знову своя", (await two.on(AKEY, STATE)).title === "Друга" && (await two.run(`${DRAFT}.tab === READY.Store.tab`)));
+		await two.run("(READY.Store.discard(), 1)");
+		await wait(300);
+		ok("дві вкладки: відкинуте не повертається", !(await two.on(AKEY, STATE)).dirty && (await draft()) === null, await draft());
+
+		await one.run("(READY.Store.discard(), 1)");
+		await wait(300);
+		await one.on(AKEY, edit("Лише тут"));
+		await one.run("1", "READY.Store._t === 0");
+		await one.run("(setTimeout(() => location.reload()), 1)");
+		await wait(300);
+		const own = await one.on(AKEY, STATE);
+		ok("одна вкладка: оновлення сторінки чернетку береже, і вона своя", own.title === "Лише тут" && own.dirty && !own.stale && !(await one.run("READY.Store.foreignDraft")), own);
+		await one.run("READY.saveAll()");
+		ok("одна вкладка: після збереження чернетки немає", (await draft()) === null);
+		await two.close();
+		return one;
+	},
 	async function двіВкладки(br) {
 		const G = world(), one = await tab(br, G, { ...TOKEN, "admin:sites": LIST });
 		await one.on(AKEY, "1");

@@ -1163,6 +1163,7 @@ const Store = {
 	server: null, // остання відповідь status() сховища; null — не відповіло або GitHub не підключено
 	ioError: "", // чому сховище не відповіло востаннє
 	restored: false,
+	tab: crypto.randomUUID(), // чия чернетка: місце для неї в браузері одне на всі вкладки сайту
 	dirty: { base: false, comp: false }, // змінено й ще не збережено/не завантажено
 	pending: { base: false, comp: false }, // відрізняється від файлів у сховищі
 	saved: { base: "", comp: "" },
@@ -1254,8 +1255,8 @@ const Store = {
 	saveDraft() {
 		clearTimeout(this._t);
 		this._t = 0;
-		if (!this.pendingAny) { localStorage.removeItem(Sites.at("draft")); return true; } // встигли зберегти раніше
-		const d = { ts: Date.now(), from: {} }; // from — версія файлу в сховищі, з якої зроблено чернетку
+		if (!this.pendingAny) { this.dropDraft(); return true; } // встигли зберегти раніше
+		const d = { ts: Date.now(), tab: this.tab, from: {} }; // from — версія файлу в сховищі, з якої зроблено чернетку
 		for (const k of Object.keys(FILES)) if (this.pending[k]) { d[k] = this[k]; d.from[k] = this.disk[FILES[k]] || ""; }
 		const n = d.base && this.unborn(); // у чернетці він уже в списку: переживе й перезавантаження, і збій браузера
 		if (n) { d.base = { ...d.base, [n.key]: [n.item, ...d.base[n.key]] }; d.opened = n.path; }
@@ -1284,8 +1285,14 @@ const Store = {
 			this.restored = true;
 			if (k === "base") [this.opened, this.gone, this.added] = [d.opened || "", d.gone || [], d.added || []];
 		}
-		if (!this.restored) this.dropDraft();
+		if (!this.restored) this.dropDraft(true);
 		else if (stale.length) this.saveDraft(); // вибір зроблено — більше не питати про цю саму версію
+		else try { localStorage.setItem(Sites.at("draft"), JSON.stringify({ ...d, tab: this.tab })); } catch (e) { console.warn("Чернетку не позначено своєю", e); }
+	},
+	/** У браузері лежить чернетка іншої вкладки (відкритої чи вже закритої), і в ній не те, що тут. */
+	get foreignDraft() {
+		const d = readJSON(Sites.at("draft"));
+		return !!d.ts && d.tab !== this.tab && Object.keys(FILES).some((k) => d[k] && JSON.stringify(d[k]) !== JSON.stringify(this[k]));
 	},
 	/** Підмінити дані (імпорт) і перезапустити адмінку з ними як із чернеткою. */
 	replace(which, data) {
@@ -1295,14 +1302,16 @@ const Store = {
 		this.saveDraft();
 		location.reload();
 	},
-	dropDraft() {
+	/** Прибрати свою чернетку; чужу — лише з any: у ній незбережене з іншої вкладки. */
+	dropDraft(any = false) {
 		clearTimeout(this._t);
 		this._t = 0;
-		localStorage.removeItem(Sites.at("draft"));
+		if (any || !this.foreignDraft) localStorage.removeItem(Sites.at("draft"));
 	},
 	discard() {
 		this.leave(this.added);
 		this.dropDraft();
+		this.draftLost = false; // відкидають свідомо: закриття вкладки не перепитує
 		location.reload();
 	},
 	async put(path, body) { return (await this.putMany([[path, body]]))[0]; },
@@ -1548,7 +1557,7 @@ function bootStuck(err) {
 	text.textContent = String(err?.message || err || "");
 	document.querySelector("#boot-stuck h3").after(text);
 	const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
-	on("stuck-drop", () => Store.discard());
+	on("stuck-drop", () => { Store.dropDraft(true); Store.discard(); });
 	on("stuck-again", () => location.reload());
 	on("stuck-file", () => { const d = readJSON(Sites.at("draft")); for (const k of Object.keys(FILES)) if (d[k]) downloadFile(FILES[k].replace(".json", "-чернетка.json"), JSON.stringify(d[k], null, 1) + "\n", "application/json"); });
 }
@@ -4301,7 +4310,12 @@ async function crmAutoSync(force = false) {
 		if (changed) {
 			const alone = clean && !Store.dirtyAny && Store.canWrite; // доки CRM відповідала, людина могла почати правити — тоді зберігає вона
 			Store.touch("base");
-			if (alone) saved = await saveAll({ note: REV_AUTO, auto: true });
+			if (alone) { // пишемо одразу, без чернетки: у браузері може лежати незбережене з іншої вкладки
+				clearTimeout(Store._t);
+				Store._t = 0;
+				saved = await saveAll({ note: REV_AUTO, auto: true });
+				if (Store.pendingAny && !Store.foreignDraft) Store.saveDraft();
+			}
 		}
 		if (stock || pulled || relinked) toast(`${[stock ? `наявність: ${stock}` : "", pulled ? `назва чи ціна: ${pulled}` : "", relinked ? `ID у CRM: ${relinked}` : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())} — оновлено з CRM. ${saved ? "Збережено, тепер" : "Натисніть «Зберегти» й"} опублікуйте сайт, щоб це з'явилось у магазині`);
 		const note = [plan.orphans.length ? `у CRM є нових товарів: ${plan.orphans.length}` : "", plan.gone.length ? `зникли з CRM: ${plan.gone.length}` : "", taken.size ? `у CRM під тим самим ID інша назва чи ціна: ${taken.size}` : ""].filter(Boolean).join(", ");
@@ -6140,9 +6154,17 @@ function warnConflict(msg) {
 	conflictWarned = msg;
 	toast(msg, true);
 }
-window.addEventListener("storage", (e) => {
-	if (e.key === Sites.at("draft") && e.newValue) warnConflict("Чернетку змінено в іншій вкладці адмінки. Збереження звідси може затерти ті зміни: перезавантажте сторінку.");
-});
+/** Чернетку сайту змінила інша вкладка. Місце одне, тож там лежить чернетка того, хто писав останнім: про незбережене звідси скаже закриття вкладки. */
+function draftCheck() {
+	if (!Sites.hasDraft(Sites.key)) { if (Store.pendingAny) Store.saveDraft(); return; } // та вкладка своє зберегла чи відкинула — місце вільне
+	if (!Store.foreignDraft) return;
+	if (Store.dirtyAny) Store.draftLost = true;
+	if (document.visibilityState !== "visible") return; // скаже, коли вкладку відкриють (focus)
+	warnConflict(Store.dirtyAny ? "Незбережені зміни цього сайту є ще в одній вкладці адмінки. Не закривайте й не оновлюйте цю, доки не натиснете «Зберегти»: інакше правки звідси зникнуть."
+		: "В іншій вкладці адмінки є незбережені зміни цього сайту. Перш ніж правити тут, збережіть їх там і оновіть цю сторінку.");
+}
+window.addEventListener("storage", (e) => { if (e.key === Sites.at("draft")) draftCheck(); });
+window.addEventListener("focus", () => Sites.hasDraft(Sites.key) && draftCheck());
 for (const ev of ["focus", "online"]) window.addEventListener(ev, async () => {
 	if (!Store.canWrite || S.saving) return;
 	const bad = await Store.changedOnDisk();
@@ -6624,9 +6646,21 @@ async function deployGitHub() {
 	if (location.hash.startsWith("#/export")) rerender();
 	const prog = (t) => { const el = document.getElementById("gh-progress"); if (el) el.textContent = t; };
 	try {
-		if (Store.pendingAny) {
+		const save = Store.pendingAny;
+		if (save) {
 			prog("Зберігаю зміни…");
 			if (!(await saveAll({ checked: true }))) { log.push("✗ Не опубліковано: зміни не збережено"); return; }
+		}
+		// сайт збирається з памʼяті вкладки: якщо дані тим часом змінили деінде, публікація повернула б покупцям старе
+		prog("Перевіряю, чи дані свіжі…");
+		const st = await Store.status(save); // щойно збережене звірено з GitHub перед записом
+		if (!st) throw new Error(Store.ioError);
+		const old = await Store.changedOnDisk(st);
+		if (old.length) {
+			const what = `${old.map((k) => FILES[k]).join(", ")} змінено поза цією вкладкою, тут — старіша версія`;
+			log.push(`✗ Не опубліковано: ${what}`);
+			toast(`Сайт не опубліковано: ${what}. Оновіть сторінку й опублікуйте ще раз`, true, 9000);
+			return;
 		}
 		prog("Збираю сайт…");
 		version = dataVersion(Store.disk);
