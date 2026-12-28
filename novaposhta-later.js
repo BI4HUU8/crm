@@ -174,6 +174,7 @@ export async function refreshShipments(env, ctx, rows) {
 export async function refreshShipment(env, ctx, id) {
   const row = await env.DB.prepare("SELECT * FROM shipments WHERE id = ?").bind(id).first();
   if (!row) return bad("Not found", 404);
+  if (row.carrier) return bad("Статус знає лише " + row.carrier + ": Нова Пошта цієї посилки не везе");
   const r = await refreshShipments(env, ctx, [row]);
   const updated = await env.DB.prepare("SELECT * FROM shipments WHERE id = ?").bind(id).first();
   return json({ ...updated, _changed: r.changed });

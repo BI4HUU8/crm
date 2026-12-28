@@ -332,11 +332,11 @@
   </form>
 </dialog>
 
-<!-- Нова Пошта: номер посилки, внесений руками -->
+<!-- Посилка: перевізник і номер, внесені руками -->
 <dialog class="modal" id="npModal" aria-labelledby="npTitle">
   <div class="sheet" id="npSheet" tabindex="-1" autofocus>
     <button type="button" class="close-x" id="npClose" aria-label="Закрити">&times;</button>
-    <h3 id="npTitle">Нова Пошта</h3>
+    <h3 id="npTitle">Посилка</h3>
     <div id="npBody"></div>
     <div class="err" id="npErr"></div>
     <footer>
@@ -1599,19 +1599,32 @@ function bindView() {
   });
 }
 
-/* ---------- Нова Пошта: номер посилки, внесений руками ---------- */
+/* ---------- Посилка: перевізник і номер, внесені руками ---------- */
 let npCtx = { dealId:null, contactId:null };
+
+/* Перевізник (shipments.carrier): порожньо — Нова Пошта. Підказки у вікні посилки; іншого вписують руками, і далі він теж у списку */
+const NP_NAME = "Нова Пошта";
+const CARRIERS = ["Delivery", "Meest", "Укрпошта", "SAT"];
+const carrierOf = (s) => s.carrier || NP_NAME;
+/* Кого обрав покупець: назву способу доставки власник сайту пише сам («Delivery — склад»). "*" — інший перевізник без назви */
+function buyerCarrier(b) {
+  if (b.type === "ukrposhta") return "Укрпошта";
+  if (b.type !== "carrier") return "";
+  const method = String(b.method || ""), own = method.split(/\s+[—–-]\s+/)[0].trim().slice(0, 40);
+  return CARRIERS.find(c => method.toLowerCase().includes(c.toLowerCase())) || (/^(інший перевізник.*)?$/i.test(own) ? "*" : own);
+}
 
 function renderNpResult(s) {
   if (!s) return;
   $("#npResult").innerHTML = '<div class="np-status">' +
+    '<div class="np-row"><span>Перевізник</span><span>' + esc(carrierOf(s)) + '</span></div>' +
     '<div class="np-row"><span>Статус</span><span><b>' + esc(s.status || "—") + '</b></span></div>' +
     '<div class="np-row"><span>Місто</span><span>' + esc(s.city || "—") + '</span></div>' +
     '<div class="np-row"><span>Відділення</span><span>' + esc(s.warehouse || "—") + '</span></div>' +
     '<div class="np-row"><span>Отримувач</span><span>' + esc(s.recipient || "—") + '</span></div>' +
     (Number(s.cod_amount) > 0 ? '<div class="np-row"><span>Накладений платіж</span><span><b>' + num(s.cod_amount) + ' ₴</b></span></div>' : '') +
     '<div class="np-row"><span>Оновлено</span><span>' + (esc(fmtDateTime(s.updated_at)) || "—") + '</span></div>' +
-    (s.number && npLater ? '<div class="np-row"><span>Друк</span><span>' + npLater.printLinks(s.number) + '</span></div>' : '') +
+    (s.number && npLater && !s.carrier ? '<div class="np-row"><span>Друк</span><span>' + npLater.printLinks(s.number) + '</span></div>' : '') +
   '</div>';
 }
 
@@ -1623,18 +1636,25 @@ function openNpModal(dealId, shipId) {
   const to = shipTo(existing || {}, deal);
   const buyer = dealBuyer(deal), place = placeText(buyer);
   npCtx = { dealId, contactId: deal.contact_id, shipment: existing, to };
+  const carrier = existing ? existing.carrier || "" : buyerCarrier(buyer);
+  const carriers = [...new Set([...CARRIERS, ...(state.data.shipments || []).map(s => s.carrier), carrier])].filter(c => c && c !== "*");
 
-  $("#npTitle").textContent = "Нова Пошта · " + (buyer.name || deal.title || "замовлення");
+  $("#npTitle").textContent = "Посилка · " + (buyer.name || deal.title || "замовлення");
   $("#npErr").textContent = "";
   $("#npBody").innerHTML =
     (place ? '<div class="np-hint">Покупець обрав: ' + esc(place) + '</div>' : '') +
     '<div id="npPaneExisting">' +
+      '<div class="row">' +
+        '<div class="field"><label for="npCarrier">Перевізник</label><select id="npCarrier">' +
+          [["", NP_NAME], ...carriers.map(c => [c, c]), ["*", "Інший…"]].map(([v, l]) => '<option value="' + esc(v) + '"' + (v === carrier ? " selected" : "") + '>' + esc(l) + '</option>').join("") + '</select></div>' +
+        '<div class="field" id="npCarrierOwn"><label for="npCarrierName">Назва перевізника</label><input type="text" id="npCarrierName" maxlength="40"></div>' +
+      '</div>' +
       '<div class="field" style="margin-top:4px"><label for="npNumber">Номер посилки (ТТН)</label>' +
-        '<input type="text" id="npNumber" placeholder="20450000000000" value="' + esc(existing ? existing.number : "") + '" inputmode="numeric"></div>' +
+        '<input type="text" id="npNumber" value="' + esc(existing ? existing.number : "") + '"></div>' +
       (existing ? '<label class="np-hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="npSecond"> Це ще одна посилка, а не виправлення номера</label>' : '') +
       '<div class="row">' +
         '<div class="field"><label for="npCity">Місто</label><input type="text" id="npCity" value="' + esc(to.city) + '"></div>' +
-        '<div class="field"><label for="npWarehouse">Відділення</label><input type="text" id="npWarehouse" value="' + esc(to.warehouse) + '"></div>' +
+        '<div class="field"><label for="npWarehouse">Відділення або склад</label><input type="text" id="npWarehouse" value="' + esc(to.warehouse) + '"></div>' +
       '</div>' +
       '<div class="row">' +
         '<div class="field"><label for="npRecipient">Отримувач</label><input type="text" id="npRecipient" value="' + esc(to.recipient) + '"></div>' +
@@ -1643,6 +1663,13 @@ function openNpModal(dealId, shipId) {
     '</div>' +
     '<div id="npResult"></div>';
 
+  const pick = $("#npCarrier");
+  (pick.onchange = () => {
+    $("#npCarrierOwn").style.display = pick.value === "*" ? "" : "none";
+    // 14 цифр — лише в Нової Пошти; номери інших бувають і з літерами
+    $("#npNumber").placeholder = pick.value ? "Номер накладної" : "20450000000000";
+    $("#npNumber").inputMode = pick.value ? "text" : "numeric";
+  })();
   showWindow($("#npModal"));
   if (existing) renderNpResult({ ...existing, ...to });
   npLater?.openModal(deal, existing);
@@ -1658,7 +1685,10 @@ function ttnToast(c) {
 $("#npSaveBtn").onclick = async () => {
   const number = ($("#npNumber").value || "").trim();
   if (!number) { $("#npErr").textContent = "Введіть номер посилки"; return; }
+  const other = $("#npCarrier").value === "*", carrier = other ? $("#npCarrierName").value.trim() : $("#npCarrier").value;
+  if (other && !carrier) { $("#npErr").textContent = "Впишіть назву перевізника"; return; }
   const body = {
+    carrier,
     deal_id: npCtx.dealId,
     contact_id: npCtx.contactId,
     number,
@@ -1913,7 +1943,7 @@ function viewShipments() {
   const all = state.data.shipments || [];
   if (!all.length) {
     return '<div class="panel"><div class="empty">' +
-      'Немає посилок. Відкрийте замовлення та натисніть «Нова Пошта».</div></div>';
+      'Немає посилок. Відкрийте замовлення та натисніть «Посилка».</div></div>';
   }
   const g = state.f.ship.group;
   const q = state.q.trim().toLowerCase();
@@ -1932,7 +1962,7 @@ function viewShipments() {
   const body = rows.map(s => {
     const deal = dealsBy.get(s.deal_id), t = to.get(s.id);
     return '<tr>' +
-      '<td><b>' + esc(s.number) + '</b>' + (s.service_type === "WarehouseDoors" ? ' <span class="muted">· кур&#39;єр</span>' : s.service_type === "WarehousePostomat" ? ' <span class="muted">· поштомат</span>' : '') + '</td>' +
+      '<td><b>' + esc(s.number) + '</b>' + (s.carrier ? ' <span class="muted">· ' + esc(s.carrier) + '</span>' : '') + (s.service_type === "WarehouseDoors" ? ' <span class="muted">· кур&#39;єр</span>' : s.service_type === "WarehousePostomat" ? ' <span class="muted">· поштомат</span>' : '') + '</td>' +
       '<td>' + (deal ? esc(dealName(deal)) : s.deal_id ? "№" + s.deal_id : '<span class="muted">—</span>') + '</td>' +
       '<td>' + (esc(t.recipient) || '<span class="muted">—</span>') + '</td>' +
       '<td>' + (esc(t.city) || '<span class="muted">—</span>') + '</td>' +
@@ -2305,7 +2335,9 @@ function dealConvFor(deal) {
 
 /* ---------- Готові тексти ----------
    settings.msg_templates: тексти через порожній рядок, перший рядок кожного — назва кнопки.
-   Підстановки: {name} {order} {sum} {ttn} */
+   Підстановки: {name} {order} {sum} {ttn} {carrier} */
+/* Те саме, що CARRIER_TTN_TEXT у messengers.js: посилку везе не Нова Пошта, а готовий текст перевізника не називає */
+const CARRIER_TTN_TEXT = "Замовлення №{order} оформлено до відправки. Перевізник: {carrier}.\nНомер накладної: {ttn}";
 const DEFAULT_TEMPLATES = "Підтверджено\nДобрий день, {name}! Замовлення №{order} на суму {sum} грн підтверджено. Готуємо до відправки.\n\n" +
   "ТТН\nЗамовлення №{order} оформлено до відправки Новою Поштою.\nТТН: {ttn}\nВідстежити: https://novaposhta.ua/tracking/?cargo_number={ttn}\n\n" +
   "Уточнити доставку\nДобрий день, {name}! Уточніть, будь ласка, місто й відділення Нової Пошти для замовлення №{order}.\n\n" +
@@ -2316,13 +2348,14 @@ const msgTemplates = () => String((settings.x || {}).msg_templates || DEFAULT_TE
 const tplButtons = () => msgTemplates().map((t, i) => '<button type="button" class="btn sm" data-tpl="' + i + '">' + esc(t.name) + '</button>').join("");
 
 function fillTemplate(text, deal) {
-  if (!deal && /\{(name|order|sum|ttn)\}/.test(text)) throw new Error("До розмови не привʼязано замовлення — нічого підставити в текст.");
+  if (!deal && /\{(name|order|sum|ttn|carrier)\}/.test(text)) throw new Error("До розмови не привʼязано замовлення — нічого підставити в текст.");
   if (!deal) return text;
   const ship = (state.data.shipments || []).find(s => s.deal_id === deal.id);
-  if (/\{ttn\}/.test(text) && !ship) throw new Error("У замовленні ще немає ТТН — спершу створіть накладну.");
+  if (/\{(ttn|carrier)\}/.test(text) && !ship) throw new Error("У замовленні ще немає ТТН — спершу внесіть номер посилки.");
+  if (ship && ship.carrier && text.includes("{ttn}") && !text.includes("{carrier}")) text = CARRIER_TTN_TEXT;
   const name = dealBuyer(deal).firstName;
-  return (name ? text : text.replace(/,?\s*\{name\}/g, "")).replace(/\{(name|order|sum|ttn)\}/g, (m, k) =>
-    k === "name" ? name : k === "order" ? deal.id : k === "sum" ? num(deal.amount) : ship.number);
+  return (name ? text : text.replace(/,?\s*\{name\}/g, "")).replace(/\{(name|order|sum|ttn|carrier)\}/g, (m, k) =>
+    k === "name" ? name : k === "order" ? deal.id : k === "sum" ? num(deal.amount) : k === "carrier" ? carrierOf(ship) : ship.number);
 }
 
 /* use(text) отримує заповнений текст; помилка підстановки — у errEl */
@@ -2574,9 +2607,9 @@ function viewMessengers() {
 
     '<div class="setting" style="display:block"><div class="setting-t">Готові тексти</div>' +
       '<div class="hint">Кнопки над полем повідомлення. Тексти розділяйте порожнім рядком, перший рядок — назва кнопки. ' +
-      'Підставляються: {name} — імʼя, {order} — номер замовлення, {sum} — сума, {ttn} — номер ТТН. Порожнє поле — стандартні тексти.</div>' +
+      'Підставляються: {name} — імʼя, {order} — номер замовлення, {sum} — сума, {ttn} — номер ТТН, {carrier} — перевізник. Порожнє поле — стандартні тексти.</div>' +
       '<div class="field" style="margin-top:8px"><textarea id="tplText" aria-label="Готові тексти" rows="12">' + esc(x.msg_templates || DEFAULT_TEMPLATES) + '</textarea></div>' +
-      '<div class="field"><label for="tplTtn">Автоматичне повідомлення клієнту з ТТН ({order}, {ttn})</label><textarea id="tplTtn" rows="3" placeholder="Ваше замовлення №{order} оформлено до відправки Новою Поштою. ТТН: {ttn}">' + esc(x.client_ttn_text || "") + '</textarea></div>' +
+      '<div class="field"><label for="tplTtn">Автоматичне повідомлення клієнту з ТТН ({order}, {ttn}, {carrier})</label><textarea id="tplTtn" rows="3" placeholder="Ваше замовлення №{order} оформлено до відправки Новою Поштою. ТТН: {ttn}">' + esc(x.client_ttn_text || "") + '</textarea></div>' +
       '<div class="token-row"><button class="btn primary" id="tplSave">Зберегти</button></div><div class="np-hint" id="tplMsg"></div></div>' +
 
     '<div class="setting" style="display:block"><div class="setting-t">Telegram — бот для листування з клієнтами</div>' +
@@ -2683,7 +2716,7 @@ const AUDIT_ENTITIES = { deals:"замовлення", deal_items:"позиці�
   shipments:"посилка", conversations:"розмова", settings:"налаштування", messengers:"месенджер", audit_log:"журнал дій" };
 const AUDIT_FIELDS = { first_name:"Імʼя", last_name:"Прізвище", amount:"Сума", contact_id:"Контакт", conversation_id:"Розмова", deal_id:"Замовлення", currency:"Валюта", delivery:"Отримувач і адреса",
   close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", unit_price_minor:"Ціна", price_minor:"Ціна", min_stock:"Мінімум", track:"Облік", done:"Готово",
-  number:"ТТН", added:"Додано", updated:"Оновлено", moved:"Переведено замовлень", stages:"Статуси замовлень", np_token:"Токен Нової Пошти", np_sender:"Відправник Нової Пошти",
+  number:"ТТН", carrier:"Перевізник", added:"Додано", updated:"Оновлено", moved:"Переведено замовлень", stages:"Статуси замовлень", np_token:"Токен Нової Пошти", np_sender:"Відправник Нової Пошти",
   tg_token:"Токен бота сповіщень", tg_chat_id:"Chat ID сповіщень", tgc_token:"Токен бота для клієнтів", ig_token:"Токен Instagram", ig_app_secret:"App Secret Instagram",
   webhook:"webhook", check:"перевірка", refresh:"продовження токена" };
 
@@ -3007,10 +3040,10 @@ function openDealCard(id) {
     '</div>' +
     '<div class="row">' +
       '<div class="field"><span class="lbl">Оплата</span><div>' + esc(deal.payment_method || "—") + '</div></div>' +
-      '<div class="field"><span class="lbl">ТТН</span><div>' + (ships.map(s => '<div class="card-ttn"><button type="button" class="btn sm" data-ship="' + s.id + '" title="Відкрити посилку">' + esc(s.number) + '</button>' +
+      '<div class="field"><span class="lbl">ТТН</span><div>' + (ships.map(s => '<div class="card-ttn"><button type="button" class="btn sm" data-ship="' + s.id + '" title="Відкрити посилку">' + esc(s.number) + '</button>' + (s.carrier ? ' <span class="muted">· ' + esc(s.carrier) + '</span>' : '') +
         (s.status ? ' <span class="muted">· ' + esc(s.status) + '</span>' : '') + '</div>').join("") || "—") + '</div></div>' +
     '</div>' +
-    (npLater ? ships.map(s => '<div class="row-actions" style="justify-content:flex-start;margin:4px 0 8px">' + npLater.printLinks(s.number) + '</div>').join("") : '') +
+    (npLater ? ships.filter(s => !s.carrier).map(s => '<div class="row-actions" style="justify-content:flex-start;margin:4px 0 8px">' + npLater.printLinks(s.number) + '</div>').join("") : '') +
     (notes ? '<div class="field"><span class="lbl">Нотатки</span><div style="white-space:pre-wrap;font-size:14px">' + esc(notes) + '</div></div>' : '') +
     (deal.consent_at ? '<div class="field"><span class="lbl">Персональні дані</span><div class="muted" style="font-size:13px" title="' + esc(deal.consent_text) + '">Згоду на обробку надано ' + esc(fmtDateTime(deal.consent_at)) + '</div></div>' : '') +
     '<div class="deal-card-items">' +
@@ -3032,7 +3065,7 @@ function openDealCard(id) {
       '<tr><td style="width:34px"><input type="checkbox" data-card-done="' + t.id + '" aria-label="Виконано: ' + esc(t.subject) + '"' + (Number(t.done) ? " checked" : "") + '></td>' +
       '<td><button type="button" class="linky" data-card-task="' + t.id + '">' + esc(t.subject) + '</button></td>' +
       '<td style="text-align:right;white-space:nowrap">' + (t.due_date ? dueHtml(t) : "") + '</td></tr>').join("") + '</tbody></table></div>' : '') +
-    '<div class="np-pair"><button type="button" class="np-wide" id="npOpenBtn"><span class="np-dot"></span>Нова Пошта' +
+    '<div class="np-pair"><button type="button" class="np-wide" id="npOpenBtn"><span class="np-dot"></span>Посилка' +
     (ships.length ? '<span class="np-num">' + esc(ships[0].number) + (ships.length > 1 ? " +" + (ships.length - 1) : "") + '</span>' : '') + '</button>' +
     '<button type="button" class="np-wide" id="createTaskBtn">+ Створити завдання</button></div>');
   $("#npOpenBtn").onclick = () => openNpModal(id);

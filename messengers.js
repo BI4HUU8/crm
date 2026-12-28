@@ -558,9 +558,12 @@ async function sendToConversation(env, conv, text, photo) {
 /* Номер ТТН клієнту одразу після створення накладної: Telegram (вимикається: client_ttn_tg = 0),
    Instagram (вмикається: client_ttn_other = 1).
    Повертає null (немає кому або вже надсилали), { sent: true, channel } чи { error }. Створення ТТН ніколи не ламає. */
+/* Посилку везе не Нова Пошта: свій текст власника годиться, лише якщо в ньому є {carrier}, — інакше клієнт прочитав би про Нову Пошту.
+   Те саме — у кнопках готових текстів (fillTemplate в index.html) */
+const CARRIER_TTN_TEXT = "Ваше замовлення №{order} оформлено до відправки. Перевізник: {carrier}.\nНомер накладної: {ttn}";
 const DEFAULT_TTN_TEXT = "Ваше замовлення №{order} оформлено до відправки Новою Поштою.\nТТН: {ttn}\nВідстежити: https://novaposhta.ua/tracking/?cargo_number={ttn}";
 
-export async function sendTtnToClient(env, dealId, number) {
+export async function sendTtnToClient(env, dealId, number, carrier = null) {
   try {
     const s = await getSettings(env);
     const channels = [
@@ -579,8 +582,8 @@ export async function sendTtnToClient(env, dealId, number) {
     const dup = await env.DB.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND direction='out' AND instr(text, ?) > 0 LIMIT 1")
       .bind(conv.id, number).first();
     if (dup) return null;
-    await sendToConversation(env, conv, String(s.client_ttn_text || DEFAULT_TTN_TEXT)
-      .replace(/\{order\}/g, String(deal.id)).replace(/\{ttn\}/g, number));
+    const own = String(s.client_ttn_text || DEFAULT_TTN_TEXT), values = { order: deal.id, ttn: number, carrier: carrier || "Нова Пошта" };
+    await sendToConversation(env, conv, (carrier && !own.includes("{carrier}") ? CARRIER_TTN_TEXT : own).replace(/\{(order|ttn|carrier)\}/g, (m, k) => values[k]));
     return { sent: true, channel: conv.channel };
   } catch (e) {
     console.error("ttn to client:", e && e.message);

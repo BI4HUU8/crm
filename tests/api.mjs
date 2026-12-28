@@ -389,6 +389,58 @@ test("ТТН з іншого замовлення: без згоди не пер
 	assert.equal((await ship()).recipient, "Богдан", "про поле не сказано — лишається");
 });
 
+test("накладна іншого перевізника: свій формат номера, Нову Пошту не питаємо, клієнт читає про свого перевізника", async () => {
+	await run("DELETE FROM shipments");
+	const c = (await call("POST", "/api/contacts", { first_name: "Віра", phone: "0660000003" })).body.id;
+	const id = (await call("POST", "/api/deals", { title: "Двигун", amount: 1, contact_id: c })).body.id;
+	const save = (o) => call("POST", "/api/shipments", { deal_id: id, contact_id: c, ...o }), ship = async () => (await rows("SELECT number, carrier, status, status_code FROM shipments ORDER BY id DESC LIMIT 1"))[0];
+	const log = async () => JSON.parse((await rows("SELECT changes FROM audit_log WHERE entity = 'shipments' ORDER BY id DESC LIMIT 1"))[0].changes);
+	const old = await rows("SELECT key, value FROM settings WHERE key IN ('np_token', 'tgc_token', 'client_ttn_text')");
+	await run("INSERT INTO settings (key, value) VALUES ('np_token', 'np'), ('tgc_token', '1:a') ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+	await run("INSERT INTO conversations (channel, external_id, contact_id) VALUES ('telegram', '900', ?)", c);
+	ttn["0012345678"] = "9"; // у Нової Пошти статус «отримано»: він про чужу посилку
+
+	for (const number of ["123", "накладна", "12 34 <b>", "1".repeat(41)]) assert.equal((await save({ number, carrier: "Delivery" })).status, 400, number);
+	assert.equal((await save({ number: "0012345678" })).status, 400, "без перевізника — Нова Пошта: 14 цифр");
+	assert.equal((await save({ number: "0012345678", carrier: "нова пошта" })).status, 400);
+
+	sent.length = 0;
+	const made = await save({ number: "0012 345 678", carrier: " Delivery ", city: "Полтава", warehouse: "Склад №2" });
+	assert.deepEqual([made.status, made.body.client], [201, { sent: true, channel: "telegram" }]);
+	assert.deepEqual(await ship(), { number: "0012345678", carrier: "Delivery", status: null, status_code: null });
+	assert.deepEqual(await log(), { number: [null, "0012345678"], deal_id: [null, id], carrier: [null, "Delivery"] });
+	assert.equal(sent.length, 1);
+	assert.ok(/Delivery/.test(sent[0]) && /0012345678/.test(sent[0]) && !/Нов\S+ Пошт|novaposhta/i.test(sent[0]), sent[0]);
+	assert.notEqual(await stageOf(id), "won");
+	assert.deepEqual(await rows("SELECT delivery_city, delivery_warehouse FROM contacts WHERE id = " + c), [{ delivery_city: null, delivery_warehouse: null }], "у контакті — відділення Нової Пошти");
+	assert.equal((await call("PUT", "/api/shipments/" + made.body.shipment.id)).status, 400, "статус Нової Пошти не питаємо");
+
+	// Свій текст власника: без {carrier} він про Нову Пошту
+	await run("INSERT INTO settings (key, value) VALUES ('client_ttn_text', 'Їде Новою Поштою: {ttn}') ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+	await save({ number: "CV-777/1", carrier: "Meest" });
+	assert.ok(/Meest/.test(sent[1]) && !/Новою/.test(sent[1]), sent[1]);
+	await set({ client_ttn_text: "{carrier}: {ttn}" });
+	await save({ number: "888-9", carrier: "SAT" });
+	assert.equal(sent[2], "SAT: 888-9");
+
+	// Виправлення: інший перевізник і номер у тій самій посилці
+	const last = (await rows("SELECT id FROM shipments ORDER BY id DESC LIMIT 1"))[0].id;
+	await run("UPDATE shipments SET status = 'Старий', status_code = '5' WHERE id = ?", last);
+	await save({ number: "888-9", carrier: "Delivery", replace: last });
+	assert.deepEqual(await ship(), { number: "888-9", carrier: "Delivery", status: null, status_code: null }, "статус попереднього перевізника не лишається");
+	await save({ number: "20450000000099", replace: last });
+	const np = await ship();
+	assert.deepEqual([np.number, np.carrier], ["20450000000099", null]);
+	assert.deepEqual(await log(), { number: ["888-9", "20450000000099"], carrier: ["Delivery", "Нова Пошта"] });
+	const csv = (await call("GET", "/api/export?resource=shipments")).text.split("\r\n");
+	assert.ok(csv[0].includes("Перевізник") && csv.find((l) => l.includes("CV-777/1")).includes("Meest") && csv.find((l) => l.includes("20450000000099")).includes("Нова Пошта"), csv.join("\n"));
+
+	await run("DELETE FROM shipments");
+	await run("DELETE FROM conversations WHERE contact_id = ?", c);
+	await run("DELETE FROM settings WHERE key IN ('np_token', 'tgc_token', 'client_ttn_text')");
+	for (const { key, value } of old) await run("INSERT INTO settings (key, value) VALUES (?, ?)", key, value);
+});
+
 test("кілька змін кількості водночас: зі складу пішло рівно стільки, скільки в замовленні", async () => {
 	await shop();
 	const { body: d } = await call("POST", "/api/deals", { title: "Швидкі", stage: "contacted", items: [{ slug: "1", quantity: 1 }] });

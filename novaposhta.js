@@ -28,9 +28,9 @@ export const npError = (data) => {
 export const FINAL = ["2", "9", "10", "11", "102", "103", "105"]; // далі не опитуємо (крім COD_WAIT)
 /* Накладений платіж: посилку вже отримано (9, 10), але гроші ще не видано (11) — опитуємо далі, після всіх інших */
 export const COD_WAIT = "(cod_amount > 0 AND status_code IN ('9','10'))";
-/* Посилки в роботі: їх оновлює cron (novaposhta-later.js), а контакт із такою посилкою не знеособити (privacy.js) */
+/* Посилки Нової Пошти в роботі: їх оновлює cron (novaposhta-later.js), а контакт із такою посилкою не знеособити (privacy.js) */
 export const ACTIVE_SHIPMENT =
-  "(status_code IS NULL OR status_code NOT IN (" + FINAL.map((c) => "'" + c + "'").join(",") + ") OR " + COD_WAIT + ") " +
+  "carrier IS NULL AND (status_code IS NULL OR status_code NOT IN (" + FINAL.map((c) => "'" + c + "'").join(",") + ") OR " + COD_WAIT + ") " +
   "AND created_at >= datetime('now','-60 days')";
 
 /* ---------- Довідники (відкриті, токен не потрібен) ---------- */
@@ -69,6 +69,13 @@ async function npStreets(cityRef, q) {
 
 /* ---------- Запис посилки ---------- */
 
+/* Перевізник посилки (shipments.carrier): порожньо — Нова Пошта */
+export const NP_NAME = "Нова Пошта";
+function carrierName(v) {
+  const name = String(v || "").replace(/\s+/g, " ").trim().slice(0, 40).trim();
+  return name.toLowerCase() === NP_NAME.toLowerCase() ? null : name || null;
+}
+
 /* Запис посилки в БД + збереження адреси доставки в контакті. Адреса й отримувач: немає значення — лишається записане, "" — стерти */
 export async function persistShipment(env, data) {
   const number = String(data.number).trim();
@@ -80,25 +87,25 @@ export async function persistShipment(env, data) {
   const status = tracked ? tracked.status : null;
   const statusCode = tracked ? tracked.status_code : null;
   const raw = JSON.stringify(tracked || {});
-  const service = data.service_type || null;
+  const service = data.service_type || null, carrier = data.carrier || null;
   const cod = data.cod_amount == null || data.cod_amount === "" ? null : Number(data.cod_amount) || null;
 
   let row;
   if (existing) {
     row = await env.DB.prepare(
-      "UPDATE shipments SET deal_id=?, contact_id=?, status=COALESCE(?,status), status_code=COALESCE(?,status_code), city=?, warehouse=?, recipient=?, phone=?, " +
+      "UPDATE shipments SET deal_id=?, contact_id=?, status=COALESCE(?,CASE WHEN carrier IS ? THEN status END), status_code=COALESCE(?,CASE WHEN carrier IS ? THEN status_code END), carrier=?, city=?, warehouse=?, recipient=?, phone=?, " +
       "service_type=COALESCE(?,service_type), cod_amount=COALESCE(?,cod_amount), raw=?, updated_at=CURRENT_TIMESTAMP WHERE id=? RETURNING *"
     ).bind(
       Number(data.deal_id) || existing.deal_id,
       Number(data.contact_id) || (moved ? null : existing.contact_id),
-      status, statusCode, city, warehouse, recipient, phone, service, cod, raw, existing.id
+      status, carrier, statusCode, carrier, carrier, city, warehouse, recipient, phone, service, cod, raw, existing.id
     ).first();
   } else {
     row = await env.DB.prepare(
-      "INSERT INTO shipments (deal_id,contact_id,number,status,status_code,city,warehouse,recipient,phone,service_type,cod_amount,raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *"
+      "INSERT INTO shipments (deal_id,contact_id,number,status,status_code,city,warehouse,recipient,phone,service_type,cod_amount,raw,carrier) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *"
     ).bind(
       Number(data.deal_id) || null, Number(data.contact_id) || null,
-      number, status, statusCode, city, warehouse, recipient, phone, service, cod, raw
+      number, status, statusCode, city, warehouse, recipient, phone, service, cod, raw, carrier
     ).first();
   }
 
@@ -115,16 +122,19 @@ export async function persistShipment(env, data) {
   return row;
 }
 
-/* body.replace — id посилки цього замовлення, у якій виправляють номер: друга посилка не зʼявляється.
+/* body.carrier — перевізник: порожньо — Нова Пошта (номер — 14 цифр), в інших номер у кожного свій.
+   body.replace — id посилки цього замовлення, у якій виправляють номер: друга посилка не зʼявляється.
    ТТН уже в іншому замовленні — 409 з його номером (taken); перенести її можна лише з body.move */
 async function saveShipment(request, env, ctx, later) {
   const body = await request.json().catch(() => null);
   if (!body || !body.number) return bad("Вкажіть номер посилки");
   // Номер одразу йде клієнту, а копіюють його й з пробілами: «2045 0000 0000 63»
-  const number = String(body.number).replace(/[\s-]/g, "");
-  if (!/^\d{14}$/.test(number)) return bad("Номер ТТН Нової Пошти — 14 цифр" + (/^\d+$/.test(number) ? ", а тут " + number.length : ""));
-  const known = await env.DB.prepare("SELECT deal_id, status_code FROM shipments WHERE number = ?").bind(number).first();
-  const old = body.replace ? await env.DB.prepare("SELECT id, number FROM shipments WHERE id = ? AND deal_id = ?").bind(Number(body.replace) || 0, Number(body.deal_id) || 0).first() : null;
+  const carrier = carrierName(body.carrier);
+  const number = String(body.number).replace(carrier ? /\s/g : /[\s-]/g, "");
+  if (carrier && !/^(?=.*\d)[\p{L}\d/-]{4,40}$/u.test(number)) return bad("Номер накладної — від 4 до 40 цифр і літер");
+  if (!carrier && !/^\d{14}$/.test(number)) return bad("Номер ТТН Нової Пошти — 14 цифр" + (/^\d+$/.test(number) ? ", а тут " + number.length : ""));
+  const known = await env.DB.prepare("SELECT deal_id, status_code, carrier FROM shipments WHERE number = ?").bind(number).first();
+  const old = body.replace ? await env.DB.prepare("SELECT id, number, carrier FROM shipments WHERE id = ? AND deal_id = ?").bind(Number(body.replace) || 0, Number(body.deal_id) || 0).first() : null;
   const fixed = old && old.number !== number;
   if (fixed) {
     if (known) return bad("ТТН " + number + " уже внесено" + (known.deal_id ? " в замовлення №" + known.deal_id : ""), 409);
@@ -133,7 +143,7 @@ async function saveShipment(request, env, ctx, later) {
   const dealId = Number(body.deal_id) || null;
   const taken = known && known.deal_id && dealId && known.deal_id !== dealId ? known.deal_id : null;
   if (taken && !body.move) return json({ error: "ТТН " + number + " уже внесено в замовлення №" + taken, taken }, 409);
-  const { tracked = null, error: trackError = null } = later ? await later.trackSaved(env, ctx, number, dealId || (known && known.deal_id), known) : {};
+  const { tracked = null, error: trackError = null } = later && !carrier ? await later.trackSaved(env, ctx, number, dealId || (known && known.deal_id), known) : {};
   // Порожнє поле стирає записане, лише якщо менеджер бачив його у вікні: посилка вже була в цьому замовленні
   const seen = fixed || (known && known.deal_id === dealId);
   const field = (k) => body[k] || (tracked && tracked[k]) || (seen ? body[k] : null);
@@ -141,20 +151,23 @@ async function saveShipment(request, env, ctx, later) {
     deal_id: body.deal_id,
     contact_id: body.contact_id,
     number,
+    carrier,
     city: field("city"),
     warehouse: field("warehouse"),
     recipient: field("recipient"),
     phone: field("phone"),
     cod_amount: body.cod_amount,
-    keep_contact: body.keep_contact === true, // адресу взято із замовлення, а не вписано: контакт лишається як був
+    // Адресу взято із замовлення, а не вписано, — контакт лишається як був. Склад іншого перевізника туди теж не йде: там відділення Нової Пошти
+    keep_contact: body.keep_contact === true || !!carrier,
     tracked,
   });
   // Лише нова для замовлення посилка, ще не отримана й без відмови
   const fresh = !(known && known.deal_id && !taken) && !(tracked && FINAL.includes(String(tracked.status_code)));
-  const client = fresh ? await sendTtnToClient(env, row.deal_id, row.number) : null;
-  note(env, { id: row.id, ...(fixed ? { action: "update", changes: { number: [old.number, row.number] } }
-    : taken ? { action: "update", changes: { deal_id: [taken, row.deal_id] } }
-    : { changes: { number: [null, row.number], deal_id: [null, row.deal_id] } }) });
+  const client = fresh ? await sendTtnToClient(env, row.deal_id, row.number, carrier) : null;
+  const was = fixed ? old : known, byOther = (was ? was.carrier : null) === carrier ? {} : { carrier: [was ? was.carrier || NP_NAME : null, carrier || NP_NAME] };
+  note(env, { id: row.id, ...(fixed ? { action: "update", changes: { number: [old.number, row.number], ...byOther } }
+    : taken ? { action: "update", changes: { deal_id: [taken, row.deal_id], ...byOther } }
+    : { changes: { number: [null, row.number], deal_id: [null, row.deal_id], ...byOther } }) });
   return json({ shipment: row, tracked, error: trackError, client }, 201);
 }
 

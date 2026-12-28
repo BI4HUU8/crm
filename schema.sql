@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS shipments (
   raw           TEXT,
   service_type  TEXT,                          -- WarehouseWarehouse / WarehousePostomat / WarehouseDoors
   cod_amount    REAL,                          -- сума накладеного платежу
+  carrier       TEXT,                          -- перевізник (Delivery, Meest…); порожньо — Нова Пошта
   created_at    TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at    TEXT DEFAULT CURRENT_TIMESTAMP
 );

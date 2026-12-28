@@ -103,6 +103,32 @@ try {
 		ok("ТТН: номер із пробілами", await ttn("2045 0000 0000 01") === "20450000000001");
 		ok("ТТН: інший номер виправляє посилку", await ttn("20450000000002") === "20450000000002");
 		ok("ТТН: «ще одна посилка» додає другу", await ttn("20450000000003", true) === "20450000000002,20450000000003");
+
+		/* Інший перевізник: кого обрав покупець, той і стоїть; свою назву вписують руками, і далі вона в списку */
+		const d = (await s.api("POST", "/api/deals", { title: "Двигун", amount: 10, delivery: { name: "Олег", type: "carrier", method: "Delivery — склад", city: "Полтава", branch: "Склад №2" } })).body.id;
+		await p.run("load().then(() => 1)");
+		const win = (x) => p.run(`(openNpModal(${x}), { v: document.querySelector("#npCarrier").value, own: document.querySelector("#npCarrierOwn").style.display, list: [...document.querySelectorAll("#npCarrier option")].map((o) => o.textContent), hint: document.querySelector("#npNumber").placeholder, to: document.querySelector("#npWarehouse").value })`);
+		const first = await win(d);
+		ok("перевізник: Delivery із замовлення вже обрано, склад підставлено", first.v === "Delivery" && first.own === "none" && first.hint === "Номер накладної" && first.to === "Склад №2", first);
+		ok("перевізник: у замовленні з Новою Поштою — Нова Пошта", (await win(id)).v === "");
+		const send = async (x, carrier, number, name = "") => {
+			await win(x);
+			await p.run(`(() => { const c = document.querySelector("#npCarrier"); c.value = ${JSON.stringify(carrier)}; c.onchange(); document.querySelector("#npCarrierName").value = ${JSON.stringify(name)}; document.querySelector("#npNumber").value = ${JSON.stringify(number)}; const two = document.querySelector("#npSecond"); if (two) two.checked = true; document.querySelector("#npSaveBtn").click(); return 1; })()`);
+			await p.until('!document.querySelector("#npModal").open || document.querySelector("#npErr").textContent');
+			return (await s.rows("SELECT number, carrier FROM shipments WHERE deal_id = " + x + " ORDER BY id DESC LIMIT 1"))[0];
+		};
+		ok("перевізник: «Інший…» без назви не зберігається", !(await send(d, "*", "555-1")) && await p.run('/назву перевізника/.test(document.querySelector("#npErr").textContent) && document.querySelector("#npCarrierOwn").style.display === ""'));
+		const delivery = await send(d, "Delivery", "0012345678"), own = await send(d, "*", "АБ-55", "Автолюкс");
+		ok("перевізник: Delivery і вписаний руками — у базі", delivery?.carrier === "Delivery" && delivery.number === "0012345678" && own?.carrier === "Автолюкс", [delivery, own]);
+		ok("перевізник: у картці він біля номера", await p.run(`(openDealCard(${d}), /0012345678[^]*Delivery/.test(document.querySelector("#fields").innerText) && /АБ-55[^]*Автолюкс/.test(document.querySelector("#fields").innerText))`));
+		const next = await win(id);
+		ok("перевізник: вписаний раз — далі в списку", next.list.includes("Автолюкс"), next.list);
+		const again = await win(d);
+		ok("перевізник: збережена посилка відкривається зі своїм", again.v === "Автолюкс", again);
+		await p.run('(document.querySelector("#npModal").close(), document.querySelector("#modal").close(), 1)');
+		ok("перевізник: видно в «Посилках»", /0012345678 · Delivery/.test(await p.go("shipments")));
+		const text = await p.run(`(() => { const deal = state.data.deals.find((x) => x.id === ${d}), np = state.data.deals.find((x) => x.id === ${id}), t = msgTemplates().find((x) => x.text.includes("{ttn}")).text; return [fillTemplate(t, deal), fillTemplate(t, np), fillTemplate("{carrier} {ttn}", np)]; })()`);
+		ok("готовий текст із ТТН: про перевізника посилки, а не про Нову Пошту", /Автолюкс[^]*АБ-55/.test(text[0]) && !/Нов\S+ Пошт|novaposhta/i.test(text[0]) && /Новою Поштою/.test(text[1]) && /^Нова Пошта 2045/.test(text[2]), text);
 		ok("картка: помилок на сторінці немає", !p.tab.errors.length, p.tab.errors);
 		await p.tab.close();
 	}

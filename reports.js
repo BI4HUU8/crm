@@ -174,11 +174,11 @@ const EXPORTS = {
     file: "shipments",
     cols: [
       ["id", "№"], ["number", "ТТН"], ["deal_id", "Замовлення"], ["recipient", "Отримувач"], ["phone", "Телефон"],
-      ["city", "Місто"], ["warehouse", "Відділення / адреса"], ["status", "Статус"], ["cod_amount", "Накладений платіж"],
+      ["city", "Місто"], ["warehouse", "Відділення / адреса"], ["status", "Статус"], ["cod_amount", "Накладений платіж"], ["carrier", "Перевізник"],
       ["created_at", "Створено"], ["updated_at", "Оновлено"],
     ],
     sql: () =>
-      "SELECT s.id, s.number, s.deal_id, s.recipient, s.phone, s.city, s.warehouse, s.status, s.cod_amount, s.created_at, s.updated_at, d.delivery, " +
+      "SELECT s.id, s.number, s.deal_id, s.recipient, s.phone, s.city, s.warehouse, s.status, s.cod_amount, COALESCE(s.carrier, 'Нова Пошта') AS carrier, s.created_at, s.updated_at, d.delivery, " +
       "TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, c.phone AS client_phone, " +
       "c.delivery_city, c.delivery_warehouse, c.delivery_recipient, c.delivery_phone " +
       "FROM shipments s LEFT JOIN deals d ON d.id = s.deal_id LEFT JOIN contacts c ON c.id = d.contact_id WHERE s.id < ?1 ORDER BY s.id DESC LIMIT " + (LIMIT + 1),

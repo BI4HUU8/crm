@@ -170,7 +170,7 @@ npLater = (() => {
     '<a class="btn sm" target="_blank" rel="noopener" href="' + printUrl(number) + '">Друк ТТН</a>' +
     '<a class="btn sm" target="_blank" rel="noopener" href="' + printUrl(number, "marking") + '">Маркування</a>';
 
-  const shipmentButtons = (s) => '<button class="btn" data-np-refresh="' + s.id + '">Оновити статус</button>' + printLinks(s.number);
+  const shipmentButtons = (s) => s.carrier ? "" : '<button class="btn" data-np-refresh="' + s.id + '">Оновити статус</button>' + printLinks(s.number);
 
   function bind() {
     /* --- Нова Пошта: токен --- */
