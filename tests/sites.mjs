@@ -175,6 +175,8 @@ const TESTS = [
 		ok("новий: налаштування публікації власні, CRM не підключено", d.admin.github.siteBranch === "main" && !d.admin.github.siteRepo && !d.site.crmUrl && !d.site.orderApiUrl && !(await t.run("READY.CRM.ready()")), d.admin);
 		ok("новий: нічого з чужого магазину", !/Auto Save|be4huu|запчаст|Lexus|Nissan|media\/|\{\{/i.test(JSON.stringify({ ...d, blockTypes: [], site: { ...d.site, texts: {} } })));
 		ok("новий: запуск не робить його незбереженим і схема повна", await t.run(`JSON.stringify(READY.D) === READY.Store.saved.base`));
+		const allowed = d.collections.find((c) => c.slug === "pages").fields.find((f) => f.type === "blocks").validation.allowedTypes, gone = d.blockTypes.map((b) => b.type).filter((x) => !allowed.includes(x));
+		ok("новий: «Додати блок» показує всі блоки адмінки (новий блок допиши в starter.json → allowedTypes)", !gone.length, gone);
 		const v = await t.run("READY.validateSite().map((x) => x.msg)");
 		ok("новий: перевірка вмісту просить лише URL сайту", v.length === 1 && v[0].includes("URL сайту"), v);
 		const built = await t.run(`(() => { const f = READY.buildSite(); return { names: f.map(([p]) => p), home: f.find(([p]) => p === "index.html")[1], refs: READY.mediaRefs(f) }; })()`);

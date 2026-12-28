@@ -72,7 +72,8 @@
        "marketing_video",
        "shop_cart",
        "site_footer",
-       "marketing_map"
+       "marketing_map",
+       "marketing_form"
       ],
       "retiredTypes": [],
       "minItems": 0,

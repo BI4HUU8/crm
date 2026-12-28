@@ -3572,11 +3572,9 @@ function repeaterBlock(f, v, b) {
 /** Те, чого може не бути в старому base.json (написи, поля SEO/AEO/GEO): додається під час запуску. */
 function ensureSeoSchema() {
 	D.site.seo ??= {};
-	if (!BT[FORM_BLOCK.type]) { // блок зʼявився 24.12.2026
-		D.blockTypes.push(BT[FORM_BLOCK.type] = structuredClone(FORM_BLOCK));
-		const allowed = COL.pages?.fields.find((x) => x.type === "blocks")?.validation?.allowedTypes;
-		if (allowed && !allowed.includes(FORM_BLOCK.type)) allowed.push(FORM_BLOCK.type);
-	}
+	if (!BT[FORM_BLOCK.type]) D.blockTypes.push(BT[FORM_BLOCK.type] = structuredClone(FORM_BLOCK)); // блок зʼявився 24.12.2026
+	const allowed = COL.pages?.fields.find((x) => x.type === "blocks")?.validation?.allowedTypes; // окремо від blockTypes: у сайтів, створених до 28.12.2026, блок є, а дозволу немає
+	if (allowed && !allowed.includes(FORM_BLOCK.type)) allowed.push(FORM_BLOCK.type);
 	const gallery = BT.marketing_gallery?.fields; // розмір і форма фото зʼявилися 27.12.2026
 	if (gallery) for (const def of GALLERY_FIELDS.toReversed()) if (!gallery.some((x) => x.slug === def.slug)) gallery.splice(gallery.findIndex((x) => x.slug === "columns") + 1, 0, structuredClone(def));
 	const X = (D.site.texts ??= {});
@@ -4980,7 +4978,7 @@ function viewMenus() {
 					<small><span>${ic("list", "i-sm")} ${m.items.length} ${plural(m.items.length, "елемент", "елементи", "елементів")}</span><span class="mono">${ic("code", "i-sm")} ${esc(m.name)}</span></small></div>
 			</a>`).join("")}
 		</div>
-		<p class="hint" style="margin-top:18px">Меню <span class="tag">primary</span> — у шапці сайту, кожне інше — колонка підвалу з назвою меню в заголовку (порожнє меню не показується). Пункт меню <span class="tag">primary</span> з CSS-класом <span class="tag">button</span> стає кнопкою в шапці.</p>
+		<p class="hint" style="margin-top:18px">Меню <span class="tag">primary</span> — у шапці сайту, кожне інше — колонка підвалу з назвою меню в заголовку (порожнє меню не показується). Пункт меню <span class="tag">primary</span> з CSS-класами <span class="tag">btn btn--sm</span> стає кнопкою в шапці.</p>
 	</div>`;
 }
 
@@ -5005,7 +5003,7 @@ function viewMenu(name) {
 				<div class="rep-sub" ${S.openRows.has(k) ? "" : "hidden"} style="padding:14px 18px 6px 50px;background:var(--bg-subtle);border-top:1px solid var(--border)">
 					<div class="two-col"><div class="field"><label>Мітка</label><input class="input input-sm" value="${esc(it.label)}" ${bind(it, "label")}></div>
 					<div class="field"><label>URL</label>${linkIn(`<input class="input input-sm mono-input" value="${esc(it.url)}" ${bind(it, "url", { after: rerenderSoon })}>`)}</div>
-					<div class="field"><label>CSS-класи</label><input class="input input-sm mono-input" value="${esc(it.classes)}" placeholder="button" ${bind(it, "classes")}></div>
+					<div class="field"><label>CSS-класи</label><input class="input input-sm mono-input" value="${esc(it.classes)}" placeholder="btn btn--sm" ${bind(it, "classes")}></div>
 					<div class="field"><label>Атрибут title</label><input class="input input-sm" value="${esc(it.title)}" ${bind(it, "title")}><div class="hint">Підказка, коли навести мишку.</div></div></div>
 					<div class="field"><label>Підменю <span class="faint">(${(it.children || []).length})</span></label>
 						${(it.children || []).map((c, j, arr) => `<div class="btn-row" style="gap:6px;margin-bottom:6px;flex-wrap:nowrap"><input class="input input-sm" style="flex:1;min-width:0" placeholder="Мітка" aria-label="Мітка підпункту" value="${esc(c.label)}" ${bind(c, "label")}><span style="flex:1.4;min-width:0">${linkIn(`<input class="input input-sm mono-input" placeholder="/url" aria-label="URL підпункту" value="${esc(c.url)}" ${bind(c, "url")}>`)}</span>

@@ -1607,6 +1607,27 @@ const TESTS = [
 		ok("форма: «я не робот» тимчасово вимкнено (TODO: повернути — тоді з ключем віджет має бути), без адреси API форми немає", /<form/.test(key) && !/<div class="cf-turnstile/.test(key) && !/challenges\.cloudflare\.com/.test(key) && !/<form/.test(off));
 		return t;
 	},
+	async function формаВДозволених(br) { // сайт, створений «Новим сайтом» до 28.12.2026: тип блока є, а в allowedTypes його немає
+		const types = (d) => d.collections.find((c) => c.slug === "pages").fields.find((f) => f.type === "blocks").validation;
+		const t = await admin(br, { hash: `#/content/pages/${page}`, mutate: (d) => { const v = types(d); v.allowedTypes = v.allowedTypes.filter((x) => x !== "marketing_form"); } });
+		await t.run(`(document.querySelector('[data-act="block-add"], [data-act="add-block"], [data-act="block-picker"]').click(), 1)`, `document.querySelector(".block")`);
+		const s = await t.run(`({ inList: [...document.querySelectorAll(".modal .picker-item")].filter((x) => x.dataset.type === "marketing_form").length, types: READY.D.blockTypes.filter((b) => b.type === "marketing_form").length, dirty: READY.Store.dirtyAny })`);
+		ok("форма: блок є, дозволу немає — у «Додати блок» він один раз, незбережених змін від цього немає", s.inList === 1 && s.types === 1 && !s.dirty, s);
+		return t;
+	},
+	async function кнопкаВМеню(br) { // класи з підказки мають бути у стилях сайту: інакше пункт лишається звичайним посиланням
+		const t = await admin(br, { hash: "#/menus" });
+		const cls = await t.run(`[...document.querySelectorAll("#main p.hint .tag")].at(-1).textContent`, `document.querySelector("#main p.hint .tag")`);
+		const html = await t.run(`(READY.D.menus.find((m) => m.name === "primary").items = [{ label: "Звичайний", url: "/", classes: "" }, { label: "Кнопка", url: "/", classes: ${JSON.stringify(cls)} }], READY.buildSite().find(([p]) => p === "index.html")[1])`);
+		await t.run(`(location.hash = "#/menus/primary", 1)`);
+		const hint = await t.run(`document.querySelector('.rep-sub input[placeholder^="btn"]')?.placeholder`, `document.querySelector(".rep-sub")`);
+		const s = await newTab(br, (f) => (f === "site.html" ? html : null));
+		await s.open("site.html");
+		const [link, btn] = await s.run(`[...document.querySelectorAll(".nav__links a")].map((a) => { const c = getComputedStyle(a); return { bg: c.backgroundColor, pad: parseFloat(c.paddingLeft), h: a.getBoundingClientRect().height }; })`, `document.querySelector(".nav__links a")`);
+		ok("меню: пункт із класами з підказки — кнопка в шапці, у полі ті самі класи", hint === cls && link.bg === "rgba(0, 0, 0, 0)" && btn.bg !== link.bg && btn.pad > link.pad, [cls, hint, link, btn]);
+		await s.close();
+		return t;
+	},
 	async function складНеЗдається(br) {
 		const t = await admin(br, { hash: "#/content/products", crm: [row("t1", 7), row("t2", 0)] });
 		const cells = (ready = "true") => t.run(`[...document.querySelectorAll("td[data-stock]")].map((x) => x.textContent.trim()).join()`, ready);
