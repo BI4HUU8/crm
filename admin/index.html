@@ -2265,11 +2265,16 @@ function openLinkPicker(btn) {
 		<div class="modal-body"><div class="input-icon">${ic("search", "i-sm")}<input class="input" placeholder="Назва${kind ? "" : ", адреса"} чи артикул…" aria-label="Пошук" data-act-input="filter-links" autofocus></div><div id="link-list"></div></div></div>`);
 	drawLinks("");
 }
-function drawLinks(query) {
-	const q = query.trim().toLowerCase(), code = /\d/.test(q) ? codeKey(q) : "", now = linkPick.input.value.trim(), val = (x) => (linkPick.kind ? x.slug : x.url);
+/** Пошук у вікнах вибору: назва, адреса, артикул товару. → (запис списку) => чи підходить. */
+function pickMatch(query) {
+	const q = query.trim().toLowerCase(), code = /\d/.test(q) ? codeKey(q) : "";
 	const codes = code ? new Set(live(D.products).filter((p) => codesOf(p).some((c) => codeKey(c).includes(code))).map((p) => p.slug)) : null;
+	return (x) => !q || `${x.label}\n${x.url}`.toLowerCase().includes(q) || (x.icon === COL_ICON.products && !!codes?.has(x.slug));
+}
+function drawLinks(query) {
+	const q = query.trim(), fits = pickMatch(query), now = linkPick.input.value.trim(), val = (x) => (linkPick.kind ? x.slug : x.url);
 	const html = linkPick.groups.map(([name, all]) => {
-		const l = all.filter((x) => !q || `${x.label}\n${x.url}`.toLowerCase().includes(q) || (x.icon === COL_ICON.products && codes?.has(x.slug)));
+		const l = all.filter(fits);
 		return !l.length ? "" : `<div class="picker-cat">${esc(name)}</div>${l.slice(0, LINKS_SHOWN).map((x) => `<button type="button" class="link-row" data-act="link-set" data-url="${esc(val(x))}" ${val(x) === now ? 'aria-current="true"' : ""}>${ic(x.icon, "i-sm faint")}<span class="grow">${esc(x.label)}</span>${x.note ? `<span class="badge badge-warning">${x.note}</span>` : ""}<span class="mono faint">${esc(val(x))}</span></button>`).join("")}${l.length > LINKS_SHOWN ? `<div class="hint">…і ще ${l.length - LINKS_SHOWN}: уточніть пошук</div>` : ""}`;
 	}).join("");
 	document.getElementById("link-list").innerHTML = html || `<div class="hint" style="margin-top:14px">${q ? "Нічого не знайдено." : "Списку поки немає: створіть перший запис."} Адресу іншого сайту впишіть у поле самі, з «https://».</div>`;
@@ -2282,6 +2287,38 @@ function setLink(url) {
 	input.value = url;
 	for (const type of ["input", "change"]) input.dispatchEvent(new Event(type, { bubbles: true }));
 	if (input.closest(".rt-linkbar")) input.focus(); // далі «Застосувати» або Enter
+}
+/* ---------- Вибір записів зі списку з пошуком: товари в категорію, категорія для позначених товарів ---------- */
+let refPick = null; // { items, many, chosen, done } — many: можна позначити кілька, done(ids) — записати обране
+/** items: [{ id, label, url, slug, icon, note, last }]; last — рядок, який видно завжди («Без категорії»). many — напис кнопки «Додати»: з ним обирають кілька. */
+function openRefPicker(title, items, done, many = "") {
+	refPick = { items, many, done, chosen: new Set() };
+	modal(`<div class="modal">
+		<div class="modal-head"><h3>${esc(title)}</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close" aria-label="Закрити">${ic("x")}</button></div>
+		<div class="modal-body"><div class="input-icon">${ic("search", "i-sm")}<input class="input" placeholder="${many ? "Назва чи артикул…" : "Назва…"}" aria-label="Пошук" data-act-input="filter-refs" autofocus></div><div id="ref-list" style="margin-top:10px"></div></div>
+		${many ? `<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="ref-ok" id="ref-ok"></button></div>` : ""}</div>`);
+	drawRefs("");
+	refCount();
+}
+/** Позначене в іншому пошуку не губиться: без пошуку воно стоїть першим. */
+function drawRefs(query) {
+	const { items, many, chosen } = refPick, l = items.filter((x) => !x.last).filter(pickMatch(query)), on = (x) => chosen.has(x.id);
+	if (!query.trim() && chosen.size) l.sort((a, b) => on(b) - on(a));
+	const row = (x) => {
+		const text = `${ic(x.icon, "i-sm faint")}<span class="grow" title="${esc(x.label)}">${esc(x.label)}</span>${x.note ? `<span class="faint" style="max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px" title="${esc(x.note)}">${esc(x.note)}</span>` : ""}`;
+		return many ? `<label class="link-row"><input type="checkbox" class="checkbox" data-act-input="ref-one" value="${esc(x.id)}" ${on(x) ? "checked" : ""}>${text}</label>` : `<button type="button" class="link-row" data-act="ref-set" data-id="${esc(x.id ?? "")}">${text}</button>`;
+	};
+	document.getElementById("ref-list").innerHTML = (l.slice(0, Math.max(LINKS_SHOWN, query.trim() ? 0 : chosen.size)).map(row).join("") || `<div class="hint">Нічого не знайдено.</div>`)
+		+ (l.length > LINKS_SHOWN ? `<div class="hint">Показано не всі, разом ${l.length}: уточніть пошук</div>` : "") + items.filter((x) => x.last).map(row).join("");
+}
+function refCount() {
+	const b = document.getElementById("ref-ok"), n = refPick.chosen.size;
+	if (b) [b.disabled, b.textContent] = [!n, n ? `${refPick.many}: ${n}` : refPick.many];
+}
+function refDone(ids) {
+	const { done } = refPick;
+	closeModal();
+	done(ids);
 }
 /** Позначка на згорнутому рядку: всередині є зламане посилання. */
 const linkBadge = (list) => { const n = list.filter(Boolean).length; return n ? `<span class="badge badge-warning" title="${esc(list.find(Boolean))}">${ic("link", "i-sm")} ${n > 1 ? `зламаних посилань: ${n}` : "зламане посилання"}</span>` : ""; };
@@ -2782,14 +2819,12 @@ function applyBulkPrice() {
 	bulkKeep(bulkForm.ids);
 	toast(`Ціну змінено: ${n}. Збережіть і опублікуйте сайт`);
 }
-/** Категорія для всіх позначених товарів: id або null. */
+/** Категорія для всіх позначених товарів (ids — Set): id або null. */
 function bulkCategory(ids, cat) {
 	const items = D.products.filter((p) => ids.has(p.id) && (catOf(p)?.id || null) !== cat);
-	closeDropdown();
 	for (const p of items) p.category = cat;
 	if (items.length) bulkKeep(ids);
-	toast(items.length ? `Категорію змінено: ${items.length}. Збережіть і опублікуйте сайт` : "Обрані товари вже в цій категорії");
-	return CANCEL; // записано й перемальовано вище
+	toast(items.length ? `Категорію змінено: ${items.length}. Збережіть і опублікуйте сайт` : cat ? "Обрані товари вже в цій категорії" : "Обрані товари й так без категорії");
 }
 /** Рядок для пошуку, який ховає зайве на місці: noneShow() показує його, коли збігів не лишилося. */
 const noneHTML = (text) => `<div class="hint" data-none role="status" style="margin:0"><span style="display:block;padding:14px 0" hidden>${text}</span></div>`;
@@ -5366,11 +5401,17 @@ document.addEventListener("click", (e) => {
 			break;
 		case "bulk-cat": {
 			const ids = new Set(bulkIds());
-			dropdown(el, [...live(D.categories).map((c) => ({ label: c.title, icon: COL_ICON.product_categories, act: "run", data: pick(() => bulkCategory(ids, c.id)) })), ...(D.categories.length ? ["-"] : []), { label: "Без категорії", icon: "x", act: "run", data: pick(() => bulkCategory(ids, null)) }]);
+			openRefPicker(`Категорія для товарів: ${ids.size}`, [...live(D.categories).map((c) => ({ id: c.id, label: c.title || c.slug, url: c.slug, icon: COL_ICON.product_categories, note: offSite(c) })), { id: null, label: "Без категорії", icon: "x", last: true }], ([id]) => bulkCategory(ids, id));
 			break;
 		}
 		case "link-pick":
 			openLinkPicker(el);
+			break;
+		case "ref-set":
+			refDone([el.dataset.id || null]);
+			break;
+		case "ref-ok":
+			refDone([...refPick.chosen]);
 			break;
 		case "link-set":
 			setLink(el.dataset.url);
@@ -5514,7 +5555,12 @@ document.addEventListener("click", (e) => {
 				if (it.isNew) { toast("Спершу збережіть категорію, потім додавайте товари", true); break; }
 				const free = live(D.products).filter((p) => catOf(p)?.id !== it.id);
 				if (!free.length) { toast("Усі товари вже в цій категорії"); break; }
-				dropdown(el, free.map((p) => ({ label: p.title + (catOf(p) ? ` · зараз: ${catOf(p).title}` : ""), icon: COL_ICON.products, act: "run", data: pick(() => (p.category = it.id)) })));
+				openRefPicker(`Додати товари в «${it.title}»`, free.map((p) => ({ id: p.id, label: p.title || p.slug, url: p.slug, slug: p.slug, icon: COL_ICON.products, note: [catOf(p) && `зараз: ${catOf(p).title}`, offSite(p)].filter(Boolean).join(" · ") })), (ids) => {
+					for (const p of free) if (ids.includes(p.id)) p.category = it.id;
+					Store.touch("base");
+					rerender();
+					toast(`Додано товарів: ${ids.length}. Збережіть і опублікуйте сайт`);
+				}, "Додати");
 			} else {
 				const cats = live(D.categories);
 				if (!cats.length) { toast("Ще немає категорій товарів", true); break; }
@@ -5968,6 +6014,8 @@ document.addEventListener("input", (e) => {
 	if (act === "pg-size") { S.pageSize = +el.value; S.page = 1; applyList(); }
 	if (act === "pg-page") { S.page = +el.value; applyList(); }
 	if (act === "filter-links") drawLinks(el.value);
+	if (act === "filter-refs") drawRefs(el.value);
+	if (act === "ref-one") { refPick.chosen[el.checked ? "add" : "delete"](el.value); refCount(); }
 	if (act === "bulk-price") { bulkForm[el.name] = el.value; drawBulkPrice(); }
 	if (act === "filter-blocks") {
 		const q = el.value.trim().toLowerCase();

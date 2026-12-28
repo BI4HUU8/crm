@@ -474,7 +474,7 @@ const TESTS = [
 		const priced = await t.run(titles);
 		s = await look();
 		ok("позначити всі: ціна змінилась в усіх позначених, вони лишились позначеними", priced.length === 20 && priced.every((x) => x === "Дзеркало") && s.count.startsWith("Обрано: 20"), [priced.length, s]);
-		await t.run(`(document.querySelector('[data-act="bulk-cat"]').click(), [...document.querySelectorAll('[data-act="run"]')].reverse().find((x) => x.textContent.trim() === ${JSON.stringify(base.categories.find((c) => c.id === cat).title)}).click(), 1)`);
+		await t.run(`(document.querySelector('[data-act="bulk-cat"]').click(), [...document.querySelectorAll('[data-act="ref-set"]')].find((x) => x.textContent.trim() === ${JSON.stringify(base.categories.find((c) => c.id === cat).title)}).click(), 1)`);
 		ok("позначити всі: категорію змінено в усіх позначених", (await t.run(`READY.D.products.filter((p) => p.category === "${cat}").length`)) === 20);
 
 		// список перемальовує фон (склад CRM): позначки не губляться
@@ -1521,7 +1521,7 @@ const TESTS = [
 		await set({ op: "set", value: "300" });
 		const same = await apply();
 		ok("масова ціна: від'ємної не буває; одна ціна — усім, і товару без ціни", !zero.ok && /нульовою/.test(zero.list) && Object.values(same).every(([p]) => p === 300), [zero, same]);
-		const choose = (label) => t.run(`(() => { document.querySelector('[data-act="bulk-cat"]').click(); const b = [...document.querySelectorAll('[data-act="run"]')].reverse().find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!b) return "немає пункту"; b.click(); return READY.D.products.map((p) => p.category); })()`);
+		const choose = (label) => t.run(`(() => { document.querySelector('[data-act="bulk-cat"]').click(); const b = [...document.querySelectorAll('[data-act="ref-set"]')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!b) return "немає пункту"; b.click(); return READY.D.products.map((p) => p.category); })()`);
 		await mark();
 		const cat = await choose(cats[1].title);
 		await mark();
@@ -1532,6 +1532,43 @@ const TESTS = [
 		await t.run("1", idle + " && READY.D.products[0].crmSeen?.price_minor === 30000");
 		const saved = t.saved().products, crm = t.G.crm.find((r) => r.slug === "t1");
 		ok("масова ціна: збережено, нова ціна пішла в CRM", saved.every((p) => p.price === 300) && crm.price_minor === 30000, [saved.map((p) => p.price), crm]);
+		return t;
+	},
+	async function вибірЗПошуком(br) {
+		const cats = base.categories.filter((c) => !c.deleted), [to, other] = cats; // 1500 товарів: непарні вже в іншій категорії, три — в обраній
+		const t = await admin(br, { hash: `#/content/product_categories/${to.id}`, mutate: (d) => {
+			const p0 = d.products[0];
+			d.products = [...d.products, ...Array.from({ length: 1500 }, (_, i) => ({ ...p0, id: `R-${i}`, slug: `r-${i}`, title: i % 100 ? `Деталь ${i}` : `Фара <b>${i}</b>`, sku: `QX-${i}Z`, crmId: "", crmLinked: false, category: i < 3 ? to.id : i % 2 ? other.id : null }))];
+			d.products[0].category = d.products[1].category = to.id;
+		} });
+		const press = (sel) => t.run(`(document.querySelector(${JSON.stringify(sel)}).click(), 1)`, `document.querySelector(${JSON.stringify(sel)})`);
+		const look = `({ rows: [...document.querySelectorAll("#ref-list .link-row")].map((x) => x.innerText.replace(/\\s+/g, " ").trim()), on: document.querySelectorAll("#ref-list input:checked").length, ok: document.getElementById("ref-ok")?.textContent, off: document.getElementById("ref-ok")?.disabled, hint: document.querySelector("#ref-list .hint")?.textContent || "" })`;
+		const find = (q) => t.run(`(() => { const i = document.querySelector('[data-act-input="filter-refs"]'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event("input", { bubbles: true })); return ${look}; })()`);
+		const tick = (id) => press(`#ref-list input[value="${id}"]`);
+		const catsNow = (...ids) => t.run(`${JSON.stringify(ids)}.map((id) => READY.D.products.find((p) => p.id === id).category)`);
+
+		await press('[data-act="pick-ref"]');
+		const all = await t.run(look);
+		ok("вибір товарів: рядків мало, скільки всього — сказано, фокус у пошуку", all.rows.length === 40 && /1497/.test(all.hint) && all.off && (await t.run(`document.activeElement?.dataset.actInput`)) === "filter-refs", all);
+		const code = await find("qx1234z"), name = await find("фара"), none = await find("щщщ");
+		ok("вибір товарів: пошук за артикулом і назвою, розмітка в назві — текстом", code.rows.length === 1 && code.rows[0].startsWith("Деталь 1234") && name.rows.length === 14 && name.rows[0].includes("<b>") && !none.rows.length && /Нічого/.test(none.hint), [code, name, none]);
+		const odd = await find("деталь 1235");
+		ok("вибір товарів: видно, з якої категорії товар перейде", odd.rows[0].includes(`зараз: ${other.title}`), odd);
+		await tick("R-1235"); await find("qx1234z"); await tick("R-1234"); await find("деталь 777"); await tick("R-777"); await tick("R-777");
+		const back = await find("");
+		ok("вибір товарів: позначене в різних пошуках не губиться й стоїть першим, зняте — зняте", back.on === 2 && back.ok === "Додати: 2" && !back.off && back.rows.slice(0, 2).every((x) => /123[45]/.test(x)), back);
+		await press('#overlay [data-act="close"]');
+		ok("вибір товарів: «Закрити» нічого не міняє", JSON.stringify(await catsNow("R-1234", "R-1235")) === JSON.stringify([null, other.id]) && !(await t.run("READY.Store.dirty.base")));
+		await press('[data-act="pick-ref"]');
+		ok("вибір товарів: після закриття вибір починається з нуля", (await t.run(look)).on === 0);
+		await find("qx1234z"); await tick("R-1234"); await find("qx1235z"); await tick("R-1235"); await press("#ref-ok");
+		ok("вибір товарів: обидва в категорії, решта на місці, зміни незбережені", JSON.stringify(await catsNow("R-1234", "R-1235", "R-777", "R-778")) === JSON.stringify([to.id, to.id, other.id, null]) && (await t.run(`!document.getElementById("overlay") && READY.Store.dirty.base && /Деталь 1235/.test(document.getElementById("main").textContent)`)));
+
+		await t.run(`(location.hash = "#/content/products", 1)`);
+		await press('tr[data-row] input[type="checkbox"]');
+		await press('[data-act="bulk-cat"]');
+		const list = await t.run(look), found = await find(other.title), miss = await find("щщщ");
+		ok("масова категорія: пошук за назвою, «Без категорії» видно завжди", list.rows.length === cats.length + 1 && found.rows.includes(other.title) && found.rows.length < list.rows.length && miss.rows.join() === "Без категорії" && list.ok == null, [list, found, miss]);
 		return t;
 	},
 	async function формаЗвязку(br) {
