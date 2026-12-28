@@ -1,18 +1,11 @@
 /* Видалення персональних даних на вимогу клієнта (Закон «Про захист персональних даних», ст. 8; GDPR, ст. 17).
    Клієнта не можна впізнати ні в контакті, ні в його замовленнях, посилках, завданнях і листуванні.
    Для обліку лишаються суми, товари, статуси, номери ТТН і час згоди на обробку. */
-import { json, bad, getSettings, SQL_DIGITS } from "./shared.js";
+import { json, bad, getSettings, closedStages, SQL_DIGITS } from "./shared.js";
 import { ACTIVE_SHIPMENT } from "./novaposhta.js";
 import { dropPhotosSql } from "./messengers.js";
 
 const ERASED = "Дані видалено";
-
-/* Завершальні статуси: «Виконані», «Відмовлено» і власні з позначкою closed */
-function closedStages(settings) {
-  let list = [];
-  try { list = JSON.parse(settings.stages || "[]"); } catch (e) { /* стандартні */ }
-  return ["won", "lost", ...(Array.isArray(list) ? list : []).filter((s) => s && s.closed).map((s) => s.key)];
-}
 
 /* POST /api/contacts/:id/erase */
 export async function eraseContact(env, id) {

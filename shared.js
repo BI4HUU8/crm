@@ -74,6 +74,11 @@ export function stageList(settings) {
   return list.length ? list : DEFAULT_STAGES;
 }
 
+/* Завершальні статуси: «Виконані», «Відмовлено» і власні з позначкою closed. doneStages — ті з них, де товар у клієнта: усі, крім «Відмовлено».
+   Єдине правило для звітів, CSV, складу й видалення даних; те саме в index.html — closedStageKeys */
+export const closedStages = (settings) => [...new Set(["won", "lost", ...stageList(settings).filter((s) => s.closed).map((s) => s.key)])];
+export const doneStages = (settings) => closedStages(settings).filter((k) => k !== "lost");
+
 /* Отримувач і адреса одного замовлення (deals.delivery, JSON). Ті самі ключі пише crm-public (orderDelivery).
    Повертає рядок для бази, null — усі поля порожні, undefined — прислали не те */
 const DELIVERY_KEYS = ["name", "firstName", "lastName", "phone", "email", "method", "type", "city", "region", "cityRef", "branch", "branchRef", "street", "streetRef", "building", "flat", "address"];
@@ -97,7 +102,7 @@ export const SECRET_KEYS = ["ig_token", "ig_app_secret", "np_token", "tg_token",
 
 /* Ключі, які веде тільки сервер: через PUT /api/settings їх не можна підмінити */
 export const SERVER_KEYS = [
-  "schema_version", "tg_last", "ig_verify_token", "ig_account_name", "ig_account_id",
+  "schema_version", "tg_last", "tg_fail", "tasks_reminded", "ig_verify_token", "ig_account_name", "ig_account_id",
   "ig_token_until", "ig_refresh_at", "ig_username",
   "tgc_username", "tgc_name", "tgc_secret",
 ];

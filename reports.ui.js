@@ -48,13 +48,28 @@ async function loadReport() {
   render();
 }
 
+/* Довгий період — стовпчик на тиждень (з понеділка), місяць або рік: день був би тонший за піксель. Весь період видно завжди */
+const CHART_STEPS = [
+  [120, "день", (d) => d, (d) => addDays(d, 1)],
+  [731, "тиждень", (d) => addDays(d, -(new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7), (d) => addDays(d, 7)],
+  [3660, "місяць", (d) => d.slice(0, 8) + "01", (d) => addDays(d.slice(0, 8) + "28", 4).slice(0, 8) + "01"],
+  [Infinity, "рік", (d) => d.slice(0, 5) + "01-01", (d) => addDays(d.slice(0, 5) + "12-31", 1)],
+];
 function salesChart(rows, from, to) {
-  const map = new Map(rows.map(r => [r.day, r]));
-  const days = [];
-  for (let t = Date.parse(from + "T00:00:00Z"), end = Date.parse(to + "T00:00:00Z"); t <= end && days.length < 400; t += 864e5) {
-    days.push(new Date(t).toISOString().slice(0, 10));
+  if (rows.length) { // до першого замовлення показувати нічого
+    const first = rows.reduce((m, r) => r.day < m ? r.day : m, rows[0].day);
+    if ((Date.parse(first) - Date.parse(from)) / 864e5 > 120) from = first;
   }
+  const [, step, start, next] = CHART_STEPS.find(([max]) => (Date.parse(to) - Date.parse(from)) / 864e5 < max);
+  const map = new Map();
+  for (const r of rows) {
+    const k = start(r.day), sum = map.get(k) || { sales:0, orders:0 };
+    map.set(k, { sales: sum.sales + (Number(r.sales) || 0), orders: sum.orders + (Number(r.orders) || 0) });
+  }
+  const days = [];
+  for (let d = start(from); d <= to && days.length < 3000; d = next(d)) days.push(d);
   if (!days.length) return "";
+  const name = (d) => step === "місяць" ? d.slice(0, 7) : step === "рік" ? d.slice(0, 4) : step === "тиждень" ? "тиждень з " + d : d;
   const vals = days.map(d => Number((map.get(d) || {}).sales) || 0);
   const max = Math.max(1, ...vals);
   const W = 640, H = 150, L = 8, T = 18, B = 22;
@@ -63,13 +78,13 @@ function salesChart(rows, from, to) {
     const h = Math.round((vals[i] / max) * (H - T - B));
     const r = map.get(d) || {};
     return '<rect class="bar-r" x="' + (L + i * bw + bw * 0.12).toFixed(1) + '" y="' + (H - B - h) + '" width="' + Math.max(1, bw * 0.76).toFixed(1) +
-      '" height="' + Math.max(vals[i] > 0 ? 1 : 0, h) + '" rx="2"><title>' + esc(d) + ": " + num(vals[i]) + " ₴, замовлень: " + (r.orders || 0) + '</title></rect>';
+      '" height="' + Math.max(vals[i] > 0 ? 1 : 0, h) + '" rx="2"><title>' + esc(name(d)) + ": " + num(vals[i]) + " ₴, замовлень: " + (r.orders || 0) + '</title></rect>';
   }).join("");
-  return '<svg viewBox="0 0 ' + W + ' ' + (H + 4) + '" role="img" aria-label="Продажі по днях">' +
-    '<text x="' + L + '" y="11">макс. ' + esc(num(max)) + ' ₴/день</text>' + bars +
+  return '<svg viewBox="0 0 ' + W + ' ' + (H + 4) + '" role="img" aria-label="Продажі: стовпчик — ' + step + '">' +
+    '<text x="' + L + '" y="11">макс. ' + esc(num(max)) + ' ₴ за ' + step + '</text>' + bars +
     '<line x1="' + L + '" x2="' + (W - L) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" style="stroke:var(--line)"/>' +
-    '<text x="' + L + '" y="' + (H - 6) + '">' + esc(days[0]) + '</text>' +
-    '<text x="' + (W - L) + '" y="' + (H - 6) + '" text-anchor="end">' + esc(days[days.length - 1]) + '</text></svg>';
+    '<text x="' + L + '" y="' + (H - 6) + '">' + esc(from) + '</text>' +
+    '<text x="' + (W - L) + '" y="' + (H - 6) + '" text-anchor="end">' + esc(to) + '</text></svg>';
 }
 
 function miniTable(heads, rows, empty) {

@@ -50,28 +50,42 @@ export function parseCatalog(body) {
   return { items };
 }
 
-/* GET /api/catalog[?slugs=a,b,c] */
+/* Товари, яким у CRM змінили ID: { колишній: нинішній }. Адмінка за ним сама оновлює «ID у CRM» свого товару.
+   slugs — лише ці; null — усі. Колишній ID, який уже отримав інший товар, — не колишній */
+async function renamed(env, slugs = null) {
+  const { results } = await env.DB.prepare(
+    "SELECT a.slug AS was, p.slug AS now FROM product_aliases a JOIN products p ON p.id = a.product_id WHERE a.slug NOT IN (SELECT slug FROM products)" +
+    (slugs ? " AND a.slug IN (SELECT value FROM json_each(?1))" : "")
+  ).bind(...(slugs ? [JSON.stringify(slugs)] : [])).all();
+  return Object.fromEntries(results.map((r) => [r.was, r.now]));
+}
+
+/* GET /api/catalog[?slugs=a,b,c] → { products, renamed } */
 async function catalogGet(env, url) {
   const raw = url.searchParams.get("slugs");
   if (raw === null) {
     const { results } = await env.DB.prepare("SELECT " + COLS + " FROM products ORDER BY slug").all();
-    return json({ products: results });
+    return json({ products: results, renamed: await renamed(env) });
   }
   const slugs = [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];
   if (slugs.length > MAX) return bad("Не більше " + MAX + " slug за раз");
-  if (!slugs.length) return json({ products: [] });
+  if (!slugs.length) return json({ products: [], renamed: {} });
+  const now = await renamed(env, slugs);
   const { results } = await env.DB.prepare(
     "SELECT " + COLS + " FROM products WHERE slug IN (SELECT value FROM json_each(?1)) ORDER BY slug"
-  ).bind(JSON.stringify(slugs)).all();
-  return json({ products: results });
+  ).bind(JSON.stringify([...slugs, ...Object.values(now)])).all();
+  return json({ products: results, renamed: now });
 }
 
 /* POST /api/catalog — upsert одним пакетом із 4 запитів незалежно від кількості товарів (D1 Free) */
 async function catalogPost(request, env) {
   const body = await request.json().catch(() => null);
   if (!body) return bad("Некоректний запит");
-  const { items, error } = parseCatalog(body);
+  const { items: sent, error } = parseCatalog(body);
   if (error) return bad(error);
+  // Адмінка ще не знає нового ID товару: пишемо в нього, а не створюємо другий товар зі старим
+  const now = await renamed(env, sent.map((i) => i.slug)), own = new Set(sent.map((i) => i.slug));
+  const items = [...new Map(sent.filter((i) => !own.has(now[i.slug])).map((i) => ({ ...i, slug: now[i.slug] || i.slug })).map((i) => [i.slug, i])).values()];
 
   const data = JSON.stringify(items);
   const J = (cols) => "(SELECT " + cols.map((c) => "json_extract(value, '$." + c + "') AS " + c).join(", ") + " FROM json_each(?1))";
@@ -105,11 +119,11 @@ async function catalogPost(request, env) {
 
   const added = new Set(ins.results.map((r) => r.slug));
   const changed = new Set([...upd.results, ...stk.results].map((r) => r.slug));
-  const now = new Map(cur.results.map((r) => [r.slug, r]));
-  const out = { added: [], updated: [], unchanged: [], conflicts: [], products: cur.results };
+  const rows = new Map(cur.results.map((r) => [r.slug, r]));
+  const out = { added: [], updated: [], unchanged: [], conflicts: [], products: cur.results, renamed: now };
   for (const i of items) {
     if (added.has(i.slug)) { out.added.push(i.slug); continue; }
-    const actual = now.get(i.slug)?.stock;
+    const actual = rows.get(i.slug)?.stock;
     const conflict = i.expected !== null && actual !== i.stock;
     if (conflict) out.conflicts.push({ slug: i.slug, expected: i.expected, actual });
     if (changed.has(i.slug)) out.updated.push(i.slug);

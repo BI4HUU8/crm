@@ -1,6 +1,6 @@
 /* Сповіщення в Telegram.
-   Кожна спроба надсилання записується в settings.tg_last (час, тип, результат, помилка),
-   тож у Налаштуваннях видно, чому сповіщення не прийшло. Помилка Telegram ніколи
+   Кожна спроба надсилання записується в settings.tg_last (час, тип, результат, помилка), а невдала — ще й у tg_fail:
+   наступна вдала її не затре, тож у Налаштуваннях видно, чому сповіщення не прийшло. Помилка Telegram ніколи
    не ламає основну дію (замовлення, повідомлення, оновлення статусів). */
 import { getSettings, saveSettings, sleep, money } from "./shared.js";
 
@@ -75,8 +75,10 @@ async function sendOne(token, chatId, text) {
 
 async function logResult(env, kind, res) {
   try {
+    const at = new Date().toISOString(), error = res.error || ""; // дійшло не всім отримувачам — теж збій
     await saveSettings(env, {
-      tg_last: JSON.stringify({ at: new Date().toISOString(), kind, ok: !!res.ok, error: res.ok ? "" : res.error || "" }),
+      tg_last: JSON.stringify({ at, kind, ok: !!res.ok, error: res.ok ? "" : error }),
+      ...(error ? { tg_fail: JSON.stringify({ at, kind, error }) } : {}),
     });
   } catch (e) { /* журнал не критичний */ }
 }

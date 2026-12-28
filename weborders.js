@@ -3,7 +3,7 @@
    клас Orders (worker.js) через service binding CRM_ORDERS. Кожна функція повертає { status, body } — готову відповідь сайту.
    Номера контакта в ній бути не має: за ним сторонній дізнався б, чи є чужий телефон або email у базі. */
 import { getSettings, findContactByPhone, phoneKey, money } from "./shared.js";
-import { STOCK_ERROR } from "./stock.js";
+import { STOCK_ERROR, findProducts } from "./stock.js";
 
 const UNKNOWN_ERROR = "Товару вже немає в каталозі";
 
@@ -93,11 +93,9 @@ export async function placeOrder(env, order) {
   if (dup) return dup;
 
   /* Товари зі «Складу»: ціна й назва з каталогу, перевірка залишку */
-  const slugs = [...new Set(items.map((i) => i.crmId))];
-  const { results: products } = await env.DB.prepare(
-    "SELECT slug, name, price_minor, stock, track FROM products WHERE slug IN (" + slugs.map(() => "?").join(",") + ")"
-  ).bind(...slugs).all();
-  const bySlug = new Map(products.map((p) => [p.slug, p]));
+  const found = await findProducts(env, [...new Set(items.map((i) => i.crmId))], "slug, name, price_minor, stock, track");
+  const bySlug = new Map(found.map((p) => [p.asked, p])); // ID товару могли змінити в CRM, а сайт ще знає старий
+  const products = [...new Map(found.map((p) => [p.slug, p])).values()];
   // Товару немає у «Складі» — замовлення не приймаємо: ціну нема звідки взяти, а ціні з браузера не довіряємо
   const unknown = items.filter((i) => !bySlug.has(i.crmId));
   if (unknown.length) {
@@ -113,13 +111,14 @@ export async function placeOrder(env, order) {
     // Назва — зі «Складу»; якщо на сайті інша, зберігаємо її поруч для звірки
     i.clientName = p.name && i.name && !sameName(i.name, p.name) ? i.name : null;
     i.name = p.name || i.name;
-    need.set(i.crmId, (need.get(i.crmId) || 0) + i.quantity);
+    i.slug = p.slug; // нинішній ID; у відповідях сайту лишається crmId — той, який він надіслав
+    need.set(p.slug, (need.get(p.slug) || 0) + i.quantity);
   }
   const short = products.filter((p) => p.track === 1 && p.stock < need.get(p.slug));
   if (short.length) {
     return { status: 409, body: {
       error: STOCK_ERROR + ": " + short.map((p) => (p.name || p.slug) + " — є " + Math.max(0, p.stock) + ", потрібно " + need.get(p.slug)).join("; "),
-      out_of_stock: short.map((p) => ({ crmId: p.slug, available: Math.max(0, p.stock) })),
+      out_of_stock: short.flatMap((p) => [...new Set(items.filter((i) => i.slug === p.slug).map((i) => i.crmId))].map((crmId) => ({ crmId, available: Math.max(0, p.stock) }))),
     } };
   }
 
@@ -166,7 +165,7 @@ export async function placeOrder(env, order) {
     await env.DB.batch(items.map((i) =>
       env.DB.prepare(
         "INSERT INTO deal_items (deal_id, slug, name, quantity, unit_price_minor, crm_id, full_slug, client_price_minor, client_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-      ).bind(deal.id, i.crmId, i.name, i.quantity, i.unitPriceMinor, i.crmId, i.fullSlug, i.clientPriceMinor > 0 ? i.clientPriceMinor : null, i.clientName)
+      ).bind(deal.id, i.slug, i.name, i.quantity, i.unitPriceMinor, i.crmId, i.fullSlug, i.clientPriceMinor > 0 ? i.clientPriceMinor : null, i.clientName)
     ));
   } catch (e) {
     await env.DB.prepare("DELETE FROM deals WHERE id = ?").bind(deal.id).run().catch(() => {});

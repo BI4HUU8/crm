@@ -47,7 +47,7 @@ try {
 	await s.api("PUT", "/api/settings", { delete_buttons: "1" });
 	await js("await load(); return 1;");
 	await p.go("contacts");
-	await js(`noToasts(); document.querySelector('[data-del="contacts:${c.id}"]').click(); await rest(50); lose("/poll"); document.querySelector("dialog.ask .btn.primary").click(); await rest(500); return 1;`);
+	await js(`noToasts(); document.querySelector('[data-del="contacts:${c.id}"]').click(); for (let i = 0; i < 60 && !document.querySelector("dialog.ask"); i++) await rest(50); lose("/poll"); document.querySelector("dialog.ask .btn.primary").click(); await rest(500); return 1;`);
 	said = await p.run("toasts()");
 	ok("видалення: «Видалено», а не «Не вдалося видалити»", said.includes("Видалено") && !said.some((t) => t.includes("Не вдалося")) && !await count("contacts WHERE id = " + c.id), said);
 	await js("await pollNewOrders(); return 1;");
@@ -69,7 +69,7 @@ try {
 
 	/* ---------- Статус, доданий в іншій вкладці ---------- */
 	await p.go("settings");
-	const far = (await one("POST", "/api/stages", { label: "Додано деінде", menu: true, closed: false })).stages.at(-1);
+	const far = (await one("POST", "/api/stages", { label: "Додано деінде", menu: true, closed: false })).stages.find((x) => x.label === "Додано деінде");
 	await one("PUT", "/api/deals/" + id, { stage: far.key });
 	const stageList = () => p.run('document.querySelector("#stageList").innerText');
 	await js('document.querySelector("[data-stage-add]").click(); document.querySelector("[data-stage-label]").value = "Набране"; await pollNewOrders(); return 1;');
@@ -82,10 +82,10 @@ try {
 	await p.go("deals");
 	ok("… а в «Замовленнях» рядок має саме цей статус, а не «Новий»", await p.run(`document.querySelector('[data-stage="${id}"]').selectedOptions[0].textContent`) === "Перейменовано деінде раз");
 	await p.go("settings");
-	const other = (await one("POST", "/api/stages", { label: "З іншої вкладки", menu: false, closed: false })).stages.at(-1);
+	const other = (await one("POST", "/api/stages", { label: "З іншої вкладки", menu: false, closed: false })).stages.find((x) => x.label === "З іншої вкладки");
 	await js(`noToasts(); document.querySelector("[data-stage-add]").click(); document.querySelector("[data-stage-label]").value = "З цієї"; const b = document.querySelector("[data-stage-save]"); b.click(); b.click(); await rest(900); return 1;`);
 	const labels = async () => JSON.parse((await s.rows("SELECT value FROM settings WHERE key = 'stages'"))[0].value).map((x) => x.label);
-	ok("додали статус тут: доданий деінде лишився, подвійний клік — один статус", (await labels()).slice(-2).join() === "З іншої вкладки,З цієї", await labels());
+	ok("додали статус тут: доданий деінде лишився, подвійний клік — один статус", (await labels()).filter((l) => /^З (іншої|цієї)/.test(l)).join() === "З іншої вкладки,З цієї", await labels());
 	ok("… і в «Налаштуваннях» видно обидва", await p.run('["З іншої вкладки", "З цієї"].every((l) => document.querySelector("#stageList").innerText.includes(l)) && !document.querySelector("[data-stage-edit-row]")'));
 	await one("PUT", "/api/stages/" + other.key, { label: "Перейменовано деінде" });
 	await js(`document.querySelector('[data-stage-edit="contacted"]').click(); document.querySelector("[data-stage-label]").value = "Розмова"; lose("/shell"); noToasts(); document.querySelector("[data-stage-save]").click(); await rest(900); return 1;`);

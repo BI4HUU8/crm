@@ -1,5 +1,5 @@
 /* Звіти та експорт у CSV. Усе рахується SQL-агрегатами на запит; результат не кешується. */
-import { json, bad, getSettings, stageList, timeZone, localStamp, localDay, addDays, dayStartUtc } from "./shared.js";
+import { json, bad, getSettings, stageList, closedStages, doneStages, timeZone, localStamp, localDay, addDays, dayStartUtc } from "./shared.js";
 import { note } from "./audit.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,23 +33,25 @@ function groupByDay(slots, tz) {
 }
 
 export async function report(env, url) {
-  const tz = timeZone(await getSettings(env));
+  const settings = await getSettings(env), tz = timeZone(settings);
   const { from, to } = periodFrom(url, tz);
   const range = utcRange({ from, to }, tz);
-  const q = (sql) => env.DB.prepare(sql).bind(...range);
+  const q = (sql, ...more) => env.DB.prepare(sql).bind(...range, ...more);
+  const DONE = "stage IN (SELECT value FROM json_each(?3))", OPEN = "stage NOT IN (SELECT value FROM json_each(?4))"; // власні завершальні статуси — теж «Виконано»
 
   const [totals, byDay, top, byPay, byStage, repeat, low, cod] = await env.DB.batch([
     q(
       "SELECT COUNT(*) AS orders, " +
       "COALESCE(SUM(CASE WHEN stage <> 'lost' THEN amount END),0) AS sales, " +
       "SUM(CASE WHEN stage <> 'lost' THEN 1 ELSE 0 END) AS sales_count, " +
-      "SUM(CASE WHEN stage = 'won' THEN 1 ELSE 0 END) AS won_count, " +
-      "COALESCE(SUM(CASE WHEN stage = 'won' THEN amount END),0) AS won_sum, " +
+      "SUM(CASE WHEN " + DONE + " THEN 1 ELSE 0 END) AS won_count, " +
+      "COALESCE(SUM(CASE WHEN " + DONE + " THEN amount END),0) AS won_sum, " +
       "SUM(CASE WHEN stage = 'lost' THEN 1 ELSE 0 END) AS lost_count, " +
       "COALESCE(SUM(CASE WHEN stage = 'lost' THEN amount END),0) AS lost_sum, " +
-      "SUM(CASE WHEN stage NOT IN ('won','lost') THEN 1 ELSE 0 END) AS open_count, " +
-      "COALESCE(SUM(CASE WHEN stage NOT IN ('won','lost') THEN amount END),0) AS open_sum, " +
-      "COUNT(DISTINCT contact_id) AS customers FROM deals WHERE " + IN_RANGE
+      "SUM(CASE WHEN " + OPEN + " THEN 1 ELSE 0 END) AS open_count, " +
+      "COALESCE(SUM(CASE WHEN " + OPEN + " THEN amount END),0) AS open_sum, " +
+      "COUNT(DISTINCT contact_id) AS customers FROM deals WHERE " + IN_RANGE,
+      JSON.stringify(doneStages(settings)), JSON.stringify(closedStages(settings))
     ),
     q(
       "SELECT CAST(strftime('%s', created_at) AS INTEGER) / 900 AS slot, COUNT(*) AS orders, " +
@@ -138,18 +140,20 @@ const EXPORTS = {
       ["items", "Позиції"], ["ttn", "ТТН"], ["ttn_status", "Статус ТТН"], ["cod", "Накладений платіж"],
       ["city", "Місто"], ["warehouse", "Відділення / адреса"], ["notes", "Нотатки"],
     ],
-    sql: () =>
+    // У замовленні може бути кілька посилок: усі номери через кому, адреса — останньої
+    sql: (where) =>
       "SELECT d.id, d.created_at, TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, c.phone, c.email, " +
       "d.stage, d.amount, d.currency, d.payment_method, d.delivery, " +
       "(SELECT group_concat(COALESCE(name, slug, '—') || ' ×' || quantity, '; ') FROM deal_items WHERE deal_id = d.id) AS items, " +
-      "(SELECT number FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS ttn, " +
-      "(SELECT status FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS ttn_status, " +
-      "(SELECT cod_amount FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS cod, " +
+      "(SELECT group_concat(number, ', ') FROM (SELECT number FROM shipments WHERE deal_id = d.id ORDER BY id)) AS ttn, " +
+      "(SELECT group_concat(status, ', ') FROM (SELECT status FROM shipments WHERE deal_id = d.id AND status <> '' ORDER BY id)) AS ttn_status, " +
+      "(SELECT SUM(cod_amount) FROM shipments WHERE deal_id = d.id) AS cod, " +
       "(SELECT city FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS city, " +
       "(SELECT warehouse FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS warehouse, d.notes " +
       "FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id " +
-      "WHERE d.created_at >= ?1 AND d.created_at < ?2 AND d.id < ?3 ORDER BY d.id DESC LIMIT " + (LIMIT + 1),
+      "WHERE " + (where || "d.created_at >= ?1 AND d.created_at < ?2 AND d.id < ?3") + " ORDER BY d.id DESC LIMIT " + (LIMIT + 1),
     ranged: true,
+    chosen: "d.id IN (SELECT value FROM json_each(?1))",
   },
   contacts: {
     file: "contacts",
@@ -161,9 +165,10 @@ const EXPORTS = {
     sql: () =>
       "SELECT c.id, c.first_name, c.last_name, c.phone, c.email, c.status, c.delivery_city, c.delivery_warehouse, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id) AS orders, " +
-      "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id AND stage = 'won') AS won, " +
+      "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id AND stage IN (SELECT value FROM json_each(?2))) AS won, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id AND stage = 'lost') AS lost, c.created_at " +
       "FROM contacts c WHERE c.id < ?1 ORDER BY c.id DESC LIMIT " + (LIMIT + 1),
+    params: (settings) => [JSON.stringify(doneStages(settings))],
   },
   shipments: {
     file: "shipments",
@@ -173,8 +178,10 @@ const EXPORTS = {
       ["created_at", "Створено"], ["updated_at", "Оновлено"],
     ],
     sql: () =>
-      "SELECT id, number, deal_id, recipient, phone, city, warehouse, status, cod_amount, created_at, updated_at " +
-      "FROM shipments WHERE id < ?1 ORDER BY id DESC LIMIT " + (LIMIT + 1),
+      "SELECT s.id, s.number, s.deal_id, s.recipient, s.phone, s.city, s.warehouse, s.status, s.cod_amount, s.created_at, s.updated_at, d.delivery, " +
+      "TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, c.phone AS client_phone, " +
+      "c.delivery_city, c.delivery_warehouse, c.delivery_recipient, c.delivery_phone " +
+      "FROM shipments s LEFT JOIN deals d ON d.id = s.deal_id LEFT JOIN contacts c ON c.id = d.contact_id WHERE s.id < ?1 ORDER BY s.id DESC LIMIT " + (LIMIT + 1),
   },
   products: {
     file: "products",
@@ -218,12 +225,26 @@ function fillBuyer(r) {
   r.warehouse = d.branch || d.address;
 }
 
+/* Не вписане в посилці — із замовлення; те саме в «Посилках» (shipTo в index.html) */
+function fillShipment(r) {
+  let d = {};
+  try { d = JSON.parse(r.delivery || "{}") || {}; } catch (e) { /* лишаються дані контакта */ }
+  r.recipient = r.recipient || d.name || r.delivery_recipient || r.client;
+  r.phone = r.phone || d.phone || r.delivery_phone || r.client_phone;
+  if (r.city || r.warehouse) return;
+  const own = d.city || d.branch || d.address;
+  r.city = own ? [d.city, d.region].filter(Boolean).join(", ") : r.delivery_city;
+  r.warehouse = own ? d.branch || d.address : r.delivery_warehouse;
+}
+
 const stageLabels = (settings) => Object.fromEntries([...stageList({}), ...stageList(settings)].map((s) => [s.key, s.label || s.key]));
 
-export async function exportCsv(env, url) {
+/* ids — лише ці замовлення (POST: у списку ввімкнено пошук чи фільтри); інтерфейс ділить їх по LIMIT сам, after > 0 — не перша частина */
+export async function exportCsv(env, url, ids = null) {
   const resource = url.searchParams.get("resource") || "";
   const cfg = EXPORTS[resource];
-  if (!cfg) return bad("Такого вивантаження немає", 404);
+  if (!cfg || (ids && !cfg.chosen)) return bad("Такого вивантаження немає", 404);
+  if (ids && !(Array.isArray(ids) && ids.length <= LIMIT && ids.every((id) => Number.isInteger(id) && id > 0))) return bad("Некоректний запит");
 
   const settings = await getSettings(env);
   const tz = timeZone(settings);
@@ -231,12 +252,14 @@ export async function exportCsv(env, url) {
   const after = Math.max(0, Math.floor(Number(url.searchParams.get("after"))) || 0);
   const all = url.searchParams.get("all") === "1";
   const range = cfg.ranged ? utcRange(all ? { from: "2000-01-01", to: today } : periodFrom(url, tz), tz) : [];
-  const { results } = await env.DB.prepare(cfg.sql()).bind(...range, after || (cfg.offset ? 0 : Number.MAX_SAFE_INTEGER)).all();
+  const { results } = await (ids ? env.DB.prepare(cfg.sql(cfg.chosen)).bind(JSON.stringify(ids))
+    : env.DB.prepare(cfg.sql()).bind(...range, after || (cfg.offset ? 0 : Number.MAX_SAFE_INTEGER), ...(cfg.params ? cfg.params(settings) : []))).all();
   let next = 0;
   if (results.length > LIMIT) {
     results.length = LIMIT;
     next = cfg.offset ? after + LIMIT : results[LIMIT - 1].id;
   }
+  note(env, { action: "export", entity: resource, id: null });
   if (after) note(env, { skip: true }); // продовження того самого файла: у журналі він уже є
   if (resource === "deals") {
     const labels = stageLabels(settings);
@@ -245,6 +268,7 @@ export async function exportCsv(env, url) {
       fillBuyer(r);
     }
   }
+  if (resource === "shipments") results.forEach(fillShipment);
   for (const r of results) {
     if (r.phone) r.phone = csvPhone(r.phone);
     for (const k of ["created_at", "updated_at"]) {

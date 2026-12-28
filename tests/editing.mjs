@@ -158,6 +158,26 @@ const TESTS = [
 		ok("фон: відкрите вікно не закривається", await t.run(`!!document.getElementById("mine") && READY.D.products[0].inStock`));
 		return t;
 	},
+	async function новийIdЗCRM(br) {
+		const t = await admin(br), ids = () => t.saved().products.slice(0, 2).map((p) => p.crmId).join();
+		t.G.crm = [row("t1-new", 1), row("t2", 1)];
+		t.G.renamed = { t1: "t1-new" };
+		await t.run("READY.crmAutoSync(true)");
+		await t.run("1", idle);
+		ok("новий ID у CRM: товар перейшов на нього сам, збережено, другого рядка в CRM немає", ids() === "t1-new,t2" && !t.G.crmGot.some((p) => p.slug === "t1") && !await t.run("READY.Store.dirtyAny"), [ids(), t.G.crmGot]);
+		t.G.renamed = { t1: "t1-new", t2: "t1-new" };
+		await t.run("READY.crmAutoSync(true)");
+		await t.run("1", idle);
+		ok("новий ID у CRM: зайнятий іншим товаром ID не береться", ids() === "t1-new,t2", ids());
+		// є незбережене — ID оновлено на екрані, а зберігає людина
+		t.G.crm = [row("t1-new", 1), row("t2-new", 1)];
+		t.G.renamed = { t1: "t1-new", t2: "t2-new" };
+		await t.run(`(READY.D.products[0].title = "Недопис", READY.Store.touch("base"), READY.crmAutoSync(true))`);
+		await t.run("1", idle);
+		const now = await t.run("[READY.D.products[1].crmId, READY.Store.dirtyAny]");
+		ok("новий ID у CRM: недописане саме не зберігається", now.join() === "t2-new,true" && ids() === "t1-new,t2", [now, ids()]);
+		return t;
+	},
 	async function фонНеЗберігаєНедописане(br) {
 		const t = await admin(br, { hash: `#/content/products/${product}` });
 		// людина почала писати, доки CRM відповідала на запис

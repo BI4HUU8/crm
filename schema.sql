@@ -126,6 +126,12 @@ CREATE TABLE IF NOT EXISTS products (
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Колишні ID товарів: сайт і адмінка знають товар за старим ID, доки їх не оновлять (stock.js: renameStatements, findProducts)
+CREATE TABLE IF NOT EXISTS product_aliases (
+  slug        TEXT PRIMARY KEY,
+  product_id  INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE
+);
+
 -- Месенджери (Instagram / Telegram)
 CREATE TABLE IF NOT EXISTS conversations (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -192,6 +198,7 @@ CREATE INDEX IF NOT EXISTS idx_activities_contact_id ON activities(contact_id);
 CREATE INDEX IF NOT EXISTS idx_activities_deal_id   ON activities(deal_id);
 CREATE INDEX IF NOT EXISTS idx_deal_items_deal_id   ON deal_items(deal_id);
 CREATE INDEX IF NOT EXISTS idx_deal_items_slug      ON deal_items(slug);
+CREATE INDEX IF NOT EXISTS idx_aliases_product      ON product_aliases(product_id);
 CREATE INDEX IF NOT EXISTS idx_shipments_deal_id    ON shipments(deal_id);
 CREATE INDEX IF NOT EXISTS idx_shipments_contact_id ON shipments(contact_id);
 CREATE INDEX IF NOT EXISTS idx_shipments_number     ON shipments(number);

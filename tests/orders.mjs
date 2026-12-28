@@ -188,6 +188,26 @@ test("склад за токеном: залишок лише за збігом,
 	assert.deepEqual((await rows("SELECT actor FROM audit_log WHERE action = 'sync'")).map((r) => r.actor), ["Токен складу", "Токен складу"]);
 });
 
+test("ID товару змінили в CRM: замовлення й синхронізація за старим ID потрапляють у той самий товар", async () => {
+	await DB.prepare("INSERT INTO products (slug, name, price_minor, stock, track) VALUES ('new-9', 'Дзеркало', 20000, 3, 1)").run();
+	const { id } = (await rows("SELECT id FROM products WHERE slug = 'new-9'"))[0];
+	await DB.prepare("INSERT INTO product_aliases (slug, product_id) VALUES ('old-9', ?)").bind(id).run();
+	const got = await orders.place(order({ orderRef: "R1", item: { crmId: "old-9", quantity: 2 } }));
+	await ctx.settle();
+	assert.deepEqual([got.status, got.body.amountMinor, got.body.items.map((i) => i.crmId)], [201, 40000, ["old-9"]], "сайту — той ID, який він знає");
+	assert.deepEqual(await rows("SELECT slug, crm_id, name FROM deal_items ORDER BY id DESC LIMIT 1"), [{ slug: "new-9", crm_id: "old-9", name: "Дзеркало" }]);
+	const both = { ...order({ orderRef: "R2" }), items: [{ crmId: "old-9", quantity: 2 }, { crmId: "new-9", quantity: 2 }].map((x) => ({ fullSlug: null, name: "Дзеркало", clientPriceMinor: 0, ...x })) };
+	const short = await orders.place(both);
+	assert.deepEqual([short.status, short.body.out_of_stock.map((x) => x.crmId).sort()], [409, ["new-9", "old-9"]], "старий і новий ID ділять один залишок");
+	const get = (await orders.catalog("GET", "?slugs=old-9", "")).body;
+	assert.deepEqual([get.renamed, get.products.map((p) => p.slug)], [{ "old-9": "new-9" }, ["new-9"]]);
+	const post = (await orders.catalog("POST", "", JSON.stringify({ products: [{ slug: "old-9", name: "Дзеркало ліве", price_minor: 20000 }] }))).body;
+	assert.deepEqual([post.added, post.updated, post.renamed], [[], ["new-9"], { "old-9": "new-9" }], "другий товар зі старим ID не зʼявляється");
+	await DB.prepare("INSERT INTO products (slug, name, price_minor, stock, track) VALUES ('old-9', 'Інший товар', 500, 1, 1)").run();
+	const other = await orders.place(order({ orderRef: "R3", item: { crmId: "old-9" } }));
+	assert.equal(other.body.amountMinor, 500, "старий ID отримав інший товар — це вже він");
+});
+
 test("перший запит до щойно запущеної CRM обірвали — замовлення й лист усе одно проходять", { timeout: 5000 }, async () => {
 	const { Orders } = await fresh("worker.js"), next = new Orders(ctx, { DB });
 	new Orders(context(), { DB: { ...DB, batch: () => new Promise(() => {}) } }).catalog("GET", "", ""); // сторінку закрили: відповіді вже не буде

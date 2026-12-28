@@ -71,10 +71,11 @@ test("статуси з двох вкладок: додане й змінене 
 	const made = await Promise.all(["Перша вкладка", "Друга вкладка", "Третя"].map((label) => call("POST", "/api/stages", { label, menu: true })));
 	assert.deepEqual(made.map((r) => r.status), [200, 200, 200]);
 	const list = await keys();
-	assert.deepEqual(list.slice(0, 6).map((s) => s.key), ["new", "contacted", "qualified", "proposal", "won", "lost"]);
-	assert.deepEqual(list.slice(6).map((s) => s.label).sort(), ["Друга вкладка", "Перша вкладка", "Третя"]);
+	const added = list.slice(4, 7); // нові — перед завершальними: за порядком іде «→» у картці
+	assert.deepEqual([...list.slice(0, 4), ...list.slice(7)].map((s) => s.key), ["new", "contacted", "qualified", "proposal", "won", "lost"]);
+	assert.deepEqual(added.map((s) => s.label).sort(), ["Друга вкладка", "Перша вкладка", "Третя"]);
 	assert.equal(new Set(list.map((s) => s.key)).size, 9);
-	const [one, two] = list.slice(6);
+	const [one, two] = added;
 	await Promise.all([call("PUT", "/api/stages/" + one.key, { label: "Перейменовано", closed: true }), call("PUT", "/api/stages/contacted", { label: "Розмова" })]);
 	await call("DELETE", "/api/stages/" + two.key);
 	assert.deepEqual((await keys()).find((s) => s.key === one.key), { key: one.key, label: "Перейменовано", menu: false, closed: true });

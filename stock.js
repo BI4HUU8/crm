@@ -6,7 +6,7 @@
    check*() перевіряють наявність (відповідь 409 з переліком), а тригер trg_products_no_negative
    у базі відхиляє будь-яке списання нижче нуля (страховка від одночасних замовлень). */
 import { tgNotify, tgEsc } from "./telegram.js";
-import { getSettings } from "./shared.js";
+import { getSettings, doneStages } from "./shared.js";
 
 /* У цих статусах товар замовлення списано зі складу */
 export const holdsStock = (stage) => stage !== "new" && stage !== "lost";
@@ -215,11 +215,7 @@ export async function notifyDealLowStock(env, ctx, deal) {
 
 /* Виконане замовлення («won» або власний завершальний статус, крім «lost»): товар уже в клієнта */
 async function isSold(env, stage) {
-  if (stage === "won") return true;
-  if (stage === "lost") return false;
-  try {
-    return JSON.parse((await getSettings(env)).stages || "[]").some((s) => s && s.key === stage && s.closed);
-  } catch (e) { return false; }
+  return stage === "won" || doneStages(await getSettings(env)).includes(stage);
 }
 
 /* Видалення замовлення: залишки повертаємо до того, як каскад прибере позиції.
@@ -244,8 +240,23 @@ export async function changeItem(env, dealId, change, ...before) {
 }
 
 /* Новий ID товару — і в позиціях замовлень: за ним товар списується й повертається. Лише якщо товар id його справді отримав */
-export const renameItemsStatement = (env, id, from, to) =>
-  env.DB.prepare("UPDATE deal_items SET slug = ?3 WHERE slug = ?2 AND EXISTS (SELECT 1 FROM products WHERE id = ?1 AND slug = ?3)").bind(id, from, to);
+const HAS_SLUG = "EXISTS (SELECT 1 FROM products WHERE id = ?1 AND slug = ?3)";
+export const renameStatements = (env, id, from, to) => [
+  env.DB.prepare("UPDATE deal_items SET slug = ?3 WHERE slug = ?2 AND " + HAS_SLUG).bind(id, from, to),
+  // Старий ID памʼятаємо: сайт і адмінка ще якийсь час знають товар за ним
+  env.DB.prepare("INSERT INTO product_aliases (slug, product_id) SELECT ?2, ?1 WHERE " + HAS_SLUG + " ON CONFLICT(slug) DO UPDATE SET product_id = excluded.product_id").bind(id, from, to),
+  env.DB.prepare("DELETE FROM product_aliases WHERE slug = ?1").bind(to),
+];
+
+/* Товари за ID, серед яких можуть бути й колишні: рядок має asked — ID, за яким питали. Нинішній ID товару важливіший за чужий колишній */
+export async function findProducts(env, slugs, cols) {
+  const { results } = await env.DB.prepare(
+    "SELECT " + cols + ", slug AS asked FROM products WHERE slug IN (SELECT value FROM json_each(?1)) " +
+    "UNION ALL SELECT " + cols.split(", ").map((c) => "p." + c).join(", ") + ", a.slug AS asked FROM product_aliases a JOIN products p ON p.id = a.product_id " +
+    "WHERE a.slug IN (SELECT value FROM json_each(?1)) AND a.slug NOT IN (SELECT slug FROM products)"
+  ).bind(JSON.stringify(slugs)).all();
+  return results;
+}
 
 /* Позиції з CRM: назву й ціну, яких бракує, беремо зі «Складу» — одним запитом на всі */
 export async function fillItems(env, items) {

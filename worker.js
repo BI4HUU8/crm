@@ -18,6 +18,8 @@ import { guard } from "./access.js";
 import { overLimit } from "./limits.js";
 import { actorEnv, note, diff, writeAudit, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
 import { eraseContact } from "./privacy.js";
+import { mergeContacts, contactUsage } from "./contacts.js";
+import { remindTasks } from "./tasks.js";
 import { NOT_CHANGE, changeQueries, collectChanges } from "./changes.js";
 
 /* Токен Нової Пошти, ТТН, статуси й друк. Пізніше. Вмикає NOVA_POSHTA = "on" у wrangler.jsonc */
@@ -129,7 +131,7 @@ const MAX_LIMIT = 1000;
 const ORDER_BY = {
   companies: "name COLLATE NOCASE, id",
   products: "name COLLATE NOCASE, id",
-  activities: "done ASC, due_date ASC, id DESC",
+  activities: "done ASC, COALESCE(due_date, '') = '', due_date ASC, id DESC", // без терміну — після тих, що мають термін
 };
 const orderBy = (resource) => ORDER_BY[resource] || "id DESC";
 
@@ -160,22 +162,36 @@ function stagesError(raw) {
   return REQUIRED_STAGES.every((k) => list.some((s) => s && s.key === k)) ? null : REQUIRED_ERROR;
 }
 
-/* POST /api/stages — новий статус (key порожній), PUT /api/stages/<key> — змінити. Браузер надсилає лише цей один статус, а решту беремо з бази:
+/* Новий статус стає перед завершальними, а завершальний — перед «Відмовлено»: за порядком іде кнопка «→» у картці */
+function placeStage(list, stage) {
+  const at = list.findIndex((s) => stage.closed ? s.key === "lost" : s.closed || s.key === "won" || s.key === "lost");
+  return at < 0 ? [...list, stage] : [...list.slice(0, at), stage, ...list.slice(at)];
+}
+/* Поміняти статус місцями із сусіднім: step −1 — вище, 1 — нижче */
+function shiftStage(list, stage, step) {
+  const from = list.indexOf(stage), to = from + step, next = [...list];
+  if (to >= 0 && to < list.length) [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
+/* POST /api/stages — новий статус (key порожній), PUT /api/stages/<key> — змінити або { move: -1 | 1 } — пересунути. Браузер надсилає лише цей один статус, а решту беремо з бази:
    його список міг застаріти, і записаний цілком він стер би додане в іншій вкладці */
 async function saveStage(env, key, body) {
+  const move = key && body && body.move;
+  if (move && move !== 1 && move !== -1) return bad("Некоректний запит");
   const label = String((body && body.label) || "").trim();
-  if (!label) return bad("Введіть назву статусу");
+  if (!label && !move) return bad("Введіть назву статусу");
   for (let attempt = 0; attempt < 5; attempt++) {
     const { stages: raw = null } = await getSettings(env), list = stageList({ stages: raw });
     const old = list.find((s) => s.key === key);
     if (key && !old) return bad("Такого статусу вже немає", 404);
-    const stage = { ...old, key: key || "s" + crypto.randomUUID().slice(0, 8), label, menu: !!body.menu, closed: !!body.closed };
-    const next = old ? list.map((s) => s === old ? stage : s) : [...list, stage];
+    const stage = move ? old : { ...old, key: key || "s" + crypto.randomUUID().slice(0, 8), label, menu: !!body.menu, closed: !!body.closed };
+    const next = move ? shiftStage(list, old, move) : old ? list.map((s) => s === old ? stage : s) : placeStage(list, stage);
     const saved = await env.DB.prepare(
       "INSERT INTO settings (key, value) VALUES ('stages', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE settings.value IS ?2 RETURNING key"
     ).bind(JSON.stringify(next), raw).first();
     if (!saved) continue; // список щойно змінив інший запит — беремо його знову
-    note(env, { action: "update", entity: "settings", id: null, changes: { stages: [old && old.label !== label ? old.label : null, label] } });
+    note(env, { action: "update", entity: "settings", id: null, changes: { stages: [old && old.label !== stage.label ? old.label : null, stage.label] } });
     return json({ ok: true, stages: next });
   }
   return bad("Статуси саме змінюють в іншій вкладці. Спробуйте ще раз", 409);
@@ -333,6 +349,7 @@ async function handleApi(request, env, url, ctx) {
   if (resource === "poll") return json(await poll(env, url));
   if (resource === "reports" && method === "GET") return handleReports(env, url);
   if (resource === "export" && method === "GET") return exportCsv(env, url);
+  if (resource === "export" && method === "POST") return exportCsv(env, url, ((await request.json().catch(() => null)) || {}).ids || []);
   if (resource === "audit" && method === "GET") return listAudit(env, url);
 
   /* ---- Telegram ---- */
@@ -403,15 +420,18 @@ async function handleApi(request, env, url, ctx) {
     note(env, { action: "erase" });
     return eraseContact(env, id);
   }
+  if (resource === "contacts" && parts[3] === "merge" && method === "POST") return mergeContacts(env, id, await request.json().catch(() => null));
+  if (resource === "contacts" && parts[3] === "usage" && method === "GET") return contactUsage(env, id);
 
   if (method === "GET") {
     const { limit, offset, fromDeal, before } = pageParams(url);
     const related = fromDeal && FROM_DEAL[resource];
     const stage = resource === "deals" ? url.searchParams.get("stage") : null; // замовлення одного статусу: останні нові на головній адмінки
-    const where = [...(related ? [related, "id < ?"] : []), ...(stage ? ["stage = ?"] : [])];
+    const contact = resource === "deals" ? Math.floor(Number(url.searchParams.get("contact"))) || 0 : 0; // історія клієнта
+    const where = [...(related ? [related, "id < ?"] : []), ...(stage ? ["stage = ?"] : []), ...(contact ? ["contact_id = ?"] : [])];
     const { results } = await env.DB.prepare(
       "SELECT * FROM " + resource + (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY " + orderBy(resource) + " LIMIT ? OFFSET ?"
-    ).bind(...(related ? [fromDeal, before] : []), ...(stage ? [stage] : []), limit, offset).all();
+    ).bind(...(related ? [fromDeal, before] : []), ...(stage ? [stage] : []), ...(contact ? [contact] : []), limit, offset).all();
     return json(results);
   }
 
@@ -512,7 +532,7 @@ async function handleApi(request, env, url, ctx) {
     const stockFail = (e) => { if (stock.isStockError(e)) return false; throw e; };
     const row = reprice
       ? await stock.changeItem(env, pre.deal_id, stmt)
-      : renamed ? (await env.DB.batch([stmt, stock.renameItemsStatement(env, id, pre.slug, data.slug)]))[0].results[0]
+      : renamed ? (await env.DB.batch([stmt, ...stock.renameStatements(env, id, pre.slug, data.slug)]))[0].results[0]
       : moves.length ? await env.DB.batch([...moves, stmt]).then((r) => r[moves.length].results[0], stockFail)
       : await stmt.first();
     if (row === false) return bad(stock.STOCK_ERROR, 409);
@@ -712,7 +732,7 @@ export default {
     return new Response(HTML, { headers: await crmHeaders() });
   },
 
-  /* Cron (wrangler.jsonc → triggers.crons): токен Instagram, журнал дій; статуси ТТН — коли ввімкнено npLater */
+  /* Cron (wrangler.jsonc → triggers.crons): нагадування про завдання, токен Instagram, журнал дій; статуси ТТН — коли ввімкнено npLater */
   async scheduled(event, env, ctx) {
     env = actorEnv(env, "Система");
     ctx.waitUntil((async () => {
@@ -722,6 +742,7 @@ export default {
       } catch (err) {
         console.error("cron:", err && err.message);
       }
+      try { await remindTasks(env); } catch (err) { console.error("cron tasks:", err && err.message); }
       try { await messengersCron(env, ctx); } catch (err) { console.error("cron messengers:", err && err.message); }
       try { await purgeAudit(env); } catch (err) { console.error("cron audit:", err && err.message); }
     })());

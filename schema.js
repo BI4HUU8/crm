@@ -4,7 +4,7 @@
 import { phoneKey } from "./shared.js";
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -91,6 +91,12 @@ const NEW_STAGE_RESTORE = [
 const TAKEN_BACKFILL = "UPDATE deal_items SET taken = CASE WHEN deal_id IN (SELECT id FROM deals WHERE stock_applied = 1) " +
   "AND slug IN (SELECT slug FROM products WHERE track = 1) THEN quantity ELSE 0 END WHERE taken IS NULL";
 
+/* v19: колишні ID товарів, перейменованих раніше, — з журналу дій (він зберігається рік) */
+const ALIASES_BACKFILL = "INSERT OR IGNORE INTO product_aliases (slug, product_id) " +
+  "SELECT changes ->> '$.slug[0]', CAST(entity_id AS INTEGER) FROM audit_log WHERE entity = 'products' AND action = 'update' " +
+  "AND json_type(changes, '$.slug') = 'array' AND changes ->> '$.slug[0]' <> '' AND changes ->> '$.slug[0]' NOT IN (SELECT slug FROM products) " +
+  "AND CAST(entity_id AS INTEGER) IN (SELECT id FROM products) ORDER BY id DESC";
+
 /* Між запитами памʼятаємо лише те, що базу перевірено, а не проміс перевірки: запит, який його створив, можуть
    обірвати (закрили сторінку), і решта чекала б на відповідь, якої вже не буде. Тому, доки перевірки немає,
    кожен запит робить її сам */
@@ -151,6 +157,7 @@ async function run(env, sql) {
   if (current < 16) await env.DB.prepare(STAGE_LABEL_FIX).run();
   if (current < 17) await env.DB.prepare(TAKEN_BACKFILL).run();
   if (current < 18) await refillPhoneKeys(env);
+  if (current < 19) await env.DB.prepare(ALIASES_BACKFILL).run();
 
   await env.DB.prepare(
     "INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"

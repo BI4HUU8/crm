@@ -59,7 +59,7 @@ export function gitHub({ login = "me", canCreate = true } = {}) {
 				Object.assign(r, p);
 				if (seen !== undefined && r.stock === seen) r.stock = stock; else if (seen !== undefined && r.stock !== stock) conflicts.push({ slug: r.slug, expected: seen, actual: r.stock });
 			}
-			return { body: JSON.stringify(method !== "POST" ? { products: G.crm } : { products: G.crmStore ? G.crm.filter((r) => got.some((p) => p.slug === r.slug)) : [], added, conflicts }) };
+			return { body: JSON.stringify(method !== "POST" ? { products: G.crm, renamed: G.renamed } : { products: G.crmStore ? G.crm.filter((r) => got.some((p) => p.slug === r.slug)) : [], added, conflicts }) };
 		}
 		if (url.host === "raw.githubusercontent.com") { log.push(`RAW ${url.pathname}`); return null; }
 		if (url.host !== "api.github.com") return null;

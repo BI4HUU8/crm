@@ -103,7 +103,7 @@ export async function persistShipment(env, data) {
   }
 
   const contactId = Number(data.contact_id) || (row && row.contact_id);
-  if (contactId && (data.city || data.warehouse || data.recipient || data.phone)) { // лише внесене зараз: записане раніше могло бути про іншого клієнта
+  if (contactId && !data.keep_contact && (data.city || data.warehouse || data.recipient || data.phone)) { // лише внесене зараз: записане раніше могло бути про іншого клієнта
     await env.DB.prepare(
       "UPDATE contacts SET " +
       "delivery_city=COALESCE(NULLIF(?,''),delivery_city), " +
@@ -146,6 +146,7 @@ async function saveShipment(request, env, ctx, later) {
     recipient: field("recipient"),
     phone: field("phone"),
     cod_amount: body.cod_amount,
+    keep_contact: body.keep_contact === true, // адресу взято із замовлення, а не вписано: контакт лишається як був
     tracked,
   });
   // Лише нова для замовлення посилка, ще не отримана й без відмови

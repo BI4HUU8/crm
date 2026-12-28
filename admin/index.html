@@ -1878,12 +1878,13 @@ const crmAuth = {
 };
 const CRM = {
 	cache: new Map(), // slug → рядок products із CRM (пам'ять сесії)
+	renamed: new Map(), // колишній ID товару → нинішній: ID змінили в «Складі» CRM (crmRelink)
 	sending: new Set(), // id товарів, які саме надсилаються
 	all: false, // у кеші весь каталог
 	loading: false, // список товарів саме завантажує каталог
 	error: "",
 	timeout: 30, // с: скільки чекати на відповідь разом із даними; без цього завислий запит тримав би синхронізацію й головну без кінця
-	reset() { this.cache = new Map(); this.all = false; this.error = ""; },
+	reset() { this.cache = new Map(); this.renamed = new Map(); this.all = false; this.error = ""; },
 	/** Адреса адмінки всередині CRM — там склад доступний. */
 	home() { const c = crmUrl(); return c ? c.replace(/\/+$/, "") + "/admin/" : ""; },
 	/** Адреса crm-public (з «Адреси API замовлень») + /api/public/catalog — для режиму з токеном. */
@@ -1928,19 +1929,26 @@ const CRM = {
 		if (!j) throw new Error(`CRM відповіла не JSON (${r.status}): перезавантажте сторінку — можливо, треба увійти знову.`);
 		throw new Error(r.status === 404 ? "Каталог CRM не знайдено (404): задеплойте свіжу версію воркера crm" : `CRM відповіла помилкою ${r.status}${j.error ? ": " + j.error : ""}`);
 	},
-	remember(rows) { for (const r of rows || []) this.cache.set(r.slug, r); },
+	remember(rows, renamed) {
+		for (const r of rows || []) { this.cache.set(r.slug, r); this.renamed.delete(r.slug); }
+		for (const [was, now] of Object.entries(renamed || {})) this.renamed.set(was, now);
+	},
 	async fetchAll() {
 		const j = await this.req("GET");
 		this.cache = new Map();
-		this.remember(j.products);
+		this.renamed = new Map();
+		this.remember(j.products, j.renamed);
 		this.all = true;
 		this.error = "";
 		return j.products || [];
 	},
 	async fetchSlugs(slugs) {
 		const out = [];
-		for (let i = 0; i < slugs.length; i += CRM_MAX) out.push(...((await this.req("GET", { slugs: slugs.slice(i, i + CRM_MAX) })).products || []));
-		this.remember(out);
+		for (let i = 0; i < slugs.length; i += CRM_MAX) {
+			const j = await this.req("GET", { slugs: slugs.slice(i, i + CRM_MAX) });
+			out.push(...(j.products || []));
+			this.remember(j.products, j.renamed);
+		}
 		return out;
 	},
 	/** POST частинами по CRM_MAX; повертає об'єднану відповідь. */
@@ -1949,8 +1957,8 @@ const CRM = {
 		for (let i = 0; i < products.length; i += CRM_MAX) {
 			const j = await this.req("POST", { body: { products: products.slice(i, i + CRM_MAX) } });
 			for (const k of Object.keys(out)) out[k].push(...(j[k] || []));
+			this.remember(j.products, j.renamed);
 		}
-		this.remember(out.products);
 		return out;
 	},
 };
@@ -2047,6 +2055,20 @@ function crmPendingFields(pd, row) {
 	} else if (!row) delete out.track; // без кількості — без обліку (вирішує CRM)
 	return out;
 }
+/** ID товару змінили в «Складі» CRM: вона пам'ятає старий і каже новий, тож звʼязаний товар адмінки переходить на нього сам. → скільки оновлено.
+ * Доки сайт не опубліковано, замовлення зі старим ID CRM теж приймає. */
+function crmRelink(list) {
+	let n = 0;
+	for (const p of list) {
+		const to = p.crmLinked ? CRM.renamed.get(crmIdOf(p)) : "";
+		if (!to || crmTaken(to, p)) continue;
+		p.crmId = to;
+		p.updated = nowISO();
+		n++;
+	}
+	return n;
+}
+const crmRelinkAll = () => crmRelink(D.products.flatMap((p) => [p, ...crmUnits(p)])); // і позиція самого товару, якому потім додали розміри
 /** inStock = stock > 0 для товарів з обліком; true — значення змінилося. */
 function crmApplyRow(p, row) {
 	if (!row || row.track !== 1) return false;
@@ -2072,7 +2094,8 @@ function crmApplyResult(list, r, cas = new Set()) {
 	const rows = new Map((r.products || []).map((x) => [x.slug, x]));
 	const conf = new Map((r.conflicts || []).map((c) => [c.slug, c]));
 	const added = new Set(r.added || []);
-	let stock = 0, changed = false;
+	let stock = 0, changed = crmRelink(list) > 0;
+	cas = new Set([...cas].map((id) => CRM.renamed.get(id) || id));
 	for (const p of list) {
 		const id = crmIdOf(p), row = rows.get(id);
 		if (!row) continue;
@@ -3737,6 +3760,7 @@ function crmLoadItem(item) {
 	const st = (S.crm = { id: item.id, slug: crmIdOf(item), status: "loading" });
 	CRM.fetchSlugs([st.slug])
 		.then((rows) => {
+			if (crmRelink([item])) { Store.touch("base"); st.slug = crmIdOf(item); st.msg = `ID товару змінили в CRM: тепер «${st.slug}». Натисніть «Зберегти», а потім «Опублікувати сайт».`; }
 			const row = rows.find((r) => r.slug === st.slug) || null;
 			crmSetRow(st, row);
 			if (row && !item.crmPending && crmApplyRow(item, row)) {
@@ -3763,6 +3787,7 @@ function crmLoadSizes(item) {
 	const st = (S.crm = { id: item.id, slug: crmSizesKey(item), status: "loading" });
 	CRM.fetchSlugs([...new Set([...st.slug.split(","), item.crmLinked ? crmIdOf(item) : ""].filter(Boolean))])
 		.then((rows) => {
+			if (crmRelink([item, ...crmUnits(item)])) { Store.touch("base"); st.slug = crmSizesKey(item); st.msg = "ID розмірів змінили в CRM: тут уже нові. Натисніть «Зберегти», а потім «Опублікувати сайт»."; }
 			crmSizesSet(st, item, rows);
 			let n = 0;
 			for (const u of crmUnits(item)) { const row = st.rows.get(crmIdOf(u)); if (row && !u.crmPending && crmApplyRow(u, row)) n++; }
@@ -3966,6 +3991,7 @@ async function crmSaveItem(btn) {
 		const r = await CRM.push([{ ...crmBase(item), ...extra }]);
 		const res = crmApplyResult([item], r, cas);
 		const c = res.conflicts[0];
+		st.slug = crmIdOf(item); // ID могли змінити в CRM
 		crmSetRow(st, (r.products || []).find((x) => x.slug === st.slug) || null);
 		st.msgErr = !!c;
 		st.msg = c ? `Залишок у CRM змінився: було ${c.expected}, зараз ${c.actual}. Перевірте й збережіть ще раз` : (r.added || []).length ? "Товар створено в CRM" : (r.updated || []).length ? "Збережено в CRM" : "У CRM уже ці значення";
@@ -4124,7 +4150,12 @@ async function crmSyncOpen() {
 	const own = document.getElementById("overlay"); // поки каталог читався, вікно могли закрити й відкрити інше: його не чіпати
 	let plan;
 	try {
-		plan = crmPlan(await CRM.fetchAll());
+		const rows = await CRM.fetchAll(), alone = !Store.dirtyAny;
+		if (crmRelinkAll()) {
+			Store.touch("base");
+			if (alone && Store.canWrite) await saveAll({ note: REV_AUTO, auto: true });
+		}
+		plan = crmPlan(rows);
 	} catch (e) {
 		CRM.error = e.message;
 		if (own.isConnected) modal(`<div class="modal"><div class="modal-head"><h3>Синхронізація з CRM</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div><div class="modal-body"><div class="notice" style="margin:0"><div><b>Не вдалося прочитати каталог</b>${esc(e.message)}</div></div></div><div class="modal-foot"><a class="btn" href="#/settings/crm">Налаштування CRM</a><button class="btn btn-primary" data-act="crm-sync">Повторити</button></div></div>`);
@@ -4235,13 +4266,13 @@ async function crmAutoSync(force = false) {
 				return;
 			}
 		}
-		const clean = !Store.dirtyAny;
+		const clean = !Store.dirtyAny, relinked = crmRelinkAll();
 		const plan = crmPlan(rows);
 		// Товар ще не звʼязаний, а в CRM під його ID уже є інша назва чи ціна (інший сайт на тій самій CRM, стара копія сайту):
 		// мовчки їх не перезаписуємо — власник побачить різницю у вікні «Синхронізувати з CRM»
 		const taken = new Set(plan.send.filter(({ p, row }) => row && !p.crmLinked && ((row.name || "") !== crmBase(p).name || row.price_minor !== crmBase(p).price_minor)));
 		plan.send = plan.send.filter((x) => !taken.has(x));
-		let stock = 0, changed = false, conflicts = [], pulled = 0;
+		let stock = 0, changed = relinked > 0, conflicts = [], pulled = 0;
 		// назва / ціна, змінені лише в CRM → адмінка (правок адмінки не перетирає: тоді значення не збігається з crmSeen)
 		for (const x of plan.send) if (crmPull(x)) { pulled++; changed = true; }
 		// у CRM — лише коли немає незбережених правок (інакше пішли б незбережені назви й ціни)
@@ -4272,10 +4303,10 @@ async function crmAutoSync(force = false) {
 			Store.touch("base");
 			if (alone) saved = await saveAll({ note: REV_AUTO, auto: true });
 		}
-		if (stock || pulled) toast(`${[stock ? `наявність: ${stock}` : "", pulled ? `назва чи ціна: ${pulled}` : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())} — оновлено з CRM. ${saved ? "Збережено, тепер" : "Натисніть «Зберегти» й"} опублікуйте сайт, щоб це з'явилось у магазині`);
+		if (stock || pulled || relinked) toast(`${[stock ? `наявність: ${stock}` : "", pulled ? `назва чи ціна: ${pulled}` : "", relinked ? `ID у CRM: ${relinked}` : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())} — оновлено з CRM. ${saved ? "Збережено, тепер" : "Натисніть «Зберегти» й"} опублікуйте сайт, щоб це з'явилось у магазині`);
 		const note = [plan.orphans.length ? `у CRM є нових товарів: ${plan.orphans.length}` : "", plan.gone.length ? `зникли з CRM: ${plan.gone.length}` : "", taken.size ? `у CRM під тим самим ID інша назва чи ціна: ${taken.size}` : ""].filter(Boolean).join(", ");
 		if (!note) crmAuto.noted = "";
-		else if (note !== crmAuto.noted && !stock && !pulled) { crmAuto.noted = note; toast(`Склад CRM і товари адмінки розходяться (${note}). Відкрийте «Товари» → «Синхронізувати з CRM»`, true); }
+		else if (note !== crmAuto.noted && !stock && !pulled && !relinked) { crmAuto.noted = note; toast(`Склад CRM і товари адмінки розходяться (${note}). Відкрийте «Товари» → «Синхронізувати з CRM»`, true); }
 		if (conflicts.length) toast(`Залишок у CRM змінився під час синхронізації: ${conflicts.map((c) => c.slug).join(", ")}. Перевірте кількість у товарі`, true);
 		if ((changed || send.length) && /^#?(\/(content\b.*|export)?)?$/.test(location.hash)) rerenderSoon(); // на інших екранах товарів немає
 	} catch (e) {

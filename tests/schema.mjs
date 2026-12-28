@@ -148,3 +148,17 @@ test("ключі телефонів перераховано, старі три�
 	assert.deepEqual(await keys(), ["671234567", "501112233", null, null]);
 	assert.deepEqual((await db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%phone%'").all()).results, []);
 });
+
+test("колишні ID товарів беруться з журналу: найновіша зміна, лише для наявних товарів", async () => {
+	const db = await old(), copy = await fresh("schema.js");
+	await db.prepare("DROP TABLE product_aliases").run();
+	const log = (id, was, now) => db.prepare("INSERT INTO audit_log (actor, action, entity, entity_id, changes) VALUES ('x', 'update', 'products', ?, ?)").bind(String(id), JSON.stringify({ slug: [was, now] }));
+	await db.batch([
+		db.prepare("INSERT INTO products (id, slug, name) VALUES (20, 'b', 'Капот'), (21, 'd', 'Двері')"),
+		log(20, "a", "b"), log(21, "c", "a"), log(21, "a", "d"), log(21, "b", "x"), log(99, "z", "y"),
+		db.prepare("INSERT INTO audit_log (actor, action, entity, entity_id, changes) VALUES ('x', 'update', 'products', '20', '{\"name\":null}')"),
+	]);
+	await Promise.all([check(copy, db), check(copy, db)]);
+	assert.equal(copy.schemaError(), "");
+	assert.deepEqual((await db.prepare("SELECT slug, product_id FROM product_aliases ORDER BY slug").all()).results, [{ slug: "a", product_id: 21 }, { slug: "c", product_id: 21 }]);
+});
