@@ -1859,7 +1859,7 @@ function viewDeals(tab) {
       '<td class="c-name">' + (esc(buyer.name) || dash) + (buyer.saved ? '<div class="it muted">контакт: ' + esc(buyer.saved) + '</div>' : '') + '</td>' +
       (showCompany ? '<td class="c-firm">' + (esc(companyName(d.company_id)) || dash) + '</td>' : '') +
       '<td class="c-sum"><b>' + num(d.amount) + '</b></td>' +
-      '<td class="c-pay">' + (esc(d.payment_method) || dash) + '</td>' +
+      '<td class="c-pay' + (d.payment_method ? '' : ' c-none') + '">' + (esc(d.payment_method) || dash) + '</td>' +
       '<td class="c-ttn' + (ttn ? '' : ' c-none') + '">' + (ttn || dash) + '</td>' +
       '<td class="col-status"><select data-stage="' + d.id + '" aria-label="Статус">' +
         stages.map(s => '<option value="' + esc(s.key) + '" ' + (s.key===d.stage?"selected":"") + '>' + esc(s.label) + '</option>').join("") +
@@ -1952,7 +1952,7 @@ function viewShipments() {
   return '<div class="panel">' + bar + '<div class="table-wrap">' +
     (rows.length
       ? '<table><thead><tr><th>ТТН</th><th>Замовлення</th><th>Отримувач</th><th>Місто</th><th>Відділення / адреса</th><th>Накладений</th><th>Статус</th><th>Оновлено</th><th></th></tr></thead><tbody>' + body + '</tbody></table>'
-      : '<div class="empty">Немає посилок за цим фільтром.</div>') +
+      : '<div class="empty">Немає посилок за ' + (q ? "вашим пошуком" + (g === "all" ? "" : " і фільтром") : "цим фільтром") + '.</div>') +
   '</div></div>';
 }
 
