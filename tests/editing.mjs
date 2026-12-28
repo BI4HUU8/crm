@@ -1074,7 +1074,7 @@ const TESTS = [
 		const before = t.G.files("me/crm").join();
 		const said = await t.run(`(Object.assign(READY.GH.cfg, { siteRepo: "me/crm", siteBranch: "main", siteDir: "", mirror: true }), window.ASKED = [], READY.deployGitHub().then(() => [ASKED.length, document.querySelector(".toast")?.textContent.trim()]))`);
 		ok("дані в теці сайту: публікація зупиняється, у репозиторії нічого не змінилось", said[0] === 0 && /Дані адмінки лежать у теці/.test(said[1]) && t.G.files("me/crm").join() === before, said);
-		const own = readdirSync(new URL("../admin/", import.meta.url)).filter((f) => /\.js$/.test(f) || ["index.html", "base.json", "components.json", "starter.json", "kinds.json"].includes(f)), safe = await t.run("READY.PROTECTED");
+		const own = readdirSync(new URL("../admin/", import.meta.url)).filter((f) => /\.js$/.test(f) || ["index.html", "base.json", "components.json", "starter.json", "kinds.json", "designs.json"].includes(f)), safe = await t.run("READY.PROTECTED");
 		ok("дані в теці сайту: усі файли адмінки захищено від стирання", own.length > 10 && own.every((f) => safe.includes(f)), own.filter((f) => !safe.includes(f)));
 		return t;
 	},
@@ -1634,7 +1634,7 @@ const TESTS = [
 			const v = await newTab(br, (f) => (f === "site.html" ? page : null)), box = width > 960 ? ".nav__links" : ".nav__panel";
 			await v.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
 			await v.open("site.html");
-			const look = () => v.run(`(async () => { await new Promise((r) => setTimeout(r, 400)); const [a, b] = document.querySelectorAll("${box} a"), c = getComputedStyle(b), mid = (e) => { const r = document.createRange(); r.selectNodeContents(e); const q = r.getBoundingClientRect(); return q.y + q.height / 2; }, r = b.getBoundingClientRect(), brand = document.body.appendChild(document.createElement("i")); brand.style.color = "var(--color-brand-strong)"; const strong = getComputedStyle(brand).color; brand.remove(); return { over: b.matches(":hover"), color: c.color, bg: c.backgroundColor, strong, line: c.textDecorationLine === "none" ? "" : c.textDecorationColor, off: Math.abs(mid(a) - mid(b)), x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`, `document.readyState === "complete" && (${width > 960} || (document.querySelector(".nav__panel").hidden && document.querySelector(".nav__menu-btn").click(), !document.querySelector(".nav__panel").hidden))`);
+			const look = () => v.run(`(async () => { await new Promise((r) => setTimeout(r, 400)); const [a, b] = document.querySelectorAll("${box} a"), c = getComputedStyle(b), mid = (e) => { const r = document.createRange(); r.selectNodeContents(e); const q = r.getBoundingClientRect(); return q.y + q.height / 2; }, r = b.getBoundingClientRect(), brand = b.appendChild(document.createElement("i")); brand.style.color = "var(--color-brand-strong)"; const strong = getComputedStyle(brand).color; brand.remove(); return { over: b.matches(":hover"), color: c.color, bg: c.backgroundColor, strong, line: c.textDecorationLine === "none" ? "" : c.textDecorationColor, off: Math.abs(mid(a) - mid(b)), x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`, `document.readyState === "complete" && (${width > 960} || (document.querySelector(".nav__panel").hidden && document.querySelector(".nav__menu-btn").click(), !document.querySelector(".nav__panel").hidden))`);
 			const was = await look();
 			await v.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: was.x, y: was.y });
 			const now = await look();

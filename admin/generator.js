@@ -253,6 +253,34 @@ function buttonCSS(t) {
 	if (t.btnWide === true) out.push("@media (max-width: 640px) {\n  .btn--lg { width: 100%; }\n}");
 	return out.join("\n");
 }
+/* ---------- тема → картки ----------
+ * Як і кнопки: порожнє поле — правила немає. Картки з тоном (.bg-dark, .bg-brand, .bg-soft) свого тла не міняють. Товар у каталозі стандартно
+ * без картки (фото й підпис на тлі сторінки); з будь-яким із цих виглядів стає нею: фото — вгорі від краю до краю, кнопка — внизу. */
+const GOODS = ".grid--tiles > li > article";
+/** [тінь чи рамка, вона ж під курсором, тло] */
+const CARD_STYLES = {
+	soft: ["0 2px 12px light-dark(#00000012, transparent)", "0 6px 24px light-dark(#00000024, #00000080)", "surface"],
+	flat: ["none", "none", "sunken"],
+	line: ["0 0 0 1px var(--color-border-strong)", "0 0 0 1px color-mix(in srgb, var(--color-text) 45%, transparent)", "surface"],
+};
+function cardCSS(t) {
+	if (!Object.hasOwn(CARD_STYLES, t.cardStyle || "")) return "";
+	const [edge, hover, back] = CARD_STYLES[t.cardStyle];
+	return [
+		`.card:where(:not(.bg-dark, .bg-brand, .bg-soft)), ${GOODS} {\n  background: var(--color-${back});\n}`,
+		`.card, ${GOODS} {\n  box-shadow: ${edge};\n}`,
+		`.card--lift:hover, ${GOODS}:hover {\n  box-shadow: ${hover};\n}`,
+		// сіра картка: іконка на ній — світла; а на сірій панелі, де картки не було б видно, — навпаки
+		back === "sunken" && ".card:where(:not(.bg-dark, .bg-brand, .bg-soft)) .dot:not(.off), .bg-soft .card:where(:not(.bg-dark, .bg-brand, .bg-soft)) {\n  background: var(--color-surface);\n}",
+		back === "sunken" && ".bg-soft .card:where(:not(.bg-dark, .bg-brand, .bg-soft)) .dot:not(.off) {\n  background: var(--color-sunken);\n}",
+		`${GOODS} {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  border-radius: var(--radius-xl);\n  transition: box-shadow var(--transition-base);\n}`,
+		`${GOODS} > .media {\n  border-radius: var(--radius-xl) var(--radius-xl) 0 0;\n}`,
+		`${GOODS} > .stack {\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  padding: 0 clamp(12px, 1.4vw, 18px) clamp(14px, 1.6vw, 20px);\n}`,
+		`${GOODS} > .stack > .btn {\n  align-self: start;\n  margin-top: auto;\n}`,
+		`${GOODS} .title a {\n  color: inherit;\n}`,
+		`@media (max-width: 640px) {\n  ${GOODS} > .stack > .btn { align-self: stretch; padding-inline: 8px; }\n}`, // дві картки в ряд: з широкими відступами напис рвався б на два рядки
+	].filter(Boolean).join("\n");
+}
 /** light-dark(a, b) → [a, b]; звичайне значення → [v, v] */
 function splitLD(v = "") {
 	const m = /^light-dark\((.*)\)$/s.exec(String(v).trim());
@@ -591,6 +619,7 @@ export const SITE_CSS = `
   .site-404 { text-align: center; }
   .site-404 .row { justify-content: center; }
   .nav__links { align-items: center; }
+  .site-header.header--night .nav__links > .btn { --color-brand: var(--color-on-night); --color-on-brand: var(--color-night); --color-brand-strong: color-mix(in srgb, var(--color-on-night) 84%, var(--color-night)); }
   .site-header :is(.nav__links, .nav__panel) .btn.btn:hover { background: revert-layer; color: revert-layer; text-decoration-color: #0000 !important; }
   .nav__item { position: relative; display: flex; align-items: center; padding-block: 14px; }
   .nav__item--sub > a::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-start: 8px; border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
@@ -1799,8 +1828,7 @@ export function createGenerator(data, theme) {
 	const blockByName = (n) => C.blocks.find((b) => b.name === n);
 
 	/* ---------- тема сайту → CSS-змінні поверх токенів ---------- */
-	function themeDecls() {
-		const t = D.theme || {};
+	function themeDecls(t = D.theme || {}) {
 		if (t.enabled === false) return {};
 		const tok = bs.tokens();
 		const out = {};
@@ -1824,16 +1852,15 @@ export function createGenerator(data, theme) {
 		if (t.glows === false) out["--glow-daylight"] = out["--glow-dusk"] = "none";
 		return out;
 	}
-	/** CSS теми: unlayered :root перекриває токени з @layer base. */
-	function themeCSS(withImport = false) {
-		const t = D.theme || {};
-		const decls = Object.entries(themeDecls()).filter(([, v]) => !cssFault(v)); // незакрита лапка у «Власному font-family» стерла б і кольори
+	/** CSS теми: unlayered :root перекриває токени з @layer base. t — інша тема, ніж у сайту (зразки готових дизайнів). */
+	function themeCSS(withImport = false, t = D.theme || {}) {
+		const decls = Object.entries(themeDecls(t)).filter(([, v]) => !cssFault(v)); // незакрита лапка у «Власному font-family» стерла б і кольори
 		const parts = [];
 		if (withImport && t.enabled !== false && t.fontStylesheetUrl) parts.push(`@import url("${t.fontStylesheetUrl.replace(/"/g, "%22")}");`);
 		if (decls.length) parts.push(`:root {\n${decls.map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}`);
 		if (t.enabled !== false && /^[1-9]00$/.test(t.fontWeightBody)) parts.push(`body {\n  font-weight: ${t.fontWeightBody};\n}`); // токена для цього немає; у заголовків, кнопок і меню насиченість своя
-		const buttons = t.enabled === false ? "" : buttonCSS(t);
-		if (buttons) parts.push(buttons);
+		if (t.enabled !== false && t.fontPlain === true) parts.push("body {\n  font-feature-settings: normal;\n}"); // шаблони вмикають cv11 і ss01: в Inter це інші «а» та цифри
+		if (t.enabled !== false) parts.push(...[buttonCSS(t), cardCSS(t)].filter(Boolean));
 		if (t.enabled !== false && t.customCss?.trim()) parts.push(t.customCss.trim());
 		return parts.join("\n\n") + (parts.length ? "\n" : "");
 	}

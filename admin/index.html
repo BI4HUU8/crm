@@ -500,6 +500,7 @@ tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--brand); }
 .choice .row-btn { display: block; width: 100%; }
 .choice b { font-weight: 500; display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
 .choice small { color: var(--text-2); font-size: 12px; display: block; margin: 2px 0 10px; }
+.design-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; margin-bottom: 14px; }
 .choice .site-view { border-radius: 8px; border: 1px solid var(--border); }
 .font-sample { font-size: 22px; margin: 4px 0 10px; }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -1082,7 +1083,7 @@ const GH = {
 /** Скільки щонайбільше класти в один запит із деревом: великий GitHub обриває через 10 секунд. */
 const TREE_MAX = { files: 100, bytes: 2e6 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
-const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "sizes.js", "fill.js", "ig-parse.js", "ig-words.json", "starter.json", "kinds.json", "README.md", "CNAME", "LICENSE"];
+const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "sizes.js", "fill.js", "ig-parse.js", "ig-words.json", "starter.json", "kinds.json", "designs.json", "README.md", "CNAME", "LICENSE"];
 
 const GitHubIO = {
 	kind: "github",
@@ -1831,7 +1832,7 @@ const S = {
 	pageSlug: "",
 	mediaView: "grid",
 	themeDevice: "desktop",
-	themeTab: "colors",
+	themeTab: "designs",
 	openBlocks: new Set(), // розгорнуті блоки сторінки (_key)
 	openRows: new Set(), // розгорнуті елементи повторювачів і меню
 	pickFn: null, // куди вставити обране зображення
@@ -5332,7 +5333,7 @@ document.addEventListener("click", (e) => {
 		case "dash-more":
 			dropdown(el, [{ label: "Категорія товару", icon: "grid", href: "#/content/product_categories/new" }, { label: "Меню", icon: "menu", href: "#/menus" }]);
 			break;
-		case "theme-more": case "preset": case "choice": case "device": case "color-reset": case "theme-export": case "theme-import": case "theme-reset": case "theme-blocks": case "theme-zoom": case "theme-tab": case "theme-undo": case "btn-reset": case "palette-own": // є лише на екрані теми, тож theme.js уже завантажено
+		case "theme-more": case "design": case "design-plain": case "preset": case "choice": case "device": case "color-reset": case "theme-export": case "theme-import": case "theme-reset": case "theme-blocks": case "theme-zoom": case "theme-tab": case "theme-undo": case "btn-reset": case "palette-own": // є лише на екрані теми, тож theme.js уже завантажено
 			TH.act(act, el);
 			break;
 		case "row-menu": {
@@ -6260,6 +6261,7 @@ function previewClicks(doc) {
 		}
 	});
 }
+/** theme: true — тема сайту, false — без неї, обʼєкт — інша тема (зразок готового дизайну). */
 function renderFrame(frame, html, styleNames, { scheme = "light", theme = true, bare = false, css = "" } = {}) {
 	const win = frame.contentWindow;
 	const doc = win.document;
@@ -6272,7 +6274,7 @@ function renderFrame(frame, html, styleNames, { scheme = "light", theme = true, 
 	}
 	bs.attach(win).mount(uniq(styleNames));
 	const ts = new win.CSSStyleSheet();
-	ts.replaceSync(theme ? themeCSS() : "");
+	ts.replaceSync(theme ? themeCSS(false, theme === true ? undefined : theme) : "");
 	if (frame._extraSheet) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((x) => x !== frame._extraSheet && x !== frame._themeSheet);
 	const xs = new win.CSSStyleSheet();
 	xs.replaceSync(css);
@@ -6286,8 +6288,8 @@ function renderFrame(frame, html, styleNames, { scheme = "light", theme = true, 
 }
 
 /** Вебшрифт теми в рамці. */
-function frameFont(doc, on = true) {
-	const url = (on && D.theme?.enabled !== false && D.theme?.fontStylesheetUrl) || "";
+function frameFont(doc, theme = true) {
+	const t = theme === true ? D.theme : theme, url = (t && t.enabled !== false && t.fontStylesheetUrl) || "";
 	const link = doc.head.querySelector("link[data-font]");
 	if ((link?.getAttribute("href") || "") === url) return;
 	link?.remove();
@@ -6340,9 +6342,11 @@ function loadComponents() {
 /* ---------- екран «Тема сайту»: код у theme.js, підвантажується при першому відкритті ---------- */
 let TH = null, thLoading = null;
 function loadTheme() {
-	return thLoading ??= import("./theme.js").then((m) => (TH = m.default({
+	const samples = () => fetch("designs.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : [])).catch(() => []); // без дизайнів решта екрана працює
+	return thLoading ??= Promise.all([import("./theme.js"), samples()]).then(([m, designs]) => (TH = m.default({
+		designs,
 		D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, navFontFamily, openBlocksPreview,
-		C, bs, renderFrame, frameFont, openPreview, themeCSS, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, resetTheme, siteText,
+		C, bs, renderFrame, frameFont, openPreview, themeCSS, themeDecls, siteHeader, siteFooter, homeBody, renderBlocks, shopProducts, resetTheme, siteText,
 	}))).catch((e) => { thLoading = null; throw e; });
 }
 

@@ -33,7 +33,7 @@ const scenario = async (A) => {
 	go("#/theme");
 	ok("екран: відкрився", $("h1")?.textContent === "Тема сайту" && $$("#tab-colors .color-table tbody tr").length === 11 && $$(".preset").length === 9);
 	const openTabs = () => $$(".theme-tab").filter((x) => !x.hidden).map((x) => x.id).join();
-	ok("вкладки: відкрита одна, перша — кольори", openTabs() === "tab-colors" && $$(".tab.active").map((x) => x.dataset.id).join() === "colors", openTabs());
+	ok("вкладки: відкрита одна, перша — дизайни", openTabs() === "tab-designs" && $$(".tab.active").map((x) => x.dataset.id).join() === "designs", openTabs());
 	for (const id of $$('[data-act="theme-tab"]').map((x) => x.dataset.id)) {
 		tab(id);
 		ok(`вкладка ${id}: відкрилась, адреса своя`, openTabs() === "tab-" + id && location.hash === "#/theme/" + id && $("#tab-" + id).textContent.trim().length > 50, openTabs() + location.hash);
@@ -285,6 +285,48 @@ const scenario = async (A) => {
 	ok("насиченість основного тексту: чуже значення в стилі не потрапляє", !A.themeCSS(true).includes("display:none"));
 	T.fontWeightBody = "";
 	go("#/theme");
+
+	// ---------- готові дизайни ----------
+	tab("designs");
+	const list = await (await fetch("designs.json")).json(), all = list.flatMap((g) => g.items.map((d) => ({ ...d, look: { ...g.base, ...d.theme } })));
+	const cardsOf = () => $$('[data-act="design"]'), picked = () => cardsOf().filter((x) => x.classList.contains("active")).map((x) => x.dataset.id).join();
+	const uniq = (key) => new Set(all.map((d) => d[key])).size === all.length;
+	ok("дизайни: усі з файлу, назви й адреси не повторюються", all.length >= 6 && cardsOf().map((x) => x.dataset.id).join() === all.map((d) => d.id).join() && uniq("id") && uniq("name"), cardsOf().length);
+	const beforeAll = structuredClone(T), content = () => JSON.stringify([D.site, D.pages, D.products, D.categories, D.menus]), contentWas = content();
+	Object.assign(T, { customCss: ".x { color: red; }", photoRatio: "portrait", topbarEnabled: true, topbarText: "Наш графік", topbarPhone: "+380 44 111 22 33", btnUppercase: true, navUppercase: true, enabled: false });
+	go("#/theme/designs");
+	const back = (doc) => doc.defaultView.getComputedStyle(doc.body).backgroundColor;
+	ok("дизайни: зразки намальовано — назва сайту й товари у своїх кольорах", fits() && frames("design").length === all.length && frames("design").every((d, i) => d.querySelector("main h2").textContent === D.site.title && d.querySelectorAll("article").length > 0 && back(d) === rgb(all[i].look.bgLight)), frames("design").map(back).join());
+	asked = 0;
+	const looks = new Set(), mineNow = () => JSON.stringify(["customCss", "photoRatio", "topbarEnabled", "topbarText", "topbarPhone"].map((k) => T[k])), mineWas = mineNow();
+	for (const d of all) {
+		click(`[data-act="design"][data-id="${d.id}"]`);
+		const lost = Object.entries(d.look).filter(([k, v]) => String(T[k]) !== String(v)).map(([k]) => k), low = $$(".contrast span[style*=danger]").map((x) => x.parentElement.textContent);
+		ok(`дизайн ${d.id}: одним натисканням, без питань, усі його значення придатні`, picked() === d.id && !asked && !lost.length, [picked(), asked, ...lost].join());
+		ok(`дизайн ${d.id}: текст читається у світлій і темній темі`, $$(".contrast > div").length === 8 && !low.length, low.join());
+		ok(`дизайн ${d.id}: шапка й фон у перегляді його`, frames("site").every((f, i) => back(f) === rgb(d.look[i ? "bgDark" : "bgLight"])) && $(`.choice[data-group="header"][data-id="${d.look.headerStyle}"]`).classList.contains("active"));
+		looks.add(A.themeCSS(true));
+	}
+	ok("дизайни: усі різні, зміст сайту й свої налаштування не зачеплено", looks.size === all.length && content() === contentWas && mineNow() === mineWas, mineNow());
+	ok("дизайни: старе не домішується, вимкнена тема вмикається", T.btnUppercase === false && T.navUppercase === false && T.enabled === true);
+	click('[data-act="theme-undo"]');
+	ok("дизайни: «Скасувати» повертає попередній", picked() === all.at(-2).id, picked());
+	const goods = () => frames("site")[0].querySelector(".grid--tiles > li > article"), goodsLook = () => goods().ownerDocument.defaultView.getComputedStyle(goods());
+	tab("shape"); choose("cardStyle", "flat");
+	ok("картки: плоскі — товар на своєму тлі, без тіні", await until(() => goodsLook().boxShadow === "none" && goodsLook().backgroundColor === rgb(T.sunkenLight)), goodsLook().boxShadow);
+	choose("cardStyle", "line");
+	ok("картки: тонка рамка", await until(() => goodsLook().boxShadow.endsWith("0px 0px 0px 1px")), goodsLook().boxShadow);
+	choose("cardStyle", "");
+	ok("картки: стандартні — зайвих правил немає", !A.themeCSS(true).includes(".card") && !A.themeCSS(true).includes("article"));
+	T.cardStyle = "constructor";
+	ok("картки: чуже значення в стилі не потрапляє", !A.themeCSS(true).includes("function") && !A.themeCSS(true).includes("undefined"));
+	T.cardStyle = "";
+	tab("designs"); click('[data-act="design-plain"]');
+	ok("дизайни: стандартний вигляд — своїх правил теми немає", picked() === "" && A.themeCSS(true).trim() === T.customCss && T.headerStyle === "glass" && T.footerStyle === "columns", A.themeCSS(true));
+	for (const k of Object.keys(T)) delete T[k];
+	Object.assign(T, beforeAll);
+	$$(".toast").forEach((x) => x.remove());
+	go("#/theme/fonts");
 
 	// ---------- меню «Ще» ----------
 	asked = 0;

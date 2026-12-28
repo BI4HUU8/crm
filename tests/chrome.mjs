@@ -106,4 +106,4 @@ export async function inPage(br, files, path, expr) {
 
 /** Файли справжньої адмінки: index.html як є, лише в кінці його модуля — рядок tail, якому видно все всередині. */
 export const adminFiles = (code, data, theme, tail) => (f) => f === "base.json" ? JSON.stringify(data) : f === "components.json" ? JSON.stringify(theme)
-	: ["starter.json", "kinds.json", "ig-words.json"].includes(f) ? code(f) : f === "index.html" ? code(f).replace(/<\/script>\s*<\/body>/, () => `${tail}\n</script>\n</body>`) : f.endsWith(".js") ? code(f) : null;
+	: ["starter.json", "kinds.json", "designs.json", "ig-words.json"].includes(f) ? code(f) : f === "index.html" ? code(f).replace(/<\/script>\s*<\/body>/, () => `${tail}\n</script>\n</body>`) : f.endsWith(".js") ? code(f) : null;

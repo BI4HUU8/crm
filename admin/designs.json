@@ -1,0 +1,79 @@
+[
+ {
+  "group": "У стилі Apple",
+  "note": "Чистий фон, великі щільні заголовки, кнопки-капсули й багато повітря. На iPhone і Mac сайт бере шрифт Apple, на решті пристроїв — схожий на нього Inter.",
+  "base": {
+   "fontBodyCustom": "-apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif",
+   "fontDisplayCustom": "-apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif",
+   "fontHeadingCustom": "-apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif",
+   "fontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap",
+   "fontPlain": true,
+   "fontWeightDisplay": "600", "fontWeightHeading": "600", "fontWeightNav": "400", "fontWeightBtn": "500",
+   "fontSizeBtn": 14.5, "fontSizeNav": 14,
+   "btnSolid": true, "glows": false, "topbarStyle": "plain"
+  },
+  "items": [
+   {
+    "id": "apple-store", "name": "Вітрина", "note": "Світло-сірий фон, білі картки з мʼякою тінню, сині кнопки. Для магазину з каталогом.",
+    "theme": {
+     "bgLight": "#f5f5f7", "bgDark": "#000000", "surfaceLight": "#ffffff", "surfaceDark": "#1d1d1f", "sunkenLight": "#e8e8ed", "sunkenDark": "#2a2a2d",
+     "textLight": "#1d1d1f", "textDark": "#f5f5f7", "textSecondaryLight": "#424245", "textSecondaryDark": "#c7c7cc", "mutedLight": "#6a6a6f", "mutedDark": "#98989d",
+     "brandLight": "#006edb", "brandDark": "#0073e6", "onBrandLight": "#ffffff", "onBrandDark": "#ffffff", "accentLight": "#bf4800", "accentDark": "#ff9f0a",
+     "nightLight": "#1d1d1f", "nightDark": "#1d1d1f", "onNightLight": "#f5f5f7", "onNightDark": "#f5f5f7",
+     "headerStyle": "minimal", "footerStyle": "columns", "cardStyle": "soft", "btnSecond": "sunken", "wideWidth": 1240
+    }
+   },
+   {
+    "id": "apple-clean", "name": "Чистий", "note": "Білий фон, сірі плитки без тіней, дуже просторо. Для кількох головних товарів або послуг.",
+    "theme": {
+     "bgLight": "#ffffff", "bgDark": "#000000", "surfaceLight": "#ffffff", "surfaceDark": "#2a2a2d", "sunkenLight": "#f5f5f7", "sunkenDark": "#1d1d1f",
+     "textLight": "#1d1d1f", "textDark": "#f5f5f7", "textSecondaryLight": "#515154", "textSecondaryDark": "#c7c7cc", "mutedLight": "#6e6e73", "mutedDark": "#98989d",
+     "brandLight": "#0066cc", "brandDark": "#0073e6", "onBrandLight": "#ffffff", "onBrandDark": "#ffffff", "accentLight": "#bf4800", "accentDark": "#ff9f0a",
+     "nightLight": "#000000", "nightDark": "#1d1d1f", "onNightLight": "#f5f5f7", "onNightDark": "#f5f5f7",
+     "headerStyle": "minimal", "footerStyle": "simple", "cardStyle": "flat", "btnSecond": "outline", "radius": "lg", "sectionSpace": "spacious"
+    }
+   },
+   {
+    "id": "apple-titanium", "name": "Титан", "note": "Чорні кнопки, темні шапка й підвал, тонкі рамки, сірий метал. Для техніки, авто й дорогих речей.",
+    "theme": {
+     "bgLight": "#f2f1ed", "bgDark": "#0b0b0c", "surfaceLight": "#fbfaf8", "surfaceDark": "#18181a", "sunkenLight": "#e4e2dc", "sunkenDark": "#242426",
+     "textLight": "#1a1a1c", "textDark": "#f4f3f0", "textSecondaryLight": "#47464a", "textSecondaryDark": "#c6c4bf", "mutedLight": "#66645f", "mutedDark": "#9b9994",
+     "brandLight": "#1a1a1c", "brandDark": "#f4f3f0", "onBrandLight": "#ffffff", "onBrandDark": "#1a1a1c", "accentLight": "#8a5a22", "accentDark": "#d9b48a",
+     "nightLight": "#1a1a1c", "nightDark": "#1f1f22", "onNightLight": "#f4f3f0", "onNightDark": "#f4f3f0",
+     "headerStyle": "dark", "footerStyle": "panel", "cardStyle": "line", "btnSecond": "outline", "wideWidth": 1240
+    }
+   },
+   {
+    "id": "apple-glass", "name": "Рідке скло", "note": "Скляна плаваюча шапка, прозорі тоновані кнопки, великі заокруглення, мʼякі відблиски.",
+    "theme": {
+     "bgLight": "#eef3fa", "bgDark": "#0a0e16", "surfaceLight": "#ffffff", "surfaceDark": "#161c28", "sunkenLight": "#dfe8f4", "sunkenDark": "#1f2736",
+     "textLight": "#101828", "textDark": "#f3f6fb", "textSecondaryLight": "#3d4a5f", "textSecondaryDark": "#bfc9d9", "mutedLight": "#56627a", "mutedDark": "#95a1b5",
+     "brandLight": "#0058b8", "brandDark": "#74b8ff", "onBrandLight": "#ffffff", "onBrandDark": "#06172b", "accentLight": "#8944ab", "accentDark": "#da8fff",
+     "nightLight": "#14233b", "nightDark": "#1b2940", "onNightLight": "#ffffff", "onNightDark": "#ffffff",
+     "headerStyle": "glass", "footerStyle": "columns", "cardStyle": "soft", "btnStyle": "tint", "btnSecond": "sunken", "btnHover": "grow", "radius": "lg", "glows": true
+    }
+   },
+   {
+    "id": "apple-starlight", "name": "Зоряне сяйво", "note": "Теплий кремовий, бронзові кнопки, заголовки із засічками. Для одягу, дому й подарунків.",
+    "theme": {
+     "bgLight": "#faf7f2", "bgDark": "#14110d", "surfaceLight": "#fffdfa", "surfaceDark": "#211c16", "sunkenLight": "#f0eae0", "sunkenDark": "#2b251e",
+     "textLight": "#2b2620", "textDark": "#f7f1e7", "textSecondaryLight": "#574e43", "textSecondaryDark": "#cbbfae", "mutedLight": "#6f6456", "mutedDark": "#a39684",
+     "brandLight": "#845425", "brandDark": "#e6c79c", "onBrandLight": "#ffffff", "onBrandDark": "#2b2117", "accentLight": "#a8482a", "accentDark": "#f0a27a",
+     "nightLight": "#2e2720", "nightDark": "#30281f", "onNightLight": "#fbf4e9", "onNightDark": "#fbf4e9",
+     "fontDisplay": "serif", "fontDisplayCustom": "", "fontWeightDisplay": "500",
+     "headerStyle": "minimal", "footerStyle": "columns", "cardStyle": "flat", "btnSecond": "outline", "radius": "lg", "sectionSpace": "spacious", "glows": true
+    }
+   },
+   {
+    "id": "apple-midnight", "name": "Опівніч", "note": "Глибокий синій, індигові кнопки зі світінням, темний підвал. Для послуг, студій і подій.",
+    "theme": {
+     "bgLight": "#f5f6fb", "bgDark": "#070a14", "surfaceLight": "#ffffff", "surfaceDark": "#12172a", "sunkenLight": "#e7e9f4", "sunkenDark": "#1c2239",
+     "textLight": "#12162b", "textDark": "#f3f4fc", "textSecondaryLight": "#41465f", "textSecondaryDark": "#c0c4da", "mutedLight": "#5f647e", "mutedDark": "#969bb5",
+     "brandLight": "#4240c4", "brandDark": "#a5a3ff", "onBrandLight": "#ffffff", "onBrandDark": "#0e1030", "accentLight": "#b0356f", "accentDark": "#ff8fc0",
+     "nightLight": "#10152e", "nightDark": "#191f3d", "onNightLight": "#ffffff", "onNightDark": "#ffffff",
+     "headerStyle": "solid", "footerStyle": "panel", "cardStyle": "soft", "btnSecond": "sunken", "btnShadow": "glow", "btnHover": "lift"
+    }
+   }
+  ]
+ }
+]

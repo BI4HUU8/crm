@@ -1,5 +1,5 @@
 /*
- * theme.js — екран адмінки «Тема сайту», вкладки: кольори й палітри, кнопки, шрифти, шапка й підвал, форма, додатково. Поруч — перегляд:
+ * theme.js — екран адмінки «Тема сайту», вкладки: готові дизайни, кольори й палітри, кнопки, шрифти, шапка й підвал, форма, додатково. Поруч — перегляд:
  * справжні шапка, головна й підвал сайту в рамках (розмітку дає generator.js, рамку малює renderFrame з index.html).
  * Підвантажується з index.html (loadTheme) при першому вході в «Тему сайту»; стилі теми для сайту збирає generator.js.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadTheme.
@@ -8,12 +8,12 @@ import { FONT_STACKS, SITE_CSS, THEME_TOKENS, esc, has } from "./generator.js";
 
 export default function initTheme(ctx) {
 	const {
-		D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, navFontFamily, openBlocksPreview,
-		C, bs, renderFrame, frameFont, openPreview, themeCSS, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, resetTheme, siteText,
+		designs, D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, navFontFamily, openBlocksPreview,
+		C, bs, renderFrame, frameFont, openPreview, themeCSS, themeDecls, siteHeader, siteFooter, homeBody, renderBlocks, shopProducts, resetTheme, siteText,
 	} = ctx;
 
 	/** Вкладки екрана: [назва в адресі #/theme/…, підпис]. */
-	const TABS = [["colors", "Кольори"], ["buttons", "Кнопки"], ["fonts", "Шрифти"], ["header", "Шапка й підвал"], ["shape", "Форма й відступи"], ["more", "Додатково"]];
+	const TABS = [["designs", "Дизайни"], ["colors", "Кольори"], ["buttons", "Кнопки"], ["fonts", "Шрифти"], ["header", "Шапка й підвал"], ["shape", "Форма"], ["more", "Додатково"]];
 
 	const COLORS = [
 		["bg", "Фон сторінки"],
@@ -35,6 +35,7 @@ export default function initTheme(ctx) {
 	const RADII = [["", "Стандартні"], ["none", "Прямі кути"], ["sm", "Малі"], ["lg", "Великі"]];
 	const PHOTOS = [["", "Квадратні"], ["portrait", "Вертикальні, 4:5"], ["auto", "Як саме фото"]];
 	const SPACES = [["", "Стандартно"], ["compact", "Компактно"], ["spacious", "Просторо"]];
+	const CARDS = [["", "Рамка й тінь"], ["soft", "Мʼяка тінь"], ["flat", "Плоскі, без тіні"], ["line", "Тонка рамка"]]; // стилі — CARD_STYLES у generator.js
 	/* Кнопки: стилі для цих значень — buttonCSS у generator.js */
 	const BUTTONS = {
 		btnStyle: [["", "Заливка"], ["outline", "Контур"], ["tint", "Світлий тон"]],
@@ -194,15 +195,22 @@ export default function initTheme(ctx) {
 	 * головну можна прокрутити. Кольори й шрифти міняються одразу, без перемальовування рамки. */
 	const mobile = () => S.themeDevice === "mobile";
 	const screenWidth = () => (mobile() ? 390 : 1200), screenName = () => (mobile() ? "телефон (390 px)" : "комп'ютер");
-	/** Місце під рамку: part — "header", "footer", "buttons" (зразки кнопок) чи "site" (уся головна), id — варіант шапки чи підвалу, height — висота на екрані (без неї — за вмістом). */
-	const frameBox = (part, { id = "", scheme = "light", height = "" } = {}) => `<div class="site-view" data-part="${part}" data-id="${id}" data-scheme="${scheme}" data-height="${height}"><iframe sandbox="allow-same-origin" tabindex="-1" title="${{ header: "Шапка сайту", footer: "Підвал сайту", buttons: "Зразки кнопок", site: "Головна сторінка сайту" }[part]}" ${part === "site" ? "" : 'aria-hidden="true" inert scrolling="no"'}></iframe></div>`;
-	let home = ""; // блоки головної: від теми не залежать, тож складаються раз на відкриття екрана
+	/** Місце під рамку: part — "design" (готовий дизайн id), "header", "footer", "buttons" (зразки кнопок) чи "site" (уся головна), id — варіант шапки чи підвалу, height — висота на екрані (без неї — за вмістом). */
+	const frameBox = (part, { id = "", scheme = "light", height = "" } = {}) => `<div class="site-view" data-part="${part}" data-id="${id}" data-scheme="${scheme}" data-height="${height}"><iframe sandbox="allow-same-origin" tabindex="-1" title="${{ design: "Зразок дизайну", header: "Шапка сайту", footer: "Підвал сайту", buttons: "Зразки кнопок", site: "Головна сторінка сайту" }[part]}" ${part === "site" ? "" : 'aria-hidden="true" inert scrolling="no"'}></iframe></div>`;
+	let home = "", sample = ""; // блоки головної і зразок для дизайнів: від теми не залежать, тож складаються раз на відкриття екрана
 	function partHTML(part, id = "") {
 		const ctx = { prefix: "", scripts: new Set(), hasCart: shopProducts().length > 0, [part + "Style"]: id };
 		if (part === "footer") return siteFooter(ctx);
 		if (part === "buttons") return buttonSamples();
+		if (part === "design") return siteHeader({ ...ctx, headerStyle: designOf(id).look.headerStyle }) + `<main id="main" class="page-blocks">${sample}</main>`;
 		const main = `<main id="main" class="page-blocks">${home}</main>`;
 		return part === "header" ? siteHeader(ctx) + main : siteHeader(ctx) + main + siteFooter(ctx);
+	}
+	/** Зразок для готових дизайнів — усе, що дизайн міняє, на одному екрані: назва й слоган сайту, дві кнопки, його товари. Товарів немає — початок головної. */
+	function designSample() {
+		if (!shopProducts().length) return [...Object.assign(document.createElement("template"), { innerHTML: home }).content.children].slice(0, 3).map((x) => x.outerHTML).join("");
+		const goods = renderBlocks([{ _type: "shop_products", values: { limit: 4 } }], { prefix: "", scripts: new Set(), hasCart: true });
+		return `<section class="sec"><div class="wrap"><div class="head" style="margin-bottom:0"><h2 class="heading d2">${esc(D.site.title)}</h2>${has(D.site.tagline) ? `<p class="lead" style="margin-top:14px">${esc(D.site.tagline)}</p>` : ""}<div class="row row--center" style="margin-top:22px"><span class="btn">${esc(siteText("addToCart"))}</span><span class="btn btn--soft">${esc(siteText("details"))}</span></div></div></div></section>${goods}`;
 	}
 	/** Зразки кнопок: справжні класи й написи сайту; навести курсор можна, Tab сюди не заходить. */
 	function buttonSamples() {
@@ -210,12 +218,15 @@ export default function initTheme(ctx) {
 		const row = (...x) => `<div class="row" style="align-items:center">${x.join("")}</div>`;
 		return `<main style="display:grid;gap:18px;padding:22px 24px">${row(b("orderSubmit", "btn--lg"), b("details", "btn--soft btn--lg"))}${row(b("addToCart"), b("chooseOption", "btn--sm"), b("cookieDecline", "btn--soft btn--sm"))}<div class="panel bg-dark" style="padding:18px 20px">${row(b("addToCart"), b("route", "btn--sm"))}</div></main>`;
 	}
-	const drawFrame = (f, html, scheme, css = "") => renderFrame(f, html, Object.keys(C.styles), { scheme, bare: true, css: SITE_CSS + css });
+	const drawFrame = (f, html, scheme, css = "", theme = true) => renderFrame(f, html, Object.keys(C.styles), { scheme, bare: true, css: SITE_CSS + css, theme });
 	function paint(box) {
-		const f = box.firstElementChild, { part, id, scheme } = box.dataset, html = partHTML(part, id);
-		if (f._html === html) { f._themeSheet.replaceSync(themeCSS()); frameFont(f.contentDocument); }
+		const f = box.firstElementChild, { part, id, scheme } = box.dataset, html = partHTML(part, id), theme = part !== "design" || { ...D.theme, ...designOf(id).look };
+		if (f._html === html) {
+			f._themeSheet.replaceSync(themeCSS(false, theme === true ? undefined : theme));
+			frameFont(f.contentDocument, theme);
+		}
 		else {
-			drawFrame(f, html, scheme, "html { scrollbar-width: none; }"); // смуга прокрутки забрала б ширину екрана
+			drawFrame(f, html, scheme, "html { scrollbar-width: none; }", theme); // смуга прокрутки забрала б ширину екрана
 			f._html = html;
 			f.contentDocument.body.inert = part !== "buttons"; // Tab не заходить у посилання перегляду
 		}
@@ -292,6 +303,7 @@ export default function initTheme(ctx) {
 		navSample();
 		resetTheme();
 		home = homeBody({ prefix: "", scripts: new Set(), hasCart: shopProducts().length > 0 });
+		sample = designSample();
 		draw();
 		watch.disconnect();
 		document.querySelectorAll(".site-view").forEach((b) => watch.observe(b));
@@ -345,7 +357,7 @@ export default function initTheme(ctx) {
 	/** tab — вкладка з адреси; без неї — та, що була відкрита. */
 	function viewTheme(tab) {
 		if (TABS.some(([id]) => id === tab)) S.themeTab = tab;
-		const t = D.theme, palette = currentPalette()?.id, standard = siteColors();
+		const t = D.theme, palette = currentPalette()?.id, design = currentDesign()?.id, standard = siteColors();
 		shown = siteColors(themeDecls());
 		const choices = (group, list) => list.map(([id, ti, d]) => {
 			const on = id === (t[group + "Style"] || list[0][0]);
@@ -353,6 +365,15 @@ export default function initTheme(ctx) {
 		}).join("");
 		const range = (key, label, [def, min, max, step] = RANGES[key]) => `<div class="range-row"><span>${label}: ${t[key] ? esc(t[key]) + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${esc(t[key] || def)}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), navSample()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
 		const VIEWS = {
+			designs: () => `
+				<p class="hint tab-lead">Дизайн одним натисканням міняє весь вигляд сайту: кольори, шрифти, кнопки, картки, шапку й підвал. Товари, тексти, меню, контакти, кошик і замовлення лишаються як є. Далі будь-що можна підправити на сусідніх вкладках.</p>
+				${GROUPS.map((g) => `<h2 class="section-title">${esc(g.group)}</h2>${g.note ? `<p class="hint tab-lead">${esc(g.note)}</p>` : ""}
+				<div class="design-grid">${g.items.map(({ id, name, note }) => {
+					const on = design === id;
+					return `<div class="choice ${on ? "active" : ""}" data-act="design" data-id="${esc(id)}"><button type="button" class="row-btn" aria-pressed="${on}"><b>${esc(name)} <span class="badge badge-info" ${on ? "" : "hidden"}>обрано</span></b><small>${esc(note)}</small></button>${frameBox("design", { id, height: 210 })}</div>`;
+				}).join("")}</div>`).join("") || `<div class="notice" style="margin-bottom:14px"><div><b>Готові дизайни не завантажились</b>Перевірте інтернет і оновіть сторінку. Решта вкладок працює.</div></div>`}
+				<button class="btn btn-sm" data-act="design-plain">${ic("undo", "i-sm")} Повернути стандартний вигляд</button>`,
+
 			colors: () => `
 				<h2 class="section-title">Готові палітри</h2>
 				<div class="presets">${PALETTES.map(({ id, name, colors }) => {
@@ -397,6 +418,7 @@ export default function initTheme(ctx) {
 				${fontBlock("Великі заголовки", "<span>Зразок заголовка</span>", "Display", "Georgia, serif")}
 				${fontBlock("Малі заголовки", '<span style="font-size:17px;font-weight:500">Зразок заголовка</span>', "Heading")}
 				${range("fontSizeBase", "Розмір основного тексту")}
+				${toggle("fontPlain", t.fontPlain === true, "Звичайна форма літер і цифр", small("Для Inter і схожих шрифтів: «а» з хвостиком угорі, як у книжках, а не кругла."))}
 
 				<h2 class="section-title">Шрифт меню</h2>
 				<p class="hint tab-lead">Пункти меню в шапці та в мобільному меню. Порожні поля — як основний текст.</p>
@@ -421,6 +443,7 @@ export default function initTheme(ctx) {
 			shape: () => `
 				<div class="panel" style="margin-top:18px">
 					${seg("radius", "Кути карток, фото й панелей", RADII, "Форму кнопок задає вкладка «Кнопки».")}
+					${seg("cardStyle", "Картки", CARDS, "Товари, переваги, відгуки й інші плитки. З будь-яким виглядом, крім першого, товари в каталозі теж стають картками.")}
 					${seg("sectionSpace", "Відстань між блоками", SPACES)}
 					${seg("photoRatio", "Фото товарів", PHOTOS, "У каталозі й на сторінці товару. Вертикальні — для одягу: річ видно в повний зріст. «Як саме фото» — картка підлаштовується під пропорції, нічого не обрізається.")}
 					<div style="margin-bottom:16px">${range("wideWidth", "Ширина вмісту сторінки")}</div>
@@ -462,10 +485,10 @@ export default function initTheme(ctx) {
 		...Object.fromEntries(COLORS.flatMap(([k]) => [[k + "Light", color], [k + "Dark", color]])),
 		...Object.fromEntries(["Body", "Display", "Heading", "Nav"].flatMap((k) => [[`font${k}`, listed([[""], ...Object.entries(FONT_STACKS)])], [`font${k}Custom`, string], [`fontWeight${k}`, listed(WEIGHTS)]])),
 		...Object.fromEntries(Object.entries(RANGES).map(([k, r]) => [k, size(r)])),
-		...Object.fromEntries(["enabled", "glows", "navUppercase", "topbarEnabled", "topbarSocial", ...BUTTON_FLAGS].map((k) => [k, flag])),
+		...Object.fromEntries(["enabled", "glows", "navUppercase", "topbarEnabled", "topbarSocial", "fontPlain", ...BUTTON_FLAGS].map((k) => [k, flag])),
 		...Object.fromEntries(Object.entries(BUTTONS).map(([k, list]) => [k, listed(list)])), fontWeightBtn: listed(WEIGHTS),
 		...Object.fromEntries(Object.keys(BAR_TEXTS).map((k) => [k, string])),
-		headerStyle: listed(HEADERS), footerStyle: listed(FOOTERS), topbarStyle: listed(BAR_STYLES), radius: listed(RADII), sectionSpace: listed(SPACES), photoRatio: listed(PHOTOS),
+		headerStyle: listed(HEADERS), footerStyle: listed(FOOTERS), topbarStyle: listed(BAR_STYLES), radius: listed(RADII), sectionSpace: listed(SPACES), photoRatio: listed(PHOTOS), cardStyle: listed(CARDS),
 		fontStylesheetUrl: link, customCss: string,
 	};
 	/** Файл → { theme: що взяти, bad: поля, значення яких не підходять }; null — це не тема: полів теми в ньому немає або їх менше, ніж чужих. */
@@ -495,11 +518,35 @@ export default function initTheme(ctx) {
 		toast(`Тему імпортовано${other.length && !take ? ", вміст міні-надменю лишився свій" : ""}${bad.length ? `. Не взято, бо значення не підходять (${bad.length}): ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? "…" : ""}` : ""}`, bad.length > 0, bad.length ? 9000 : undefined);
 	}
 
+	/* ---------- готові дизайни: designs.json ----------
+	 * Група: { group, note, base — спільні поля теми, items: [{ id, name, note, theme }] }; новий дизайн — запис там, коду не треба.
+	 * Дизайн — усі поля вигляду одразу (не назване ним стає стандартним), тож результат не залежить від того, що було. Не чіпає KEEP:
+	 * вміст міні-надменю, форму фото товарів (вона від самих фото) і «Додатковий CSS». */
+	const KEEP = new Set([...Object.keys(BAR_TEXTS), "topbarEnabled", "topbarSocial", "photoRatio", "customCss"]);
+	const PLAIN = { glows: true, enabled: true, headerStyle: "glass", footerStyle: "columns", topbarStyle: "sunken" };
+	const plainLook = () => Object.fromEntries(Object.keys(THEME_FIELDS).filter((k) => !KEEP.has(k)).map((k) => [k, PLAIN[k] ?? (k in RANGES ? 0 : ["navUppercase", "fontPlain", ...BUTTON_FLAGS].includes(k) ? false : "")]));
+	const GROUPS = (Array.isArray(designs) ? designs : []).map((g) => ({ ...g, items: g.items.map((d) => ({ ...d, look: { ...plainLook(), ...readTheme({ ...g.base, ...d.theme })?.theme } })) }));
+	const designOf = (id) => GROUPS.flatMap((g) => g.items).find((d) => d.id === id);
+	/** Дизайн, який зараз у темі; undefined — вигляд налаштовано вручну. Поля, якого в темі ще немає, — стандартне. */
+	const currentDesign = () => { const now = { ...plainLook(), ...D.theme }; return GROUPS.flatMap((g) => g.items).find((d) => Object.entries(d.look).every(([k, v]) => String(now[k] ?? "") === String(v))); };
+	function setLook(look, text) {
+		putTheme({ ...D.theme, ...look });
+		toast(`${text} Передумали — «Скасувати» вгорі${has(D.theme.customCss) ? ". Ваш «Додатковий CSS» лишився і діє поверх" : ""}`, false, 6000);
+	}
+
 	/** Кнопки екрана: data-act; список цих дій — у switch в index.html. */
 	function act(name, el) {
 		switch (name) {
 			case "theme-more":
 				dropdown(el, [{ label: "Експортувати тему (JSON)", icon: "download", act: "theme-export" }, { label: "Імпортувати тему", icon: "upload", act: "theme-import" }, "-", { label: "Скинути кольори до стандартних", icon: "undo", danger: true, act: "theme-reset" }]);
+				break;
+			case "design": {
+				const d = designOf(el.dataset.id);
+				setLook(d.look, `Дизайн «${d.name}» застосовано.`);
+				break;
+			}
+			case "design-plain":
+				setLook(plainLook(), "Вигляд знову стандартний.");
 				break;
 			case "preset": {
 				const p = PALETTES.find((x) => x.id === el.dataset.id);
