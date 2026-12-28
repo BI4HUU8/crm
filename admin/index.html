@@ -2547,6 +2547,10 @@ const unpublishGuard = (slug, it, op) => {
 
 /** Службова сторінка за slug: її роль на сайті, інакше undefined. */
 const special = (slug) => slug === paths().cart ? `Кошик (/${slug})` : { home: "Головна (/)", footer: "Підвал на всіх сторінках", "product-template": "Шаблон сторінки товару" }[slug];
+/** Адресу сторінки не змінити: генератор шукає її саме за цією адресою. Кошик і каталог переїжджають лише через «Адреси каталогу й кошика».
+ * Дивимось і на адресу, з якою сторінку відкрили: «home» могла вийти посеред набору «home2». Дві сторінки з такою адресою — зайву перейменувати можна. */
+const slugLocked = (slug, it) => slug === "pages" && !it.isNew && [it.slug, slugBase.get(it)?.base ?? it.slug].every((x) => special(x) || x === paths().shop)
+	&& !D.pages.some((x) => x !== it && !x.deleted && x.slug === it.slug);
 /** Сторінки, які можна дати в меню. */
 const menuPages = () => live(D.pages).filter((p) => p.slug === "home" || !special(p.slug));
 const COL_ICON = { pages: "fileText", products: "cart", product_categories: "grid" };
@@ -3257,7 +3261,7 @@ const attrFields = () => siteFields().filter((f) => f.slug !== "category");
 const FIELD_KEY = { products: { price_uah: "price", compare_at_uah: "compareAt", in_stock: "inStock", crm_id: "crmId", image_alt: "imageAlt", no_postomat: "noPostomat" }, pages: { content: "blocks" } };
 const fkey = (slug, f) => FIELD_KEY[slug]?.[f.slug] || f.slug;
 function autoSlug(item, title) {
-	if (!(item.isNew ? !item._manualSlug : slugBase.get(item)?.auto)) return;
+	if (!(item.isNew ? !item._manualSlug : slugBase.get(item)?.auto) || slugLocked(S.current.slug, item)) return;
 	item.slug = item.isNew ? slugify(title) : uniqueSlug(itemsOf(S.current.slug).filter((x) => x !== item), slugify(title) || item.id.toLowerCase());
 	const s = document.getElementById("f-slug");
 	if (s) s.value = item.slug;
@@ -3754,7 +3758,8 @@ function viewEditor(slug, id) {
 			</div>
 			<div class="side-sec">
 				<h4>URL</h4>
-				<div class="field"><label for="f-slug">Slug</label><input class="input input-sm mono-input" id="f-slug" value="${esc(item.slug)}" placeholder="avtomatychno-z-nazvy" ${bind(item, "slug", { after: () => { isNew ? (item._manualSlug = true) : (slugBase.get(item).auto = false); slugHint(slug, item); trackSlug(item); refreshSerp(); if (slug === "products") crmAutoId(item); } })}><div class="hint">Частина адреси сторінки: літери (краще латиниця), цифри, дефіси. Після зміни стара адреса перенаправляє на нову (301).</div><div class="hint err" id="slug-err" ${validateItem(slug, item).some((v) => v.field === "slug") ? "" : "hidden"}>${esc(validateItem(slug, item).find((v) => v.field === "slug")?.msg || "")}</div></div>
+				${slugLocked(slug, item) ? `<div class="field"><label for="f-slug">Slug</label><input class="input input-sm mono-input" id="f-slug" value="${esc(item.slug)}" readonly><div class="hint">Службова сторінка: сайт знаходить її за цією адресою, тож змінити її тут не можна.${[paths().cart, paths().shop].includes(item.slug) ? ' Кошик і каталог переносять <a href="#/settings/paths">«Адреси каталогу й кошика»</a>.' : ""}</div></div>`
+				: `<div class="field"><label for="f-slug">Slug</label><input class="input input-sm mono-input" id="f-slug" value="${esc(item.slug)}" placeholder="avtomatychno-z-nazvy" ${bind(item, "slug", { after: () => { isNew ? (item._manualSlug = true) : (slugBase.get(item).auto = false); slugHint(slug, item); trackSlug(item); refreshSerp(); if (slug === "products") crmAutoId(item); } })}><div class="hint">Частина адреси сторінки: літери (краще латиниця), цифри, дефіси. Після зміни стара адреса перенаправляє на нову (301).</div><div class="hint err" id="slug-err" ${validateItem(slug, item).some((v) => v.field === "slug") ? "" : "hidden"}>${esc(validateItem(slug, item).find((v) => v.field === "slug")?.msg || "")}</div></div>`}
 			</div>
 			${seo ? `<div class="side-sec">
 				<h4>SEO</h4>
@@ -4548,7 +4553,7 @@ function restoreRevision(i) {
 	if (Array.isArray(data.variants)) for (const v of data.variants) for (const k of ["crmPending", "crmLinked", "crmSeen"]) if (sizes.get(v?.id)?.[k] !== undefined) v[k] = sizes.get(v.id)[k]; // звʼязок розмірів зі складом — нинішній
 	for (const k of Object.keys(it)) if (!REV_KEEP.has(k) && !REV_SKIP.has(k) && k !== "slug" && !(k in data)) delete it[k];
 	for (const [k, v] of Object.entries(data)) if (!REV_KEEP.has(k) && !REV_SKIP.has(k)) it[k] = v;
-	if (address) moveSlug(it, address);
+	if (address && !slugLocked(S.current.slug, it)) moveSlug(it, address);
 	it.updated = nowISO();
 	closeModal();
 	Store.touch("base");
