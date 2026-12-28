@@ -1565,7 +1565,7 @@ function bindView() {
   document.querySelectorAll("[data-erase]").forEach(b => b.onclick = async () => {
     const id = Number(b.dataset.erase);
     if (!await ask("Видалити персональні дані контакту «" + contactName(id) + "»?\n\nІмʼя, телефон, email, адреси, нотатки й листування зникнуть назавжди: у контакті, " +
-      "його замовленнях, посилках і завданнях. Суми, товари, номери ТТН і назви замовлень лишаться для обліку: якщо імʼя є в самій назві, спершу виправте її.", "Видалити дані")) return;
+      "його замовленнях, посилках і завданнях. Суми, товари й номери ТТН лишаться для обліку, а назви замовлень складуться заново з товарів.", "Видалити дані")) return;
     try {
       const r = await api("/contacts/" + id + "/erase", {method:"POST"});
       Object.assign(state.conv, { list:[], active:null, msgs:[], loaded:false });
@@ -2188,6 +2188,7 @@ function paintThread() {
   bindTemplates($("#convTpl"), newest(d => d.conversation_id === c.id) || (c.contact_id && newest(d => d.contact_id === c.contact_id)) || null,
     $("#convErr"), (text) => insertText(ta, text));
   $("#convSend").onclick = sendConv;
+  lockConvSend();
   $("#convPhoto").onclick = () => $("#convFile").click();
   $("#convFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) sendPhoto(f); };
 }
@@ -2259,20 +2260,30 @@ async function refreshMessages() {
   } catch (e) {}
 }
 
+/* Розмови, куди повідомлення ще йде: Ctrl+Enter чи клік удруге не надішле його ще раз, навіть коли розмову перемалювали */
+const convSending = new Set();
+function lockConvSend() {
+  const b = $("#convSend");
+  if (b) b.disabled = convSending.has(state.conv.active);
+}
 async function sendConv() {
   const ta = $("#convText");
   const text = ta ? ta.value.trim() : "";
   const id = state.conv.active;
-  if (!text || !id) return;
-  const btn = $("#convSend");
-  btn.disabled = true;
+  if (!text || !id || convSending.has(id)) return;
+  convSending.add(id); lockConvSend();
   $("#convErr").textContent = "";
   try {
     await api("/conversations/" + id + "/messages", {method:"POST", body: JSON.stringify({text})});
-    if (state.conv.active === id) ta.value = state.conv.draft = "";
+    const now = $("#convText");
+    if (state.conv.active === id && (now ? now.value : state.conv.draft).trim() === text) { // дописане тим часом лишається
+      state.conv.draft = "";
+      if (now) now.value = "";
+    }
+    convSending.delete(id); lockConvSend();
     await refreshMessages();
   } catch (e) { convFail(id, e); }
-  finally { btn.disabled = false; }
+  finally { convSending.delete(id); lockConvSend(); }
 }
 
 /* ---------- Листування в картці замовлення ----------
@@ -2885,6 +2896,7 @@ const DELIVERY_TYPES = [
   ["np_courier", "Нова Пошта — кур'єр", ["city", "street", "building", "flat"]],
   ["address", "Адресна доставка", ["city", "address"]],
   ["ukrposhta", "Укрпошта", ["city", "branch"]],
+  ["carrier", "Інший перевізник", ["city", "branch"]],
   ["pickup", "Самовивіз", []],
 ];
 function openRecipient(id) {
@@ -3057,12 +3069,26 @@ function openDealCard(id) {
     } catch (e) { $("#formErr").textContent = e.message; b.disabled = false; }
   });
 
-  const saveItem = (inp, item, what, read) => inp.onchange = async () => {
-    try {
-      const row = await api("/deal_items/" + item, {method:"PUT", body: JSON.stringify(read(inp.value))});
-      if (!await refresh()) state.data.deal_items = state.data.deal_items.map(i => i.id === row.id ? row : i);
-      repaintCard(id);
-    } catch (e) { inp.value = inp.defaultValue; fail("Не вдалося зберегти " + what)(e); }
+  // Кілька ▲ поспіль: запити йдуть по черзі, і наступний — уже з останнім значенням
+  const saveItem = (inp, item, what, read) => {
+    let next = null, busy = false, saved = inp.defaultValue;
+    inp.onchange = async () => {
+      next = inp.value;
+      if (busy) return;
+      busy = true;
+      let row = null;
+      try {
+        while (next !== null) {
+          const v = next;
+          next = null;
+          row = await api("/deal_items/" + item, {method:"PUT", body: JSON.stringify(read(v))});
+          saved = v;
+          if (next === null && !await refresh()) state.data.deal_items = state.data.deal_items.map(i => i.id === row.id ? row : i);
+        }
+      } catch (e) { next = null; inp.value = saved; fail("Не вдалося зберегти " + what)(e); if (row) await refresh(); }
+      busy = false;
+      if (row) repaintCard(id);
+    };
   };
   document.querySelectorAll("#fields [data-item]").forEach(inp => saveItem(inp, inp.dataset.item, "кількість", (v) => {
     if (!isQty(v)) throw new Error(QTY_ERROR);
@@ -3248,6 +3274,7 @@ $("#form").onsubmit = async (e) => {
   }
   if (editing.resource === "products" && body.stock !== undefined && editing.was) body.stock_was = editing.was.stock;
   if (editing.resource === "products" && body.price !== undefined) {
+    if (editing.id && !body.price.trim()) { $("#formErr").textContent = "Вкажіть ціну: порожнє поле — не «безплатно»"; return; }
     body.price_minor = Math.round((Number(String(body.price || "0").replace(",", ".")) || 0) * 100);
     delete body.price;
   }

@@ -17,6 +17,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const base = JSON.parse(work("base.json"));
 base.site.orderApiUrl = API;
 base.site.checkout.paymentDefault = "cod";
+// Свої способи, а не ті, що зараз у base.json: власник їх міняє
+base.site.checkout.delivery = base.site.checkout.delivery.filter((x) => /^np_/.test(x.type));
+base.site.checkout.payment = base.site.checkout.payment.filter((x) => ["cod", "card"].includes(x.id)).map((x) => ({ ...x, when: "" }));
 base.site.checkout.delivery.push({ id: "ukr", type: "ukrposhta", label: "Укрпошта", note: "", enabled: true });
 const br = await chrome();
 try {
@@ -131,6 +134,28 @@ try {
 	const other1 = await np("Іван", "Петренко");
 	ok("прізвище окремо й без Нової Пошти", other1.sent === 1 && other1.parts === "Іван|Петренко", other1);
 	reply = null;
+	await s.run(`(localStorage["${cartKey}"] = ${JSON.stringify(plain)}, 1)`);
+	await go("cart/index.html");
+
+	/* ---------- Delivery, самовивіз і оплата під них ---------- */
+	const extra = new Map(await build(`{ const C = READY.D.site.checkout; globalThis.WAS = JSON.stringify(C);
+		C.delivery.push({ id: "dlv", type: "carrier", label: "Delivery — склад", note: "", enabled: true }, { id: "pickup", type: "pickup", label: "Самовивіз", note: "Черкаси", enabled: true });
+		C.payment.find((x) => x.id === "cod").when = "np"; C.payment.push({ id: "store", label: "Оплата в магазині", when: "pickup", enabled: true }); }`));
+	const noNp = new Map(await build('READY.D.site.checkout.delivery = READY.D.site.checkout.delivery.filter((x) => !/^np_/.test(x.type))'));
+	await admin.run("(READY.D.site.checkout = JSON.parse(WAS), 1)");
+	ok("«Лише Нова Пошта» без Нової Пошти в кошик не потрапляє", /value="cod"/.test(extra.get("cart/index.html")) && !/value="cod"/.test(noNp.get("cart/index.html")));
+	const old = files.get("cart/index.html");
+	files.set("cart/index.html", extra.get("cart/index.html"));
+	await go("cart/index.html");
+	const paysOf = (type) => s.run(`(() => { ${type ? `document.querySelector('[name=delivery][data-type="${type}"]').click();` : ""} return [...document.querySelectorAll("[name=payment]")].filter((r) => !r.disabled && r.closest("label").getClientRects().length).map((r) => r.value + (r.checked ? "*" : "")).join(); })()`);
+	const under = [await paysOf(""), await paysOf("np_branch"), await paysOf("carrier"), await paysOf("pickup"), await paysOf("ukrposhta")];
+	ok("оплата під доставку: накладений — лише Нова Пошта, у магазині — лише самовивіз", under.join(" | ") === "cod*,card | cod*,card | card | card,store* | card", under);
+	const fieldsOf = await s.run(`(() => { document.querySelector('[data-type="carrier"]').click(); const f = document.querySelector("[name=branch]"); return [[...document.querySelectorAll("[data-dfield]")].filter((x) => !x.hidden).map((x) => x.dataset.dfield).join(), document.querySelector("span[data-branch-label]").textContent, f.required, f.hasAttribute("role")]; })()`);
+	ok("Delivery: місто й склад вписують самі, без довідника Нової Пошти", fieldsOf[0] === "city,branch" && /^Склад/.test(fieldsOf[1]) && fieldsOf[2] && !fieldsOf[3], fieldsOf);
+	await s.run(`(() => { const E = document.querySelector("[name=surname]").form.elements; E.city.value = "Умань"; E.branch.value = "2"; document.querySelector('[name=payment][value="card"]').click(); return 1; })()`);
+	const byCarrier = await np("Іван", "Петренко");
+	ok("Delivery: у CRM ідуть спосіб, місто, склад і оплата", byCarrier.sent === 1 && JSON.stringify(byCarrier.delivery) === '{"method":"Delivery — склад","type":"carrier","city":"Умань","branch":"2"}' && /Доставка: Delivery — склад, Умань, Склад або відділення: 2/.test(sent.at(-1).notes) && /Оплата: Передоплата/.test(sent.at(-1).notes), [byCarrier, sent.at(-1).notes]);
+	files.set("cart/index.html", old);
 	await s.run(`(localStorage["${cartKey}"] = ${JSON.stringify(plain)}, 1)`);
 	await go("cart/index.html");
 

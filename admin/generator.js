@@ -101,7 +101,7 @@ export const SITE_TEXTS = [
 	["Доставка й оплата", [
 		["delivery", "Доставка"], ["payment", "Оплата"], ["cityLabel", "Місто"], ["cityExample", "Київ", "Приклад у полі"], ["branchLabel", "Номер відділення"],
 		["streetLabel", "Вулиця"], ["buildingLabel", "Будинок"], ["flatLabel", "Квартира"], ["addressLabel", "Вулиця, будинок, квартира"],
-		["npBranch", "Відділення (номер або адреса)"], ["npPostomat", "Поштомат (номер або адреса)"], ["ukrBranch", "Індекс або номер відділення"],
+		["npBranch", "Відділення (номер або адреса)"], ["npPostomat", "Поштомат (номер або адреса)"], ["ukrBranch", "Індекс або номер відділення"], ["carrierBranch", "Склад або відділення (номер чи адреса)"],
 		["postomatBig", "Не підходить: у кошику є товар, який не вміститься в поштомат."], ["postomatCod", "Поштомат не приймає накладений платіж."],
 		["npNothing", "Нічого не знайдено. Перевірте назву."], ["npCityFirst", "Спочатку оберіть місто зі списку."],
 		["npFullName", "Вкажіть ім'я та прізвище."], ["npCity", "Оберіть місто зі списку Нової Пошти."],
@@ -191,7 +191,7 @@ export const fullPaths = (p) => { const shop = cleanPath(p?.shop) || "shop"; ret
 /* ---------- Доставка й оплата (кошик сайту) ----------
  * D.site.checkout = { delivery: [{ id, type, label, note, enabled }], payment: [{ id, label, note, enabled }],
  *                     paymentDefault, deliveryHeading, paymentHeading, separateFields, npDirectory, npApiUrl }
- * payment[].when — для якої доставки цей спосіб: "delivery" (усе, крім самовивозу), "pickup" (лише самовивіз), порожньо — для будь-якої.
+ * payment[].when — для якої доставки цей спосіб: "delivery" (усе, крім самовивозу), "np" (лише Нова Пошта), "pickup" (лише самовивіз), порожньо — для будь-якої.
  * paymentDefault — id способу оплати, обраного в кошику одразу; порожньо чи спосіб вимкнено — покупець обирає сам.
  * Типи np_* беруть місто, відділення й вулицю з довідника Нової Пошти (npUrl), решта — прості текстові поля.
  * Тип доставки визначає, які поля питати в покупця: [тип, назва для адмінки, поля, ключ напису для поля «branch»]. */
@@ -201,6 +201,7 @@ export const DELIVERY_TYPES = [
 	["np_courier", "Нова Пошта: кур'єр", ["city", "street", "building", "flat"], ""],
 	["address", "Адресна доставка (кур'єр)", ["city", "address"], ""],
 	["ukrposhta", "Укрпошта", ["city", "branch"], "ukrBranch"],
+	["carrier", "Інший перевізник (Delivery, Meest…)", ["city", "branch"], "carrierBranch"],
 	["pickup", "Самовивіз (без адреси)", [], ""],
 ];
 export const deliveryType = (t) => DELIVERY_TYPES.find((x) => x[0] === t) || DELIVERY_TYPES[0];
@@ -1038,7 +1039,7 @@ const RUNTIME = [
 	npField("branch", (q) => (np.city ? "/warehouses?city=" + np.city.ref + "&kind=" + (npType() === "np_postomat" ? "postomat" : "branch") + "&q=" + encodeURIComponent(q) : np.fail ? "" : npNeedCity), (x) => { np.ref.branch = x?.ref; });
 	npField("street", (q) => (!np.city ? (np.fail ? "" : npNeedCity) : q.length < 2 ? "" : "/streets?city=" + np.city.ref + "&q=" + encodeURIComponent(q)), (x) => { np.ref.street = x?.ref; });
 	/* Поштомат: великий товар (позначка в товарі) не вміститься, а накладений платіж там не приймають.
-	   Оплата «лише самовивіз» і «лише з доставкою» (data-when) — видно ту, що підходить до обраної доставки */
+	   Оплата «лише самовивіз», «лише з доставкою» і «лише Нова Пошта» (data-when) — видно ту, що підходить до обраної доставки */
 	const postomat = dset?.querySelector('[data-type="np_postomat"]'), pays = form ? $$("[name=payment]", form) : [];
 	const setOff = (r, off, gone) => {
 		const box = r.closest("label"), why = box.querySelector("[data-why]");
@@ -1049,8 +1050,9 @@ const RUNTIME = [
 	};
 	const syncForm = () => {
 		if (postomat) setOff(postomat, load().some((x) => x.big), false);
-		const pickup = dpick()?.dataset.type === "pickup";
-		pays.forEach((r) => setOff(r, "cod" in r.dataset && !!postomat?.checked, !!r.dataset.when && (r.dataset.when === "pickup") !== pickup));
+		const type = dpick()?.dataset.type || "", pickup = type === "pickup";
+		const fits = (when) => !when || (when === "np" ? !type || /^np_/.test(type) : (when === "pickup") === pickup);
+		pays.forEach((r) => setOff(r, "cod" in r.dataset && !!postomat?.checked, !fits(r.dataset.when)));
 		// Обраний спосіб більше не підходить — повертається типовий, а для самовивозу — його власний
 		if (!pays.some((r) => r.checked)) {
 			const free = pays.filter((r) => !r.disabled), usual = free.find((r) => r.defaultChecked) || (pickup && free.find((r) => r.dataset.when));
@@ -2607,10 +2609,10 @@ ${cookie}</body>
 
 	/** Доставка й оплата у формі кошика (Налаштування → Доставка й оплата). Порожньо, якщо нічого не ввімкнено. */
 	function checkoutHTML() {
-		const C = D.site.checkout || {}, ways = checkoutOn(C.delivery), pick = (x) => deliveryType(x.type)[0] === "pickup";
-		const pl = checkoutOn(C.payment).filter((x) => !ways.length || !x.when || ways.some((w) => pick(w) === (x.when === "pickup"))); // самовивозу немає — немає й оплати для нього
+		const C = D.site.checkout || {}, ways = checkoutOn(C.delivery).map((x) => deliveryType(x.type)[0]);
+		const pl = checkoutOn(C.payment).filter((x) => !ways.length || !x.when || ways.some((t) => (x.when === "np" ? /^np_/.test(t) : (t === "pickup") === (x.when === "pickup")))); // самовивозу немає — немає й оплати для нього
 		const isPostomat = (x) => deliveryType(x.type)[0] === "np_postomat", onlyCod = pl.length > 0 && pl.every(isCodPay);
-		const dl = ways.filter((x) => !(onlyCod && isPostomat(x)));
+		const dl = checkoutOn(C.delivery).filter((x) => !(onlyCod && isPostomat(x)));
 		const choice = (name, x, one, extra = "", why = "") => `<label class="cart__choice"><input type="radio" name="${name}" value="${esc(x.id || x.label)}" data-label="${esc(x.label)}" ${extra}required${one ? " checked" : ""}><span><b>${esc(x.label)}</b>${has(x.note) ? `<small>${esc(x.note)}</small>` : ""}${why ? `<small data-why hidden>${why}</small>` : ""}</span></label>`;
 		let out = "";
 		if (dl.length) out += `<fieldset class="cart__choices" data-delivery><legend>${esc(has(C.deliveryHeading) ? C.deliveryHeading : T("delivery"))}</legend>
@@ -2626,7 +2628,7 @@ ${dl.map((x) => { const [type, , f, bl] = deliveryType(x.type); return choice("d
 `;
 		const chosen = (x) => pl.length === 1 || (has(C.paymentDefault) && x.id === C.paymentDefault);
 		if (pl.length) out += `<fieldset class="cart__choices" data-payment><legend>${esc(has(C.paymentHeading) ? C.paymentHeading : T("payment"))}</legend>
-${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice("payment", x, chosen(x), (cod ? "data-cod " : "") + (dl.length && ["pickup", "delivery"].includes(x.when) ? `data-when="${x.when}" ` : ""), cod ? H("postomatCod") : ""); }).join("\n")}
+${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice("payment", x, chosen(x), (cod ? "data-cod " : "") + (dl.length && ["pickup", "delivery", "np"].includes(x.when) ? `data-when="${x.when}" ` : ""), cod ? H("postomatCod") : ""); }).join("\n")}
 </fieldset>
 `;
 		return out;

@@ -580,6 +580,14 @@ const TESTS = [
 		ok("автосинхронізація зберігає своє, а чернетка іншої вкладки ціла", t.saved().products[0].price === 250 && t.saved().site.title === "Тест" && during === "З іншої вкладки" && (await left()) === during, [t.saved().products[0].price, during, await left()]);
 		return t;
 	},
+	async function стертаЦінаУСкладіНеЙдеНаСайт(br) {
+		const t = await admin(br), row = t.G.crm.find((r) => r.slug === "t1"), was = row.price_minor;
+		row.price_minor = 0; // ціну стерли в CRM
+		t.G.crmStore = true;
+		for (let i = 0; i < 20 && !row.price_minor; i++) { await t.run("READY.crmAutoSync(true).then(() => 1)"); await sleep(100); } // перша синхронізація ще може йти
+		ok("стерта в CRM ціна: в адмінці своя лишається, у CRM вона повертається", was > 0 && (await t.run("READY.D.products[0].price")) === was / 100 && row.price_minor === was, [was, await t.run("READY.D.products[0].price"), row]);
+		return t;
+	},
 	async function новийЗапис(br) {
 		const t = await admin(br, { hash: "#/content/products/new" });
 		const count = () => t.run("READY.D.products.length"), n = await count();

@@ -72,6 +72,10 @@ function chatLinks(s, token) {
 }
 
 /* 2 позиції, 5 позицій, 21 позиція */
+/* Назва замовлення — з його товарів: [{ name, slug }]. web — замовлення із сайту */
+export const orderTitle = (items, web) => items.length === 1
+  ? items[0].name || "Товар #" + items[0].slug
+  : "Замовлення " + (web ? "з сайту " : "") + "(" + items.length + " " + positions(items.length) + ")";
 const positions = (n) => n % 10 === 1 && n % 100 !== 11 ? "позиція" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "позиції" : "позицій";
 
 /* order: { orderRef, name (повне), firstName, lastName (або null), phone, email, city, branch, delivery (JSON), payMethod, notes, consent, checkPrices,
@@ -125,6 +129,14 @@ export async function placeOrder(env, order) {
   // Кошик просить звірити ціни (checkPrices): клієнт має побачити нову ціну до замовлення.
   // Раніше опублікований сайт цього не вміє — для нього лишається тільки позначка менеджеру.
   const changed = order.checkPrices ? items.filter((i) => i.clientPriceMinor > 0 && i.clientPriceMinor !== i.unitPriceMinor) : [];
+  // У «Складі» 0, а на сайті — ні: ціну стерли чи ще не вписали. Кошик узяв би цей 0 собі, і друга спроба пройшла б задарма
+  const unpriced = changed.filter((i) => !i.unitPriceMinor);
+  if (unpriced.length) {
+    return { status: 409, body: {
+      error: "Ціну зараз уточнюємо: " + [...new Set(unpriced.map((i) => i.name || i.crmId))].join("; ") + ". Приберіть з кошика або зв'яжіться з нами.",
+      unpriced_items: unpriced.map((i) => i.crmId),
+    } };
+  }
   if (changed.length) {
     return { status: 409, body: {
       error: "Ціна змінилася: " + changed.map((i) => (i.name || i.crmId) + " — " + money(Math.round(i.unitPriceMinor) / 100) + " грн").join("; ") +
@@ -134,9 +146,7 @@ export async function placeOrder(env, order) {
   }
 
   const amountMinor = items.reduce((sum, i) => sum + i.unitPriceMinor * i.quantity, 0);
-  const title = items.length === 1
-    ? items[0].name || "Товар #" + items[0].crmId
-    : "Замовлення з сайту (" + items.length + " " + positions(items.length) + ")";
+  const title = orderTitle(items, true);
 
   const contact = await findOrCreateContact(env, order);
 

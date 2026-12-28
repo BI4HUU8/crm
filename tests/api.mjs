@@ -389,6 +389,47 @@ test("ТТН з іншого замовлення: без згоди не пер
 	assert.equal((await ship()).recipient, "Богдан", "про поле не сказано — лишається");
 });
 
+test("кілька змін кількості водночас: зі складу пішло рівно стільки, скільки в замовленні", async () => {
+	await shop();
+	const { body: d } = await call("POST", "/api/deals", { title: "Швидкі", stage: "contacted", items: [{ slug: "1", quantity: 1 }] });
+	const item = async () => (await rows("SELECT id, slug, quantity, taken FROM deal_items WHERE deal_id = " + d.id))[0], { id } = await item();
+	const put = (o) => call("PUT", "/api/deal_items/" + id, o), qty = (list) => Promise.all(list.map((quantity) => put({ quantity })));
+	const even = async (say) => { const i = await item(); assert.deepEqual([i.taken, await stockOf("1")], [i.quantity, 5 - i.quantity], say); };
+	assert.deepEqual((await qty([2, 3, 4, 5])).map((r) => r.status), [200, 200, 200, 200], "застаріла кількість не дає хибної відмови");
+	await even("▲▲▲▲");
+	await qty([4, 3, 2, 1]);
+	await even("▼▼▼▼");
+	await qty([5, 1, 4, 2]);
+	await even("упереміш");
+	await put({ quantity: 2 });
+	const over = await put({ quantity: 6 });
+	assert.deepEqual([over.status, over.body.error], [409, "Недостатньо товару на складі: Фара — є 3, потрібно 4"]);
+	await even("відмова нічого не змінила");
+	assert.deepEqual(await rows("SELECT amount FROM deals WHERE id = " + d.id), [{ amount: (await rows("SELECT SUM(quantity * unit_price_minor) / 100.0 AS s FROM deal_items WHERE deal_id = " + d.id))[0].s }]);
+	// Інший товар у тій самій позиції: попередній повертається, новий списується
+	const before = await stockOf("01");
+	assert.equal((await put({ slug: "01", quantity: 3 })).status, 200);
+	assert.deepEqual([await stockOf("1"), await stockOf("01"), (await item()).taken], [5, before - 3, 3]);
+	await call("PUT", "/api/deals/" + d.id, { stage: "lost" });
+	assert.deepEqual([await stockOf("1"), await stockOf("01")], [5, before]);
+	// В інше замовлення позиція не переходить: списане лишилося б у попередньому
+	const { body: other } = await call("POST", "/api/deals", { title: "Інше" });
+	assert.equal((await put({ deal_id: other.id })).status, 400);
+	await put({ deal_id: other.id, quantity: 2 });
+	assert.deepEqual(await rows("SELECT deal_id, quantity FROM deal_items WHERE id = " + id), [{ deal_id: d.id, quantity: 2 }]);
+});
+test("персональні дані: назва замовлення складається заново з товарів, вписаного руками імені не лишається", async () => {
+	await shop();
+	const c = (await call("POST", "/api/contacts", { first_name: "Олена", last_name: "Шевчук", phone: "0509990011", allow_duplicate: true })).body.id;
+	const deal = async (title, items) => (await call("POST", "/api/deals", { title, contact_id: c, stage: "won", amount: 10, items })).body.id;
+	const ids = [await deal("Олена Шевчук, фара", [{ slug: "1", quantity: 1, name: "Фара" }]), await deal("для Олени", [{ slug: "1", quantity: 1, name: "Фара" }, { slug: "01", quantity: 1 }]), await deal("Шевчук 0509990011")];
+	await run("UPDATE deals SET order_id = 'web-1', title = 'Замовлення з сайту (2 позиції) — Олена' WHERE id = ?", await deal("x", [{ slug: "1", quantity: 1 }, { slug: "01", quantity: 1 }]));
+	const { body: stranger } = await call("POST", "/api/deals", { title: "Олена, чуже замовлення", stage: "won" });
+	assert.equal((await call("POST", "/api/contacts/" + c + "/erase")).status, 200);
+	assert.deepEqual((await rows("SELECT title FROM deals WHERE contact_id = " + c + " ORDER BY id")).map((r) => r.title), ["Фара", "Замовлення (2 позиції)", "Дані видалено", "Замовлення з сайту (2 позиції)"]);
+	assert.deepEqual(await rows("SELECT title FROM deals WHERE id = " + stranger.id), [{ title: "Олена, чуже замовлення" }]);
+	assert.equal(ids.length, 3);
+});
 test("кількість у новому замовленні — не понад залишок; зменшити можна завжди", async () => {
 	await run("INSERT INTO products (slug, name, price_minor, stock, track) VALUES ('q1', 'Капот', 100, 5, 1), ('q2', 'Скло', 100, 0, 0)");
 	const { body: d } = await call("POST", "/api/deals", { title: "К", items: [{ slug: "q1", quantity: 2 }, { slug: "q1", quantity: 1 }, { slug: "q2", quantity: 1 }] });
@@ -527,6 +568,7 @@ test("хибні числа й порожні обовʼязкові поля: 4
 		...[1.5, 0, -2, "", null, "багато"].map((quantity) => ["PUT", "deal_items/" + i.id, { quantity }, "Кількість"]),
 		["PUT", "deal_items/" + i.id, { unit_price_minor: null }, "Ціна"],
 		["PUT", "products/" + p.id, { stock: -3 }, "Залишок"], ["PUT", "products/" + p.id, { stock: 2.5 }, "Залишок"], ["PUT", "products/" + p.id, { min_stock: -1 }, "Мінімальний"], ["PUT", "products/" + p.id, { price_minor: -5 }, "Ціна"],
+		...["", null].map((price_minor) => ["PUT", "products/" + p.id, { price_minor }, "Ціна"]),
 		["POST", "deals", { amount: 1 }, "назву замовлення"], ["PUT", "deals/" + id, { title: "  " }, "назву замовлення"],
 		["POST", "contacts", { phone: "0990001122" }, "імʼя"], ["POST", "activities", { subject: "" }, "тему"], ["POST", "companies", { name: null }, "назву компанії"],
 		["PUT", "deals/" + id, { contact_id: 987654 }, "вже немає"], ["PUT", "deals/" + id, { stage: "" }, "обовʼязкові"],
@@ -539,7 +581,8 @@ test("хибні числа й порожні обовʼязкові поля: 4
 		const r = await call(method, path, method === "PUT" ? { title: "x" } : undefined);
 		assert.deepEqual([r.status, /[a-z]/i.test(r.body.error)], [status, false], r.text);
 	}
-	assert.equal((await call("PUT", "/api/products/" + p.id, { price_minor: "", stock: "" })).body.price_minor, 0); // порожнє число у формі — 0
+	assert.equal((await call("PUT", "/api/products/" + p.id, { stock: "" })).body.stock, 0); // порожній залишок у формі — 0
+	assert.equal((await call("PUT", "/api/products/" + p.id, { price_minor: 0 })).body.price_minor, 0, "безплатний товар — лише вписаним нулем");
 });
 
 test("поллер із since: лише змінені записи; без нього й без змін — нічого", async () => {

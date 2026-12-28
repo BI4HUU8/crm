@@ -4121,7 +4121,8 @@ function crmPlan(rows) {
 			}
 			if (row.price_minor !== b.price_minor) {
 				// ціну в іншій валюті веде лише адмінка: гривні з CRM назад у долари точно не перевести
-				if (seen && seen.price_minor === b.price_minor && (p.currency || "UAH") === "UAH") ch.push({ f: "ціна", from: money(b.price_minor), to: money(row.price_minor), dir: "admin", set: (q) => { q.price = row.price_minor / 100; } });
+				// 0 у CRM — стерта ціна, а не «безплатно»: на сайт її не беремо, у CRM повертається ціна адмінки
+				if (row.price_minor && seen && seen.price_minor === b.price_minor && (p.currency || "UAH") === "UAH") ch.push({ f: "ціна", from: money(b.price_minor), to: money(row.price_minor), dir: "admin", set: (q) => { q.price = row.price_minor / 100; } });
 				else ch.push({ f: "ціна", from: money(row.price_minor), to: money(b.price_minor), dir: "crm" });
 			}
 			if (pdStock != null && pdStock !== row.stock) ch.push({ f: "залишок", from: row.stock, to: pdStock, dir: "crm" });

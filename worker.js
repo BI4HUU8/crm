@@ -85,7 +85,8 @@ function fieldError(resource, body, create) {
     if (!NUMBERS[f] || body[f] === undefined) continue;
     const [whole, min, error] = NUMBERS[f], v = Number(body[f]);
     if (isBlank(body[f])) {
-      if (!create && resource === "deal_items") return error; // у новій позиції — 1 шт. за ціною зі складу, решта порожніх чисел — 0
+      // У новій позиції — 1 шт. за ціною зі складу, решта порожніх чисел — 0. Стерта ціна товару — не «безплатно»: з нею сайт продавав би задарма
+      if (!create && (resource === "deal_items" || f === "price_minor")) return error;
     } else if (!(whole ? Number.isSafeInteger(v) : Number.isFinite(v)) || v < min) return error;
   }
   return null;
@@ -507,6 +508,7 @@ async function handleApi(request, env, url, ctx) {
     const wrong = fieldError(resource, body, false);
     if (wrong) return bad(wrong);
     const data = pick(resource, body);
+    if (resource === "deal_items") delete data.deal_id; // в інше замовлення позиція не переходить: списане й сума лишилися б у попередньому
     const keys = Object.keys(data);
     if (!keys.length) return bad("Немає що зберігати");
     if (resource === "products" && "slug" in data && !data.slug) return bad("Вкажіть ID товару");
@@ -525,23 +527,24 @@ async function handleApi(request, env, url, ctx) {
     const sql = "UPDATE " + resource + " SET " + Object.keys(values).map((k) => k + " = ?").join(", ") + " WHERE id = ?" + (was.length ? " AND stock = ?" : "") + " RETURNING *";
     const stmt = env.DB.prepare(sql).bind(...Object.values(values), id, ...was);
     const renamed = resource === "products" && "slug" in data && data.slug !== pre.slug;
-    // Кількість або ціна позиції змінилась — разом із нею міняється й сума замовлення
-    const reprice = resource === "deal_items" && ("quantity" in data || "unit_price_minor" in data);
     // Зміна статусу і склад — одним пакетом: не вистачило товару (одночасне замовлення) — статус теж не міняється
     const moves = resource === "deals" ? stock.stageStockStatements(env, pre, data.stage) : [];
     const stockFail = (e) => { if (stock.isStockError(e)) return false; throw e; };
-    const row = reprice
-      ? await stock.changeItem(env, pre.deal_id, stmt)
+    const row = resource === "deal_items"
+      ? await stock.updateItem(env, pre, data, stmt).catch(stockFail)
       : renamed ? (await env.DB.batch([stmt, ...stock.renameStatements(env, id, pre.slug, data.slug)]))[0].results[0]
       : moves.length ? await env.DB.batch([...moves, stmt]).then((r) => r[moves.length].results[0], stockFail)
       : await stmt.first();
-    if (row === false) return bad(stock.STOCK_ERROR, 409);
+    if (row === false) {
+      const now = resource === "deal_items" && await env.DB.prepare("SELECT * FROM deal_items WHERE id = ?").bind(id).first();
+      return bad(now && await stock.checkItemUpdate(env, now, data, true) || stock.STOCK_ERROR, 409);
+    }
     if (!row && was.length) {
       const now = await env.DB.prepare("SELECT stock FROM products WHERE id = ?").bind(id).first();
       if (now) return json({ error: "Залишок тим часом змінився: зараз " + now.stock + ". Перевірте й збережіть ще раз", stock: now.stock }, 409);
     }
     if (!row) return bad("Запису не знайдено: його могли видалити", 404);
-    if (resource === "deal_items") await safely("stock", () => stock.onItemUpdated(env, ctx, pre, row));
+    if (resource === "deal_items" && row.taken) await safely("stock", () => stock.notifyLowStock(env, ctx, [row.slug]));
     if (moves.length) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
     if (resource === "deals" && !pre.notified) await safely("order created", () => announceDeal(env, ctx, id));
     const changes = diff(resource, keys, pre, row);

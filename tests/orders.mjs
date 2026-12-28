@@ -51,6 +51,14 @@ test("немає товару, залишку або змінилась ціна
 	assert.deepEqual(await rows("SELECT COUNT(*) AS n FROM deals"), [{ n: 2 }]);
 });
 
+test("ціну у «Складі» стерто: замовлення задарма не створюється, і кошик 0 собі не бере", async () => {
+	await DB.prepare("INSERT INTO products (slug, name, price_minor, stock, track) VALUES ('Z', 'Без ціни', 0, 5, 1)").run();
+	const { status, body } = await orders.place(order({ checkPrices: true, item: { crmId: "Z", clientPriceMinor: 100000 } }));
+	assert.deepEqual([status, body.unpriced_items, "price_changed" in body, /Без ціни/.test(body.error)], [409, ["Z"], false, true]);
+	assert.deepEqual(await rows("SELECT COUNT(*) AS n FROM deals"), [{ n: 2 }]);
+	await DB.prepare("DELETE FROM products WHERE slug = 'Z'").run();
+});
+
 test("розміри одного товару: кожен зі свого залишку й зі своєю ціною", async () => {
 	await DB.prepare("INSERT INTO products (slug, name, price_minor, stock, min_stock, track) VALUES ('F-S', 'Футболка, розмір S', 40000, 2, 0, 1), ('F-M', 'Футболка, розмір M', 45000, 0, 0, 1)").run();
 	const size = (s, price, quantity = 1) => ({ crmId: "F-" + s, quantity, fullSlug: "/shop/futbolka/", name: "Футболка, розмір " + s, clientPriceMinor: price });

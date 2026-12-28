@@ -234,6 +234,16 @@ const scenario = async (A) => {
 	ok("адреси: обмін назад — дані як на початку", JSON.stringify([D.menus, D.pages, D.products, D.categories, D.theme.topbarLinks]) === start);
 	delete D.site.oldPaths;
 
+	// ---------- доставка й оплата: готові способи однією кнопкою ----------
+	const wasC = JSON.stringify(D.site.checkout);
+	D.site.checkout = { delivery: [{ id: "a", type: "np_branch", label: "Нова Пошта", enabled: true }], payment: [{ id: "cod", label: "Накладений платіж", enabled: true }] };
+	go("#/settings/checkout");
+	const press = (t) => { const b = [...document.querySelectorAll("#main button")].find((x) => x.textContent.trim() === t); b?.click(); return !!b; };
+	const added = ["Самовивіз", "Delivery — склад", "Оплата в магазині"].map(press), C = D.site.checkout;
+	ok("доставка: самовивіз, Delivery й оплата в магазині додаються однією кнопкою, увімкненими", added.every(Boolean) && C.delivery.slice(1).map((x) => x.type + x.enabled).join() === "pickuptrue,carriertrue" && C.payment[1].when === "pickup", [added, C]);
+	ok("доставка: доданий спосіб удруге не пропонується", !press("Самовивіз") && C.delivery.length === 3);
+	D.site.checkout = JSON.parse(wasC);
+
 	// ---------- без «URL сайту» ----------
 	D.site.url = "";
 	for (const h of ["#/", "#/settings/seo", "#/settings/audit", "#/settings/business", "#/settings/ai", "#/settings/redirects", "#/settings/checkout", "#/settings/analytics", "#/settings/paths", "#/menus/primary", `#/content/products/${p.id}`, "#/content/pages", "#/export"]) {

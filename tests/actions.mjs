@@ -36,6 +36,13 @@ try {
 	ok("товар у картці: видно одразу, помилки збереження немає", now.open && !now.err && now.items === 1 && await count("deal_items WHERE deal_id = " + id) === 1, now);
 	await js(`noToasts(); const q = document.querySelector("#fields [data-item]"); q.value = "3"; lose("/poll"); q.dispatchEvent(new Event("change", { bubbles: true })); await rest(500); return 1;`);
 	ok("кількість у картці: нова, а не попередня", await p.run('document.querySelector("#fields [data-item]").value') === "3" && !(await p.run("toasts()")).some((t) => t.includes("Не вдалося")), await p.run("toasts()"));
+	const puts = await js(`asked.length = 0; noToasts(); const q = document.querySelector("#fields [data-item]"); for (let i = 0; i < 5; i++) { q.stepUp(); q.dispatchEvent(new Event("change", { bubbles: true })); await rest(15); } await rest(900);
+		return [asked.filter((a) => a.startsWith("PUT")).length, document.querySelector("#fields [data-item]").value, toasts().length];`);
+	const kept = (await s.rows(`SELECT quantity FROM deal_items WHERE deal_id = ${id}`))[0].quantity;
+	ok("кількість у картці, п'ять ▲ поспіль: запити по черзі, збережено останнє", puts[0] === 2 && puts[1] === "8" && kept === 8 && !puts[2], [puts, kept]);
+	const undo = await js(`const q = document.querySelector("#fields [data-item]"); q.value = "9"; q.dispatchEvent(new Event("change", { bubbles: true })); q.value = "999"; q.dispatchEvent(new Event("change", { bubbles: true })); await rest(900);
+		return [document.querySelector("#fields [data-item]").value, toasts().some((t) => t.includes("Недостатньо"))];`);
+	ok("… друга зміна не вдалася: у полі — збережена перша, причину видно", undo[0] === "9" && undo[1], undo);
 	await js(`document.querySelector("#fields [data-item-del]").click(); await rest(50); lose("/poll"); document.querySelector("dialog.ask .btn.primary").click(); await rest(500); return 1;`);
 	now = await card();
 	ok("товар прибрано: у картці його немає, помилки немає", now.open && !now.err && now.items === 0 && !await count("deal_items WHERE deal_id = " + id), now);
@@ -51,6 +58,28 @@ try {
 	said = await p.run("toasts()");
 	ok("видалення: «Видалено», а не «Не вдалося видалити»", said.includes("Видалено") && !said.some((t) => t.includes("Не вдалося")) && !await count("contacts WHERE id = " + c.id), said);
 	await js("await pollNewOrders(); return 1;");
+
+	/* ---------- «Повідомлення»: одне повідомлення йде один раз ---------- */
+	await s.rows("INSERT INTO conversations (id, channel, external_id, name, last_message, last_at) VALUES (1, 'telegram', '5', 'Перша', 'а', datetime('now')), (2, 'telegram', '6', 'Друга', 'б', datetime('now')) RETURNING id");
+	await js("await load(); return 1;"); // розділ зʼявляється разом із першою розмовою
+	await p.go("messages");
+	await js(`const real = window.fetch; window.posts = []; window.fetch = async (u, o) => { if (o.method !== "POST" || !String(u).endsWith("/messages")) return real(u, o); posts.push(String(u).split("/").at(-2) + ":" + JSON.parse(o.body).text); await rest(300); return Response.json({ ok: true }); };
+		await loadConversations(); await openConversation(1); return 1;`);
+	const chat = await js(`const type = (t) => { const a = document.querySelector("#convText"); a.value = t; a.oninput(); }, enter = () => document.querySelector("#convText").onkeydown({ key: "Enter", ctrlKey: true, preventDefault() {} });
+		type("Добрий день"); enter(); enter(); document.querySelector("#convSend").onclick(); type("Добрий день. Ціна 100"); enter(); const off = document.querySelector("#convSend").disabled;
+		await openConversation(2); type("другій"); enter(); const other = posts.join("|"); await openConversation(1); const again = document.querySelector("#convSend").disabled; enter(); await rest(700);
+		return { other, posts: posts.join("|"), off, again, now: document.querySelector("#convSend").disabled };`);
+	ok("Ctrl+Enter кілька разів: клієнтові — одне повідомлення; в іншу розмову тим часом писати можна", chat.posts === "1:Добрий день|2:другій" && chat.off && !chat.now, chat);
+	const extra = await js(`const a = document.querySelector("#convText"); a.value = "Є"; a.oninput(); document.querySelector("#convSend").onclick(); a.value = "Є в наявності"; a.oninput(); await rest(700); const kept = document.querySelector("#convText").value;
+		document.querySelector("#convSend").onclick(); await rest(700); return [kept, document.querySelector("#convText").value, posts.slice(2).join("|")];`);
+	ok("дописане, доки попереднє йде, лишається; надіслане зникає", extra.join() === "Є в наявності,,1:Є|1:Є в наявності", extra);
+
+	/* ---------- «Склад»: стерта ціна ---------- */
+	await p.go("products");
+	const priced = await js(`asked.length = 0; openForm("products", state.data.products.find((x) => x.id === ${P.id})); document.querySelector("#f_price").value = ""; document.querySelector("#form").requestSubmit(); await rest(400);
+		return [document.querySelector("#modal").open, document.querySelector("#formErr").textContent, asked.filter((a) => a.startsWith("PUT")).length];`);
+	ok("стерта ціна товару: не зберігається як 0, причину видно", priced[0] && /ціну/.test(priced[1]) && !priced[2] && (await s.rows(`SELECT price_minor AS v FROM products WHERE id = ${P.id}`))[0].v === 5000, priced);
+	await shut();
 
 	/* ---------- «Склад»: кілька ▲ поспіль ---------- */
 	await p.go("products");

@@ -398,6 +398,7 @@ export default function initSettings(ctx) {
 			{ id: "np-postomat", type: "np_postomat", label: "Нова Пошта — поштомат", note: "", enabled: true },
 			{ id: "np-courier", type: "np_courier", label: "Кур'єр Нової Пошти", note: "Доставка за адресою", enabled: true },
 			{ id: "pickup", type: "pickup", label: "Самовивіз", note: "", enabled: false },
+			{ id: "delivery", type: "carrier", label: "Delivery — склад", note: "Для великих вантажів, вартість — за тарифами перевізника", enabled: false },
 		],
 		payment: [
 			{ id: "cod", label: "Накладений платіж", note: "Оплата при отриманні, комісія — за тарифами перевізника", when: "delivery", enabled: true },
@@ -414,13 +415,16 @@ export default function initSettings(ctx) {
 			<div class="way-row">
 				<span title="Показувати в кошику">${sw(x.enabled !== false, `aria-label="Показувати в кошику: ${esc(x.label)}" ${bind(x, "enabled")}`)}</span>
 				<input class="input" placeholder="Назва, яку бачить покупець" value="${esc(x.label)}" ${bind(x, "label")}>
-				${kind === "delivery" ? `<select class="select" title="Які поля питати в покупця" ${bind(x, "type")}>${DELIVERY_TYPES.map(([v, t]) => `<option value="${v}" ${deliveryType(x.type)[0] === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : `<select class="select" title="Для якої доставки показувати" aria-label="Для якої доставки: ${esc(x.label)}" ${bind(x, "when")}>${[["", "Будь-яка доставка"], ["delivery", "Лише з доставкою"], ["pickup", "Лише самовивіз"]].map(([v, t]) => `<option value="${v}" ${(x.when || "") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`}
+				${kind === "delivery" ? `<select class="select" title="Які поля питати в покупця" ${bind(x, "type")}>${DELIVERY_TYPES.map(([v, t]) => `<option value="${v}" ${deliveryType(x.type)[0] === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : `<select class="select" title="Для якої доставки показувати" aria-label="Для якої доставки: ${esc(x.label)}" ${bind(x, "when")}>${[["", "Будь-яка доставка"], ["delivery", "Лише з доставкою"], ["np", "Лише Нова Пошта"], ["pickup", "Лише самовивіз"]].map(([v, t]) => `<option value="${v}" ${(x.when || "") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`}
 				<button class="btn btn-ghost btn-sm btn-icon" title="Вище" data-act="run" ${pick(() => move(list, i, -1))} ${i ? "" : "disabled"}>${ic("arrowUp", "i-sm")}</button>
 				<button class="btn btn-ghost btn-sm btn-icon" title="Нижче" data-act="run" ${pick(() => move(list, i, 1))} ${i < list.length - 1 ? "" : "disabled"}>${ic("arrowDown", "i-sm")}</button>
 				<button class="btn btn-ghost btn-sm btn-icon" title="Видалити" data-act="run" ${pick(() => list.splice(i, 1))}>${ic("x", "i-sm")}</button>
 			</div>
 			<input class="input" style="margin-top:8px" placeholder="Пояснення під назвою (необов'язково): ціна, терміни, комісія" value="${esc(x.note)}" ${bind(x, "note")}>
 		</div>`;
+		// Типові способи, яких тут ще немає, — однією кнопкою: з назвою, поясненням і типом
+		const quick = (list, kind, key) => checkoutDefaults()[kind].filter((x) => !list.some((y) => y[key] === x[key]))
+			.map((x) => `<button class="btn btn-sm" data-act="run" ${pick(() => list.push({ ...x, enabled: true }))}>${ic("plus", "i-sm")} ${esc(x.label)}</button>`).join("");
 		const fill = !DL.length && !PL.length ? `<div class="btn-row" style="margin-bottom:12px"><button class="btn btn-sm" data-act="run" ${pick(() => Object.assign(C, checkoutDefaults()))}>${ic("plus", "i-sm")} Заповнити типовими (Нова Пошта, кур'єр, накладений платіж, карта, оплата в магазині)</button></div>` : "";
 		const types = DELIVERY_TYPES.map(([, t, f, bl]) => `<span class="tag">${esc(t)}</span> — ${f.length ? f.map((k) => (k === "branch" ? siteText(bl).toLowerCase() : DELIVERY_FIELDS[k])).join(", ") : "без полів"}`).join("<br>");
 		return `${settingsHead("Доставка й оплата", "Способи доставки й оплати, які покупець обирає в кошику")}
@@ -428,14 +432,14 @@ export default function initSettings(ctx) {
 			<div class="panel"><h3>Доставка</h3>
 				${sfIn("Заголовок у кошику", C, "deliveryHeading", { ph: siteText("delivery"), max: 320 })}
 				${DL.map((x, i) => row(DL, x, i, "delivery")).join("")}
-				<button class="btn btn-sm" data-act="run" ${pick(() => DL.push({ id: "d-" + randHex(6), type: "np_branch", label: "", note: "", enabled: true }))}>${ic("plus", "i-sm")} Додати спосіб доставки</button>
+				<div class="btn-row">${fill ? "" : quick(DL, "delivery", "type")}<button class="btn btn-sm" data-act="run" ${pick(() => DL.push({ id: "d-" + randHex(6), type: "np_branch", label: "", note: "", enabled: true }))}>${ic("plus", "i-sm")} Додати спосіб доставки</button></div>
 				<div class="hint" style="margin-top:10px">Тип визначає, що кошик питає в покупця:<br>${types}</div>
 				<div class="hint">Поштомат: Нова Пошта не приймає туди великі посилки й накладений платіж. Кошик не дасть його обрати, коли там є товар із позначкою «Не вміщується в поштомат», а разом із поштоматом — накладений платіж.</div></div>
 			<div class="panel"><h3>Оплата</h3>
 				${sfIn("Заголовок у кошику", C, "paymentHeading", { ph: siteText("payment"), max: 320 })}
 				${PL.map((x, i) => row(PL, x, i, "payment")).join("")}
-				<button class="btn btn-sm" data-act="run" ${pick(() => PL.push({ id: "p-" + randHex(6), label: "", note: "", when: "", enabled: true }))}>${ic("plus", "i-sm")} Додати спосіб оплати</button>
-				<div class="hint" style="margin-top:10px">Накладений платіж — «Лише з доставкою», а для самовивозу додайте «Оплату в магазині»: кошик покаже кожен спосіб там, де він діє.</div>
+				<div class="btn-row">${fill ? "" : quick(PL, "payment", "id")}<button class="btn btn-sm" data-act="run" ${pick(() => PL.push({ id: "p-" + randHex(6), label: "", note: "", when: "", enabled: true }))}>${ic("plus", "i-sm")} Додати спосіб оплати</button></div>
+				<div class="hint" style="margin-top:10px">Накладений платіж — «Лише з доставкою» (або «Лише Нова Пошта», коли інший перевізник везе за передоплатою), а для самовивозу додайте «Оплату в магазині»: кошик покаже кожен спосіб там, де він діє.</div>
 				<div style="margin-top:14px">${sfSel("Обрано одразу", C, "paymentDefault", [["", "Нічого — покупець обирає сам"], ...PL.filter((x) => x.enabled !== false && x.label).map((x) => [x.id, x.label])], { max: 320, hint: "Цей спосіб уже позначено, коли покупець відкриває кошик. Для поштомата накладений платіж не діє: там покупець обирає інший. Для самовивозу, якщо типовий спосіб не для нього, позначається «Лише самовивіз»." })}</div></div>
 			<div class="panel"><h3>Форма Нової Пошти</h3>
 				${sfSw("Підказувати міста, відділення й вулиці", C, "npDirectory", true, "Для типів «Нова Пошта» покупець обирає місто, відділення, поштомат або вулицю зі списку. Вимкнено або довідник не відповідає — ті самі поля заповнюють вручну.")}
