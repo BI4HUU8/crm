@@ -990,6 +990,13 @@ const TESTS = [
 		await t.run("1", `!READY.D.media.some((m) => m.sizes?.sm && Math.max(m.sizes.sm.width, m.sizes.sm.height) !== 300) && ${idle}`);
 		await t.run("READY.saveAll()", idle);
 		ok("розміри: «Типові» повертає 800 і 300, копія, вписана в стилі, лишається", (await long("big")) === "1600/800/300" && (await long("small")) === "700/0/300" && !t.saved().admin.mediaSizes && /big-400\.webp/.test(shots()) && !/small-400|big-600/.test(shots()), [await long("big"), await long("small"), shots()]);
+		const said = () => t.run(`[...document.querySelectorAll(".toast")].at(-1)?.textContent.trim() || ""`);
+		await t.run(`(async () => { for (const n of ["big", "small"]) { const m = READY.D.media.find((m) => m.filename === n + ".png"); delete m.width; delete m.height; if (n === "big") delete m.sizes; } await READY.buildSizes(READY.D.media); return 1; })()`);
+		ok("розміри: фото без записаного розміру (чужий base.json) теж отримує копії", (await long("big")) === "1600/800/300" && (await long("small")) === "700/0/300" && /Копії 800 і 300 готові для 1 /.test(await said()), [await long("big"), await long("small"), await said()]);
+		await t.run(`(async () => { delete READY.D.media.find((m) => m.filename === "small.png").width; delete READY.D.media.find((m) => m.filename === "small.png").height; await READY.buildSizes(READY.D.media); return 1; })()`);
+		ok("розміри: копії вже є, бракувало лише записаного розміру — так і сказано", (await long("small")) === "700/0/300" && /розмір фото записано/.test(await said()), await said());
+		await t.run(`(async () => { await READY.buildSizes(READY.D.media); return 1; })()`);
+		ok("розміри: «Усі розміри вже є» — лише коли це справді так", /Усі розміри вже є/.test(await said()), await said());
 		const alien = await t.run(`(READY.D.admin.mediaSizes = { max: "<b>", md: 1, sm: 9 }, READY.rerender(), document.querySelector('[data-act="media-sizes-set"]').textContent.trim())`);
 		ok("розміри: хибні числа в чужому base.json — типові", alien === "3000 / 800 / 300", alien);
 		return t;
@@ -2267,6 +2274,20 @@ const TESTS = [
 		} });
 		const card = await t.run(`[...document.querySelectorAll("#main .card")].find((x) => x.textContent.includes("Нові замовлення")).innerText.replace(/\\s+/g, " ")`, `/Давнє нове|Нових замовлень немає/.test(document.getElementById("main").textContent)`);
 		ok("головна: нові замовлення видно, хоч би скільки інших було після них", card.includes("Давнє нове") && card.includes("7") && !card.includes("Нових замовлень немає"), [card, asked]);
+		return t;
+	},
+	async function бідніНалаштування(br) {
+		const t = await admin(br, { mutate: (d) => { d.site = { title: "Чужий сайт", url: "https://chuzhyi.test", crmUrl: d.site.crmUrl, orderApiUrl: d.site.orderApiUrl }; } }), bad = []; // чужий base.json: про сайт — лише назва й адреси
+		await t.run(`(location.hash = "#/settings", 1)`);
+		const all = await t.run(`[...document.querySelectorAll("#main .set-item")].map((a) => a.getAttribute("href"))`, `document.querySelector("#main .set-item")`);
+		for (const h of all) {
+			await t.run(`(document.getElementById("main").innerHTML = "", location.hash = ${JSON.stringify(h)}, 1)`);
+			await t.run("1", `document.querySelector("#main h1") && !/Завантаж[ує]/.test(document.querySelector("#main h1").textContent)`).catch(() => bad.push(h));
+		}
+		ok("чужий base.json без site.social та іншого: кожен розділ «Налаштувань» відкривається", all.length > 10 && !bad.length, [all.length, bad]);
+		await t.run(`(location.hash = "#/settings/social", 1)`);
+		await t.run(`((el) => { el.value = "https://t.me/x"; el.dispatchEvent(new Event("input", { bubbles: true })); return 1; })(document.querySelector("#main input.mono-input"))`, `/Соц/.test(document.querySelector("#main h1")?.textContent) && document.querySelector("#main input.mono-input")`);
+		ok("чужий base.json без site.social: посилання вписується й зберігається", (await t.run("Object.values(READY.D.site.social).join()")) === "https://t.me/x" && (await t.run("READY.Store.dirty.base")));
 		return t;
 	},
 	async function назваВкладки(br) {

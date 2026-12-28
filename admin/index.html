@@ -1294,14 +1294,6 @@ const Store = {
 		const d = readJSON(Sites.at("draft"));
 		return !!d.ts && d.tab !== this.tab && Object.keys(FILES).some((k) => d[k] && JSON.stringify(d[k]) !== JSON.stringify(this[k]));
 	},
-	/** Підмінити дані (імпорт) і перезапустити адмінку з ними як із чернеткою. */
-	replace(which, data) {
-		this[which] = data;
-		this.pending[which] = true;
-		if (which === "base") { this.leave(this.added); this.gone = []; this.added = []; } // це було про фото попередніх даних
-		this.saveDraft();
-		location.reload();
-	},
 	/** Прибрати свою чернетку; чужу — лише з any: у ній незбережене з іншої вкладки. */
 	dropDraft(any = false) {
 		clearTimeout(this._t);
@@ -1521,12 +1513,13 @@ function bootError(err) {
 		const q = (id) => document.getElementById(id);
 		q("boot-gh").onclick = () => go(async () => {
 			const cfg = { repo: normRepo(q("boot-repo").value), branch: q("boot-branch").value.trim(), dir: q("boot-dir").value.trim() };
-			GH.auth.token = q("boot-token").value;
-			if (!GH.auth.token || !REPO_RE.test(cfg.repo)) throw new Error("Вкажіть репозиторій у вигляді власник/назва і токен");
-			const was = [Sites.key, Sites.unknown, GH.cfg];
+			const token = q("boot-token").value.trim();
+			if (!token || !REPO_RE.test(cfg.repo)) throw new Error("Вкажіть репозиторій у вигляді власник/назва і токен");
+			const was = [Sites.key, Sites.unknown, GH.cfg], had = GH.auth.token; // токен один на всі сайти: хибний не має стерти робочий
+			GH.auth.token = token;
 			[Sites.key, Sites.unknown] = [dataKey(cfg), ""];
 			GH.cfg = Sites.current?.github || cfg;
-			try { await Store.load(); } catch (err2) { [Sites.key, Sites.unknown, GH.cfg] = was; throw err2; }
+			try { await Store.load(); } catch (err2) { [Sites.key, Sites.unknown, GH.cfg] = was; GH.auth.token = had; throw err2; }
 		});
 		q("boot-files").onchange = async (ev) => {
 			const files = {};
@@ -3726,7 +3719,7 @@ function viewEditor(slug, id) {
 			</div>
 			<div class="side-sec">
 				<h4>URL</h4>
-				<div class="field"><label for="f-slug">Slug</label><input class="input input-sm mono-input" id="f-slug" value="${esc(item.slug)}" placeholder="avtomatychno-z-nazvy" ${bind(item, "slug", { after: () => { isNew ? (item._manualSlug = true) : (slugBase.get(item).auto = false); slugHint(slug, item); trackSlug(item); refreshSerp(); if (slug === "products") crmAutoId(item); } })}><div class="hint">Частина адреси сторінки: латиниця, цифри, дефіси. Після зміни стара адреса перенаправляє на нову (301).</div><div class="hint err" id="slug-err" ${validateItem(slug, item).some((v) => v.field === "slug") ? "" : "hidden"}>${esc(validateItem(slug, item).find((v) => v.field === "slug")?.msg || "")}</div></div>
+				<div class="field"><label for="f-slug">Slug</label><input class="input input-sm mono-input" id="f-slug" value="${esc(item.slug)}" placeholder="avtomatychno-z-nazvy" ${bind(item, "slug", { after: () => { isNew ? (item._manualSlug = true) : (slugBase.get(item).auto = false); slugHint(slug, item); trackSlug(item); refreshSerp(); if (slug === "products") crmAutoId(item); } })}><div class="hint">Частина адреси сторінки: літери (краще латиниця), цифри, дефіси. Після зміни стара адреса перенаправляє на нову (301).</div><div class="hint err" id="slug-err" ${validateItem(slug, item).some((v) => v.field === "slug") ? "" : "hidden"}>${esc(validateItem(slug, item).find((v) => v.field === "slug")?.msg || "")}</div></div>
 			</div>
 			${seo ? `<div class="side-sec">
 				<h4>SEO</h4>
@@ -4598,6 +4591,8 @@ function staleSizes(m) {
 	if (!side || !RASTER.test(m.mime || "")) return [];
 	return imgSizes().filter(([k, max]) => { const v = m.sizes?.[k]; return side > max ? !v || Math.max(v.width, v.height) !== max : !!v; });
 }
+/** Растрове фото, розмір якого не записано (буває в чужому base.json): які копії йому потрібні, видно, лише коли його відкрити (buildSizes). */
+const unsized = (m) => RASTER.test(m.mime || "") && !Number(m.width) && !Number(m.height);
 const IMG_Q = 0.85;
 const RASTER = /^image\/(jpeg|png|webp|avif|bmp)$/i;
 const resizeOn = () => AD.mediaResize !== false;
@@ -4735,7 +4730,7 @@ async function uploadMedia(files, put) {
 /** Створити або оновити зменшені копії вже завантажених картинок (без зміни основного файлу). */
 async function buildSizes(items) {
 	if (!Store.canWrite) return toast("Для створення розмірів підключіть GitHub (Налаштування → Сховище і GitHub)", true);
-	const todo = items.filter((m) => staleSizes(m).length);
+	const todo = items.filter((m) => unsized(m) || staleSizes(m).length);
 	if (!todo.length) return toast("Усі розміри вже є");
 	const list = [], ready = [], { md, sm } = imgSet();
 	for (const m of todo) {
@@ -4750,8 +4745,8 @@ async function buildSizes(items) {
 			toast(`${mediaName(m)}: ${e.message}`, true);
 		}
 	}
-	const n = ready.length;
-	if (!n) return;
+	if (!ready.length) return;
+	const n = ready.filter(([, , need]) => need.length).length; // решта — фото, яким бракувало лише записаного розміру
 	try {
 		await putImages(list, `Адмінка: копії ${md} і ${sm} для ${n} фото`);
 	} catch (e) {
@@ -4769,7 +4764,7 @@ async function buildSizes(items) {
 	if (drop.length) Store.drop(drop);
 	Store.touch("base");
 	rerender();
-	toast(`Копії ${md} і ${sm} готові для ${n} ${plural(n, "файлу", "файлів", "файлів")}. Натисніть «Зберегти»`);
+	toast(n ? `Копії ${md} і ${sm} готові для ${n} ${plural(n, "файлу", "файлів", "файлів")}. Натисніть «Зберегти»` : "Нових копій не треба, розмір фото записано. Натисніть «Зберегти»");
 }
 
 /* ---------- Логотип і favicon ----------
@@ -4883,7 +4878,7 @@ function openMediaDetail(id) {
 					<div class="field"><label>Альтернативний текст</label><input class="input input-sm" value="${esc(m.alt)}" placeholder="Опишіть зображення для незрячих читачів" ${bind(m, "alt")}><div class="hint">Іде на сайт скрізь, де є це фото. Для товару головніший його «Alt-текст фото».</div></div>
 					<div class="field"><label>Підпис</label><textarea class="textarea" style="min-height:70px" ${bind(m, "caption")}>${esc(m.caption)}</textarea><div class="hint">Показується під фото в блоках із підписом (перший екран, текст із фото, галерея), якщо в самому блоці підпису немає.</div></div>
 					<dl class="dl"><dt>Файл</dt><dd class="mono">${esc(m.src)}</dd><dt>Тип</dt><dd>${esc(m.mime)}</dd><dt>Розмір</dt><dd>${size(m.size)}</dd><dt>Розміри</dt><dd>${dims(m, " × ")}${m.original && (m.original.width !== m.width || m.original.size !== m.size) ? ` <span class="faint">(оригінал ${dims(m.original, " × ")}, ${size(m.original.size)})</span>` : ""}</dd>
-					<dt>Копії</dt><dd>${m.sizes ? Object.entries(m.sizes).map(([k, v]) => `<a class="tag" href="${esc(v.src)}" target="_blank" title="${esc(v.src)}">${k === "md" ? "слайдер" : "картка"} ${dims(v)}${v.size ? " · " + size(v.size) : ""}</a>`).join(" ") : `<span class="faint">немає</span>`}${Store.canWrite && staleSizes(m).length ? ` <button class="btn btn-ghost btn-sm" data-act="media-sizes" data-id="${esc(m.id)}">${m.sizes ? "Оновити" : "Створити"} ${imgSizes().map(([, n]) => n).join(" / ")}</button>` : ""}</dd>${m.before ? `<dt>Обрізано</dt><dd>з ${dims(m.before, " × ")}${Store.canWrite ? ` <button class="btn btn-ghost btn-sm" data-act="media-uncrop" data-id="${esc(m.id)}">${ic("undo", "i-sm")} Повернути оригінал</button>` : ""}</dd>` : ""}<dt>Завантажено</dt><dd>${fmtLong(m.created)}</dd><dt>Де використано</dt><dd>${usedIn(m.src)}</dd></dl>
+					<dt>Копії</dt><dd>${m.sizes ? Object.entries(m.sizes).map(([k, v]) => `<a class="tag" href="${esc(v.src)}" target="_blank" title="${esc(v.src)}">${k === "md" ? "слайдер" : "картка"} ${dims(v)}${v.size ? " · " + size(v.size) : ""}</a>`).join(" ") : `<span class="faint">немає</span>`}${Store.canWrite && (unsized(m) || staleSizes(m).length) ? ` <button class="btn btn-ghost btn-sm" data-act="media-sizes" data-id="${esc(m.id)}">${m.sizes ? "Оновити" : "Створити"} ${imgSizes().map(([, n]) => n).join(" / ")}</button>` : ""}</dd>${m.before ? `<dt>Обрізано</dt><dd>з ${dims(m.before, " × ")}${Store.canWrite ? ` <button class="btn btn-ghost btn-sm" data-act="media-uncrop" data-id="${esc(m.id)}">${ic("undo", "i-sm")} Повернути оригінал</button>` : ""}</dd>` : ""}<dt>Завантажено</dt><dd>${fmtLong(m.created)}</dd><dt>Де використано</dt><dd>${usedIn(m.src)}</dd></dl>
 					<div class="btn-row">${Store.canWrite && RASTER.test(m.mime || "") ? `<button class="btn btn-sm" data-act="media-crop" data-id="${esc(m.id)}">${ic("crop", "i-sm")} Обрізати</button>` : ""}<button class="btn btn-sm" data-act="copy-url" data-src="${esc(m.src)}">${ic("copy", "i-sm")} Копіювати URL</button><a class="btn btn-sm" href="${esc(m.src)}" download>${ic("download", "i-sm")} Завантажити</a><button class="btn btn-sm btn-danger" data-act="media-del" data-id="${esc(m.id)}">${ic("trash", "i-sm")} ${Store.canWrite ? "Видалити" : "Прибрати"}</button></div>
 				</div></div></div>
 			<div class="modal-foot"><button class="btn btn-primary" data-act="close">Готово</button></div>

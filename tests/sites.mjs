@@ -307,6 +307,10 @@ const TESTS = [
 		await t.open("index.html?site=me/site-b");
 		const boot = await t.run(`document.querySelector(".boot-err").textContent + "|" + document.getElementById("boot-repo").value + "|" + !!document.querySelector('.boot-err a[href$="site=me/crm/admin"]')`, `document.querySelector(".boot-err")`);
 		ok("посилання на невідомий сайт: питає, а не відкриває саме, і пропонує інші", boot.includes("немає в списку") && boot.endsWith("|me/site-b|true"), boot);
+		const token = `localStorage.getItem("admin:github:token")`, tryOpen = (repo, tok) => t.run(`(async () => { window.alert = (m) => (window.SAID = m); window.SAID = ""; document.getElementById("boot-repo").value = ${JSON.stringify(repo)}; document.getElementById("boot-token").value = ${JSON.stringify(tok)}; document.getElementById("boot-gh").click(); for (let i = 0; i < 100 && !window.SAID; i++) await new Promise((r) => setTimeout(r, 50)); return [window.SAID, ${token}]; })()`, `document.getElementById("boot-gh")`);
+		const wrong = [await tryOpen("me/nema-takoho", "khybnyi"), await tryOpen("ne-repo", "khybnyi"), await tryOpen("me/site-b", "")];
+		ok("екран помилки: токен, з яким не відкрилося, робочого не затирає", wrong.every(([said, tok]) => said && tok === "t"), wrong);
+		await t.run(`(document.getElementById("boot-repo").value = "me/site-b", document.getElementById("boot-token").value = "t", 1)`, `document.getElementById("boot-gh")`);
 		await t.run(click("#boot-gh"), `document.getElementById("boot-gh")`);
 		ok("посилання на невідомий сайт: після підтвердження відкрито", (await t.on(BKEY, STATE)).title === "Магазин Б");
 		return t;
