@@ -137,7 +137,7 @@ function clothes(base, text = (k) => "en:" + k) {
 		row("P5", "scarf", "Scarf", { price: 5, currency: "USD", inStock: true, color: "White, black", variants: [{ id: "V1", name: "One", inStock: false }] })];
 	d.categories[0].size_chart = "Size\tHips\nXL\t110";
 	d.theme.photoRatio = "portrait";
-	const blocks = [["shop_categories", { headline: L }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }], ["marketing_form", { headline: L }]].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
+	const blocks = [["shop_categories", { headline: L }], ["marketing_logos", { headline: L, logos: [{ name: "Acme" }] }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }], ["marketing_form", { headline: L }]].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
 	d.pages = [row("H", "about", "About", { blocks }), row("F", "footer", "Footer", { blocks: [{ _type: "site_footer", values: {} }] }), row("V", "privacy", "Privacy", { blocks: [] })];
 	d.menus = [{ name: "primary", label: "Main", items: [{ label: "Catalog", url: "/catalog" }] }];
 	return d;
@@ -208,7 +208,7 @@ const run = async (br, way, d, look = theme) => { const r = await inPage(br, way
 
 /** Ключі написів — із самого модуля; UNUSED — ті, що в наборі «одяг» не показуються. */
 const KEYS = [...(/export const SITE_TEXTS = \[([\s\S]*?)\n\];/.exec(work("generator.js"))?.[1] || "").matchAll(/\["(\w+)", "/g)].map((m) => m[1]);
-const UNUSED = new Set(["weekDays", "priceFormat", "curUAH", "curEUR", "curPLN", "condNew", "condRefurbished", "siteName", "noCategories", "noProducts", "products", "searchLabel"]);
+const UNUSED = new Set(["weekDays", "priceFormat", "curUAH", "curEUR", "curPLN", "condNew", "condRefurbished", "siteName", "noCategories", "noProducts", "products", "searchLabel", "pagination", "pageNumber", "pagePrev", "pageNext"]); // чотири останні — у tests/catalog.mjs
 
 /** Переклади типових написів: усі ключі, ті самі підстановки, жодної української літери. Без перекладу — лише однакове для всіх мов. */
 const SAME = new Set(["curUAH", "curUSD", "curEUR", "curPLN", "phoneExample"]);

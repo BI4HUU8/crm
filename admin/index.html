@@ -6513,15 +6513,15 @@ async function runExport() {
  * Незмінені файли (той самий git sha) не завантажуються. Сторінки знятих і видалених записів прибираються завжди;
  * з mirror — і решта файлів, яких сайт більше не потребує. */
 const DEPLOY_KEEP = /^(\.github\/|\.gitignore$|\.gitattributes$|CNAME$|README\.md$|LICENSE|wrangler\.(jsonc?|toml)$)/;
-/** Ознаки файлів, які кладе генератор: сторінка, перенаправлення зі старої адреси, фід товарів. Покладене в репозиторій руками їх не має. */
-const MADE = { "index.html": /<main id="main" class="page-blocks">|<meta http-equiv="refresh" content="0; url=/, "feed.xml": /<rss version="2\.0" xmlns:g=/ };
+/** Ознаки файлів, які кладе генератор: сторінка, перенаправлення зі старої адреси, фід товарів, картки довгого каталогу. Покладене в репозиторій руками їх не має. */
+const MADE = { "index.html": /<main id="main" class="page-blocks">|<meta http-equiv="refresh" content="0; url=/, "feed.xml": /<rss version="2\.0" xmlns:g=/, "cards.json": /^\{"catalog":\[/ };
 /** Дані сайту: коли вони лежать разом із ним, публікація їх не чіпає (фото — теж: частина потрібна лише чернеткам). */
 const DATA_KEEP = /^(base\.json|components\.json|revisions\/[^/]+\.json|media\/.+)$/;
 /** Файл на сайті, якого немає в новій збірці: true — лишити. */
 async function deployKeep(p) {
 	if (DEPLOY_KEEP.test(p) || (together() && DATA_KEEP.test(p))) return true;
 	if (GH.cfg.mirror !== false) return false;
-	const made = MADE[p === "feed.xml" ? p : p.split("/").pop() === "index.html" ? "index.html" : ""];
+	const made = MADE[p === "feed.xml" ? p : p.split("/").pop() === "index.html" ? "index.html" : /\/page\/cards(-\d+)?\.json$/.test(p) ? "cards.json" : ""];
 	return !made || !made.test(await (await GH.read(GH.siteBranch, joinPath(GH.siteDir, p), GH.siteRepo))?.text() ?? "");
 }
 /** Остання публікація з цього браузера; Sites.at("checked") — коли вона востаннє завершилась успішно (навіть «без змін»), Sites.at("published") — з якої версії даних. */

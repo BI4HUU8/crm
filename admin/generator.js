@@ -71,6 +71,8 @@ export const SITE_TEXTS = [
 		["filters", "Фільтри", "Для читачів екрана"], ["filterFound", "Знайдено: {n}", "{n} — кількість товарів"], ["filterReset", "Скинути фільтри"], ["filterNone", "За цими фільтрами товарів немає."],
 		["searchLabel", "Пошук товарів", "Поле пошуку в каталозі"], ["searchNone", "Нічого не знайдено. Спробуйте інше слово."],
 		["sortLabel", "Сортування", "Для читачів екрана"], ["sortDefault", "Звичайний порядок"], ["sortCheap", "Спочатку дешевші"], ["sortDear", "Спочатку дорожчі"],
+		["pagination", "Сторінки каталогу", "Для читачів екрана: номери сторінок довгого каталогу"], ["pageNumber", "Сторінка {n}", "Друга й далі сторінки каталогу: заголовок і хлібні крихти"], ["pagePrev", "Назад"], ["pageNext", "Далі"],
+		["catalogLoading", "Завантажуємо всі товари…", "Пошук чи фільтр у каталозі на кілька сторінок"], ["catalogError", "Не вдалося завантажити всі товари. Перевірте інтернет і спробуйте ще раз."],
 	]],
 	["Фото", [
 		["noPhoto", "Без фото"], ["photoWord", "Фото", "«Фото 1», «Фото 2» — для читачів екрана"], ["photoViewer", "Фото товару"], ["openPhoto", "Відкрити фото на весь екран"],
@@ -85,7 +87,7 @@ export const SITE_TEXTS = [
 		["themeSwitch", "Тема оформлення"], ["themeLight", "Світла"], ["themeDark", "Темна"], ["themeAuto", "Авто"],
 		["notFound", "Сторінку не знайдено"], ["notFoundText", "Можливо, її перейменували або видалили."], ["toHome", "На головну"],
 		["moved", "Сторінку переміщено"], ["movedLink", "Нова адреса сторінки"],
-		["video", "Відео"], ["htmlBlock", "Вбудований HTML"], ["map", "Карта"], ["route", "Прокласти маршрут"], ["openMap", "Відкрити в Google Maps"],
+		["video", "Відео"], ["htmlBlock", "Вбудований HTML"], ["map", "Карта"], ["route", "Прокласти маршрут"], ["openMap", "Відкрити в Google Maps"], ["pauseLogos", "Зупинити рух логотипів", "Кнопка паузи в «Стіні логотипів», для читачів екрана"],
 		["weekDays", "пн, вт, ср, чт, пт, сб, нд", "Скорочення днів від понеділка: ними записано «Години роботи»"],
 	]],
 	["Кошик", [
@@ -484,7 +486,7 @@ function siteURL(u, ctx) {
 }
 const localize = (html, ctx) =>
 	html
-		.replace(/(\s(?:href|src|poster|action|data-md|data-full|data-product-image)=")([^"]*)"/g, (m, a, u) => `${a}${siteURL(u, ctx)}"`)
+		.replace(/(\s(?:href|src|poster|action|data-md|data-full|data-product-image|data-cards|data-root)=")([^"]*)"/g, (m, a, u) => `${a}${siteURL(u, ctx)}"`)
 		.replace(/(\ssrcset=")([^"]*)"/g, (m, a, v) => `${a}${v.split(",").map((x) => { const [u, ...w] = x.trim().split(/\s+/); return [siteURL(u, ctx), ...w].join(" "); }).join(", ")}"`)
 		.replace(/url\((['"]?)\/?(media\/[^'")]+)\1\)/g, (m, qt, u) => `url(${qt}${ctx.prefix}${u}${qt})`);
 const ICON_TYPE = { png: "image/png", svg: "image/svg+xml", ico: "image/x-icon", webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", avif: "image/avif" };
@@ -556,6 +558,11 @@ export const SITE_CSS = `
   .shop-filter__search { flex: 1 1 220px; min-width: 0; max-width: 320px; font-size: 16px; }
   .shop-filter__sort { max-width: 100%; cursor: pointer; }
   .shop-filter__foot { display: flex; align-items: center; gap: 12px; margin: 0; font-size: var(--fs-sm, 14px); }
+  .shop-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-block-start: 32px; }
+  .shop-pages[hidden] { display: none; }
+  .shop-pages__link { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: inherit; text-decoration: none; }
+  .shop-pages__link:hover { background: var(--color-sunken); }
+  .shop-pages__link[aria-current] { border-color: currentColor; background: none; font-weight: 600; }
   .shop-filter__reset { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
   @media (max-width: 640px) { .shop-filter__search { flex-basis: 100%; max-width: none; } .shop-filter__group { position: static; } .shop-filter__list { inset-inline: 0; } }
   .product-faq { margin-block-start: 32px; display: grid; gap: 8px; }
@@ -728,38 +735,58 @@ const RUNTIME = [
 		return { productVariant: i.value, productTitle: i.dataset.title, productCrmId: i.dataset.crmId, productSku: i.dataset.sku, productPriceMinor: i.dataset.priceMinor };
 	};
 	} },
-	/* Каталог: фільтри й пошук ховають картки на місці, сортування їх переставляє; обране лежить в адресі, тож «Назад» і надіслане посилання його повертають */
+	/* Каталог: фільтри й пошук ховають картки на місці, сортування їх переставляє; обране лежить в адресі, тож «Назад» і надіслане посилання його повертають.
+	 * Каталог на кілька сторінок (data-cards): решту карток довантажуємо, лише коли шукають, відбирають чи сортують; скинули — знову картки своєї сторінки */
 	{ when: /\sdata-shop-filter(?=[\s=>])/, run: function shopFilter({ $$ }) {
 	$$("[data-shop-filter]").forEach((form) => {
 		const box = form.parentElement, groups = $$("details", form), inputs = $$("input[type=checkbox]", form), find = form.querySelector("[data-filter-search]"), sort = form.querySelector("[data-filter-sort]"), none = box.querySelector("[data-filter-none]");
 		const flat = (t) => t.toLowerCase().replace(/[ʼ’‘`]/g, "'");
-		const items = $$("[data-fv]", box).map((el) => { const v = JSON.parse(el.dataset.fv); return { el, v, price: +el.dataset.price || 0, text: flat([el.querySelector(".title")?.textContent, el.dataset.find, ...Object.values(v).flat()].join(" ")) }; }), names = new Set(inputs.map((i) => i.name));
-		let order = "";
-		const apply = (store) => {
-			const on = {};
-			let n = 0;
-			inputs.forEach((i) => { if (i.checked) (on[i.name] = on[i.name] || []).push(i.value); });
-			// без останньої літери довгого слова: «куртки» знаходить «куртка»
-			const keys = Object.keys(on), text = find ? find.value.trim() : "", words = flat(text).split(/\s+/).filter(Boolean).map((w) => (/^\p{L}{5,}$/u.test(w) ? w.slice(0, -1) : w));
-			items.forEach(({ el, v, text: t }) => { el.hidden = !(keys.every((k) => (v[k] || []).some((x) => on[k].includes(x))) && words.every((w) => t.includes(w))); if (!el.hidden) n++; });
-			groups.forEach((g) => { const k = g.querySelectorAll("input:checked").length, s = g.querySelector("summary"); k ? s.setAttribute("data-n", k) : s.removeAttribute("data-n"); });
-			const by = sort ? sort.value : "";
-			if (by !== order && items.length) {
-				order = by;
-				const list = by ? [...items].sort((a, b) => (by === "dear" ? b.price - a.price : a.price - b.price)) : items;
-				items[0].el.parentElement.append(...list.map((x) => x.el));
-			}
-			form.querySelector("[data-filter-foot]").hidden = !keys.length && !words.length;
-			form.querySelector("[data-filter-found]").textContent = keys.length || words.length ? "@@filterFound@@".replace("{n}", n) : "";
-			none.textContent = words.length ? "@@searchNone@@" : "@@filterNone@@";
-			none.hidden = n > 0;
-			if (!store) return;
+		const read = (list) => list.map((el) => { const v = JSON.parse(el.dataset.fv); return { el, v, price: +el.dataset.price || 0, text: flat([el.querySelector(".title")?.textContent, el.dataset.find, ...Object.values(v).flat()].join(" ")) }; }), names = new Set(inputs.map((i) => i.name));
+		const own = read($$("[data-fv]", box)), grid = own.length ? own[0].el.parentElement : null, src = form.dataset.cards, pages = box.querySelector("[data-shop-pages]");
+		const foot = form.querySelector("[data-filter-foot]"), found = form.querySelector("[data-filter-found]");
+		let order = "", items = own, all = src ? null : own, wait = null;
+		const load = () => (wait = wait || fetch(src).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => {
+			const t = document.createElement("template");
+			t.innerHTML = j.catalog.join("").split("{{root}}").join(form.dataset.root);
+			all = read($$("[data-fv]", t.content));
+		}).catch((err) => { wait = null; throw err; }));
+		const keep = (keys, on, text, by) => {
 			const q = new URLSearchParams(location.search);
 			[...names, "q", "sort"].forEach((k) => q.delete(k));
 			keys.forEach((k) => on[k].forEach((x) => q.append(k, x)));
 			if (text) q.set("q", text);
 			if (by) q.set("sort", by);
 			try { history.replaceState(history.state, "", location.pathname + (String(q) ? "?" + q : "") + location.hash); } catch (err) {}
+		};
+		const apply = (store) => {
+			const on = {};
+			let n = 0;
+			inputs.forEach((i) => { if (i.checked) (on[i.name] = on[i.name] || []).push(i.value); });
+			// без останньої літери довгого слова: «куртки» знаходить «куртка»
+			const keys = Object.keys(on), text = find ? find.value.trim() : "", words = flat(text).split(/\s+/).filter(Boolean).map((w) => (/^\p{L}{5,}$/u.test(w) ? w.slice(0, -1) : w));
+			const by = sort ? sort.value : "";
+			if (store) keep(keys, on, text, by);
+			groups.forEach((g) => { const k = g.querySelectorAll("input:checked").length, s = g.querySelector("summary"); k ? s.setAttribute("data-n", k) : s.removeAttribute("data-n"); });
+			const picked = keys.length || words.length || by;
+			if (picked && !all) {
+				found.textContent = "@@catalogLoading@@";
+				foot.hidden = false;
+				load().then(() => apply(), () => { found.textContent = "@@catalogError@@"; });
+				return;
+			}
+			const next = picked ? all : own;
+			if (next !== items) { items = next; order = ""; grid.replaceChildren(...items.map((x) => x.el)); }
+			if (pages) pages.hidden = !!picked;
+			items.forEach(({ el, v, text: t }) => { el.hidden = !(keys.every((k) => (v[k] || []).some((x) => on[k].includes(x))) && words.every((w) => t.includes(w))); if (!el.hidden) n++; });
+			if (by !== order && grid) {
+				order = by;
+				const list = by ? [...items].sort((a, b) => (by === "dear" ? b.price - a.price : a.price - b.price)) : items;
+				grid.append(...list.map((x) => x.el));
+			}
+			foot.hidden = !keys.length && !words.length;
+			found.textContent = keys.length || words.length ? "@@filterFound@@".replace("{n}", n) : "";
+			none.textContent = words.length ? "@@searchNone@@" : "@@filterNone@@";
+			none.hidden = n > 0;
 		};
 		const q = new URLSearchParams(location.search);
 		inputs.forEach((i) => { i.checked = q.getAll(i.name).includes(i.value); });
@@ -1485,6 +1512,8 @@ const SITE_HEADERS = `# Створено адмінкою: Cloudflare Workers/Pa
 /media/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 `;
+/** Скільки товарів на сторінці каталогу; довший ділиться на сторінки (catalogPart). Адреси в cards.json — від CARD_ROOT: скрипт ставить там шлях до кореня. */
+const PAGE_SIZE = 48, CARD_ROOT = "{{root}}";
 /* Чого Cloudflare не має віддавати з репозиторію сайту. .git — обовʼязково: щойно там є wrangler.jsonc, сам він теку не відкидає.
  * Далі — дані сайту, які можуть лежати поруч із ним: у них чернетки й історія версій */
 export const SITE_IGNORE = ".git\nREADME.md\nwrangler.jsonc\n.nojekyll\n/base.json\n/components.json\n/revisions/*.json\n";
@@ -1597,6 +1626,19 @@ export function createGenerator(data, theme) {
 	/** Пошук — від 6 товарів, сортування — коли ціни різні. */
 	const catalogTools = (prods) => ({ search: prods.length > 5, sort: new Set(prods.map(sortPrice)).size > 1 });
 	const sortPrice = (p) => (Number(priceOf(p).price) || 0) * (p.currency === "USD" ? usdRate() || 1 : 1);
+	/** Довгий каталог ділиться на сторінки: перша — за своєю адресою, далі page/2/, page/3/… Другий каталог тієї ж сторінки — page/2-2/, page/2-3/…
+	 * cards — готові картки всіх товарів, file — вони ж одним файлом для пошуку, фільтрів і сортування (місце кореня сайту в них — CARD_ROOT). */
+	function catalogPart(ctx, info) {
+		const no = ctx.parts.length + 1, mark = no > 1 ? no + "-" : "", at = (n) => (n > 1 ? `${ctx.dir}page/${mark}${n}/` : ctx.dir);
+		const part = { ...info, at, file: `${ctx.dir}page/cards${no > 1 ? "-" + no : ""}.json`, count: Math.ceil(info.prods.length / PAGE_SIZE), cards: [], look: "" };
+		ctx.parts.push(part);
+		return part;
+	}
+	const partCards = (part, n) => part.cards.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE).join("");
+	function pagerHTML({ at, count }, now) {
+		const link = (n, text, more = "") => `<a class="shop-pages__link" href="/${esc(at(n))}"${more}>${text}</a>`, nums = [1, now - 1, now, now + 1, count].filter((n, i, all) => n >= 1 && n <= count && all.indexOf(n) === i);
+		return `<nav class="shop-pages" data-shop-pages aria-label="${H("pagination")}">${now > 1 ? link(now - 1, H("pagePrev"), ' rel="prev"') : ""}${nums.map((n, i) => (i && n - nums[i - 1] > 1 ? "<span>…</span>" : "") + (n === now ? `<span class="shop-pages__link" aria-current="page" aria-label="${H("pageNumber", { n })}">${n}</span>` : link(n, n, ` aria-label="${H("pageNumber", { n })}"`))).join("")}${now < count ? link(now + 1, H("pageNext"), ' rel="next"') : ""}</nav>`;
+	}
 	const filterHTML = (list, { search, sort }) => `<form class="shop-filter" data-shop-filter aria-label="${H("filters")}" hidden>${search ? `<input class="shop-filter__search" type="search" data-filter-search aria-label="${H("searchLabel")}" placeholder="${H("searchLabel")}" maxlength="80" autocomplete="off" enterkeyhint="search">` : ""}${list.map((x) => `<details class="shop-filter__group"><summary>${esc(x.label)}</summary><div class="shop-filter__list">${x.values.map((v) => `<label><input type="checkbox" name="${esc(x.slug)}" value="${esc(v)}" autocomplete="off"><span>${esc(v)}</span></label>`).join("")}</div></details>`).join("")}${sort ? `<select class="shop-filter__sort" data-filter-sort aria-label="${H("sortLabel")}" autocomplete="off"><option value="">${H("sortDefault")}</option><option value="cheap">${H("sortCheap")}</option><option value="dear">${H("sortDear")}</option></select>` : ""}<p class="shop-filter__foot" data-filter-foot hidden><span data-filter-found role="status"></span><button class="shop-filter__reset" type="button" data-filter-reset>${H("filterReset")}</button></p></form>`;
 
 	/** Значення поля одним рядком. */
@@ -1904,6 +1946,7 @@ export function createGenerator(data, theme) {
 			const logos = (v.logos || []).filter((l) => has(l.name) || imgSrc(l.logo));
 			if (!logos.length) return q(f, ".marquee-box")?.remove();
 			q(f, ".marquee")?.setAttribute("style", `--logo-count: ${logos.length}`);
+			q(f, ".marquee-toggle")?.setAttribute("aria-label", T("pauseLogos")); // стан кнопки каже aria-pressed
 			for (const ul of qa(f, ".marquee-group"))
 				list(ul, logos, (li, l) => {
 					if (imgSrc(l.logo)) li.innerHTML = imgTag(l.logo, altOf(l.logo, l.name), "", "sm");
@@ -2157,17 +2200,25 @@ export function createGenerator(data, theme) {
 		shop_products(f, v, ctx) {
 			put(q(f, ".heading"), v.headline);
 			put(q(f, ".head .lead"), v.subheadline, true);
-			let prods = v._products || shopProducts(v.category_slug);
+			let prods = v._part?.prods || v._products || shopProducts(v.category_slug);
 			if (Number(v.limit) > 0) prods = prods.slice(0, Number(v.limit));
 			const ul = q(f, "ul.grid");
 			if (!prods.length) return ul?.replaceWith(htmlEl(ul, `<p class="categories__empty">${esc(v._empty || T("noProducts"))}</p>`));
 			// фільтри — лише там, де весь каталог чи категорія: на сторінці каталогу, зібраній самим сайтом або власником, але не в добірці на головній
-			const catalog = v._filter || (ctx?.page?.slug === paths().shop && !(Number(v.limit) > 0)), filters = catalog ? filtersOf(prods) : [], tools = catalog ? catalogTools(prods) : {};
+			const catalog = v._filter || (ctx?.page?.slug === paths().shop && !(Number(v.limit) > 0)), { filters, tools } = v._part || { filters: catalog ? filtersOf(prods) : [], tools: catalog ? catalogTools(prods) : {} };
 			const bar = filters.length > 0 || tools.search || tools.sort;
+			const part = v._part || (catalog && ctx?.parts && prods.length > PAGE_SIZE ? catalogPart(ctx, { v, prods, filters, tools }) : null);
 			if (bar && ul) {
 				ul.before(htmlEl(ul, filterHTML(filters, tools)));
 				ul.after(htmlEl(ul, `<p class="categories__empty shop-filter__none" data-filter-none hidden>${H("filterNone")}</p>`));
 			}
+			if (part && ul) {
+				const form = q(f, "[data-shop-filter]");
+				form.setAttribute("data-cards", "/" + part.file);
+				form.setAttribute("data-root", "/");
+				ul.after(htmlEl(ul, pagerHTML(part, v._page || 1)));
+			}
+			if (v._part) { ctx.look = part.look; ul.innerHTML = partCards(part, v._page); return; }
 			list(ul, prods, (li, p) => {
 				const url = itemPath("products", p);
 				if (bar) {
@@ -2188,6 +2239,12 @@ export function createGenerator(data, theme) {
 				if (freeVariants(p).length) pr?.after(htmlEl(li, `<p class="card__options">${esc(fieldText(variantField(), p))}</p>`));
 				q(li, "[data-add-to-cart]")?.replaceWith(htmlEl(li, cartButton(p, "", "btn btn--sm")));
 			});
+			if (part) return () => { // картки вже остаточні: тут лишається перша сторінка, решта — в catalogPart
+				part.cards = [...ul.children].map((li) => li.outerHTML);
+				part.look = [...new Set(part.cards.map((c) => c.replace(/(\s(?!class=)[\w-]+)="[^"]*"/g, '$1=""').replace(/>[^<]+</g, "><")))].join("");
+				ctx.look = (ctx.look || "") + part.look;
+				ul.innerHTML = partCards(part, 1);
+			};
 		},
 		shop_benefits(f, v) {
 			put(q(f, ".heading"), v.headline);
@@ -2347,7 +2404,7 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 		if (CUSTOM[b?._type]) return (CUSTOM[b._type](v, ctx, b) || "").replace(/^<\w+/, (tag) => tag + anchorAttr(v));
 		const f = FILL[b?._type] && frag(TYPE2COMP[b._type]);
 		if (!f) return "";
-		FILL[b._type](f, v, ctx, b);
+		const done = FILL[b._type](f, v, ctx, b);
 		const root = f.firstElementChild;
 		if (root && root.tagName !== "SCRIPT") has(v.anchor_id) ? root.setAttribute("id", v.anchor_id.trim()) : root.removeAttribute("id");
 		// іконки: <use href="#ai:ph:…"> → вбудований шлях, щоб не залежати від <symbol> в інших блоках
@@ -2363,6 +2420,7 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 		// порожні обгортки після прибраних полів
 		for (let i = 0; i < 2; i++)
 			qa(f, ".head, .row, .foot, .hero-row, .sticky, .byline, .plan-head, .pad, figure, .split > div").forEach((el) => !el.children.length && !el.textContent.trim() && el.remove());
+		if (typeof done === "function") done();
 		const box = document.createElement("div");
 		box.append(f);
 		return box.innerHTML;
@@ -2472,7 +2530,7 @@ ${footerMenus().map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2
 		if (!seo) return out.join("\n");
 		const canonical = has(seo.canonical) ? seo.canonical : seo.dir != null ? pageURL(seo.dir) : "";
 		if (has(canonical)) out.push(`<link rel="canonical" href="${esc(canonical)}">`);
-		if (seo.dir != null && !seo.noindex) out.push(...hreflangLinks(seo.dir));
+		if (seo.dir != null && !seo.noindex && !seo.part) out.push(...hreflangLinks(seo.dir));
 		const pic = seo.image || D.site.seo?.image || seo.share;
 		const img = absURL(pic, ctx);
 		const ogTitle = seo.title || title, imgAlt = img ? seo.imageAlt || altOf(pic, ogTitle) : "";
@@ -2539,8 +2597,9 @@ ${cookie}</body>
 </html>
 `;
 		// відбір — за готовим HTML сторінки, разом зі службовими обгортками (skip-link, page-blocks)
-		const js = siteJS(html, fillRuntime);
-		const css = siteCSS(pageTokens(html, scripts.join("\n"), js), ctx.prefix);
+		const seen = html + (ctx.look || ""); // look — розмітка карток, які скрипт каталогу додасть із cards.json
+		const js = siteJS(seen, fillRuntime);
+		const css = siteCSS(pageTokens(seen, scripts.join("\n"), js), ctx.prefix);
 		// CSS і JS вставляються після localize, щоб заміна адрес їх не чіпала
 		return localize(html.replace("@@site-assets@@", () => (early.length ? early.join("\n") + "\n" : "") + "@@site-assets@@"), ctx)
 			.replace("@@site-assets@@", () => `<style>\n${css}\n</style>${js ? `\n<${SC}>\n${js}\n</${SC}>` : ""}`);
@@ -2896,7 +2955,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 		const pages = sitePages();
 		const products = shopProducts();
 		const hasCart = products.length > 0;
-		const ctxFor = (dir, extra = {}) => ({ prefix: "../".repeat(dir.split("/").filter(Boolean).length), fileLinks, scripts: new Set(), hasCart, ...extra });
+		const ctxFor = (dir, extra = {}) => ({ prefix: "../".repeat(dir.split("/").filter(Boolean).length), fileLinks, scripts: new Set(), hasCart, dir, ...(fileLinks ? {} : { parts: [] }), ...extra }); // з диска cards.json не прочитати, тож там каталог — однією сторінкою
 		const urls = [];
 		const emit = (dir, title, body, ctx, description, meta = {}) => {
 			body = withH1(body, meta.h1 || homeH1);
@@ -2904,7 +2963,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 			if (!has(seo.image) && !has(D.site.seo?.image) && seo.type !== "product") seo.share = sharePic(meta.blocks) || homePic();
 			const ld = meta.noindex || !meta.ld ? null : buildLD({ dir, title: seo.title || title, desc: description, image: absURL(seo.image || D.site.seo?.image) || "", ...meta.ld });
 			files.push([dir + "index.html", sitePage({ title, body, ctx, description, noindex: meta.noindex, seo, ld })]);
-			if (!meta.noindex) urls.push({ dir, lastmod: meta.lastmod, images: [...new Set((meta.images || []).filter(Boolean))].slice(0, 20) });
+			if (!meta.noindex && !meta.seo?.part) urls.push({ dir, lastmod: meta.lastmod, images: [...new Set((meta.images || []).filter(Boolean))].slice(0, 20) });
 		};
 		const pageTitle = (p) => seoTitle("pages", p);
 		// Фото для соцмереж, коли власного немає ні в сторінки, ні в налаштуваннях: перше фото самої сторінки, потім головної, потім першого товару
@@ -2914,6 +2973,17 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 		const ogExtra = (p) => [["og:updated_time", p.updated], ...(has(priceOf(p).price) ? [["product:price:amount", priceOf(p).price], ["product:price:currency", p.currency || "UAH"], ["product:availability", isAvail(p) ? "in stock" : "out of stock"], ["product:condition", CONDITIONS[condOf(p)]?.[1]], ["product:brand", brandOf(p)]] : [])];
 		const header = (title, sub, crumb, nav = "") => `<section class="wrap sec page-header">${nav}<header class="head">${crumb && !nav ? `<p class="eyebrow"><a href="${esc(shopURL())}">${esc(crumb)}</a></p>` : ""}<h1 class="display d2">${esc(title)}</h1>${has(sub) ? `<p class="lead">${brText(sub)}</p>` : ""}</header></section>`;
 
+		/** Друга й далі сторінки довгого каталогу (catalogPart) і файл з усіма його картками. name — назва каталогу, crumbs — хлібні крихти до нього. */
+		const emitParts = (ctx, { title, name, desc, crumbs, kind, item, noindex }) => {
+			for (const part of ctx.parts || []) {
+				files.push([part.file, `{"catalog":[\n${part.cards.map((c) => JSON.stringify(localize(c, { prefix: CARD_ROOT }))).join(",\n")}\n]}\n`]);
+				for (let n = 2; n <= part.count; n++) {
+					const dir = part.at(n), label = T("pageNumber", { n }), own = ctxFor(dir, { page: ctx.page }), way = [...crumbs, { name: label, dir }], nav = breadcrumbNav(way), prods = part.prods.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE);
+					emit(dir, title + sep + label, header(name, nav ? "" : label, "", nav) + renderBlock({ _type: "shop_products", values: { ...part.v, _part: part, _page: n } }, own), own, has(desc) ? `${label}. ${desc}` : "", { blocks: [{ values: prods.map((p) => imgSrc(p.image)) }], noindex, ld: { kind, item, crumbs: way, list: prods }, seo: { part: true, title: name + sep + label } });
+				}
+			}
+		};
+
 		const taken = new Set();
 		for (const p of pages) {
 			const dir = p.slug === "home" ? "" : safeSlug(p.slug) + "/";
@@ -2922,6 +2992,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 			const ctx = ctxFor(dir, { page: p });
 			const kind = p.slug === "home" ? "home" : "page";
 			emit(dir, pageTitle(p), renderBlocks(pageBlocks(p), ctx), ctx, seoDesc("pages", p), { blocks: p.blocks, h1: p.slug === "home" ? "" : p.title, noindex: p.seo?.noindex || p.slug === paths().cart, lastmod: p.updated, images: [p.seo?.image, ...blockImgs(p.blocks)], ld: { kind, item: p, crumbs: crumbsFor(kind, p), faq: pageFaq(p.blocks) }, seo: { title: p.seo?.title || (p.slug === "home" ? site : p.title), canonical: p.seo?.canonical, image: p.seo?.image, og: [["og:updated_time", p.updated]] } });
+			emitParts(ctx, { title: pageTitle(p), name: p.title, desc: seoDesc("pages", p), crumbs: crumbsFor(kind, p), kind, item: p, noindex: p.seo?.noindex });
 		}
 		if (!taken.has("")) {
 			const ctx = ctxFor("");
@@ -2941,10 +3012,12 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 				const dir = categoryDir(c);
 				const ctx = ctxFor(dir);
 				emit(dir, seoTitle("product_categories", c), header(c.title, c.description, T("catalog"), breadcrumbNav(crumbsFor("category", c))) + renderBlock({ _type: "shop_products", values: { _products: shopProducts(c.slug), _empty: T("emptyCategory"), _filter: true } }, ctx), ctx, seoDesc("product_categories", c), { blocks: [{ values: shopProducts(c.slug).map((p) => imgSrc(p.image)) }], noindex: c.seo?.noindex, lastmod: c.updated, images: [c.image], ld: { kind: "category", item: c, crumbs: crumbsFor("category", c), list: shopProducts(c.slug) }, seo: { title: c.seo?.title || c.title, canonical: c.seo?.canonical, image: c.seo?.image || c.image, og: [["og:updated_time", c.updated]] } });
+				emitParts(ctx, { title: seoTitle("product_categories", c), name: c.title, desc: seoDesc("product_categories", c), crumbs: crumbsFor("category", c), kind: "category", item: c, noindex: c.seo?.noindex });
 			}
 			if (!taken.has(shopDir())) {
 				const ctx = ctxFor(shopDir());
 				emit(shopDir(), T("catalog") + sep + site, header(T("catalog")) + renderBlocks([{ _type: "shop_categories", values: {} }, { _type: "shop_products", values: { headline: T("allProducts"), _filter: true } }], ctx), ctx, T("descCatalog", { tagline: D.site.tagline || site }), { lastmod: nowISO(), ld: { kind: "shop", crumbs: crumbsFor("shop"), list: products } });
+				emitParts(ctx, { title: T("catalog") + sep + site, name: T("catalog"), desc: T("descCatalog", { tagline: D.site.tagline || site }), crumbs: crumbsFor("shop"), kind: "shop" });
 			}
 			if (!taken.has(paths().cart + "/")) {
 				const dir = paths().cart + "/", ctx = ctxFor(dir, { page: { title: T("cart") } });
