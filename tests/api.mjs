@@ -150,6 +150,46 @@ test("новий бот нумерує повідомлення з початк�
 	assert.deepEqual((await rows("SELECT text FROM messages WHERE conversation_id = (SELECT id FROM conversations WHERE external_id = '7') ORDER BY id")).map((r) => r.text), ["Привіт", "Старому боту", "Новому боту"]);
 });
 
+test("кнопки бота: відповідь, розмова й сповіщення; власнику відповідає без розмови; імʼя міняється лише раз", async () => {
+	const was = network.net, asked = [];
+	let n = 100, name = "стара назва";
+	network.net = async (url, init) => {
+		if (url.host !== "api.telegram.org") return was(url, init);
+		const method = url.pathname.split("/").pop(), body = JSON.parse(init.body);
+		asked.push([method, body]);
+		if (method === "setMyName") name = body.name;
+		return Response.json({ ok: true, result: method === "getMyName" ? { name } : method === "sendMessage" ? { message_id: n++, date: 1 } : {} });
+	};
+	const say = (id, message_id, more) => call("POST", "/webhook/telegram", { message: { message_id, date: 5000, chat: { id, type: "private" }, from: { id, first_name: "Оля" }, ...more } }, { "x-telegram-bot-api-secret-token": "sss" });
+	const answers = (id) => asked.filter(([m, b]) => m === "sendMessage" && String(b.chat_id) === String(id)).map(([, b]) => b);
+	try {
+		await call("PUT", "/api/settings", { tgc_buttons: "Замовити сайт\nНапишіть про справу.\nДругий рядок\n\nПідтримка\nОпишіть проблему.\n\nБез відповіді", tgc_title: "Business Website" });
+		await say(55, 1, { text: "/start" });
+		await say(55, 2, { text: "Замовити сайт" });
+		await say(55, 2, { text: "Замовити сайт" }); // повтор вебхука
+		await say(55, 3, { contact: { phone_number: "380500000055", user_id: 55 } });
+		await say(55, 4, { text: "Звичайне питання" });
+		const got = answers(55);
+		assert.deepEqual(got.map((b) => b.text), ["Оберіть, що вас цікавить, або просто напишіть сюди.", "Напишіть про справу.\nДругий рядок", "Дякуємо, номер отримали."]);
+		const texts = (b) => b.reply_markup.keyboard.map((r) => r.map((k) => k.text));
+		assert.deepEqual(texts(got[0]), [["Замовити сайт", "Підтримка"], ["📱 Поділитися номером телефону"]]);
+		assert.deepEqual([texts(got[2]), got[2].reply_markup.is_persistent], [[["Замовити сайт", "Підтримка"]], true]);
+		assert.deepEqual((await rows("SELECT direction FROM messages WHERE conversation_id = (SELECT id FROM conversations WHERE external_id = '55') ORDER BY id")).map((r) => r.direction), ["in", "out", "in", "out", "in", "out", "in"]);
+		await say(5, 1, { text: "/start" }); // 5 — отримувач сповіщень
+		await say(5, 2, { text: "Підтримка" });
+		await say(5, 3, { text: "Привіт" });
+		assert.equal(answers(5).filter((b) => b.reply_markup).length, 2);
+		assert.deepEqual(await rows("SELECT id FROM conversations WHERE external_id = '5'"), []);
+		for (let i = 0; i < 2; i++) assert.deepEqual((await call("POST", "/api/messengers/telegram/profile", {})).body, { ok: true });
+		assert.deepEqual(asked.filter(([m]) => m === "setMyName").map(([, b]) => b.name), ["Business Website"]);
+	} finally {
+		network.net = was;
+		await run("DELETE FROM settings WHERE key IN ('tgc_buttons', 'tgc_title')");
+		await run("DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE external_id = '55')");
+		await run("DELETE FROM conversations WHERE external_id = '55'");
+	}
+});
+
 test("розмов — скільки попросили; старішу за показані видно із замовлення", async () => {
 	await run("INSERT INTO conversations (channel, external_id, name, contact_id, last_at) SELECT 'telegram', 'c' || i, 'Клієнт', NULL, '2020-01-01' FROM (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) SELECT i FROM n)");
 	const size = async (q) => (await call("GET", "/api/conversations" + q)).body.length;

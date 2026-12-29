@@ -2623,6 +2623,9 @@ function viewMessengers() {
       '<div class="field" style="margin-top:10px"><label for="tgcToken">Токен бота</label><input type="password" id="tgcToken" autocomplete="new-password" placeholder="' + (x.tgc_token_set ? "Збережено — введіть новий, щоб замінити" : "Вставте токен від @BotFather") + '"></div>' +
       '<div class="field"><label for="tgcHookUrl">Callback URL (встановлюється кнопкою)</label><input type="text" readonly class="code-in" id="tgcHookUrl" value="…"></div>' +
       '<div class="field"><label for="tgcWelcome">Привітання, коли клієнт запустив бота сам, без кнопки замовлення (необовʼязково)</label><textarea id="tgcWelcome" rows="2">' + esc(x.tgc_welcome || "") + '</textarea></div>' +
+      '<div class="field"><label for="tgcButtons">Кнопки бота. Розділяйте порожнім рядком: перший рядок — назва кнопки, далі — відповідь бота</label><textarea id="tgcButtons" rows="8" placeholder="Замовити&#10;Напишіть, що вас цікавить.&#10;&#10;Підтримка&#10;Опишіть, що не працює.">' + esc(x.tgc_buttons || "") + '</textarea></div>' +
+      '<div class="field"><label for="tgcTitle">Імʼя бота, яке бачать клієнти (до 64 символів; адресу @… Telegram змінити не дає — лише новий бот)</label><input type="text" id="tgcTitle" maxlength="64" value="' + esc(x.tgc_title || "") + '"></div>' +
+      '<div class="field"><label for="tgcAbout">Опис бота: його видно до кнопки «Почати» (до 120 символів)</label><input type="text" id="tgcAbout" maxlength="120" value="' + esc(x.tgc_about || "") + '"></div>' +
       '<div class="token-row"><button class="btn primary" id="tgcSave">Зберегти</button><button class="btn" id="tgcHook">Встановити webhook</button><button class="btn" id="tgcCheck">Перевірити</button></div>' +
       '<div class="np-hint" id="tgcMsg">' + tgcInfo + '</div></div>' +
 
@@ -2691,18 +2694,24 @@ function bindMessengers() {
   });
 
   $("#tgcSave").onclick = (e) => run(e.target, "#tgcMsg", async () => {
-    const obj = { tgc_welcome: $("#tgcWelcome").value.trim() };
+    const obj = { tgc_welcome: $("#tgcWelcome").value.trim(), tgc_buttons: $("#tgcButtons").value.trim(), tgc_title: $("#tgcTitle").value.trim(), tgc_about: $("#tgcAbout").value.trim() };
+    const names = obj.tgc_buttons ? obj.tgc_buttons.split(/\n\s*\n/).map(b => b.trim().split("\n")) : [];
+    const empty = names.find(b => !b.slice(1).join("").trim());
+    if (empty) throw new Error("у кнопки «" + empty[0] + "» немає відповіді — впишіть її наступним рядком");
+    if (new Set(names.map(b => b[0].trim())).size < names.length) throw new Error("дві кнопки мають однакову назву");
     const tok = $("#tgcToken").value.trim();
     if (tok) obj.tgc_token = tok;
     await put(obj);
     $("#tgcToken").value = "";
-    $("#tgcMsg").textContent = tok ? "Збережено. Натисніть «Встановити webhook»." : "Збережено.";
+    if (tok || !(settings.x || {}).tgc_token_set) { $("#tgcMsg").textContent = "Збережено. Натисніть «Встановити webhook»."; return; }
+    const r = await api("/messengers/telegram/profile", {method:"POST", body: JSON.stringify({})});
+    $("#tgcMsg").textContent = "Збережено. " + (r.ok ? "Кнопок: " + names.length + ". Клієнт побачить їх після команди /start." : "⚠️ Імʼя чи опис не змінено: " + r.error);
   });
   $("#tgcHook").onclick = (e) => run(e.target, "#tgcMsg", async () => {
     $("#tgcMsg").textContent = "Встановлюємо…";
     const r = await api("/messengers/telegram/webhook", {method:"POST", body: JSON.stringify({})});
     if (r.ok) { settings.x = await api("/settings"); renderNav(); }
-    $("#tgcMsg").textContent = r.ok ? "✅ Бот @" + r.username + " підключено, webhook: " + r.url : (r.error || "Не вдалося встановити webhook");
+    $("#tgcMsg").textContent = r.ok ? "✅ Бот @" + r.username + " підключено, webhook: " + r.url + (r.warning ? " · ⚠️ " + r.warning : "") : (r.error || "Не вдалося встановити webhook");
   });
   $("#tgcCheck").onclick = (e) => run(e.target, "#tgcMsg", async () => {
     $("#tgcMsg").textContent = "Перевіряємо…";
@@ -2723,7 +2732,7 @@ const AUDIT_FIELDS = { first_name:"Імʼя", last_name:"Прізвище", amou
   close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", unit_price_minor:"Ціна", price_minor:"Ціна", min_stock:"Мінімум", track:"Облік", done:"Готово",
   number:"ТТН", carrier:"Перевізник", added:"Додано", updated:"Оновлено", moved:"Переведено замовлень", stages:"Статуси замовлень", np_token:"Токен Нової Пошти", np_sender:"Відправник Нової Пошти",
   tg_token:"Токен бота сповіщень", tg_chat_id:"Chat ID сповіщень", tgc_token:"Токен бота для клієнтів", ig_token:"Токен Instagram", ig_app_secret:"App Secret Instagram",
-  webhook:"webhook", check:"перевірка", refresh:"продовження токена",
+  webhook:"webhook", check:"перевірка", refresh:"продовження токена", profile:"імʼя й опис бота",
   from:"Надіслано", fragment:"Фрагмент", country:"Країна", provider:"Провайдер", telegram:"сповіщення в Telegram" };
 
 function auditChange(entity, k, v) {

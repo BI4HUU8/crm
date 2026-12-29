@@ -364,11 +364,31 @@ async function tgCall(token, method, body) {
   return data.result;
 }
 
-const TG_PHONE_KEYBOARD = {
-  keyboard: [[{ text: "📱 Поділитися номером телефону", request_contact: true }]],
-  resize_keyboard: true,
-  one_time_keyboard: true,
-};
+/* Кнопки бота — налаштування tgc_buttons: блоки через порожній рядок, перший рядок — назва кнопки, решта — відповідь бота */
+export const botButtons = (s) => String(s.tgc_buttons || "").split(/\n\s*\n/).map((block) => {
+  const [label, ...answer] = block.trim().split("\n");
+  return { label: label.trim(), answer: answer.join("\n").trim() };
+}).filter((b) => b.label && b.answer);
+
+const DEFAULT_MENU_TEXT = "Оберіть, що вас цікавить, або просто напишіть сюди.";
+
+/* Клавіатура під полем вводу: кнопки власника по дві в ряд і «Поділитися номером», доки номера немає */
+function tgKeyboard(s, hasPhone) {
+  const labels = botButtons(s).map((b) => ({ text: b.label })), keyboard = [];
+  for (let i = 0; i < labels.length; i += 2) keyboard.push(labels.slice(i, i + 2));
+  if (!hasPhone) keyboard.push([{ text: "📱 Поділитися номером телефону", request_contact: true }]);
+  if (!keyboard.length) return null;
+  return { keyboard, resize_keyboard: true, ...(labels.length ? { is_persistent: true } : { one_time_keyboard: true }) };
+}
+
+/* Імʼя, опис і команда меню бота з налаштувань. Лише те, що змінилося: Telegram обмежує часту зміну імені */
+async function tgProfile(s) {
+  const name = String(s.tgc_title || "").trim(), about = String(s.tgc_about || "").trim();
+  if (name && (await tgCall(s.tgc_token, "getMyName", {})).name !== name) await tgCall(s.tgc_token, "setMyName", { name });
+  if (about && (await tgCall(s.tgc_token, "getMyDescription", {})).description !== about) await tgCall(s.tgc_token, "setMyDescription", { description: about });
+  if (about && (await tgCall(s.tgc_token, "getMyShortDescription", {})).short_description !== about) await tgCall(s.tgc_token, "setMyShortDescription", { short_description: about });
+  if (botButtons(s).length) await tgCall(s.tgc_token, "setMyCommands", { commands: [{ command: "start", description: "Показати кнопки" }] });
+}
 
 /* Файли Telegram віддаються лише за адресою з токеном бота, тому в базі — tgfile:<file_id>,
    а показує їх CRM через /api/messengers/telegram/file/<file_id> */
@@ -394,6 +414,16 @@ async function tgSend(s, conv, text, imageUrl, keyboard) {
   return r && r.message_id ? "out-" + tgMessageId(r) : null;
 }
 
+/* Автоматична відповідь бота: у розмову CRM теж, а збій надсилання вебхук не ламає */
+async function tgAnswer(env, s, conv, text, hasPhone) {
+  try {
+    const id = await tgSend(s, conv, text, "", tgKeyboard(s, hasPhone));
+    await addMessage(env, conv, { direction: "out", text, externalId: id, status: "sent" });
+  } catch (e) {
+    console.error("tg answer:", e.message);
+  }
+}
+
 async function tgWebhook(request, env, s, ctx) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   const given = request.headers.get("x-telegram-bot-api-secret-token") || "";
@@ -412,8 +442,13 @@ async function tgWebhook(request, env, s, ctx) {
 
   const m = upd.message;
   if (!m || !m.chat || m.chat.type !== "private" || !m.from || m.from.is_bot) return new Response("OK");
-  // Той самий бот, що й для сповіщень: чати тих, хто їх отримує, розмовами не вважаємо
-  if (tgChatIds(s).includes(String(m.chat.id))) return new Response("OK");
+  const button = botButtons(s).find((b) => b.label === String(m.text || "").trim());
+  // Чати тих, хто отримує сповіщення, розмовами не вважаємо; кнопки їм відповідають, щоб власник міг перевірити бота
+  if (tgChatIds(s).includes(String(m.chat.id))) {
+    const text = button ? button.answer : /^\/start\b/.test(m.text || "") && botButtons(s).length ? s.tgc_welcome || DEFAULT_MENU_TEXT : "";
+    if (text) await tgSend(s, { external_id: m.chat.id }, text, "", tgKeyboard(s, false)).catch((e) => console.error("tg menu:", e.message));
+    return new Response("OK");
+  }
 
   const u = m.from;
   const conv = await upsertConversation(env, "telegram", m.chat.id, {
@@ -430,25 +465,19 @@ async function tgWebhook(request, env, s, ctx) {
       ? await addLinkNote(env, ctx, s, conv, deal)
       : await addMessage(env, conv, { direction: "in", text: "▶️ Запустив бота", externalId: tgMessageId(m) });
     if (first && !deal) notifyInbound(env, ctx, s, conv, "▶️ Запустив бота", null);
-    const welcome = deal ? orderWelcome(s, deal) : String(s.tgc_welcome || "");
-    if (first && welcome) {
-      try {
-        const id = await tgSend(s, conv, welcome, "", conv.phone ? null : TG_PHONE_KEYBOARD);
-        await addMessage(env, conv, { direction: "out", text: welcome, externalId: id, status: "sent" });
-      } catch (e) {
-        console.error("tg welcome:", e.message);
-      }
-    }
+    const welcome = deal ? orderWelcome(s, deal) : String(s.tgc_welcome || (botButtons(s).length ? DEFAULT_MENU_TEXT : ""));
+    if (first && welcome) await tgAnswer(env, s, conv, welcome, !!conv.phone);
     return new Response("OK");
   }
 
-  let text = m.text || m.caption || "";
+  let text = m.text || m.caption || "", ownPhone = false;
   const attachments = [];
   if (m.contact) {
     const phone = m.contact.phone_number || "";
     text = "📱 " + phone + (m.contact.first_name ? " (" + [m.contact.first_name, m.contact.last_name].filter(Boolean).join(" ") + ")" : "");
     // Свій номер (кнопка «Поділитися номером»), а не чужий контакт
-    if (phone && m.contact.user_id === u.id) await setConversationPhone(env, conv, phone);
+    ownPhone = !!phone && m.contact.user_id === u.id;
+    if (ownPhone) await setConversationPhone(env, conv, phone);
   } else if (m.location) {
     text = "📍 https://maps.google.com/?q=" + m.location.latitude + "," + m.location.longitude;
   } else {
@@ -458,6 +487,9 @@ async function tgWebhook(request, env, s, ctx) {
   }
   const added = await addMessage(env, conv, { direction: "in", text, attachments, externalId: tgMessageId(m) });
   if (added) notifyInbound(env, ctx, s, conv, text, attachments);
+  if (added && button) await tgAnswer(env, s, conv, button.answer, !!conv.phone);
+  // Відповідь потрібна й для того, щоб кнопка «Поділитися номером» зникла, а решта лишилися
+  else if (added && ownPhone && botButtons(s).length) await tgAnswer(env, s, conv, "Дякуємо, номер отримали.", true);
   return new Response("OK");
 }
 
@@ -728,12 +760,20 @@ export async function handleMessengersApi(request, env, url, parts) {
         secret_token: secret,
         allowed_updates: ["message", "my_chat_member"],
       });
+      let warning = "";
+      try { await tgProfile(s); } catch (e) { warning = "імʼя чи опис не змінено: " + e.message; }
       const me = await tgCall(s.tgc_token, "getMe", {});
       await saveSettings(env, { tgc_username: me.username || "", tgc_name: me.first_name || "" });
-      return json({ ok: true, url: env.PUBLIC_ORIGIN + "/webhook/telegram", username: me.username || "" });
+      return json({ ok: true, url: env.PUBLIC_ORIGIN + "/webhook/telegram", username: me.username || "", warning });
     } catch (e) {
       return json({ ok: false, error: e.message });
     }
+  }
+
+  if (channel === "telegram" && action === "profile" && method === "POST") {
+    if (!s.tgc_token) return json({ ok: false, error: "Спочатку збережіть токен" });
+    try { await tgProfile(s); return json({ ok: true }); }
+    catch (e) { return json({ ok: false, error: e.message }); }
   }
 
   return bad("Невідома дія", 404);
