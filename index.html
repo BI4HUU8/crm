@@ -57,7 +57,9 @@
   .btn.primary:hover{filter:brightness(.95)}
   .btn.danger{color:var(--bad);border-color:var(--border)}
   .btn.sm{padding:5px 9px;font-size:13px}
-  nav{display:flex;gap:4px;padding:0 20px 10px;max-width:1240px;margin:0 auto;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  nav{display:grid;gap:4px;padding:0 20px 10px;max-width:1240px;margin:0 auto}
+  .nav-row{display:flex;gap:4px;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .nav-row + .nav-row{border-top:1px solid var(--line);padding-top:4px}
   nav button{background:none;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--muted);font-weight:500;white-space:nowrap;font-size:15px}
   nav button:hover{background:var(--hover);color:var(--ink)}
   nav button.on{background:var(--accent-soft);color:var(--accent-text)}
@@ -270,7 +272,8 @@
     #newBtn{order:1}
     .grow{order:2}
     .search{order:3;flex-basis:100%}
-    nav{flex-wrap:wrap;gap:0;padding:0 4px 4px;overflow:visible}
+    nav{padding:0 4px 4px}
+    .nav-row{flex-wrap:wrap;gap:0;overflow:visible}
     nav button{font-size:12.5px;padding:10px 8px}
     .np-pair .np-wide{font-size:13px}
     nav .nav-badge{margin-left:3px;min-width:16px;padding:0 4px;font-size:11px;line-height:16px}
@@ -725,10 +728,9 @@ function applySettings(raw) {
   stages = parseStages(raw.stages);
 }
 
-function visibleTabs() {
-  const t = [["deals","Замовлення"]];
-  for (const s of stages) if (s.menu) t.push(["stage:" + s.key, s.label]);
-  t.push(["shipments","Посилки"]);
+/* Меню — два ряди: розділи CRM і замовлення за статусами («Посилки» — перед завершеними) */
+function navRows() {
+  const t = [];
   if (messagesVisible()) t.push(["messages","Повідомлення"]);
   t.push(["contacts","Контакти"]);
   if (settings.companies) t.push(["companies","Компанії"]);
@@ -736,7 +738,8 @@ function visibleTabs() {
   t.push(["products","Склад"]);
   t.push(["reports","Звіти"]);
   t.push(["settings","Налаштування"]);
-  return t;
+  const own = stages.filter(s => s.menu), tab = (s) => ["stage:" + s.key, s.label];
+  return [t, [["deals","Замовлення"], ...own.filter(s => !s.closed).map(tab), ["shipments","Посилки"], ...own.filter(s => s.closed).map(tab)]];
 }
 
 /* Збій звʼязку видно в банері над розділом: порожній список чи тиша не мають виглядати як «нових замовлень немає» */
@@ -1071,8 +1074,8 @@ function startPolling() {
 }
 
 function renderNav() {
-  const tabs = visibleTabs();
-  if (!tabs.some(([k]) => k === state.tab)) state.tab = "deals";
+  const rows = navRows();
+  if (!rows.flat().some(([k]) => k === state.tab)) state.tab = "deals";
   const badge = (k) => {
     const n = k === "deals" ? state.newOrders
       : k === "messages" ? (Number(state.stats.unread_msgs) || 0)
@@ -1080,8 +1083,8 @@ function renderNav() {
       : k === "products" ? state.data.products.filter(isLow).length : 0;
     return n ? '<span class="nav-badge">' + n + '</span>' : '';
   };
-  $("#nav").innerHTML = tabs.map(([k,l]) =>
-    '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) + badge(k) + '</button>').join("");
+  $("#nav").innerHTML = rows.map(tabs => '<div class="nav-row">' + tabs.map(([k,l]) =>
+    '<button data-tab="' + k + '" class="' + (state.tab===k?"on":"") + '">' + esc(l) + badge(k) + '</button>').join("") + '</div>').join("");
   document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
     if (state.tab !== b.dataset.tab) window.scrollTo(0, 0); // інший розділ — з початку
     state.tab = b.dataset.tab;

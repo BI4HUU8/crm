@@ -94,6 +94,7 @@ export const SITE_TEXTS = [
 		["cartEmpty", "Ваш кошик порожній."], ["cartEach", "за шт."], ["cartRemove", "Видалити"], ["cartLess", "Менше"], ["cartMore", "Більше"], ["cartTotal", "Разом:"],
 		["orderDone", "Замовлення прийнято!"], ["orderNumber", "Номер замовлення:"], ["orderError", "Не вдалося надіслати замовлення. Спробуйте ще раз."], ["priceChanged", "Ціни змінилися. Перевірте суму й надішліть ще раз."],
 		["contactHeading", "Контактні дані"], ["nameLabel", "Ім'я"], ["surnameLabel", "Прізвище"], ["phoneLabel", "Телефон"], ["phoneExample", "+380501234567", "Приклад номера в полі"], ["emailLabel", "Email"], ["optional", "(необов'язково)"],
+		["contactWayLabel", "Зручний спосіб зв'язку"], ["contactWays", "Дзвінок, Telegram, Viber, WhatsApp, Instagram", "Вибір у кошику, через кому"], ["contactLogin", "Ваш логін", "Для Telegram, Instagram і Signal: решту знайдемо за телефоном"],
 		["consentLabel", "Я погоджуюся на обробку моїх персональних даних для виконання замовлення."], ["privacyLink", "Політика конфіденційності"], ["orderSubmit", "Надіслати замовлення"],
 		["commentLabel", "Примітка до замовлення"], ["commentExample", "Колір, принт чи інше побажання", "Підказка в порожньому полі примітки"],
 		["phoneError", "Вкажіть телефон (мінімум 10 цифр)."], ["captchaError", "Зачекайте перевірку «я не робот» і надішліть ще раз."],
@@ -1092,6 +1093,11 @@ const RUNTIME = [
 		if (pays.length) pays[0].closest("fieldset").hidden = pays.every((r) => r.closest("label").hidden);
 		syncDelivery();
 	};
+	// Логін питаємо лише там, де за номером телефону людину не знайти
+	const waySel = form?.elements.messenger, wayLogin = () => !!waySel && "login" in (waySel.selectedOptions[0]?.dataset || {});
+	const syncWay = () => { if (waySel) form.elements.messengerContact.closest("label").hidden = !wayLogin(); };
+	waySel?.addEventListener("change", syncWay);
+	syncWay();
 	S.render = () => { renderCart(); syncForm(); };
 	dset?.addEventListener("change", (e) => {
 		if (e.target.name !== "delivery") return;
@@ -1129,6 +1135,12 @@ const RUNTIME = [
 		const payload = { name: surname ? firstName + " " + surname : name, phone }, notes = [], sep = L.orderFields !== "0";
 		if (surname) Object.assign(payload, { firstName, lastName: surname });
 		if (email) payload.email = email;
+		const way = String(fd.get("messenger") || ""), login = wayLogin() ? String(fd.get("messengerContact") || "").trim() : "";
+		if (way) {
+			payload.messenger = way;
+			if (login) payload.messengerContact = login;
+			notes.push("Зв'язок: " + way + (login ? " (" + login + ")" : ""));
+		}
 		const stop = (msg, field) => { st.textContent = msg; btn.disabled = false; form.elements[field].focus(); };
 		if (!(name && surname)) return stop("@@npFullName@@", name ? "surname" : "name");
 		if (npType() && !np.fail && !np.city) return stop("@@npCity@@", "city");
@@ -1241,6 +1253,7 @@ const RUNTIME = [
 				done.after(box);
 			}
 			form.reset();
+			syncWay();
 			np.city = null;
 			np.ref = {};
 			st.textContent = "";
@@ -2417,7 +2430,7 @@ ${has(v.payment_note) ? `<p class="cart__pay-note">${brText(v.payment_note)}</p>
 <label>${H("surnameLabel")}<input name="surname" required autocomplete="family-name"></label>
 <label>${L("phone_label")}<input name="phone" type="tel" required minlength="10" autocomplete="tel" placeholder="${H("phoneExample")}"></label>
 <label><span>${L("email_label")} <span class="cart__optional">${L("optional_label")}</span></span><input name="email" type="email" autocomplete="email"></label>
-${checkoutHTML()}<label><span>${H("commentLabel")} <span class="cart__optional">${L("optional_label")}</span></span><textarea name="comment" maxlength="500" rows="3" placeholder="${H("commentExample")}"></textarea></label>
+${contactWaysHTML()}${checkoutHTML()}<label><span>${H("commentLabel")} <span class="cart__optional">${L("optional_label")}</span></span><textarea name="comment" maxlength="500" rows="3" placeholder="${H("commentExample")}"></textarea></label>
 <div class="cart__honeypot" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
 ${/* TODO: повернути перед запуском — Turnstile тимчасово вимкнено
 	has(D.site.turnstileSiteKey) ? `<div class="cf-turnstile cart__captcha" data-sitekey="${esc(D.site.turnstileSiteKey.trim())}" data-size="flexible" data-language="${esc(siteLang())}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer><\/script>` : "" */ ""}
@@ -2636,6 +2649,13 @@ ${cookie}</body>
 			.replace("@@site-assets@@", () => `<style>\n${css}\n</style>${js ? `\n<${SC}>\n${js}\n</${SC}>` : ""}`);
 	}
 
+	/** «Зручний спосіб зв'язку» в кошику: список — напис contactWays. data-login — месенджери, де за номером телефону людину не знайти. */
+	function contactWaysHTML() {
+		const ways = T("contactWays").split(",").map((x) => x.trim()).filter(Boolean), opt = `<span class="cart__optional">${H("optional")}</span>`;
+		return `<label><span>${H("contactWayLabel")} ${opt}</span><select name="messenger"><option value="">—</option>${ways.map((w) => `<option${/telegram|instagram|signal|messenger|facebook/i.test(w) ? " data-login" : ""}>${esc(w)}</option>`).join("")}</select></label>
+<label hidden><span>${H("contactLogin")} ${opt}</span><input name="messengerContact" maxlength="100" autocomplete="off" placeholder="@login"></label>
+`;
+	}
 	/** Доставка й оплата у формі кошика (Налаштування → Доставка й оплата). Порожньо, якщо нічого не ввімкнено. */
 	function checkoutHTML() {
 		const C = D.site.checkout || {}, ways = checkoutOn(C.delivery).map((x) => deliveryType(x.type)[0]);

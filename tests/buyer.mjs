@@ -93,9 +93,13 @@ try {
 	const pays = (id) => s.run(`(() => { ${id ? `document.querySelector('[name=delivery][value="${id}"]').click();` : ""} const all = [...document.querySelectorAll("[name=payment]")]; return all.filter((r) => r.closest("label").getClientRects().length).map((r) => r.value).join() + ">" + (all.find((r) => r.checked)?.value || ""); })()`);
 	const seq = [await pays(), await pays("pickup"), await pays("np-branch"), await pays("np-postomat"), await pays("pickup")];
 	ok("оплата за доставкою: самовивіз — «в магазині», без накладеного; доставка — навпаки", seq.join(" ") === "cod,card>cod store,card>store cod,card>cod cod,card> store,card>store", seq);
-	await s.run(`(() => { const E = document.querySelector("[name=surname]").form.elements; E.name.value = "Іван"; E.surname.value = "Тестовий"; E.phone.value = "+380000000050"; E.comment.value = " рожевий,\\nіз зірками "; E.consent.checked = true; E.name.form.requestSubmit(); return 1; })()`);
+	const way = (v) => s.run(`(() => { const E = document.querySelector("[name=surname]").form.elements; E.messenger.value = ${JSON.stringify(v)}; E.messenger.dispatchEvent(new Event("change", { bubbles: true })); return E.messengerContact.getClientRects().length > 0; })()`);
+	const login = [await way(""), await way("Дзвінок"), await way("Viber"), await way("Telegram")];
+	ok("зручний зв'язок: логін питаємо лише там, де телефону мало", login.join() === "false,false,false,true", login);
+	await s.run(`(() => { const E = document.querySelector("[name=surname]").form.elements; E.messengerContact.value = " @ivan "; E.name.value = "Іван"; E.surname.value = "Тестовий"; E.phone.value = "+380000000050"; E.comment.value = " рожевий,\\nіз зірками "; E.consent.checked = true; E.name.form.requestSubmit(); return 1; })()`);
 	await s.run("1", `!document.querySelector("[data-cart-done]").hidden`);
-	ok("примітка покупця йде в замовлення одним рядком", sent.length === 1 && sent[0].notes === "Доставка: pickup\nОплата: Оплата в магазині\nПримітка: рожевий, із зірками", sent[0]?.notes);
+	ok("примітка покупця йде в замовлення одним рядком", sent.length === 1 && sent[0].notes === "Зв'язок: Telegram (@ivan)\nДоставка: pickup\nОплата: Оплата в магазині\nПримітка: рожевий, із зірками", sent[0]?.notes);
+	ok("зручний зв'язок іде окремими полями, після замовлення логін сховано", sent[0]?.messenger === "Telegram" && sent[0].messengerContact === "@ivan" && await s.run(`document.querySelector("[name=messengerContact]").closest("label").hidden`), sent[0]);
 	ok("на сторінках сайту немає помилок", !s.errors.length, s.errors);
 
 	/* ---------- «Готово до запуску» ---------- */

@@ -20,6 +20,10 @@ try {
 		window.shot = () => JSON.stringify([LIST_RESOURCES.map((r) => [r, state.data[r]]), ["deals", "contacts", "shipments", "activities"].map((r) => [r, state.stats[r]]), stages]);
 		return 1;`);
 
+	/* ---------- Меню: два ряди ---------- */
+	const menu = await p.run('(() => { const was = [settings.companies, settings.x]; settings.companies = true; settings.x = { ...was[1], tgc_token_set: "1" }; renderNav(); const r = [...document.querySelectorAll("#nav .nav-row")].map((x) => [...x.querySelectorAll("button")].map((b) => b.firstChild.data).join()); [settings.companies, settings.x] = was; renderNav(); return r.join("|"); })()');
+	ok("меню: розділи — перший ряд, замовлення за статусами — другий", menu === "Повідомлення,Контакти,Компанії,Завдання,Склад,Звіти,Налаштування|Замовлення,Відправлені,Посилки,Виконані,Відмовлено", menu);
+
 	/* ---------- Лише змінене, а видно те саме, що й після load() ---------- */
 	// lists — які списки дозволено перечитати цілком; без нього — жодного
 	const same = async (name, change, lists = []) => {
