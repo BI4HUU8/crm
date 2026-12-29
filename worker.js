@@ -5,7 +5,7 @@ import NP_LATER_UI from "./novaposhta-later.ui.js";
 import SCHEMA_SQL from "./schema.sql";
 import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, findContactByPhone, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
-import { tgNotify, tgCheck, tgChats, sendTelegram, orderMessage, contactMessage, sampleOrder } from "./telegram.js";
+import { tgNotify, tgCheck, tgChats, tgConfig, sendTelegram, orderMessage, contactMessage, attackMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments } from "./novaposhta.js";
 import * as npLaterCode from "./novaposhta-later.js";
 import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers.js";
@@ -16,7 +16,7 @@ import { sendIndexNow } from "./indexnow.js";
 import { placeOrder, saveMessage } from "./weborders.js";
 import { guard } from "./access.js";
 import { overLimit } from "./limits.js";
-import { actorEnv, note, diff, writeAudit, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
+import { actorEnv, note, diff, writeAudit, writeAttack, ATTACKS_HOUR, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
 import { eraseContact } from "./privacy.js";
 import { mergeContacts, contactUsage } from "./contacts.js";
 import { remindTasks } from "./tasks.js";
@@ -573,9 +573,9 @@ async function handleApi(request, env, url, ctx) {
   return bad("Така дія тут не підтримується", 405);
 }
 
-const opened = async (env, actor) => {
+const opened = async (env, actor, ip) => {
   await ensureSchema(env, SCHEMA_SQL);
-  return actorEnv(env, actor);
+  return actorEnv(env, actor, ip);
 };
 
 /* Сповіщення й запис у журнал про нове замовлення з сайту */
@@ -600,6 +600,13 @@ async function messageSaved(env, message, known) {
   if (s.tg_notify_messages !== "0") await sendTelegram(env, contactMessage(message, known), "message", s);
 }
 
+/* Код країни від Cloudflare → назва: «UA» → «Україна»; T1 — мережа Tor, XX — невідома */
+function countryName(code) {
+  if (!code || code === "XX") return null;
+  if (code === "T1") return "мережа Tor";
+  try { return new Intl.DisplayNames(["uk"], { type: "region" }).of(code); } catch (e) { return code; }
+}
+
 /* Усе, що crm-public (публічний, без входу) може зробити з базою: він кличе ці методи через service binding CRM_ORDERS.
    З інтернету їх не викликати. Кожен метод класу доступний crm-public: допоміжне тримати поза класом,
    методів загального вигляду (запит, таблиця, поле) не додавати. */
@@ -618,6 +625,20 @@ export class Orders extends WorkerEntrypoint {
     const { status, body, known } = await saveMessage(env, message);
     this.ctx.waitUntil(safely("message saved", () => messageSaved(env, message, known))); // повідомлення вже збережене
     return { status, body };
+  }
+
+  /* Спроба зламати форму, яку crm-public уже відхилив: { ip, country (код), provider, form, from, fragment } → журнал дій і Telegram.
+     Полів форми тут не буває: у зламника вони вигадані, а якщо перевірка помилилась — це дані покупця, яких із журналу не стерти */
+  async attack(a) {
+    const text = (v, max) => String(v ?? "").trim().slice(0, max) || null;
+    const env = await opened(this.env, "Сайт", text(a.ip, 45));
+    const seen = { from: text(a.from, 100), fragment: text(a.fragment, 60), country: countryName(text(a.country, 2)), provider: text(a.provider, 100) };
+    const changes = Object.fromEntries(Object.entries(seen).filter(([, v]) => v).map(([k, v]) => [k, [null, v]]));
+    const s = await getSettings(env), { token, chatIds } = await tgConfig(env, s);
+    const saved = await writeAttack(env, a.form, changes, s.tg_notify_attacks !== "0" && token && chatIds.length);
+    if (saved && saved.tell) {
+      this.ctx.waitUntil(sendTelegram(env, attackMessage({ ...seen, form: a.form, ip: env.audit.ip }, saved.hour, ATTACKS_HOUR), "attack", s));
+    }
   }
 
   /* Склад для адмінки поза доменом CRM (токен уже перевірив crm-public) → { status, body }. Те саме, що /api/catalog */

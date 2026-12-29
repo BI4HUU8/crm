@@ -714,6 +714,7 @@ function applySettings(raw) {
     // Автоматизація й сповіщення (за замовчуванням увімкнено)
     tg_notify_messages: raw.tg_notify_messages === undefined ? true : truthy(raw.tg_notify_messages),
     tg_notify_tasks: raw.tg_notify_tasks === undefined ? true : truthy(raw.tg_notify_tasks),
+    tg_notify_attacks: raw.tg_notify_attacks === undefined ? true : truthy(raw.tg_notify_attacks),
     client_ttn_tg: raw.client_ttn_tg === undefined ? true : truthy(raw.client_ttn_tg),
     client_ttn_other: truthy(raw.client_ttn_other), // Instagram: типово вимкнено
     order_chat_links: raw.order_chat_links === undefined ? true : truthy(raw.order_chat_links),
@@ -2507,6 +2508,7 @@ function viewAutomation() {
     ["client_ttn_other", "Автовідправка ТТН клієнту в Instagram", "Те саме, коли розмова із замовлення йде там. Instagram дозволяє писати лише протягом 24 годин після останнього повідомлення клієнта"],
     ["tg_notify_messages", "Сповіщення в Telegram про повідомлення", "Нові повідомлення клієнтів"],
     ["tg_notify_tasks", "Нагадування в Telegram про завдання", "Щодня після 9:00 — незроблені завдання з терміном на сьогодні й прострочені"],
+    ["tg_notify_attacks", "Сповіщення в Telegram про спроби зламу", "Хтось надіслав SQL-код через форму сайту: не частіше ніж раз на годину про одну IP. У журнал дій вони пишуться й без цього"],
   ];
   return '<div class="panel" style="margin-bottom:18px"><h2>Автоматизація та сповіщення</h2><div class="settings">' +
     items.map(([k, t, h]) => '<div class="setting"><div><div class="setting-t">' + t + '</div><div class="hint">' + h + '</div></div>' +
@@ -2514,7 +2516,7 @@ function viewAutomation() {
   '</div></div>';
 }
 
-const TG_KINDS = { order:"замовлення", "order-test":"тест замовлення", test:"тест", message:"повідомлення", np:"посилки", stock:"склад", tasks:"завдання" };
+const TG_KINDS = { order:"замовлення", "order-test":"тест замовлення", test:"тест", message:"повідомлення", np:"посилки", stock:"склад", tasks:"завдання", attack:"спроба зламу" };
 function tgLastHtml() {
   const read = (k) => { try { return JSON.parse((settings.x || {})[k] || "null"); } catch (e) { return null; } };
   const l = read("tg_last"), f = read("tg_fail");
@@ -2711,14 +2713,15 @@ function bindMessengers() {
 /* ====================== Налаштування: безпека й журнал дій (сервер — audit.js) ====================== */
 const audit = { rows:[], more:true, busy:false };
 const AUDIT_ACTIONS = { create:"Створено", update:"Змінено", delete:"Видалено", erase:"Видалено персональні дані", merge:"Обʼєднано", export:"Вивантажено CSV",
-  send:"Надіслано повідомлення", import:"Додано із замовлень", sync:"Оновлено з адмінки", login:"Вхід у CRM" };
+  send:"Надіслано повідомлення", import:"Додано із замовлень", sync:"Оновлено з адмінки", login:"Вхід у CRM", attack:"Спроба зламу" };
 const AUDIT_ENTITIES = { deals:"замовлення", deal_items:"позиція", contacts:"контакт", companies:"компанія", activities:"завдання", products:"товар",
-  shipments:"посилка", conversations:"розмова", settings:"налаштування", messengers:"месенджер", audit_log:"журнал дій" };
+  shipments:"посилка", conversations:"розмова", settings:"налаштування", messengers:"месенджер", audit_log:"журнал дій", form_order:"форма замовлення", form_contact:"форма звʼязку" };
 const AUDIT_FIELDS = { first_name:"Імʼя", last_name:"Прізвище", amount:"Сума", contact_id:"Контакт", conversation_id:"Розмова", deal_id:"Замовлення", currency:"Валюта", delivery:"Отримувач і адреса",
   close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", unit_price_minor:"Ціна", price_minor:"Ціна", min_stock:"Мінімум", track:"Облік", done:"Готово",
   number:"ТТН", carrier:"Перевізник", added:"Додано", updated:"Оновлено", moved:"Переведено замовлень", stages:"Статуси замовлень", np_token:"Токен Нової Пошти", np_sender:"Відправник Нової Пошти",
   tg_token:"Токен бота сповіщень", tg_chat_id:"Chat ID сповіщень", tgc_token:"Токен бота для клієнтів", ig_token:"Токен Instagram", ig_app_secret:"App Secret Instagram",
-  webhook:"webhook", check:"перевірка", refresh:"продовження токена" };
+  webhook:"webhook", check:"перевірка", refresh:"продовження токена",
+  from:"Надіслано", fragment:"Фрагмент", country:"Країна", provider:"Провайдер", telegram:"сповіщення в Telegram" };
 
 function auditChange(entity, k, v) {
   const f = ((SCHEMA[entity] || {}).fields || []).find(x => x.k === k);
@@ -2746,7 +2749,7 @@ function viewAudit() {
         ? "Вхід перевіряє Cloudflare Access, а CRM звіряє його підпис на кожному запиті. Кого пускати, задає власник: Cloudflare → Zero Trust → Access."
         : "Впишіть ACCESS_TEAM_DOMAIN і ACCESS_AUD у wrangler.jsonc, інакше CRM не знає, хто в ній працює.") + '</div></div></div>' +
     '<div class="setting"><div><div class="setting-t">Журнал дій</div>' +
-      '<div class="hint">Хто, коли і що змінив. Записи ведуться самі й зберігаються рік, змінити чи стерти їх не можна. Для імен, телефонів, адрес, нотаток і токенів видно лише назву поля.</div></div>' +
+      '<div class="hint">Хто, коли і що змінив. Записи ведуться самі й зберігаються рік, змінити чи стерти їх не можна. Для імен, телефонів, адрес, нотаток і токенів видно лише назву поля. Тут само — відхилені спроби зламати форми сайту: IP, країна, провайдер і підозрілий фрагмент.</div></div>' +
       csvLink("audit_log") + '</div></div>' +
     '<div class="table-wrap" id="auditBox"></div></details>';
 }

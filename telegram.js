@@ -193,6 +193,19 @@ export function contactMessage({ name, phone, email, subject, notes }, known) {
     "\n" + tgEsc(letter.slice(0, MAX_LETTER).join("")) + (letter.length > MAX_LETTER ? "…\n\nПовний текст — у CRM, «Завдання»" : "");
 }
 
+/* Відхилена спроба зламати форму сайту. hour — скільки їх із цієї IP за годину, most — більше журнал не пише */
+export function attackMessage({ ip, form, from, fragment, country, provider }, hour, most) {
+  return "🚨 <b>Спроба зламати сайт</b>\n" +
+    "Форма: " + (form === "contact" ? "звʼязок" : "замовлення") + "\n" +
+    "Надіслано: " + tgEsc(from) + "\n" +
+    "Фрагмент: <code>" + tgEsc(fragment) + "</code>\n\n" +
+    "IP: <code>" + tgEsc(ip || "невідома") + "</code>\n" +
+    "Країна: " + tgEsc(country || "невідома") + "\n" +
+    "Провайдер: " + tgEsc(provider || "невідомий") + "\n" +
+    (hour > 1 ? "Спроб із цієї IP за годину: " + hour + (hour >= most ? " або більше" : "") + "\n" : "") +
+    "\nЗапит відхилено, у базу нічого не потрапило. Усі спроби — у CRM: «Налаштування → Безпека й журнал дій»";
+}
+
 /* Зразок замовлення для кнопки «Тест замовлення»: той самий шлях, що й справжнє замовлення */
 export function sampleOrder() {
   return {

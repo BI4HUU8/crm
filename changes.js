@@ -4,8 +4,8 @@
    Нова таблиця чи дія, якої тут немає, — { full: true }: CRM перечитає все, як під час відкриття */
 
 const MAX = 200; // змін за раз; більше — дешевше перечитати все
-/* Записи журналу, які даних не міняють */
-export const NOT_CHANGE = "action NOT IN ('login', 'export', 'send')";
+/* Записи журналу, які даних не міняють. Спроби зламу (attack) тут обовʼязкові: інакше кожна змушувала б CRM перечитати все */
+export const NOT_CHANGE = "action NOT IN ('login', 'export', 'send', 'attack')";
 
 const cursor = (url, key) => Math.max(0, Math.floor(Number(url.searchParams.get(key))) || 0);
 

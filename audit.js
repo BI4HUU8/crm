@@ -61,6 +61,28 @@ export function logRequest(env, request, url, res) {
   return writeAudit(env, [{ action: a.action || ACTIONS[request.method], entity: a.entity || entity, id: a.id === undefined ? id : a.id, changes: a.changes }]);
 }
 
+/* Відхилена спроба зламати форму сайту: form — «order» чи «contact», changes — лише те, що не вказує на людину (IP — в окремій колонці).
+   Запис не стерти, а викликати його може будь-хто, тож є межі: ATTACKS_HOUR з однієї IP і ATTACKS_DAY разом; далі — відмова без запису.
+   notify — Telegram підключено. Поле telegram у записі — про нього час сповістити: раз на годину про одну IP і не більше ATTACK_ALERTS за годину.
+   Лічить і пише один запит, тож одночасні спроби межі не обійдуть. → { tell, hour — спроб із цієї IP за годину } або null, якщо не записано */
+export const ATTACKS_HOUR = 20;
+const ATTACKS_DAY = 200, ATTACK_ALERTS = 10;
+export async function writeAttack(env, form, changes, notify) {
+  const hour = "created_at > datetime('now', '-1 hour')", told = "json_type(changes, '$.telegram') IS NOT NULL";
+  const [added, mine] = await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO audit_log (actor, ip, action, entity, changes) " +
+      "SELECT ?1, ?2, 'attack', ?3, CASE WHEN ?5 = 1 AND told = 0 AND alerts < " + ATTACK_ALERTS + " THEN json_set(?4, '$.telegram', NULL) ELSE ?4 END FROM (" +
+        "SELECT COUNT(*) AS day, COALESCE(SUM(ip IS ?2 AND " + hour + "), 0) AS mine, " +
+        "COALESCE(SUM(ip IS ?2 AND " + hour + " AND " + told + "), 0) AS told, COALESCE(SUM(" + hour + " AND " + told + "), 0) AS alerts " +
+        "FROM audit_log WHERE action = 'attack' AND created_at > datetime('now', '-1 day')) " +
+      "WHERE day < " + ATTACKS_DAY + " AND mine < " + ATTACKS_HOUR + " RETURNING " + told + " AS tell"
+    ).bind(env.audit.actor, env.audit.ip, form === "contact" ? "form_contact" : "form_order", JSON.stringify(changes), notify ? 1 : 0),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'attack' AND ip IS ?1 AND " + hour).bind(env.audit.ip),
+  ]);
+  return added.results.length ? { tell: !!added.results[0].tell, hour: mine.results[0].n } : null;
+}
+
 /* Вхід: один запис на сеанс Access (since — коли людина увійшла) */
 export async function logSession(env, since) {
   await env.DB.prepare(

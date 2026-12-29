@@ -21,8 +21,8 @@ const order = (x) => ({
 	items: [{ crmId: "1", quantity: 1, fullSlug: null, name: "Фара", clientPriceMinor: 0, ...x?.item }],
 });
 
-test("назовні — лише три вузькі методи, без бази й довільних запитів", () => {
-	assert.deepEqual(Object.getOwnPropertyNames(Orders.prototype).sort(), ["catalog", "constructor", "message", "place"]);
+test("назовні — лише чотири вузькі методи, без бази й довільних запитів", () => {
+	assert.deepEqual(Object.getOwnPropertyNames(Orders.prototype).sort(), ["attack", "catalog", "constructor", "message", "place"]);
 });
 
 test("замовлення: ціна зі складу, журнал і Telegram — від CRM, склад не змінюється", async () => {
@@ -232,4 +232,71 @@ test("імʼя й прізвище окремо: контакт записано
 test("повідомлення з імʼям і прізвищем окремо: новий контакт записано з ними", async () => {
 	await orders.message(letter({ name: "Анна Марія Коваль", firstName: "Анна Марія", lastName: "Коваль", phone: "0990000888" }));
 	assert.deepEqual(await rows("SELECT first_name, last_name FROM contacts WHERE phone = '0990000888'"), [{ first_name: "Анна Марія", last_name: "Коваль" }]);
+});
+
+/* Відхилені спроби зламати форму */
+const attack = async (x) => {
+	const from = sent.length;
+	await orders.attack({ form: "order", from: "не зі сторінки сайту", fragment: "' OR 1=1", ip: "203.0.113.1", country: "UA", provider: "Kyivstar", ...x });
+	await ctx.settle();
+	return sent.slice(from);
+};
+const attacks = () => rows("SELECT ip, entity, changes FROM audit_log WHERE action = 'attack' ORDER BY id");
+/* Журнал не дає правити записів, тож «минув час» — це ті самі записи з давнішою датою, вставлені наново */
+const hoursPass = async (h) => {
+	const old = await rows("SELECT * FROM audit_log WHERE action = 'attack' ORDER BY id");
+	const triggers = await rows("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_log'");
+	for (const t of triggers) await DB.prepare("DROP TRIGGER " + t.name).run();
+	for (const r of old) await DB.prepare("UPDATE audit_log SET created_at = datetime(created_at, ?) WHERE id = ?").bind("-" + h + " hours", r.id).run();
+	for (const t of triggers) await DB.prepare(t.sql).run();
+};
+
+test("спроба зламу: у журналі й Telegram — IP, країна, провайдер і фрагмент; розмітка з фрагмента не діє", async () => {
+	const [text, ...more] = await attack({ form: "contact", fragment: "<b>' OR 1=1" });
+	assert.deepEqual(more, []);
+	for (const part of ["Спроба зламати сайт", "Форма: звʼязок", "Надіслано: не зі сторінки сайту", "<code>&lt;b&gt;' OR 1=1</code>", "<code>203.0.113.1</code>", "Країна: Україна", "Провайдер: Kyivstar"]) assert.ok(text.includes(part), part + "\n" + text);
+	assert.deepEqual(await attacks(), [{ ip: "203.0.113.1", entity: "form_contact",
+		changes: '{"from":[null,"не зі сторінки сайту"],"fragment":[null,"<b>\' OR 1=1"],"country":[null,"Україна"],"provider":[null,"Kyivstar"],"telegram":null}' }]);
+});
+
+test("спроби зламу: Telegram — раз на годину про одну IP, у журнал — кожна, але не більше 20 за годину", async () => {
+	assert.deepEqual(await attack(), [], "та сама IP щойно була");
+	assert.equal((await attack({ ip: "203.0.113.2" })).length, 1, "інша IP — окреме сповіщення");
+	assert.equal((await Promise.all([1, 2, 3].map(() => attack({ ip: "203.0.113.3" })))).flat().filter((t) => t.includes("203.0.113.3")).length > 0, true);
+	assert.equal(sent.filter((t) => t.includes("203.0.113.3")).length, 1, "одночасні спроби — теж одне");
+	for (let i = 0; i < 30; i++) await attack();
+	assert.equal((await attacks()).filter((r) => r.ip === "203.0.113.1").length, 20);
+	await hoursPass(2);
+	const [text] = await attack();
+	assert.ok(text.includes("203.0.113.1") && !text.includes("Спроб із цієї IP"), "минула година — сповіщає знову");
+});
+
+test("спроби зламу з багатьох IP: не більше 10 сповіщень за годину й 200 записів за добу", async () => {
+	await hoursPass(30);
+	const from = sent.length;
+	for (let i = 0; i < 230; i++) await attack({ ip: "2001:db8::" + i, country: i % 2 ? "T1" : "XX", provider: undefined });
+	assert.equal(sent.length - from, 10);
+	assert.ok(sent.at(-1).includes("Країна: мережа Tor") && sent.at(-2).includes("Країна: невідома") && sent.at(-1).includes("Провайдер: невідомий"));
+	assert.equal((await attacks()).filter((r) => r.ip.startsWith("2001:")).length, 200);
+	await hoursPass(30);
+});
+
+test("сповіщення про спроби вимкнено або Telegram не підключено — лишається запис у журналі", async () => {
+	for (const [off, on] of [["INSERT INTO settings (key, value) VALUES ('tg_notify_attacks', '0')", "DELETE FROM settings WHERE key = 'tg_notify_attacks'"],
+		["UPDATE settings SET value = '' WHERE key = 'tg_chat_id'", "UPDATE settings SET value = '5' WHERE key = 'tg_chat_id'"]]) {
+		const before = (await attacks()).length;
+		await DB.prepare(off).run();
+		assert.deepEqual(await attack({ ip: "198.51.100.1" }), []);
+		await DB.prepare(on).run();
+		const log = await attacks();
+		assert.deepEqual([log.length, "telegram" in JSON.parse(log.at(-1).changes)], [before + 1, false]);
+	}
+	assert.equal((await attack({ ip: "198.51.100.1" })).length, 1, "увімкнули — сповіщає");
+});
+
+test("спроба зламу не змушує CRM перечитувати дані", async () => {
+	const { NOT_CHANGE } = await import("../changes.js");
+	const last = async () => (await rows("SELECT MAX(id) AS id FROM audit_log WHERE " + NOT_CHANGE))[0].id, before = await last();
+	await attack({ ip: "198.51.100.9" });
+	assert.equal(await last(), before);
 });
