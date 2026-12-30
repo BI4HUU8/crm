@@ -768,6 +768,7 @@ export const SITE_CSS = `
     body:has(> .dock) { --dock: 60px; padding-block-end: 60px; }
     body:has(> .dock):has(.buybar:not([hidden])) { padding-block-end: 126px; }
     body:has(> .dock) .nav__tool:not([data-open="compare"]) { display: none; }
+    body:has(> .dock) .nav__actions:has(.nav__tool[data-open="compare"]:not([hidden])) a.nav__cart { display: none; }
     .dock { position: fixed; z-index: 45; inset-inline: 0; inset-block-end: 0; display: flex; height: 60px; border-block-start: 1px solid var(--color-border); background: var(--color-surface); }
     .dock__item { position: relative; flex: 1 1 0; min-width: 0; display: grid; align-content: center; justify-items: center; gap: 3px; padding: 0 2px; border: 0; background: none; color: var(--color-text-secondary); font: inherit; font-size: 11px; line-height: 1.2; text-decoration: none; cursor: pointer; }
     .dock__item[aria-current] { color: var(--color-brand); }

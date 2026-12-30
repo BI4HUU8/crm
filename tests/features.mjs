@@ -188,7 +188,7 @@ try {
 	await size(390, 780);
 	await go("shop/index.html");
 	await shot("shop-390");
-	ok("телефон: нижнє меню є, у шапці лишається тільки порівняння", (await seen(".dock__item")) === 5 && (await seen(".nav__tool")) === 1 && (await s.run(`document.querySelector('.dock [aria-current]').textContent.trim()`)) === "Каталог", [await seen(".dock__item"), await seen(".nav__tool")]);
+	ok("телефон: нижнє меню є, у шапці лишається тільки порівняння", (await seen(".dock__item")) === 5 && (await seen(".nav__tool")) === 1 && (await seen(".nav a.nav__cart")) === 0 && (await s.run(`document.querySelector('.dock [aria-current]').textContent.trim()`)) === "Каталог", [await seen(".dock__item"), await seen(".nav__tool")]);
 	await click('.dock [data-open="wish"]');
 	await wait(`document.querySelectorAll("#sheet-wish .goods-row").length === 2`);
 	await shot("wish-390");
