@@ -157,7 +157,7 @@ ${list.map(([, html], i) => `<div class="tabs__panel" role="tabpanel" id="${id}-
 			const list = (v.pairs || []).filter((x) => imgSrc(x.before) && imgSrc(x.after)), shape = own(RATIO, v.ratio) || "ratio-4x3";
 			const was = has(v.before_label) ? text(v.before_label) : H("photoBefore"), now = has(v.after_label) ? text(v.after_label) : H("photoAfter"), sizes = list.length > 1 ? "(max-width: 960px) 100vw, 50vw" : "(max-width: 960px) 100vw, 960px";
 			if (!list.length) return "";
-			return `<section class="wrap sec">${head(v)}<div class="${list.length > 1 ? "grid ba-grid" : "w-lg"}">${list.map((x) => `<figure class="ba"><div class="media ${shape} ba__box" data-before-after>${photo(x.after, altOf(x.after, has(x.title) ? `${x.title}: ${T("photoAfter")}` : T("photoAfter")), sizes)}${photo(x.before, altOf(x.before, has(x.title) ? `${x.title}: ${T("photoBefore")}` : T("photoBefore")), sizes, "ba__top")}<span class="ba__tag">${was}</span><span class="ba__tag ba__tag--now">${now}</span><input class="ba__range" type="range" min="0" max="100" value="50" aria-label="${H("compareHandle")}"><span class="ba__line" aria-hidden="true"><span class="ba__knob">${icon("prev")}${icon("next")}</span></span></div>${some("figcaption", "text", x.title)}</figure>`).join("")}</div></section>`;
+			return `<section class="wrap sec">${head(v)}<div class="${list.length > 1 ? "grid ba-grid" : "w-lg ba-one"}"${list.length > 1 ? "" : ` style="--r: ${{ "16x9": 1.778, "1x1": 1, "4x5": 0.8 }[v.ratio] || 1.333}"`}>${list.map((x) => `<figure class="ba"><div class="media ${shape} ba__box" data-before-after>${photo(x.after, altOf(x.after, has(x.title) ? `${x.title}: ${T("photoAfter")}` : T("photoAfter")), sizes)}${photo(x.before, altOf(x.before, has(x.title) ? `${x.title}: ${T("photoBefore")}` : T("photoBefore")), sizes, "ba__top")}<span class="ba__tag">${was}</span><span class="ba__tag ba__tag--now">${now}</span><input class="ba__range" type="range" min="0" max="100" value="50" aria-label="${H("compareHandle")}"><span class="ba__line" aria-hidden="true"><span class="ba__knob">${icon("prev")}${icon("next")}</span></span></div>${some("figcaption", "text", x.title)}</figure>`).join("")}</div></section>`;
 		},
 		shop_look(v, ctx) {
 			if (!imgSrc(v.image)) return "";
@@ -271,6 +271,7 @@ export const MORE_CSS = `
 
   .ba-grid { --cols: 2; }
   .ba { margin: 0; }
+  .ba-one .ba { max-width: max(420px, 80vh * var(--r)); margin-inline: auto; }
   .ba figcaption { margin-block-start: 12px; }
   .ba__box { --at: 50%; touch-action: pan-y; cursor: ew-resize; user-select: none; }
   .ba__box img { position: absolute; inset: 0; pointer-events: none; }

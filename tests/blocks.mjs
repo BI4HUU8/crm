@@ -34,6 +34,7 @@ base.pages = [...base.pages.filter((p) => ["home", "footer"].includes(p.slug)),
 		["marketing_countdown", { headline: "Знижки до кінця місяця", eyebrow: "Акція", body: long, until: "2026-12-25T14:03", done_text: "Акція завершилася", button_label: "Встигнути", button_url: "/shop", anchor_id: "akciya" }],
 		["marketing_countdown", { headline: "Зникне", until: "2026-12-23" }], // кінець дня за годинником покупця
 	]),
+	page("para", "Пара", [["marketing_before_after", { headline: "Одна пара", ratio: "4x5", pairs: [{ before: { image: photo[0] }, after: { image: photo[5] } }] }]]),
 	page("posluhy", "Послуги", [
 		["marketing_before_after", { headline: "Наші роботи", pairs: [{ title: "Кухня", before: { image: photo[0] }, after: { image: photo[5] } }, { before: { image: photo[1] }, after: { image: photo[2] } }], after_label: "Стало" }],
 		["shop_look", { headline: "Увесь образ", image: { image: photo[4] }, points: [{ product_slug: "t1", x: 12, y: 20 }, { title: "Тканина", text: "Бавовна", x: 88, y: 85 }, { product_slug: "nema", x: 50, y: 50 }] }],
@@ -150,6 +151,10 @@ try {
 	await s.run(`(document.querySelector(".ba__range").focus(), 1)`);
 	await press("ArrowRight");
 	ok("клавіатура: стрілка рухає межу", parseFloat(await s.run(at)) === was + 1, await s.run(at));
+	await go("para");
+	const one = await s.run(`(({ width, height, left, right }) => [width / height, height / innerHeight, left - (innerWidth - right)])(document.querySelector(".ba__box").getBoundingClientRect())`);
+	ok("одна вертикальна пара вміщується в екран і стоїть посередині", Math.abs(one[0] - 0.8) < 0.01 && one[1] <= 0.85 && Math.abs(one[2]) < 20, one);
+	await go("posluhy");
 	ok("написи: свій і типовий", (await text(".ba:first-child .ba__tag")) === "До|Стало");
 
 	/* ---------- позначки ---------- */
