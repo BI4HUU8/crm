@@ -87,7 +87,7 @@ test("контакти з одним телефоном обʼєднуються
 	const b = await made("/api/contacts", { first_name: "Ольга", last_name: "Коваль", phone: "+38 067 123-45-67", email: "o@example.com", delivery_city: "Умань", status: "customer", allow_duplicate: true });
 	const d = await made("/api/deals", { title: "Б", amount: 1, contact_id: b.id }), t = await made("/api/activities", { subject: "Т", contact_id: b.id });
 	await DB.prepare("INSERT INTO conversations (channel, external_id, contact_id) VALUES ('telegram', '77', ?)").bind(b.id).run();
-	assert.deepEqual((await call("GET", `/api/contacts/${a.id}/usage`)).body, { orders: 0, nameless: [], same: [{ id: b.id, name: "Ольга Коваль" }] });
+	assert.deepEqual((await call("GET", `/api/contacts/${a.id}/usage`)).body, { orders: 0, services: 0, nameless: [], same: [{ id: b.id, name: "Ольга Коваль" }] });
 	const other = await made("/api/contacts", { first_name: "Чужий", phone: "0509998877" });
 	assert.equal((await call("POST", `/api/contacts/${a.id}/merge`, { from: other.id })).status, 409, "різні телефони — різні люди");
 	assert.deepEqual([(await call("POST", `/api/contacts/${a.id}/merge`, { from: a.id })).status, (await call("POST", `/api/contacts/${a.id}/merge`, { from: 9999 })).status], [400, 404]);
@@ -106,7 +106,7 @@ test("що лишиться без контакта: лише замовленн
 	const c = await made("/api/contacts", { first_name: "Марко", phone: "0635554433" });
 	const own = await made("/api/deals", { title: "Із сайту", amount: 1, contact_id: c.id, delivery: { name: "Марко", phone: "0635554433" } });
 	const bare = await made("/api/deals", { title: "Із CRM", amount: 2, contact_id: c.id });
-	assert.deepEqual((await call("GET", `/api/contacts/${c.id}/usage`)).body, { orders: 2, nameless: [bare.id], same: [] });
+	assert.deepEqual((await call("GET", `/api/contacts/${c.id}/usage`)).body, { orders: 2, services: 0, nameless: [bare.id], same: [] });
 	assert.deepEqual((await call("GET", `/api/deals?contact=${c.id}`)).body.map((d) => d.id), [bare.id, own.id]);
 });
 

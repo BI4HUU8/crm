@@ -371,10 +371,10 @@ const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",emai
 let settings = { companies:false, delete_buttons:false, card_headers:false, tg_token:"", tg_chat_id:"", x:{} };
 let stages = DEFAULT_STAGES.map(s => ({...s}));
 
-const state = { tab:"deals", q:"", editingStage:null, loading:false, newOrders:0, lastDealId:null, lastMsgId:null, lastNoteId:null, ready:false, schemaError:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[],products:[]}, stats:{} };
+const state = { tab:"deals", q:"", editingStage:null, loading:false, newOrders:0, lastDealId:null, lastMsgId:null, lastNoteId:null, ready:false, schemaError:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],shipments:[],products:[],services:[]}, stats:{} };
 
 /* Списки, які фронтенд довантажує окремими запитами (фаза 2) */
-const LIST_RESOURCES = ["companies", "contacts", "deals", "activities", "deal_items", "shipments", "products"];
+const LIST_RESOURCES = ["companies", "contacts", "deals", "activities", "deal_items", "shipments", "products", "services"];
 
 const SCHEMA = {
   companies: {
@@ -702,9 +702,25 @@ function loadNpLater() {
   });
 }
 
+/* Додатковий розділ «Послуги» (services.ui.js): сайти, абонементи, оренда — те, за що платять регулярно. Довантажується, лише коли його ввімкнено; доти svc — null */
+const SERVICE_STATES = { prep:"Готується", active:"Працює", paused:"Призупинено", closed:"Завершено" };
+let svc = null;
+function loadServicesUi() {
+  return new Promise((done) => {
+    const el = document.createElement("script");
+    el.src = "/ui/services.js";
+    el.onload = done;
+    el.onerror = () => { el.remove(); toast("Не вдалося завантажити розділ «" + settings.services_name + "». Оновіть сторінку", true); done(); };
+    document.head.appendChild(el);
+  });
+}
+
 function applySettings(raw) {
   settings = {
     companies: truthy(raw.companies),
+    services: truthy(raw.services),
+    services_name: String(raw.services_name || "").trim() || "Послуги",
+    tg_notify_services: raw.tg_notify_services === undefined ? true : truthy(raw.tg_notify_services),
     // За замовчуванням кнопка «Видалити» вимкнена
     delete_buttons: raw.delete_buttons === undefined ? false : truthy(raw.delete_buttons),
     // За замовчуванням заголовки карточки приховані
@@ -734,6 +750,7 @@ function navRows() {
   if (messagesVisible()) t.push(["messages","Повідомлення"]);
   t.push(["contacts","Контакти"]);
   if (settings.companies) t.push(["companies","Компанії"]);
+  if (settings.services) t.push(["services", settings.services_name]);
   t.push(["activities","Завдання"]);
   t.push(["products","Склад"]);
   t.push(["reports","Звіти"]);
@@ -743,7 +760,7 @@ function navRows() {
 }
 
 /* Збій звʼязку видно в банері над розділом: порожній список чи тиша не мають виглядати як «нових замовлень немає» */
-const LIST_NAMES = {companies:"компанії", contacts:"контакти", deals:"замовлення", activities:"завдання", deal_items:"позиції замовлень", shipments:"посилки", products:"склад"};
+const LIST_NAMES = {companies:"компанії", contacts:"контакти", deals:"замовлення", activities:"завдання", deal_items:"позиції замовлень", shipments:"посилки", products:"склад", services:"послуги"};
 const net = { down:"", expired:false, lists:[] };
 function setNet(change) {
   Object.assign(net, change);
@@ -803,6 +820,7 @@ async function loadShell() {
   applyStats(d.stats);
   markShown(state.stats);
   applySettings(d.settings || {});
+  if (settings.services && !svc) await loadServicesUi();
   state.schemaError = d.schema_error || "";
   state.user = d.user || "";
 }
@@ -848,6 +866,7 @@ async function readLists(only = LIST_RESOURCES) {
     activities: () => fetchList("activities", max),
     companies: () => fetchList("companies", Infinity),
     products: () => fetchList("products", Infinity),
+    services: () => settings.services ? fetchList("services", Infinity) : Promise.resolve([]),
     deal_items: () => fromDeal.then(from => from ? fetchList("deal_items", Infinity, "&from_deal=" + from) : []),
   };
   // Не завантажилось — лишаємо попередні дані й кажемо про це в банері
@@ -904,7 +923,12 @@ async function syncNow() {
   if (ch && ch.rows) mergeChanges(ch);
   markShown(d); // далі збій уже нічого не загубить: списки, що не завантажились, перечитаємо
   if (!ch) return false;
-  if (fresh) applySettings(fresh);
+  if (fresh) {
+    const had = settings.services;
+    applySettings(fresh);
+    if (settings.services && !svc) await loadServicesUi(); // розділ увімкнули в іншій вкладці
+    if (settings.services && !had && !ch.full) await loadLists(["services"]);
+  }
   if (fresh && !state.editingStage) editStage(null); // відкриті «Налаштування» не перемальовуються, крім списку статусів
   if (total) applyStats(total);
   if (ch.full || npLater) await loadLists(); // з токеном статуси посилок міняються й без запису в журналі
@@ -1080,7 +1104,8 @@ function renderNav() {
     const n = k === "deals" ? state.newOrders
       : k === "messages" ? (Number(state.stats.unread_msgs) || 0)
       : k === "activities" ? (Number(state.stats.open_notes) || 0) // повідомлення з форми сайту, ще не позначені «Готово»
-      : k === "products" ? state.data.products.filter(isLow).length : 0;
+      : k === "products" ? state.data.products.filter(isLow).length
+      : k === "services" ? state.data.services.filter(s => s.debt_minor > 0).length : 0; // боржники
     return n ? '<span class="nav-badge">' + n + '</span>' : '';
   };
   $("#nav").innerHTML = rows.map(tabs => '<div class="nav-row">' + tabs.map(([k,l]) =>
@@ -1091,6 +1116,7 @@ function renderNav() {
     if (b.dataset.tab === "deals") clearNewOrders();
     if (b.dataset.tab === "reports" && reportsUi.ready) resetReport();
     render();
+    if (b.dataset.tab === "services") svc?.enter();
   });
 }
 
@@ -1111,6 +1137,7 @@ function render() {
   else if (state.tab === "products") v.innerHTML = banner + viewProducts();
   else if (state.tab === "reports") v.innerHTML = banner + viewReportsTab();
   else if (state.tab === "messages") v.innerHTML = banner + viewMessages();
+  else if (state.tab === "services") v.innerHTML = banner + (svc ? svc.view() : '<div class="panel"><div class="empty">Розділ не завантажено. Оновіть сторінку.</div></div>');
   else if (state.tab === "deals" || state.tab.indexOf("stage:") === 0) v.innerHTML = banner + viewDeals(state.tab);
   else v.innerHTML = banner + viewTable(state.tab);
   if (left && v.querySelector(".table-wrap")) v.querySelector(".table-wrap").scrollLeft = left;
@@ -1288,6 +1315,7 @@ function editStage(key) {
 function viewSettings() {
   const items = [
     ["companies","Компанії","Показувати розділ «Компанії» та колонку «Компанія» в замовленнях"],
+    ["services","Послуги й підписки","Додатковий розділ: сайти, абонементи, оренда, обслуговування — усе, за що платять регулярно. Оплати, борги, строки, етапи й нагадування"],
     ["delete_buttons","Кнопка «Видалити»","Показувати кнопку видалення записів у таблицях"],
     ["card_headers","Показувати заголовки карточки","Підписи полів у картці замовлення (popup). Вимкнено — тільки значення"],
   ];
@@ -1312,6 +1340,7 @@ function viewSettings() {
       '</div>' +
     '</div>' +
   '</div>' +
+  '<div id="svcSettings">' + (settings.services && svc ? svc.viewSettings() : '') + '</div>' +
   viewAutomation() +
   (npLater ? npLater.viewSettings() : viewNpSoon()) +
   viewTelegram() +
@@ -1321,6 +1350,18 @@ function viewSettings() {
     '<div class="settings" id="stageList">' + stagesHtml() + '</div>' +
   '</div>' +
   viewAudit();
+}
+
+/* Вимикач розділу «Послуги»: його код, записи й панель налаштувань — на місці, решту «Налаштувань» не перемальовуємо */
+async function paintServices() {
+  if (settings.services && !svc) await loadServicesUi();
+  if (settings.services) await loadLists(["services"]);
+  renderNav();
+  const box = $("#svcSettings");
+  if (!box) return;
+  box.innerHTML = settings.services && svc ? svc.viewSettings() : "";
+  svc?.bindSettings();
+  bindSwitches(box);
 }
 
 /* Масові дії в «Завданнях»: номери вибраних */
@@ -1505,17 +1546,24 @@ function bindStages() {
   });
 }
 
-function bindView() {
-  bindFilters();
-  bindExtra();
-
-  document.querySelectorAll("[data-setting]").forEach(cb => cb.onchange = async () => {
+function bindSwitches(box) {
+  box.querySelectorAll("[data-setting]").forEach(cb => cb.onchange = async () => {
     const k = cb.dataset.setting, on = cb.checked;
     settings[k] = on;
     renderNav();
-    try { await api("/settings", {method:"PUT", body: JSON.stringify({[k]: on ? "1" : "0"})}); toast("Збережено"); }
+    try {
+      await api("/settings", {method:"PUT", body: JSON.stringify({[k]: on ? "1" : "0"})});
+      toast("Збережено");
+      if (k === "services") await paintServices();
+    }
     catch (e) { settings[k] = !on; cb.checked = !on; renderNav(); fail("Налаштування не збережено")(e); }
   });
+}
+
+function bindView() {
+  bindFilters();
+  bindExtra();
+  bindSwitches(document);
 
   document.querySelectorAll("[data-setting-value]").forEach(sel => sel.onchange = async () => {
     sel.disabled = true;
@@ -2519,7 +2567,7 @@ function viewAutomation() {
   '</div></div>';
 }
 
-const TG_KINDS = { order:"замовлення", "order-test":"тест замовлення", test:"тест", message:"повідомлення", np:"посилки", stock:"склад", tasks:"завдання", attack:"спроба зламу" };
+const TG_KINDS = { order:"замовлення", "order-test":"тест замовлення", test:"тест", message:"повідомлення", np:"посилки", stock:"склад", tasks:"завдання", services:"оплати й строки", attack:"спроба зламу" };
 function tgLastHtml() {
   const read = (k) => { try { return JSON.parse((settings.x || {})[k] || "null"); } catch (e) { return null; } };
   const l = read("tg_last"), f = read("tg_fail");
@@ -2726,7 +2774,7 @@ function bindMessengers() {
 const audit = { rows:[], more:true, busy:false };
 const AUDIT_ACTIONS = { create:"Створено", update:"Змінено", delete:"Видалено", erase:"Видалено персональні дані", merge:"Обʼєднано", export:"Вивантажено CSV",
   send:"Надіслано повідомлення", import:"Додано із замовлень", sync:"Оновлено з адмінки", login:"Вхід у CRM", attack:"Спроба зламу" };
-const AUDIT_ENTITIES = { deals:"замовлення", deal_items:"позиція", contacts:"контакт", companies:"компанія", activities:"завдання", products:"товар",
+const AUDIT_ENTITIES = { deals:"замовлення", deal_items:"позиція", contacts:"контакт", companies:"компанія", activities:"завдання", products:"товар", services:"послуга", service_entries:"оплата чи робота послуги",
   shipments:"посилка", conversations:"розмова", settings:"налаштування", messengers:"месенджер", audit_log:"журнал дій", form_order:"форма замовлення", form_contact:"форма звʼязку" };
 const AUDIT_FIELDS = { first_name:"Імʼя", last_name:"Прізвище", amount:"Сума", contact_id:"Контакт", conversation_id:"Розмова", deal_id:"Замовлення", currency:"Валюта", delivery:"Отримувач і адреса",
   close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", unit_price_minor:"Ціна", price_minor:"Ціна", min_stock:"Мінімум", track:"Облік", done:"Готово",
@@ -2735,11 +2783,14 @@ const AUDIT_FIELDS = { first_name:"Імʼя", last_name:"Прізвище", amou
   webhook:"webhook", check:"перевірка", refresh:"продовження токена", profile:"імʼя й опис бота",
   from:"Надіслано", fragment:"Фрагмент", country:"Країна", provider:"Провайдер", telegram:"сповіщення в Telegram" };
 
+const AUDIT_SERVICES = { state:"Стан", step:"Етап", period_months:"Період, міс", started_at:"Початок", next_pay:"Наступна оплата", amount_minor:"Сума", paid_at:"Оплачено", service_id:"Послуга",
+  title:"Що зробити", url:"Посилання", notes:"Нотатки", deadlines:"Строки", fields:"Додаткові поля", checklist:"Чекліст" };
+
 function auditChange(entity, k, v) {
   const f = ((SCHEMA[entity] || {}).fields || []).find(x => x.k === k);
-  const label = AUDIT_FIELDS[k] || (f && f.l) || k;
+  const label = (/^service/.test(entity) && AUDIT_SERVICES[k]) || AUDIT_FIELDS[k] || (f && f.l) || k;
   if (!v) return label;
-  const show = (x) => k === "stage" ? stageLabel(x) : k === "status" ? statusLabel(x) : k === "type" ? typeLabel(x) :
+  const show = (x) => k === "stage" ? stageLabel(x) : k === "status" ? statusLabel(x) : k === "state" ? SERVICE_STATES[x] || x : k === "type" ? typeLabel(x) :
     k === "done" || k === "track" ? (Number(x) ? "так" : "ні") : /_minor$/.test(k) ? num(x / 100) + " ₴" : /_id$/.test(k) ? "№" + x : String(x);
   const [was, now] = v.map(x => x === null || x === "" ? "" : show(x));
   return label + ": " + (was && now ? was + " → " + now : now || was || "—");
@@ -2831,6 +2882,9 @@ function bindExtra() {
   /* Звіти (reports.ui.js) */
   if (state.tab === "reports" && !state.loading && reportsUi.ready) bindReports();
 
+  /* Послуги (services.ui.js) */
+  if (state.tab === "services" && !state.loading) svc?.bind();
+
   /* Повідомлення */
   if (state.tab === "messages" && !state.loading) {
     paintConvList();
@@ -2847,6 +2901,7 @@ function bindExtra() {
   if (themeSw) themeSw.onchange = () => setTheme(themeSw.checked);
   bindTelegram();
   bindMessengers();
+  svc?.bindSettings();
 }
 
 let editing = { resource:null, id:null };
@@ -2914,8 +2969,8 @@ function paintDraft() {
   addToDraft = bindItemAdd(async (item) => { draft.push(item); paintDraft(); $("#itemProduct").focus(); });
 }
 
-/* «+ Новий клієнт» у формі замовлення: контакт створюється перед самим замовленням. Повертає його id або null — лишаємось у формі */
-async function createClient() {
+/* «+ Новий клієнт» у формі замовлення чи послуги: контакт створюється перед самим записом. Повертає його id або null — лишаємось у формі */
+async function createClient(question = "Оформити замовлення на цей контакт?") {
   const err = $("#formErr"), name = $("#ncName").value.trim(), phone = $("#ncPhone").value.trim();
   if (!name) { err.textContent = "Вкажіть ім'я нового клієнта"; $("#ncName").focus(); return null; }
   const parts = name.split(/\s+/);
@@ -2925,10 +2980,10 @@ async function createClient() {
   } catch (e) {
     const known = e.body && e.body.duplicate;
     if (!known) throw e;
-    if (!await ask(e.message + ". Оформити замовлення на цей контакт?", "Взяти контакт")) return null;
+    if (!await ask(e.message + ". " + question, "Взяти контакт")) return null;
     ({ id, name: label } = known);
   }
-  // Якщо саме замовлення не збережеться, друга спроба не створить контакт удруге
+  // Якщо сам запис не збережеться, друга спроба не створить контакт удруге
   const sel = $("#f_contact_id");
   sel.add(new Option(label, id, false, true));
   sel.onchange();
@@ -3230,7 +3285,8 @@ function openForm(resource, record, defaults) {
 }
 
 /* Замовлення, створені в CRM, беруть імʼя й телефон із контакта: без нього вони лишаться без них */
-const namelessText = ({ orders, nameless }) => !orders ? "" : !nameless.length ? "\n\nЙого замовлення лишаться з даними отримувача, які ввів покупець."
+const namelessText = (use) => ordersText(use) + (use.services ? "\n\nБез клієнта лишаться послуги: " + use.services + "." : "");
+const ordersText = ({ orders, nameless }) => !orders ? "" : !nameless.length ? "\n\nЙого замовлення лишаться з даними отримувача, які ввів покупець."
   : "\n\nБез імені й телефону лишаться замовлення: " + nameless.slice(0, 10).map(n => "№" + n).join(", ") + (nameless.length > 10 ? " і ще " + (nameless.length - 10) : "") +
     ". Щоб дані збереглися, спершу впишіть отримувача в картці замовлення: «Доставка → Змінити».";
 
@@ -3255,7 +3311,8 @@ async function bindContactForm(record) {
         return '<tr><td>' + (here ? '<button type="button" class="linky" data-history="' + d.id + '">№' + d.id + '</button>' : '<span title="Старіше за завантажені: Налаштування → «Скільки записів показувати»">№' + d.id + '</span>') +
           '<div class="muted" style="font-size:13px">' + esc(fmtDateTime(d.created_at)) + '</div></td><td style="white-space:nowrap">' + num(d.amount) + ' ₴</td>' +
           '<td style="text-align:right"><span class="pill st"' + stageRowStyle(d.stage) + '>' + esc(stageLabel(d.stage)) + '</span></td></tr>';
-      }).join("") + '</tbody></table>' + (use.orders > orders.length ? '<div class="np-hint">Показано останні ' + orders.length + '.</div>' : '') : '<div class="empty">Замовлень ще немає.</div>') + '</div>';
+      }).join("") + '</tbody></table>' + (use.orders > orders.length ? '<div class="np-hint">Показано останні ' + orders.length + '.</div>' : '') : '<div class="empty">Замовлень ще немає.</div>') + '</div>' + (svc ? svc.contactHtml(record.id) : '');
+    box.querySelectorAll("[data-svc-open]").forEach(b => b.onclick = async () => { if (await saved("Перейти до запису?", "Перейти")) svc.open(Number(b.dataset.svcOpen)); });
     box.querySelectorAll("[data-history]").forEach(b => b.onclick = async () => { if (await saved("Перейти до замовлення?", "Перейти")) openDealCard(Number(b.dataset.history)); });
     box.querySelectorAll("[data-merge]").forEach(b => b.onclick = async () => {
       const from = use.same.find(c => c.id === Number(b.dataset.merge));
@@ -3291,6 +3348,14 @@ function bindTaskForm(record) {
       !await ask("Перейти до замовлення? Зміни в завданні ще не збережено, вони зникнуть.", "Перейти")) return;
     openForm("deals", null, from);
     editing.task = record.deal_id ? null : record.id; // завдання вже має замовлення — його не підміняємо
+  };
+  if (!settings.services || !svc) return;
+  // Заявка → запис у «Послугах»: клієнт і текст переходять туди, саме завдання лишається
+  $("#fields").insertAdjacentHTML("beforeend", '<button type="button" class="np-wide" id="createServiceBtn">+ Взяти в роботу: ' + esc(settings.services_name) + '</button>');
+  $("#createServiceBtn").onclick = async () => {
+    const id = Number(contact.value) || null, from = { contact_id: id, notes: $("#f_notes").value, name: record.type === "note" ? contactName(id) : $("#f_subject").value };
+    if ([...typed].some(el => $("#modal").contains(el) && unsaved(el)) && !await ask("Перейти до нового запису? Зміни в завданні ще не збережено, вони зникнуть.", "Перейти")) return;
+    svc.openForm(null, from);
   };
 }
 
@@ -3382,6 +3447,7 @@ bindWindow($("#modal"));
 $("#q").oninput = (e) => { state.q = e.target.value; if (!["settings","reports","messages"].includes(state.tab)) render(); };
 $("#newBtn").onclick = () => {
   if (state.tab === "settings") return;
+  if (state.tab === "services") return svc?.openForm(null);
   if (state.tab === "deals") return openForm("deals", null);
   if (state.tab.indexOf("stage:") === 0) return openForm("deals", null, {stage: state.tab.slice(6)});
   if (!SCHEMA[state.tab]) return;

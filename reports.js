@@ -203,6 +203,29 @@ const EXPORTS = {
       "WHERE d.created_at >= ?1 AND d.created_at < ?2 AND di.id < ?3 ORDER BY di.id DESC LIMIT " + (LIMIT + 1),
     ranged: true,
   },
+  services: {
+    file: "services",
+    cols: [
+      ["id", "№"], ["name", "Назва"], ["client", "Клієнт"], ["phone", "Телефон"], ["url", "Посилання"], ["state", "Стан"], ["price", "Ціна"], ["period_months", "Період, міс."],
+      ["started_at", "Початок"], ["next_pay", "Наступна оплата"], ["closed_at", "Завершено"], ["paid", "Отримано всього"], ["notes", "Нотатки"],
+    ],
+    sql: () =>
+      "SELECT s.id, s.name, TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, c.phone, s.url, " +
+      "CASE s.state WHEN 'active' THEN 'Працює' WHEN 'paused' THEN 'Призупинено' WHEN 'closed' THEN 'Завершено' ELSE COALESCE(s.step, 'Готується') END AS state, " +
+      "s.price_minor / 100.0 AS price, s.period_months, s.started_at, s.next_pay, s.closed_at, " +
+      "(SELECT SUM(amount_minor) / 100.0 FROM service_entries WHERE service_id = s.id AND paid_at IS NOT NULL) AS paid, s.notes " +
+      "FROM services s LEFT JOIN contacts c ON c.id = s.contact_id WHERE s.id < ?1 ORDER BY s.id DESC LIMIT " + (LIMIT + 1),
+  },
+  service_entries: {
+    file: "service-payments",
+    cols: [
+      ["id", "№"], ["service_id", "Послуга №"], ["name", "Послуга"], ["client", "Клієнт"], ["what", "За що"], ["amount", "Сума"], ["paid_at", "Оплачено"], ["done", "Зроблено (1/0)"],
+    ],
+    sql: () =>
+      "SELECT e.id, e.service_id, s.name, TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, " +
+      "COALESCE(e.title, 'Період ' || e.period_from || ' – ' || e.period_to) AS what, e.amount_minor / 100.0 AS amount, e.paid_at, e.done " +
+      "FROM service_entries e JOIN services s ON s.id = e.service_id LEFT JOIN contacts c ON c.id = s.contact_id WHERE e.id < ?1 ORDER BY e.id DESC LIMIT " + (LIMIT + 1),
+  },
   audit_log: {
     file: "audit",
     cols: [

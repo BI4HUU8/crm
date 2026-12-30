@@ -13,6 +13,8 @@ const PLAIN = {
   products: ["slug", "name", "price_minor", "stock", "min_stock", "track"],
   contacts: ["status", "company_id"],
   activities: ["type", "contact_id", "deal_id", "due_date", "done"],
+  services: ["contact_id", "state", "step", "price_minor", "period_months", "started_at", "next_pay"],
+  service_entries: ["service_id", "amount_minor", "done", "paid_at"],
 };
 
 /* Копія env, з якою обробники знають, хто діє */

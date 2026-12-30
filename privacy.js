@@ -1,5 +1,5 @@
 /* Видалення персональних даних на вимогу клієнта (Закон «Про захист персональних даних», ст. 8; GDPR, ст. 17).
-   Клієнта не можна впізнати ні в контакті, ні в його замовленнях, посилках, завданнях і листуванні.
+   Клієнта не можна впізнати ні в контакті, ні в його замовленнях, посилках, завданнях, послугах і листуванні.
    Для обліку лишаються суми, товари, статуси, номери ТТН і час згоди на обробку.
    Назву замовлення могли вписати руками, з імʼям: вона складається заново з товарів. */
 import { json, bad, getSettings, closedStages, SQL_DIGITS } from "./shared.js";
@@ -25,6 +25,9 @@ export async function eraseContact(env, id) {
     return bad("Спершу завершіть замовлення №" + open.map((d) => d.id).join(", №") + (shipping === "0" ? ": ще в роботі" : ": вони або їхні посилки ще в роботі"), 409);
   }
 
+  const { results: running } = await env.DB.prepare("SELECT id FROM services WHERE contact_id = ? AND state <> 'closed' ORDER BY id").bind(id).all();
+  if (running.length) return bad("Спершу завершіть послуги цього клієнта: №" + running.map((s) => s.id).join(", №"), 409);
+
   const deals = "(SELECT id FROM deals WHERE contact_id = ?1)";
   // Неприв'язана розмова з тим самим номером — теж його (так її показує й картка замовлення: dealConvFor в index.html).
   // Номер є ще в когось — чия вона, невідомо: лишаємо й кажемо про це
@@ -48,6 +51,8 @@ export async function eraseContact(env, id) {
     run("DELETE FROM messages WHERE conversation_id IN " + chats),
     run("DELETE FROM conversations WHERE id IN " + chats),
     run("UPDATE activities SET subject = '" + ERASED + "', notes = NULL WHERE contact_id = ?1 OR deal_id IN " + deals),
+    run("UPDATE service_entries SET title = '" + ERASED + "' WHERE title IS NOT NULL AND service_id IN (SELECT id FROM services WHERE contact_id = ?1)"),
+    run("UPDATE services SET name = '" + ERASED + "', url = NULL, deadlines = NULL, fields = NULL, checklist = NULL, notes = NULL WHERE contact_id = ?1"),
     run("UPDATE shipments SET recipient = NULL, phone = NULL, city = NULL, warehouse = NULL, raw = NULL WHERE contact_id = ?1 OR deal_id IN " + deals),
     env.DB.prepare("UPDATE deals SET title = COALESCE((SELECT value ->> 'title' FROM json_each(?2) WHERE value ->> 'id' = deals.id), '" + ERASED + "'), " +
       "delivery = NULL, notes = NULL, chat_token = NULL, conversation_id = NULL WHERE contact_id = ?1").bind(id, JSON.stringify(titles)),

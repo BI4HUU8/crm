@@ -6,7 +6,7 @@ const fullName = (c) => [c.first_name, c.last_name].filter(Boolean).join(" ").tr
 const FILL = ["last_name", "email", "phone", "title", "company_id", "delivery_city", "delivery_warehouse", "delivery_recipient", "delivery_phone"];
 const RANK = ["lead", "prospect", "churned", "customer"]; // із двох статусів лишається той, що каже про клієнта більше
 
-/* POST /api/contacts/<id>/merge { from } — контакт from з тим самим телефоном зникає, а його замовлення, завдання, посилки й розмови
+/* POST /api/contacts/<id>/merge { from } — контакт from з тим самим телефоном зникає, а його замовлення, завдання, посилки, розмови й послуги
    переходять у <id>. Порожні поля <id> беруться з from; інше імʼя, email чи нотатки дописуються в нотатки — нічого не губиться.
    Усе одним пакетом. Різні телефони не обʼєднуємо: це різні люди, а повернути назад не можна */
 export async function mergeContacts(env, id, body) {
@@ -31,7 +31,7 @@ export async function mergeContacts(env, id, body) {
   const move = (table) => env.DB.prepare("UPDATE " + table + " SET contact_id = ?1 WHERE contact_id = ?2").bind(id, from);
   const keys = Object.keys(set);
   const out = await env.DB.batch([
-    ...["deals", "activities", "shipments", "conversations"].map(move),
+    ...["deals", "activities", "shipments", "conversations", "services"].map(move),
     ...(keys.length ? [env.DB.prepare("UPDATE contacts SET " + keys.map((k) => k + " = ?").join(", ") + " WHERE id = ?").bind(...keys.map((k) => set[k]), id)] : []),
     env.DB.prepare("DELETE FROM contacts WHERE id = ?").bind(from),
   ]);
@@ -42,11 +42,11 @@ export async function mergeContacts(env, id, body) {
 /* GET /api/contacts/<id>/usage — скільки замовлень у контакта і які з них (nameless) без нього лишаться без імені й телефону:
    створені в CRM своїх даних отримувача не мають. same — контакти з тим самим телефоном. Рахує база: у браузері завантажено не всі */
 export async function contactUsage(env, id) {
-  const [{ results }, same] = await env.DB.batch([env.DB.prepare(
+  const [{ results }, same, services] = await env.DB.batch([env.DB.prepare(
     "SELECT id, CASE WHEN json_valid(delivery) THEN COALESCE(delivery ->> 'name', '') <> '' OR COALESCE(delivery ->> 'phone', '') <> '' ELSE 0 END AS own " +
     "FROM deals WHERE contact_id = ? ORDER BY id DESC"
   ).bind(id), env.DB.prepare(
     "SELECT id, first_name, last_name FROM contacts WHERE id <> ?1 AND phone_key <> '' AND phone_key = (SELECT phone_key FROM contacts WHERE id = ?1) ORDER BY id LIMIT 20"
-  ).bind(id)]);
-  return json({ orders: results.length, nameless: results.filter((d) => !d.own).map((d) => d.id), same: same.results.map((c) => ({ id: c.id, name: fullName(c) })) });
+  ).bind(id), env.DB.prepare("SELECT COUNT(*) AS n FROM services WHERE contact_id = ?").bind(id)]);
+  return json({ orders: results.length, services: services.results[0].n, nameless: results.filter((d) => !d.own).map((d) => d.id), same: same.results.map((c) => ({ id: c.id, name: fullName(c) })) });
 }

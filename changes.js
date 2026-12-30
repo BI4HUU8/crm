@@ -49,6 +49,7 @@ export async function collectChanges(env, results) {
     else if (r.entity === "products" && !r.entity_id) lists.add("products"); // імпорт або синхронізація з адмінкою
     else if (r.entity === "products" && !(r.action === "update" && ch.slug)) add(ids.products, r.entity_id);
     else if (r.entity === "companies" && !gone) lists.add("companies");
+    else if (r.entity === "services" || r.entity === "service_entries") lists.add("services"); // список короткий, а борг у ньому рахує сервер
     else if (r.entity === "conversations" && !gone) add(ids.contacts, ...(ch.contact_id || []));
     else if (r.entity === "messengers") settings = true;
     else if (r.entity === "settings") { settings = true; if (ch.stages !== undefined || ch.list_limit !== undefined) full = true; } // видалений статус перевів свої замовлення

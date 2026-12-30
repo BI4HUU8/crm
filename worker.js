@@ -1,6 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import HTML from "./index.html";
 import REPORTS_UI from "./reports.ui.js";
+import SERVICES_UI from "./services.ui.js";
 import NP_LATER_UI from "./novaposhta-later.ui.js";
 import SCHEMA_SQL from "./schema.sql";
 import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, findContactByPhone, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
@@ -20,6 +21,7 @@ import { actorEnv, note, diff, writeAudit, writeAttack, ATTACKS_HOUR, logRequest
 import { eraseContact } from "./privacy.js";
 import { mergeContacts, contactUsage } from "./contacts.js";
 import { remindTasks } from "./tasks.js";
+import { handleServices, remindServices } from "./services.js";
 import { NOT_CHANGE, changeQueries, collectChanges } from "./changes.js";
 
 /* Токен Нової Пошти, ТТН, статуси й друк. Пізніше. Вмикає NOVA_POSHTA = "on" у wrangler.jsonc */
@@ -375,6 +377,8 @@ async function handleApi(request, env, url, ctx) {
   if (resource === "np") return handleNp(request, env, url, parts, ctx, npLater(env));
   if (resource === "shipments") return handleShipments(request, env, url, parts, ctx, pageParams, npLater(env));
   if (resource === "conversations" || resource === "messengers") return handleMessengersApi(request, env, url, parts);
+
+  if (resource === "services") return handleServices(request, env, url, parts, pageParams); // додатковий розділ «Послуги»
 
   if (resource === "settings") {
     if (method === "GET") return json(publicSettings(await getSettings(env)));
@@ -744,8 +748,8 @@ export default {
       }
     }
 
-    // Частини інтерфейсу, які CRM довантажує: «Звіти» — при вході в розділ, Нова Пошта за токеном — коли її ввімкнено
-    const ui = { "/ui/reports.js": REPORTS_UI, "/ui/novaposhta-later.js": NP_LATER_UI }[url.pathname];
+    // Частини інтерфейсу, які CRM довантажує: «Звіти» — при вході в розділ, «Послуги» — коли їх увімкнено, Нова Пошта за токеном — коли її ввімкнено
+    const ui = { "/ui/reports.js": REPORTS_UI, "/ui/services.js": SERVICES_UI, "/ui/novaposhta-later.js": NP_LATER_UI }[url.pathname];
     if (ui) {
       return new Response(ui, {
         headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
@@ -756,7 +760,7 @@ export default {
     return new Response(HTML, { headers: await crmHeaders() });
   },
 
-  /* Cron (wrangler.jsonc → triggers.crons): нагадування про завдання, токен Instagram, журнал дій; статуси ТТН — коли ввімкнено npLater */
+  /* Cron (wrangler.jsonc → triggers.crons): нагадування про завдання, оплати й строки послуг, токен Instagram, журнал дій; статуси ТТН — коли ввімкнено npLater */
   async scheduled(event, env, ctx) {
     env = actorEnv(env, "Система");
     ctx.waitUntil((async () => {
@@ -767,6 +771,7 @@ export default {
         console.error("cron:", err && err.message);
       }
       try { await remindTasks(env); } catch (err) { console.error("cron tasks:", err && err.message); }
+      try { await remindServices(env); } catch (err) { console.error("cron services:", err && err.message); }
       try { await messengersCron(env, ctx); } catch (err) { console.error("cron messengers:", err && err.message); }
       try { await purgeAudit(env); } catch (err) { console.error("cron audit:", err && err.message); }
     })());

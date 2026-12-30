@@ -171,6 +171,42 @@ CREATE TABLE IF NOT EXISTS media (
   created_at  TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Послуги: додатковий розділ, вмикає settings.services (services.js). Те, за що клієнт платить регулярно: сайт, абонемент, оренда, обслуговування
+CREATE TABLE IF NOT EXISTS services (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  name           TEXT NOT NULL,
+  contact_id     INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+  url            TEXT,
+  state          TEXT NOT NULL DEFAULT 'prep',   -- prep — готується, active — працює, paused — призупинено, closed — завершено
+  step           TEXT,                           -- етап підготовки (назва з settings.services_steps), лише для prep
+  price_minor    INTEGER NOT NULL DEFAULT 0,     -- ціна за один період, копійки
+  period_months  INTEGER NOT NULL DEFAULT 1,     -- період оплати в місяцях; 0 — без регулярної оплати
+  started_at     TEXT,                           -- день, коли почала працювати
+  next_pay       TEXT,                           -- день наступної оплати; минув — борг
+  pay_day        INTEGER,                        -- число місяця для оплати: 31 січня → 28 лютого → 31 березня
+  stopped_at     TEXT,                           -- відколи призупинено чи завершено: ці дні не оплачуються
+  closed_at      TEXT,
+  deadlines      TEXT,                           -- JSON [{ label, date }]: домен, договір, гарантія …
+  fields         TEXT,                           -- JSON [{ label, value }]: власні поля
+  checklist      TEXT,                           -- JSON [{ text, done }]
+  notes          TEXT,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Оплати послуги за період (kind = period) і разові роботи (work): що зробити, скільки коштує, чи зроблено, чи оплачено
+CREATE TABLE IF NOT EXISTS service_entries (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  service_id    INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+  kind          TEXT NOT NULL,
+  title         TEXT,
+  amount_minor  INTEGER NOT NULL DEFAULT 0,
+  paid_at       TEXT,                            -- день оплати; порожньо — ще не оплачено
+  done          INTEGER NOT NULL DEFAULT 0,
+  period_from   TEXT,                            -- за який час заплачено: services.next_pay до оплати …
+  period_to     TEXT,                            -- … і після неї
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Журнал дій: хто, коли і що змінив у CRM (audit.js). Лише додавання — див. тригери trg_audit_*
 CREATE TABLE IF NOT EXISTS audit_log (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -209,6 +245,12 @@ CREATE INDEX IF NOT EXISTS idx_conv_unread          ON conversations(unread) WHE
 CREATE INDEX IF NOT EXISTS messages_conv            ON messages(conversation_id, id);
 -- Повторна доставка вебхука не створює дубль (NULL-и індекс не обмежує)
 CREATE UNIQUE INDEX IF NOT EXISTS messages_ext      ON messages(conversation_id, external_id);
+
+CREATE INDEX IF NOT EXISTS idx_services_contact     ON services(contact_id);
+CREATE INDEX IF NOT EXISTS idx_service_entries      ON service_entries(service_id);
+CREATE INDEX IF NOT EXISTS idx_service_paid         ON service_entries(paid_at);
+-- Роботи, ще не зроблені або не оплачені (WORKS у services.js)
+CREATE INDEX IF NOT EXISTS idx_service_works        ON service_entries(service_id) WHERE kind = 'work' AND (paid_at IS NULL OR done = 0);
 
 CREATE INDEX IF NOT EXISTS idx_audit_created        ON audit_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_entity         ON audit_log(entity, entity_id);
