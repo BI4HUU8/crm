@@ -1437,7 +1437,7 @@ const TESTS = [
 		await t.run(`(window.ASKED = [], window.ANSWER = false, window.confirm = (m) => (ASKED.push(m), ANSWER), 1)`);
 		const saved = await t.run("READY.saveAll()"), asked = await t.run("ASKED.join()");
 		ok("дужка: перед збереженням перепитує й каже де", saved === false && /«tokens»/.test(asked) && /--color-bg/.test(asked) && /не закрито дужку/.test(asked), [saved, asked]);
-		await t.run(`(ASKED.length = 0, Object.assign(READY.D.theme, { enabled: true, brandLight: "#112233", fontBodyCustom: "'Inter, sans-serif", customCss: ".a { color: red" }), 1)`);
+		await t.run(`(ASKED.length = 0, Object.assign(READY.D.theme, { enabled: true, brandLight: "#112233", fontBodyCustom: "'Inter, sans-serif", fontDisplayCustom: "", fontHeadingCustom: "", customCss: ".a { color: red" }), 1)`); // шрифти заголовків у темі магазину можуть бути й Inter
 		await t.run("READY.saveAll()");
 		const themed = await t.run("ASKED.join()"), page = await t.run(`READY.buildSite().find(([p]) => p === "index.html")[1]`);
 		ok("дужка: те саме в «Темі сайту» — кольори цілі, про шрифт і свій CSS сказано", page.includes("--color-brand: light-dark(#112233") && !page.includes("'Inter") && /Основний текст.*лапку '/.test(themed) && /Додатковий CSS.*дужку {/.test(themed), themed);

@@ -409,10 +409,13 @@ const scenario = async (A) => {
 };
 const TAIL = `globalThis.READY = { D, S, bs, Store, render, themeCSS, validateSite, theme: () => TH };`;
 
+const base = JSON.parse(work("base.json"));
+base.theme = JSON.parse(work("starter.json")).theme; // вигляд магазину власник міняє, а тест починає зі стандартного
+
 const br = await chrome();
 let bad = 1;
 try {
-	const { value, errors } = await inPage(br, adminFiles(work, JSON.parse(work("base.json")), JSON.parse(work("components.json")), TAIL), "index.html", `(${scenario})(READY)`);
+	const { value, errors } = await inPage(br, adminFiles(work, base, JSON.parse(work("components.json")), TAIL), "index.html", `(${scenario})(READY)`);
 	for (const [x, name, more] of value) console.log(`${x ? "✓" : "✗"} ${name}${more ? `\n    ${more}` : ""}`);
 	for (const e of errors) console.log("✗ помилка на сторінці: " + e);
 	bad = value.filter(([x]) => !x).length + errors.length;

@@ -74,7 +74,17 @@
        "shop_cart",
        "site_footer",
        "marketing_map",
-       "marketing_form"
+       "marketing_form",
+       "marketing_slider",
+       "marketing_tiles",
+       "shop_carousel",
+       "shop_tabs",
+       "marketing_countdown",
+       "marketing_before_after",
+       "shop_look",
+       "marketing_tabs",
+       "marketing_price_list",
+       "marketing_popup"
       ],
       "retiredTypes": [],
       "minItems": 0,
