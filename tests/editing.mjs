@@ -1507,6 +1507,31 @@ const TESTS = [
 		await t.run(`(location.hash = "#/settings/redirects", 1)`);
 		return t;
 	},
+	async function ціниРозмірів(br) {
+		const size = (name, price) => ({ id: name, name, price, sku: "", crmId: "", inStock: true }), old = "2026-01-05T00:00:00.000Z";
+		const t = await admin(br, { hash: "#/content/products", mutate: (d) => {
+			d.collections.find((c) => c.slug === "products").fields.push({ slug: "variants", label: "Розміри", type: "variants", required: false, validation: { sets: [] }, site: { label: "Розмір", place: "specs" } });
+			Object.assign(d.products[0], { title: "А", price: 500, compareAt: null, variants: [size("S", null), size("M", 550)] });
+			Object.assign(d.products[1], { title: "Б", price: null, compareAt: null, variants: [size("S", 400), size("M", 450)], status: "draft", published: old });
+			d.products.length = 2;
+		} });
+		const P = `READY.D.products.map((p) => [p.price, ...p.variants.map((v) => v.price)].join())`;
+		const bulk = async (o) => {
+			await t.run(`(document.querySelectorAll('tr[data-row] input[type="checkbox"]').forEach((x) => x.checked || x.click()), document.querySelector('[data-act="bulk-price"]').click(), 1)`, `document.querySelector('tr[data-row] input[type="checkbox"]')`);
+			const seen = await t.run(`(() => { for (const [k, v] of Object.entries(${JSON.stringify(o)})) { const el = document.querySelector('#bp-' + k); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); } return document.querySelector(".modal").innerText.replace(/\\s+/g, " "); })()`);
+			return [seen, await t.run(`(document.querySelector("#bp-ok").disabled ? document.querySelector('.modal [data-act="close"]').click() : document.querySelector("#bp-ok").click(), ${P})`)];
+		};
+		const [, up] = await bulk({ value: "10" }), [low] = await bulk({ op: "sum", value: "-5000" });
+		ok("масова ціна: +10 % — і там, де ціни лише в розмірах", up.join(" ") === "550,,605 ,440,495", up);
+		ok("масова ціна: лише розміри — видно «від», нижче нуля не буває", /від 440/.test(low) && /нульовою/.test(low) && !/немає ціни/.test(low), low);
+		const [, one] = await bulk({ op: "set", value: "550" }), [again] = await bulk({ op: "set", value: "550" });
+		ok("масова ціна: «одна ціна» прибирає ціни розмірів і в товару, що вже стільки коштує", one.join(" ") === "550,, 550,,", one);
+		ok("масова ціна: підказка називає дію так, як у списку; вдруге міняти нічого", !/Встановити/.test(again) && !/Змінити ціни: /.test(again), again);
+		await t.run(`(document.querySelectorAll('tr[data-row] input[type="checkbox"]').forEach((x) => x.checked || x.click()), document.querySelector('[data-act="bulk"][data-op="publish"]').click(), 1)`);
+		const back = await t.run(`(({ status, published }) => [status, published])(READY.D.products.find((p) => p.title === "Б"))`);
+		ok("повернутий на сайт товар не стає «Новинкою»: дата публікації — перша", back.join() === "published," + old, back);
+		return t;
+	},
 	async function масовіЗміни(br) {
 		const cats = base.categories.filter((c) => !c.deleted);
 		const t = await admin(br, { hash: "#/content/products", mutate: (d) => { Object.assign(d.products[0], { price: 199, compareAt: null }); Object.assign(d.products[1], { price: 0 }); d.products.push({ ...d.products[0], id: "P-3", slug: "tretii", title: "Товар 3", price: 1000, compareAt: 1500, currency: "USD", crmId: "", crmLinked: false }); } });

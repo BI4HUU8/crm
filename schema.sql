@@ -186,7 +186,7 @@ CREATE TABLE IF NOT EXISTS services (
   pay_day        INTEGER,                        -- число місяця для оплати: 31 січня → 28 лютого → 31 березня
   stopped_at     TEXT,                           -- відколи призупинено чи завершено: ці дні не оплачуються
   closed_at      TEXT,
-  deadlines      TEXT,                           -- JSON [{ label, date }]: домен, договір, гарантія …
+  deadlines      TEXT,                           -- JSON [{ label, date, told }]: домен, договір, гарантія …; told — у Telegram уже нагадали
   fields         TEXT,                           -- JSON [{ label, value }]: власні поля
   checklist      TEXT,                           -- JSON [{ text, done }]
   notes          TEXT,

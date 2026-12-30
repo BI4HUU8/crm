@@ -5,7 +5,7 @@
  * Пакет — будь-які файли, тека чи ZIP: products.csv (або YML) — ті самі колонки, що в «Товари → Імпорт»; categories.csv — title, slug, description, image, size_chart, menu;
  * фото — за назвою файлу з колонок image і gallery, а без них — за артикулом: «A-15.jpg», «A-15-2.jpg».
  * З Instagram той самий пакет складається сам: дописи дає CRM (/api/messengers/instagram/media), підписи розбирає ig-parse.js.
- * Нічого не міняється, доки не натиснули «Виконати» (run); товар, де щось незрозуміло, стає чернеткою.
+ * Нічого не міняється, доки не натиснули «Виконати» (run); новий товар, де щось незрозуміло, стає чернеткою, а опублікований лишається на сайті.
  */
 import { esc, has, imgSrc, live, nowISO, slugify } from "./generator.js";
 import { decodeFile } from "./products-io.js";
@@ -123,11 +123,11 @@ export default function initFill(ctx) {
 			}
 			for (const ref of [r.image, ...split(r.gallery)].filter(has)) {
 				const n = find(ref).length;
-				if (!n && !known(ref)) checks.push(`немає фото «${base(ref)}»`);
+				if (!n && !known(ref)) checks.push(`немає фото «${base(ref)}»${old && ref === r.image && has(imgSrc(old.image)) ? ", лишиться нинішнє" : ""}`);
 				else if (n > 1) checks.push(`кілька фото з назвою «${base(ref)}»`);
 			}
 			const fine = !checks.some((x) => x !== NO_PRICE);
-			return { r: { ...r }, old, checks, on: true, live: has(r.status) ? fine && r.status !== "draft" : old ? old.status === "published" : fine }; // наявний товар без колонки status лишається, яким був
+			return { r: { ...r }, old, checks, on: true, live: r.status !== "draft" && (old?.status === "published" || (fine && (!old || has(r.status)))) }; // одрук у таблиці не знімає товар із сайту; чернетка без колонки status лишається чернеткою
 		});
 		const list = [], put = (x) => { if (has(x.title) && !list.some((y) => low(y.title) === low(x.title))) list.push(x); };
 		for (const c of cats) put({ title: c.title, slug: c.slug, description: c.description, image: c.image, size_chart: c.size_chart ?? c["таблиця розмірів"], menu: c.menu ?? c["меню"], own: true });
@@ -220,7 +220,7 @@ export default function initFill(ctx) {
 			for (const { f, rec } of await storeImages([...files.keys()], (f, e) => bad.push(`${f.name}: ${e.message}`))) { src.set(files.get(f), rec.src); todo.push(rec); }
 		}
 		if (need.length) done(`Фото в медіатеці: ${src.size}${src.size > todo.length ? ` (уже були: ${src.size - todo.length})` : ""}`);
-		if (bad.length) done(`Не вийшло з фото: ${bad.length} — ${bad.slice(0, 4).join("; ")}${bad.length > 4 ? "…" : ""}. Товари без головного фото стануть чернетками`, "warn");
+		if (bad.length) done(`Не вийшло з фото: ${bad.length} — ${bad.slice(0, 4).join("; ")}${bad.length > 4 ? "…" : ""}. Нові товари без головного фото стануть чернетками`, "warn");
 		return src;
 	}
 	async function run() {
@@ -253,14 +253,14 @@ export default function initFill(ctx) {
 			}
 
 			/* товари */
-			const records = rows.map(({ r, live: on }) => {
+			const records = rows.map(({ r, old, live: on }) => {
 				const { checks, sizes, post, ...x } = r, image = place(r.image);
 				if (sizes && !P.ig) x.sizes = sizes; // розміри з YML; у рядка з Instagram вони вже у variants
-				return { ...x, price: has(r.price) ? String(r.price) : "", image, gallery: split(r.gallery).map(place).filter(Boolean).join(" | "), status: on && (image || !has(r.image)) ? "published" : "draft" };
+				return { ...x, price: has(r.price) ? String(r.price) : "", image, gallery: split(r.gallery).map(place).filter(Boolean).join(" | "), status: on && (image || !has(r.image) || old?.status === "published" || has(imgSrc(old?.image))) ? "published" : "draft" };
 			});
-			const plan = PIO.planImport(records), before = new Set(D.products), res = PIO.applyImport(plan, { makeCats: true });
+			const plan = PIO.planImport(records), before = new Set(D.products), wereOn = plan.update.map((x) => x.target).filter((p) => p.status === "published"), res = PIO.applyImport(plan, { makeCats: true });
 			const fresh = D.products.filter((p) => !before.has(p)), touched = [...fresh, ...plan.update.map((x) => x.target)];
-			if (rows.length) done(`Товари: створено ${res.cr}, оновлено ${res.up}${fresh.some((p) => p.status === "draft") ? `, з нових чернеток ${fresh.filter((p) => p.status === "draft").length}` : ""}`);
+			if (rows.length) done(`Товари: створено ${res.cr}, оновлено ${res.up}${fresh.some((p) => p.status === "draft") ? `, з нових чернеток ${fresh.filter((p) => p.status === "draft").length}` : ""}${wereOn.some((p) => p.status === "draft") ? `, знято з сайту ${wereOn.filter((p) => p.status === "draft").length}` : ""}`);
 			if (plan.skip.length) done(`Пропущено рядків: ${plan.skip.length} — ${plan.skip.slice(0, 4).join("; ")}${plan.skip.length > 4 ? "…" : ""}`, "warn");
 
 			/* категорія видима, щойно в ній є товар; обкладинка — фото товару */
@@ -342,7 +342,7 @@ export default function initFill(ctx) {
 			<datalist id="fl-cats">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
 			<div class="btn-row" style="margin-top:10px">${P.rows.length > P.shown ? `<button class="btn btn-sm" data-act="run" ${act(() => { P.shown += 100; rerender(); })}>Показати ще (${P.rows.length - P.shown})</button>` : ""}${P.ig && F.ig.next ? `<button class="btn btn-sm" data-act="run" ${act(() => openIG(true))} ${F.loading ? "disabled" : ""}>${F.loading ? "Читаю…" : "Старіші дописи"}</button>` : ""}
 				<button class="btn btn-ghost btn-sm" data-act="run" ${act(() => { const all = P.rows.some((x) => !x.on); for (const x of P.rows) x.on = all; rerender(); })}>${P.rows.some((x) => !x.on) ? "Позначити всі" : "Зняти всі"}</button></div>
-			<div class="hint" style="margin-top:8px">Без позначки «На сайт» товар стане чернеткою — так і з тими, де є зауваження.${noPrice ? ` <span class="err">Без ціни: ${noPrice}. На сайті буде «Ціну уточнюйте», у кошик їх не покласти.</span>` : ""}</div>` : ""}
+			<div class="hint" style="margin-top:8px">Без позначки «На сайт» товар стане чернеткою, а опублікований зникне із сайту. Новий товар із зауваженням теж іде в чернетки.${noPrice ? ` <span class="err">Без ціни: ${noPrice}. На сайті буде «Ціну уточнюйте», у кошик їх не покласти.</span>` : ""}</div>` : ""}
 			${cats.length ? `<h3 style="margin:18px 0 10px">Категорії</h3>${cats.map((c) => `<div class="size-row" style="margin-bottom:10px"><label class="wide"><span>${esc(c.title)} <span class="badge">${c.old ? "оновити" : "нова"}</span></span><input class="input input-sm" placeholder="Опис: один рядок для покупця й Google" value="${esc(c.description || "")}" ${bind(c, "description", { store: false })}></label>
 				${charts.length && chartField() && !has(c.size_chart) && !has(c.old?.size_chart) ? `<label>Таблиця розмірів<select class="select select-sm" ${bind(c, "chart", { store: false })}><option value="">Без таблиці</option>${charts.map((k) => `<option value="${esc(k)}" ${c.chart === k ? "selected" : ""}>${esc(kitOn().kit.charts[k].split("\n")[0].split(" | ").slice(0, 2).join(", "))}</option>`).join("")}</select></label>` : ""}
 				<label class="check-row" style="display:flex;flex:0 0 auto"><input type="checkbox" class="checkbox" ${c.inMenu ? "checked" : ""} ${bind(c, "inMenu", { store: false })}> У меню</label></div>`).join("")}` : ""}

@@ -17,7 +17,12 @@ svc = (() => {
     .svc-check{display:flex;gap:9px;align-items:flex-start;padding:4px 0;cursor:pointer}
     .svc-check input{margin-top:5px}
     .svc-check.on span{color:var(--muted);text-decoration:line-through}
-    #svcCard .items-table .chk{margin:0;white-space:nowrap}
+    #svcCard .items-table .chk{margin:0;justify-content:flex-end}
+    @media(max-width:560px){#svcCard .items-table .chk{white-space:normal}}
+    .svc-price{display:flex;align-items:center;gap:8px;white-space:nowrap}
+    .svc-price input{width:110px}
+    #svcCard .items-table .svc-price{justify-content:flex-end;margin-bottom:4px}
+    #svcCard .items-table .svc-price input{width:84px;padding:5px 8px;font-size:14px;text-align:right}
     #svcSettings textarea{margin-top:6px}
   </style>`);
 
@@ -48,7 +53,9 @@ svc = (() => {
   const isPaid = (s) => s.state === "active" && isPaying(s) && s.next_pay > today();
   const nextLabel = () => must() ? "Наступна оплата" : "Оплачено до";
   const clientOf = (s) => contactName(s.contact_id) || s.client || "";
-  const priceText = (s) => !s.period_months ? "без регулярної оплати" : uah(s.price_minor) + " / " + (s.period_months === 1 ? "міс" : s.period_months === 12 ? "рік" : s.period_months + " міс");
+  const per = (s) => "₴ / " + (s.period_months === 1 ? "міс" : s.period_months === 12 ? "рік" : s.period_months + " міс");
+  const priceText = (s) => !s.period_months ? "без регулярної оплати" : num((Number(s.price_minor) || 0) / 100) + " " + per(s);
+  const minor = (v) => Math.round(Number(v) * 100);
   const stateText = (s) => s.state === "prep" ? s.step || SERVICE_STATES.prep : SERVICE_STATES[s.state];
 
   /* Дата, що наближається: червона — минула, жовта — лишилося не більше за lead днів */
@@ -163,7 +170,9 @@ svc = (() => {
     document.querySelectorAll("[data-svc-del]").forEach(b => b.onclick = () => remove(Number(b.dataset.svcDel)));
   }
 
-  /* ---------- Картка: стан, оплата, чекліст, роботи, історія. Кожна дія зберігається сама ---------- */
+  /* ---------- Картка: стан, ціна, оплата, чекліст, роботи, історія. Кожна дія зберігається сама ---------- */
+  let queue = Promise.resolve(); // дії картки йдуть по черзі: ціну змінили й одразу натиснули «Записати оплату»
+  const TYPED = ["#svcWork", "#svcWorkSum", "#svcPeriods", "#svcAmount", "#svcPaidAt"]; // поля, які не зберігаються, доки не натиснуть їхню кнопку
   function open(id) {
     const s = byId(id);
     if (!s) return toast("Запису вже немає: його могли видалити", true);
@@ -183,12 +192,14 @@ svc = (() => {
     const works = entries.filter(e => e.kind === "work"), paid = entries.filter(e => e.kind === "period"), checks = parse(s.checklist), link = safeUrl(s.url), phone = s.client_phone;
     const field = (label, html) => '<div class="field"><span class="lbl">' + label + '</span><div>' + html + '</div></div>';
     $("#formTitle").textContent = s.name;
-    const drafted = focus && focus !== "#svcWorkAdd" ? ["#svcWork", "#svcWorkSum"].map(k => $(k) ? $(k).value : "") : []; // роботу почали вписувати, а натиснули інше
+    const sent = focus === "#svcWorkAdd" ? "#svcWork" : focus === "#svcPayBtn" ? "#svcP,#svcAmount" : ""; // щойно записане вдруге не потрібне
+    const drafted = !focus ? [] : TYPED.filter(k => $(k) && $(k).value !== $(k).defaultValue && !sent.split(",").some(p => p && k.startsWith(p))).map(k => [k, $(k).value]); // почали вписувати, а натиснули інше
+    const at = focus && el.contains(document.activeElement) && document.activeElement.id; // із ціни вже перейшли далі
     el.innerHTML =
       '<div class="row">' + field("Клієнт", (s.contact_id ? '<button type="button" class="linky" data-svc-client="1">' + (esc(clientOf(s)) || "№" + s.contact_id) + '</button>' : dash) +
           (phone ? ' <a class="tel" href="tel:' + esc(telHref(phone)) + '">' + esc(phone) + '</a>' : '')) +
         '<div class="field"><label for="svcState">Стан</label><select id="svcState">' + stateOptions(s) + '</select></div></div>' +
-      '<div class="row">' + field("Ціна", esc(priceText(s))) + field("Початок", s.started_at ? esc(fmtDate(s.started_at)) : dash) + '</div>' +
+      '<div class="row">' + (s.period_months ? '<div class="field"><label for="svcCost">Ціна</label><div class="svc-price"><input type="number" id="svcCost" min="0" step="any" value="' + s.price_minor / 100 + '" title="Нова ціна зберігається одразу. Записані оплати не змінюються"><span class="muted">' + per(s) + '</span></div></div>' : field("Ціна", esc(priceText(s)))) + field("Початок", s.started_at ? esc(fmtDate(s.started_at)) : dash) + '</div>' +
       (link ? field("Посилання", '<a class="svc-link" href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(link) + '</a>') : '') +
       (parse(s.deadlines).length ? field("Строки", parse(s.deadlines).map(d => '<div>' + deadlineHtml(d) + '</div>').join("")) : '') +
       parse(s.fields).map(v => field(esc(v.label), '<span style="overflow-wrap:anywhere">' + (safeUrl(v.value) ? '<a class="svc-link" href="' + esc(v.value) + '" target="_blank" rel="noopener">' + esc(v.value) + '</a>' : esc(v.value)) + '</span>')).join("") +
@@ -206,15 +217,15 @@ svc = (() => {
           (i ? '' : '<button type="button" class="btn sm danger" data-svc-drop="' + e.id + '" title="Видалити оплату" aria-label="Видалити оплату ' + esc(fmtDate(e.paid_at)) + '">&times;</button>') + '</td></tr>').join("") + '</tbody></table>' : '<div class="svc-sub">Оплат ще не було.</div>') + '</div>' : '') +
       '<div class="deal-card-items"><h4>Разові роботи</h4>' + (works.length ? '<table class="items-table"><tbody>' + works.map(e =>
           '<tr><td style="width:34px"><input type="checkbox" data-svc-done="' + e.id + '" aria-label="Зроблено: ' + esc(e.title) + '" title="Зроблено"' + (e.done ? " checked" : "") + '></td><td>' + esc(e.title) + '</td>' +
-          '<td style="white-space:nowrap;text-align:right">' + (e.amount_minor ? '<b>' + uah(e.amount_minor) + '</b><label class="chk"><input type="checkbox" data-svc-paid="' + e.id + '"' + (e.paid_at ? " checked" : "") + '> ' +
-            (e.paid_at ? "оплачено " + esc(fmtDate(e.paid_at)) : "оплачено") + '</label>' : '<span class="muted">без оплати</span>') + '</td>' +
+          '<td style="white-space:nowrap;text-align:right">' + (e.paid_at ? '<b>' + uah(e.amount_minor) + '</b>' : '<div class="svc-price"><input type="number" data-svc-sum="' + e.id + '" min="0" step="any" value="' + (e.amount_minor ? e.amount_minor / 100 : "") + '" placeholder="0" aria-label="Ціна, ₴: ' + esc(e.title) + '"><span class="muted">₴</span></div>') +
+            (e.amount_minor ? '<label class="chk"><input type="checkbox" data-svc-paid="' + e.id + '"' + (e.paid_at ? " checked" : "") + '> ' + (e.paid_at ? "оплачено " + esc(fmtDate(e.paid_at)) : "оплачено") + '</label>' : '<span class="svc-sub">без оплати</span>') + '</td>' +
           '<td style="width:44px;text-align:right"><button type="button" class="btn sm danger" data-svc-drop="' + e.id + '" title="Видалити роботу" aria-label="Видалити роботу: ' + esc(e.title) + '">&times;</button></td></tr>').join("") + '</tbody></table>' : '') +
         '<div class="item-add" style="padding:10px 0"><input type="text" id="svcWork" maxlength="200" placeholder="Що зробити: підключення, зміни, ремонт…" aria-label="Нова робота">' +
           '<input type="number" id="svcWorkSum" min="0" step="any" placeholder="Ціна, ₴" aria-label="Ціна роботи, ₴"><button type="button" class="btn" id="svcWorkAdd">Додати</button></div></div>' +
       '<div class="np-pair"><button type="button" class="np-wide" id="svcEdit">Редагувати</button><button type="button" class="np-wide" id="svcTask">+ Створити завдання</button></div>';
 
-    drafted.forEach((v, i) => { $(["#svcWork", "#svcWorkSum"][i]).value = v; });
-    if (focus && [document.body, $("#modal"), $("#form")].includes(document.activeElement)) el.querySelector(focus)?.focus({ preventScroll:true });
+    drafted.forEach(([k, v]) => { if ($(k)) $(k).value = v; });
+    if (focus && [document.body, $("#modal"), $("#form")].includes(document.activeElement)) el.querySelector(at ? "#" + at : focus)?.focus({ preventScroll:true });
 
     const err = (t) => { $("#formErr").textContent = t || ""; };
     /* Одна дія картки: доки вона йде, кнопку вдруге не натиснути; після неї картка перемальовується */
@@ -222,13 +233,27 @@ svc = (() => {
       if (btn.disabled) return;
       const key = [...btn.attributes].find(a => a.name.startsWith("data-svc-"));
       err(); btn.disabled = true;
-      try { if (await job() !== false) await after(id, key ? "[" + key.name + '="' + key.value + '"]' : "#" + btn.id); else btn.disabled = false; }
+      const mine = queue.then(job);
+      queue = mine.catch(() => {});
+      try { if (await mine !== false) await after(id, key ? "[" + key.name + '="' + key.value + '"]' : "#" + btn.id); else btn.disabled = false; }
       catch (e) { btn.disabled = false; if (back) back(); err(e.message); }
     };
     const send = (method, path, body) => api("/services/" + id + path, {method, body: body && JSON.stringify(body)});
     const on = (sel, ev, make) => el.querySelectorAll(sel).forEach(b => { b[ev] = make(b); });
     const uncheck = (b) => () => { b.checked = !b.checked; };
     on("#svcState", "onchange", (b) => act(b, async () => { const done = await setState(id, b.value); if (!done) b.value = [...b.options].find(o => o.defaultSelected).value; return done; }, () => { b.value = [...b.options].find(o => o.defaultSelected).value; }));
+    const enter = (inp, go) => { inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } }; };
+    /* Ціна: зберігається, щойно з поля вийшли чи натиснули Enter; порожнє чи хибне — лишається попередня */
+    const price = (inp, path, body) => {
+      const save = act(inp, async () => {
+        if (inp.value.trim() === "" || !(Number(inp.value) >= 0)) throw new Error("Ціна — число від 0");
+        await send("PUT", path, body(minor(inp.value)));
+        toast("Ціну змінено: " + uah(minor(inp.value)));
+      }, () => { inp.value = inp.defaultValue; });
+      inp.onchange = () => { if (inp.value !== inp.defaultValue) save(); };
+      enter(inp, inp.onchange);
+    };
+    for (const b of el.querySelectorAll("[data-svc-sum]")) price(b, "/works/" + b.dataset.svcSum, (v) => ({ amount_minor: v }));
     on("[data-svc-check]", "onchange", (b) => act(b, () => send("PUT", "/check", { i: Number(b.dataset.svcCheck), text: checks[b.dataset.svcCheck].text, done: b.checked }), uncheck(b)));
     on("[data-svc-done]", "onchange", (b) => act(b, () => send("PUT", "/works/" + b.dataset.svcDone, { done: b.checked }), uncheck(b)));
     on("[data-svc-paid]", "onchange", (b) => act(b, () => send("PUT", "/works/" + b.dataset.svcPaid, { paid: b.checked }), uncheck(b)));
@@ -240,17 +265,19 @@ svc = (() => {
     }));
     if ($("#svcPayBtn")) {
       const periods = $("#svcPeriods"), amount = $("#svcAmount");
-      let mine = false; // суму вписали руками: знижка чи доплата
+      const cost = $("#svcCost"), sum = (one) => Math.floor(Number(periods.value)) * minor(one) / 100;
+      let mine = Number(amount.value) !== sum(cost.value); // суму вписали руками: знижка чи доплата
       amount.oninput = () => { mine = true; };
-      periods.oninput = () => { if (!mine && s.price_minor && Number(periods.value) >= 1) amount.value = Math.floor(Number(periods.value)) * s.price_minor / 100; };
+      periods.oninput = cost.oninput = () => { if (!mine && Number(cost.value) > 0 && Number(periods.value) >= 1) amount.value = sum(cost.value); };
+      price(cost, "", (v) => ({ price_minor: v }));
       const go = $("#svcPayBtn").onclick = act($("#svcPayBtn"), async () => {
         const { service } = await send("POST", "/pay", { amount_minor: Math.round(Number(amount.value) * 100), periods: Number(periods.value), paid_at: $("#svcPaidAt").value === $("#svcPaidAt").defaultValue ? undefined : $("#svcPaidAt").value, next_was: s.next_pay });
         toast("Оплату записано. " + nextLabel() + ": " + fmtDate(service.next_pay));
       });
-      for (const inp of [periods, amount, $("#svcPaidAt")]) inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+      for (const inp of [periods, amount, $("#svcPaidAt")]) enter(inp, go);
     }
     const add = $("#svcWorkAdd").onclick = act($("#svcWorkAdd"), () => send("POST", "/works", { title: $("#svcWork").value, amount_minor: Math.round(Number($("#svcWorkSum").value || 0) * 100) }));
-    for (const inp of [$("#svcWork"), $("#svcWorkSum")]) inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+    for (const inp of [$("#svcWork"), $("#svcWorkSum")]) enter(inp, add);
     $("#svcEdit").onclick = () => openForm(byId(id) || s);
     $("#svcTask").onclick = () => window.openForm("activities", null, { contact_id: s.contact_id || "", subject: s.name + ": " });
     on("[data-svc-client]", "onclick", () => () => {

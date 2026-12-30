@@ -263,6 +263,17 @@ const scenario = async (A) => {
 		apply();
 		const dress = D.products.find((x) => x.title === "Сукня літня");
 		ok("чужий YML: offer з одним group_id — один товар із розмірами", /Створити\s*1/.test(planned) && dress?.variants.map((v) => [v.name, v.price, v.sku, v.inStock].join()).join("|") === "S,,SL-S,true|M,,SL-M,false|L,950,SL-L,true" && dress.price === 900 && dress.color === "Синій" && dress.inStock === true, planned + JSON.stringify(dress));
+		const label = fields.find((x) => x.type === "variants").site, was = label.label;
+		label.label = "Розмір (см";
+		ok("назва поля розмірів із дужкою імпорту YML не ламає", A.io().parseYML(far.replaceAll('name="Розмір"', 'name="Розмір (см"')).length === 1);
+		label.label = was;
+		const bySize = { ...structuredClone(shirt), id: "F-3", slug: "lyshe-v-rozmirakh", title: "Ціна лише в розмірах", sku: "F-3", price: null, variants: [size("S", { price: 400 }), size("M", { price: 450 }), size("L")] };
+		D.products.push(bySize);
+		ok("YML: товар із цінами лише в розмірах є, розмір без ціни — ні", [...new DOMParser().parseFromString(A.io().productsYML(), "application/xml").querySelectorAll("offer")].filter((o) => o.id.startsWith("F-3")).map((o) => o.querySelector("price").textContent).join() === "400,450");
+		Object.assign(bySize, { status: "draft", published: null });
+		Object.assign(black, { status: "draft", published: "2026-01-05T00:00:00Z" });
+		await open("id;status\nF-3;published\nF-2;published\n"); apply();
+		ok("чернетка, опублікована з CSV, має дату публікації; повернута на сайт — свою першу", bySize.status === "published" && Date.parse(bySize.published) > 0 && black.status === "published" && black.published === "2026-01-05T00:00:00Z", JSON.stringify([bySize.published, black.published]));
 		fields.splice(0, fields.length, ...own);
 		const plainRows = A.io().parseYML(far);
 		ok("чужий YML у магазині без розмірів: як і досі, окремі товари", plainRows.length === 3 && plainRows.every((r) => !r.sizes), JSON.stringify(plainRows[0]));

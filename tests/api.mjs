@@ -673,6 +673,13 @@ test("хибні числа й порожні обовʼязкові поля: 4
 		const r = await call(method, path, method === "PUT" ? { title: "x" } : undefined);
 		assert.deepEqual([r.status, /[a-z]/i.test(r.body.error)], [status, false], r.text);
 	}
+	for (const [method, path, body, status] of [["GET", "/api/stages/%E0%A4%A", undefined, 404], ["POST", "/api/deals", { title: "x", items: [{ name: "x", unit_price_minor: 9e18 }] }, 400], ["PUT", "/api/products/" + p.id, { price_minor: 9e18 }, 400],
+		["PUT", "/api/settings", { services_name: { a: 1 } }, 400], ["PUT", "/api/settings", { list_limit: "-5" }, 400], ["PUT", "/api/settings", { list_limit: "" }, 400]]) {
+		const r = await call(method, path, body);
+		assert.deepEqual([r.status, /[a-z]/i.test(r.body.error)], [status, false], path + " " + JSON.stringify(body) + " → " + r.text);
+	}
+	assert.equal((await call("PUT", "/api/settings", { list_limit: "all" })).status, 200);
+	assert.equal((await call("PUT", "/api/settings", { list_limit: "500" })).status, 200);
 	assert.equal((await call("PUT", "/api/products/" + p.id, { stock: "" })).body.stock, 0); // порожній залишок у формі — 0
 	assert.equal((await call("PUT", "/api/products/" + p.id, { price_minor: 0 })).body.price_minor, 0, "безплатний товар — лише вписаним нулем");
 });

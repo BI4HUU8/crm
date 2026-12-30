@@ -73,7 +73,8 @@ export default function initProductsIO(ctx) {
 	const exportList = () => live(D.products);
 	/** Опис товару в YML; без опису — назва. */
 	const descHTML = (p) => paras(uncenter(p.description)).map((x) => `<p>${xmlEsc(x).replace(/\n/g, "<br>")}</p>`).join("") || xmlEsc(p.title);
-	const saleList = () => shopProducts().filter((p) => Number(p.price) > 0); // те саме, що й у feed.xml сайту
+	const offersOf = (p) => (variantsOf(p).length ? variantsOf(p).map((v) => [p, v]) : [[p, null]]).filter(([, v]) => Number(v ? variantPrice(p, v) : p.price) > 0); // ціна буває й лише в розмірах
+	const saleList = () => shopProducts().filter((p) => offersOf(p).length); // те саме, що й у feed.xml сайту
 	function productsCSV(list = exportList()) {
 		const cols = csvCols(attrFields(), catOf);
 		return "\uFEFF" + [cols.map(([k]) => k).join(";"), ...list.map((p) => cols.map(([, f]) => csvCell(f(p))).join(";"))].join("\r\n") + "\r\n";
@@ -88,7 +89,7 @@ export default function initProductsIO(ctx) {
 		const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 		const param = (n, v) => (has(v) ? `<param name="${xmlEsc(n)}">${xmlEsc(v)}</param>` : "");
 		const group = (p) => [...(String(attrFields().filter((f) => f.site.role === "model").map((f) => p[f.slug])[0] ?? "").trim().toLowerCase() || p.id)].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 999999937, 7); // майданчики чекають число
-		const offers = list.flatMap((p) => (variantsOf(p).length ? variantsOf(p).map((v) => [p, v]) : [[p, null]])).map(([p, v]) => {
+		const offers = list.flatMap(offersOf).map(([p, v]) => {
 			const cost = v ? variantPrice(p, v) : p.price, sku = v && has(v.sku) ? v.sku : p.sku;
 			const pics = [p.image, ...(p.gallery || [])].map(imgSrc).filter(Boolean).map(abs).slice(0, 15);
 			return `<offer id="${xmlEsc(v ? `${p.id}-${v.id}` : p.id)}"${v ? ` group_id="${group(p)}"` : ""} available="${(v ? v.inStock !== false : isAvail(p)) ? "true" : "false"}">
@@ -208,7 +209,7 @@ ${offers.join("\n")}
 			if (!size) { if (f) delete r[f.slug]; out.push(r); continue; }
 			const one = { name: size, price: num(r.price), sku: r.sku || "", inStock: r.inStock !== "0" };
 			if (groups.has(key)) { groups.get(key).sizes.push(one); continue; }
-			const tail = r.title?.toLowerCase().endsWith(size.toLowerCase()) ? r.title.slice(0, -size.length).replace(new RegExp(`[\\s,(-]*(${fieldLabel(f)}|розмір|размер|size|р\\.)?[\\s:(-]*$`, "i"), "") : "";
+			const tail = r.title?.toLowerCase().endsWith(size.toLowerCase()) ? r.title.slice(0, -size.length).replace(new RegExp(`[\\s,(-]*(${fieldLabel(f).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|розмір|размер|size|р\\.)?[\\s:(-]*$`, "i"), "") : "";
 			const x = { ...r, id: mine.get(r.id) || r.id, ...(tail ? { title: tail } : {}), sizes: [one] };
 			delete x[f.slug];
 			groups.set(key, x);
@@ -370,10 +371,11 @@ ${offers.join("\n")}
 		};
 		let up = 0, cr = 0;
 		for (const { r, target, to } of plan.update) {
-			const was = JSON.stringify(target);
+			const was = JSON.stringify(target), hidden = target.status !== "published";
 			if (names && to.title) target.title = to.title;
 			if (names && to.slug && renamed(target, r).slug) moveSlug(target, to.slug); // ще раз: адресу міг щойно зайняти інший рядок файлу
 			fill(target, r);
+			if (hidden && target.status === "published") target.published ||= now;
 			sizes(target, r);
 			if (target.deleted && has(r.title)) {
 				target.slug = backSlug(target); // без moveSlug: стара адреса й посилання на неї — вже іншого товару

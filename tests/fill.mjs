@@ -97,6 +97,19 @@ const TESTS = [
 		ok("пакет: сайт опубліковано, звіт на екрані", own.includes("shop/sukni/index.html") || own.some((f) => /shop\/suknia-synia\/index\.html$/.test(f)) && log.includes("Сайт опубліковано"), [own.filter((f) => /shop/.test(f)), log]);
 		return t;
 	},
+	async function одрукУФото(br) {
+		const t = await tab(br), live = (sku, o) => ({ id: sku, slug: sku.toLowerCase(), title: sku, status: "published", sku, price: 300, currency: "UAH", category: "C1", description: "", image: "https://x.test/a.jpg", gallery: [], active: true, inStock: true, crmId: "", updated: "2026-12-01T00:00:00Z", published: "2026-11-01T00:00:00Z", deleted: null, ...o });
+		await t.run(`(READY.D.products.push(...${JSON.stringify([live("L-1"), live("L-2"), live("L-3")])}), 1)`);
+		const csv = Buffer.from("sku;title;price;image;status\nL-1;;350;pomylka.jpg;\nL-2;;360;pomylka.jpg;published\nL-3;;370;;\nN-1;Новий;90;pomylka.jpg;published\n".replace(/\n/g, "\r\n"));
+		await t.run(`READY.loadFill().then((f) => f.openFiles(${fileJS([["products.csv", csv]])})).then(() => 1)`);
+		const see = await t.run(text, `document.getElementById("fl-pack")`);
+		ok("одрук у назві фото: видно, що в наявного товару лишиться нинішнє", (see.match(/немає фото «pomylka\.jpg», лишиться нинішнє/g) || []).length === 2, see.slice(0, 900));
+		await t.run(`(document.querySelector('[aria-label="Показати на сайті: L-3"]').click(), document.getElementById("fl-run").click(), 1)`);
+		const log = await t.run(text, `!READY.S.filling && document.getElementById("fl-log")`), got = await t.run(`READY.D.products.filter((p) => /^[LN]-/.test(p.sku)).map((p) => [p.sku, p.status, p.price, p.image].join())`);
+		ok("одрук у назві фото не знімає товар із сайту; новий — чернетка, знятий руками — теж", got.join(" ") === "L-1,published,350,https://x.test/a.jpg L-2,published,360,https://x.test/a.jpg L-3,draft,370,https://x.test/a.jpg N-1,draft,90,", got);
+		ok("у звіті — скільки знято з сайту", log.includes("знято з сайту 1") && log.includes("з нових чернеток 1"), log.slice(-600));
+		return t;
+	},
 	async function архів(br) {
 		const t = await tab(br), cp866 = Buffer.from([0xe2, 0xae, 0xa2, 0xa0, 0xe0, 0xeb]); // «товары» з Windows
 		const z = zip([[Buffer.concat([cp866, Buffer.from(".csv")]), CSV], ["фото/A-1.jpg", PIC["A-1.jpg"]], ["__MACOSX/._A-1.jpg", Buffer.from("x")], ["readme.txt", Buffer.from("просто текст")]]);

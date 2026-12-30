@@ -72,24 +72,25 @@ const REQUIRED = {
   activities: ["subject", "Вкажіть тему завдання"],
 };
 const isBlank = (v) => v === undefined || v === null || !String(v).trim();
-const NUMBERS = { // поле: [ціле, найменше, що сказати]
-  amount: [false, 0, "Сума — число від 0"],
-  quantity: [true, 1, "Кількість — ціле число від 1"],
-  unit_price_minor: [false, 0, "Ціна — число від 0"],
-  price_minor: [false, 0, "Ціна — число від 0"],
-  stock: [true, 0, "Залишок — ціле число від 0"],
-  min_stock: [true, 0, "Мінімальний залишок — ціле число від 0"],
+const NUMBERS = { // поле: [ціле, найменше, найбільше, що сказати]; більших SQLite не додасть: переповнення
+  amount: [false, 0, 1e12, "Сума — число від 0"],
+  quantity: [true, 1, 1e5, "Кількість — ціле число від 1"],
+  unit_price_minor: [false, 0, 1e11, "Ціна — число від 0"],
+  price_minor: [false, 0, 1e11, "Ціна — число від 0"],
+  stock: [true, 0, 1e9, "Залишок — ціле число від 0"],
+  min_stock: [true, 0, 1e9, "Мінімальний залишок — ціле число від 0"],
 };
 function fieldError(resource, body, create) {
   const [field, message] = REQUIRED[resource] || [];
   if (field && (create || field in body) && isBlank(body[field])) return message;
   for (const f of RESOURCES[resource]) {
     if (!NUMBERS[f] || body[f] === undefined) continue;
-    const [whole, min, error] = NUMBERS[f], v = Number(body[f]);
+    const [whole, min, max, error] = NUMBERS[f], v = Number(body[f]);
     if (isBlank(body[f])) {
       // У новій позиції — 1 шт. за ціною зі складу, решта порожніх чисел — 0. Стерта ціна товару — не «безплатно»: з нею сайт продавав би задарма
       if (!create && (resource === "deal_items" || f === "price_minor")) return error;
     } else if (!(whole ? Number.isSafeInteger(v) : Number.isFinite(v)) || v < min) return error;
+    else if (v > max) return error.split(" — ")[0] + " — завелике число";
   }
   return null;
 }
@@ -373,7 +374,11 @@ async function handleApi(request, env, url, ctx) {
   }
 
   if (resource === "stages" && method === "POST" && !parts[2]) return saveStage(env, "", await request.json().catch(() => null));
-  if (resource === "stages" && parts[2]) return handleStages(request, env, decodeURIComponent(parts[2]));
+  if (resource === "stages" && parts[2]) {
+    let key;
+    try { key = decodeURIComponent(parts[2]); } catch (e) { return bad("Такого статусу вже немає", 404); } // «%E0%A4%A» — не адреса
+    return handleStages(request, env, key);
+  }
   if (resource === "np") return handleNp(request, env, url, parts, ctx, npLater(env));
   if (resource === "shipments") return handleShipments(request, env, url, parts, ctx, pageParams, npLater(env));
   if (resource === "conversations" || resource === "messengers") return handleMessengersApi(request, env, url, parts);
@@ -390,9 +395,11 @@ async function handleApi(request, env, url, ctx) {
         if (SERVER_KEYS.includes(k)) continue;
         // `<key>_set` — лише ознака з publicSettings, не налаштування; порожній секрет = «не змінювати»
         if (k.endsWith("_set") && SECRET_KEYS.includes(k.slice(0, -4))) continue;
+        if (v !== null && typeof v === "object") return bad("Некоректне значення налаштування"); // у базі став би «[object Object]»
         if (SECRET_KEYS.includes(k) && !String(v ?? "").trim()) continue;
         values[k] = v;
       }
+      if (values.list_limit !== undefined && values.list_limit !== "all" && !(Number.isSafeInteger(Number(values.list_limit)) && Number(values.list_limit) > 0)) return bad("Скільки записів показувати — ціле число від 1 або всі");
       if (values.stages !== undefined) {
         const err = stagesError(values.stages);
         if (err) return bad(err);

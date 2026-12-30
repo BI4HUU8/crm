@@ -120,6 +120,33 @@ test("пауза: її дні не оплачуються; завершена �
 	assert.deepEqual([(await put(late.id, { state: "active" })).body.closed_at, (await listed(late.id)).debt_minor], [null, 10000]);
 });
 
+test("простій не оплачується й тоді, коли до «Працює» повертаються через «Готується»", async () => {
+	const s = await make({ next_pay: addDays(today, 10) }), back = (id, days) => DB.prepare("UPDATE services SET stopped_at = ? WHERE id = ?").bind(addDays(today, -days), id).run();
+	await put(s.id, { state: "paused" });
+	await back(s.id, 90);
+	await put(s.id, { state: "prep", step: "Матеріали" });
+	const on = (await put(s.id, { state: "active" })).body;
+	assert.deepEqual([on.next_pay, on.stopped_at, (await listed(s.id)).debt_minor], [addDays(today, 100), null, 0]);
+	assert.equal((await put(s.id, { state: "prep" })).body.stopped_at, today, "із «Працює» — теж простій");
+	await back(s.id, 20);
+	assert.equal((await put(s.id, { state: "active" })).body.next_pay, addDays(today, 120));
+	await put(s.id, { state: "closed" });
+	await put(s.id, { state: "prep" });
+	await back(s.id, 50);
+	await put(s.id, { next_pay: addDays(today, 7) });
+	assert.equal((await put(s.id, { state: "active" })).body.next_pay, addDays(today, 7), "день, вписаний руками, не зсувається");
+});
+
+test("ціну міняють будь-коли: записані оплати й дата лишаються, наступна — за новою", async () => {
+	const s = await make({ next_pay: today });
+	await pay(s.id);
+	const next = (await put(s.id, { price_minor: 11000 })).body;
+	assert.deepEqual([next.price_minor, next.next_pay], [11000, addMonths(today, 1)]);
+	assert.deepEqual((await call("GET", "/api/services/" + s.id)).body.map((e) => e.amount_minor), [10000]);
+	const work = (await call("POST", `/api/services/${s.id}/works`, { title: "Підключення", amount_minor: 10000 })).body;
+	assert.equal((await call("PUT", `/api/services/${s.id}/works/${work.id}`, { amount_minor: 15000 })).body.amount_minor, 15000);
+});
+
 test("роботи: зроблена й не оплачена — борг; день оплати вдруге не міняється", async () => {
 	const s = await make({ price_minor: 0 }), path = "/api/services/" + s.id + "/works";
 	assert.equal((await call("POST", path, { title: " ", amount_minor: 1 })).status, 400);
@@ -243,9 +270,19 @@ test("нагадування: раз на день після 9:00, лише к�
 	await make({ name: "Не платить", next_pay: "2026-11-01" });
 	for (let i = 2; i < 50; i++) await run(now + i * 864e5);
 	assert.deepEqual(seen(), ["<b>📅 Строки</b>\n• 12.01.2027 — Домен: Домен"], "лише строк, один раз за 30 днів");
+	/* вписаний пізно: лишилося менше днів, ніж «нагадати за» */
+	const near = await make({ name: "Пізній", deadlines: [{ label: "Домен", date: "2027-02-10" }, { label: "Колишній", date: "2026-01-01" }] });
+	await run(now + 50 * 864e5);
+	assert.deepEqual(seen(), ["<b>📅 Строки</b>\n• 10.02 — Домен: Пізній"], "про нього — одразу, про давно минулий — ні");
+	await put(near.id, { name: "Пізній 2", deadlines: [{ label: "Домен", date: "2027-02-10" }] });
+	await run(now + 51 * 864e5);
+	assert.deepEqual(seen(), [], "вдруге — ні, навіть після редагування");
+	await put(near.id, { deadlines: [{ label: "Домен", date: "2027-02-12" }] });
+	await run(now + 52 * 864e5);
+	assert.deepEqual(seen(), ["<b>📅 Строки</b>\n• 12.02 — Домен: Пізній 2"], "нова дата — нове нагадування");
 	await call("PUT", "/api/settings", { tg_notify_services: "0", services_reminded: "2020-01-01" });
 	await make({ name: "Ще", deadlines: [{ label: "Домен", date: "2027-02-28" }] });
-	await run(now + 51 * 864e5);
+	await run(now + 53 * 864e5);
 	assert.deepEqual(seen(), [], "нагадування вимкнено");
-	assert.equal((await rows("SELECT value FROM settings WHERE key = 'services_reminded'"))[0].value, "2027-01-28", "дату веде лише сервер");
+	assert.equal((await rows("SELECT value FROM settings WHERE key = 'services_reminded'"))[0].value, "2027-01-31", "дату веде лише сервер");
 });

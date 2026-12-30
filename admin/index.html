@@ -2756,7 +2756,7 @@ function bulkOp(slug, op) {
 	if (op === "purge" && items.length && !confirm(`Видалити назавжди записів: ${items.length}? Це не можна скасувати після збереження.`)) return;
 	const now = nowISO();
 	for (const it of items) {
-		if (op === "publish") Object.assign(it, { status: "published", updated: now, published: now });
+		if (op === "publish") Object.assign(it, { status: "published", updated: now, published: it.published || now }); // повернутий на сайт — не «Новинка»
 		if (op === "draft") Object.assign(it, { status: "draft", updated: now });
 		if (op === "trash") it.deleted = now;
 		if (op === "restore") it.deleted = null;
@@ -2789,6 +2789,13 @@ function bulkPrice(p, { op, value, round, old }) {
 	if (!(price > 0)) return { skip: "ціна вийшла б нульовою або відʼємною" };
 	return { price, compareAt: old === "clear" ? null : old === "sale" ? (was > price ? was : p.compareAt ?? null) : p.compareAt ?? null };
 }
+/** Те саме для товару з розмірами: + { sizes: [[розмір, його нова ціна]], same: нічого не зміниться }. Ціни бувають і лише в розмірах. */
+function bulkPlan(p) {
+	const own = variantsOf(p).filter((v) => has(v.price)), set = bulkForm.op === "set", sizes = own.map((v) => [v, set ? null : bulkPrice(v, bulkForm).price ?? v.price]);
+	let x = bulkPrice(p, bulkForm);
+	if (!set && !Number(p.price) && own.length) x = own.every((v) => "skip" in bulkPrice(v, bulkForm)) ? bulkPrice(own[0], bulkForm) : { price: p.price, compareAt: bulkForm.old === "clear" ? null : p.compareAt ?? null };
+	return "skip" in x ? x : { ...x, sizes, same: x.price === p.price && x.compareAt === (p.compareAt ?? null) && sizes.every(([v, n]) => n === v.price) };
+}
 const bulkItems = () => D.products.filter((p) => bulkForm.ids.has(p.id));
 function openBulkPrice() {
 	bulkForm = { ids: new Set(bulkIds()), op: "percent", value: "", round: "1", old: "keep" };
@@ -2802,19 +2809,20 @@ function openBulkPrice() {
 			<div class="field"><label class="label" for="bp-value">Число</label><input class="input" id="bp-value" name="value" inputmode="text" autocomplete="off" data-act-input="bulk-price" autofocus><div class="hint" id="bp-hint"></div></div>
 			${sel("round", "Округлити", [["0.01", "До копійок"], ["1", "До цілих"], ["5", "До 5"], ["10", "До 10"], ["50", "До 50"], ["100", "До 100"]])}
 			${sel("old", "Стара ціна", BULK_OLD)}</div>
-			${items.some((p) => variantsOf(p).some((v) => has(v.price))) ? `<div class="hint">Розміри, які мають свою ціну, зміняться так само; «Встановити» дасть усім розмірам ціну товару.</div>` : ""}
+			${items.some((p) => variantsOf(p).some((v) => has(v.price))) ? `<div class="hint">Розміри, які мають свою ціну, зміняться так само; «Поставити одну ціну» дасть усім розмірам ціну товару.</div>` : ""}
 			${cur.size > 1 ? `<div class="hint">Серед обраних різні валюти (${[...cur].join(", ")}): число береться у валюті самого товару.</div>` : ""}
 			<div class="bulk-list" id="bp-list"></div></div>
 		<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="bulk-price-ok" id="bp-ok">Змінити ціни</button></div></div>`);
 	drawBulkPrice();
 }
 function drawBulkPrice() {
-	const list = bulkItems().map((p) => [p, bulkPrice(p, bulkForm)]), n = list.filter(([p, x]) => !("skip" in x) && (x.price !== p.price || x.compareAt !== (p.compareAt ?? null))).length;
-	const show = (v, p) => price(v, p.currency);
+	const list = bulkItems().map((p) => [p, bulkPlan(p)]), n = list.filter(([, x]) => !("skip" in x) && !x.same).length;
+	const show = (v, p) => price(v, p.currency), least = (p, prices) => (prices.some(Number) ? `від ${show(Math.min(...prices.map(Number).filter(Boolean)), p)}` : "—"); // ціни лише в розмірах
+	const before = (p) => (p.price ? show(p.price, p) : least(p, variantsOf(p).map((v) => v.price)));
 	document.getElementById("bp-hint").textContent = has(bulkForm.value) && bulkNumber(bulkForm.value) === null ? "Це не число" : BULK_HINT[bulkForm.op];
 	document.getElementById("bp-round").disabled = bulkForm.op === "set";
-	document.getElementById("bp-list").innerHTML = list.map(([p, x]) => `<div><span class="grow">${esc(p.title)}</span>${"skip" in x ? `<span class="muted">${p.price ? show(p.price, p) : "—"}${x.skip ? ` · ${x.skip}` : ""}</span>`
-		: `<span><span class="muted">${p.price ? show(p.price, p) : "—"} →</span> <b>${show(x.price, p)}</b>${x.compareAt > x.price ? ` <s class="faint">${show(x.compareAt, p)}</s>` : ""}</span>`}</div>`).join("");
+	document.getElementById("bp-list").innerHTML = list.map(([p, x]) => `<div><span class="grow">${esc(p.title)}</span>${"skip" in x ? `<span class="muted">${before(p)}${x.skip ? ` · ${x.skip}` : ""}</span>`
+		: `<span><span class="muted">${before(p)} →</span> <b>${x.price ? show(x.price, p) : least(p, x.sizes.map(([, n]) => n))}</b>${x.compareAt > x.price ? ` <s class="faint">${show(x.compareAt, p)}</s>` : ""}</span>`}</div>`).join("");
 	const ok = document.getElementById("bp-ok");
 	ok.disabled = !n;
 	ok.textContent = n ? `Змінити ціни: ${n}` : "Змінити ціни";
@@ -2822,10 +2830,10 @@ function drawBulkPrice() {
 function applyBulkPrice() {
 	let n = 0;
 	for (const p of bulkItems()) {
-		const x = bulkPrice(p, bulkForm);
-		if ("skip" in x || (x.price === p.price && x.compareAt === (p.compareAt ?? null))) continue;
-		Object.assign(p, x);
-		for (const v of variantsOf(p)) if (has(v.price)) { const y = bulkPrice({ price: v.price }, bulkForm); v.price = bulkForm.op === "set" ? null : "skip" in y ? v.price : y.price; }
+		const x = bulkPlan(p);
+		if ("skip" in x || x.same) continue;
+		Object.assign(p, { price: x.price, compareAt: x.compareAt });
+		for (const [v, n] of x.sizes) v.price = n;
 		n++;
 	}
 	closeModal();
@@ -5749,7 +5757,7 @@ document.addEventListener("click", (e) => {
 			} else if (!unpublishGuard(S.current.slug, it, "draft")) break;
 			it.status = on ? "published" : "draft";
 			it.updated = nowISO();
-			if (on) it.published = it.updated;
+			if (on) it.published ||= it.updated;
 			Store.touch("base");
 			rerender();
 			toast(on ? "Готово до публікації. Збережіть і опублікуйте сайт" : "Знято з публікації. Збережіть і опублікуйте сайт, щоб зникло й там", false, 5000);

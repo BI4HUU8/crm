@@ -110,6 +110,28 @@ try {
 	await p.until('document.querySelector("#svcCard") && document.querySelector("#svcCard").innerText.includes("Нотатка")');
 	const log = await s.rows("SELECT entity, changes FROM audit_log WHERE id > " + before);
 	ok("редагування шле лише змінене", log.length === 1 && log[0].changes === '{"notes":null}' && JSON.parse((await one()).checklist)[1].done, log);
+	/* ціна — просто в картці */
+	const typed = (sel, v) => p.run(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+	const leave = (sel) => p.run(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new Event("change", { bubbles: true }))`);
+	await typed("#svcCost", "110");
+	ok("нова ціна одразу в сумі оплати", await p.run('document.querySelector("#svcAmount").value') === "110");
+	await p.run('(() => { document.querySelector("#svcCost").dispatchEvent(new Event("change", { bubbles: true })); document.querySelector("#svcPayBtn").click(); })()');
+	await p.until('document.querySelectorAll("#svcCard [data-svc-drop]").length === 3');
+	await p.until('document.querySelector("#svcCost").defaultValue === "110"');
+	ok("ціну змінили й одразу записали оплату — збереглося обоє", (await one()).price_minor === 11000 && (await s.rows("SELECT amount_minor FROM service_entries WHERE kind = 'period' ORDER BY id")).map((r) => r.amount_minor).join() === "27000,11000", await one());
+	ok("у картці — нова ціна, у списку теж", await p.run('document.querySelector("#svcCost").value') === "110" && (await text("tr[data-svc]")).includes("110 ₴ / міс"), await text("tr[data-svc]"));
+	await typed("#svcCost", "");
+	await leave("#svcCost");
+	await p.until('document.querySelector("#formErr").textContent');
+	ok("порожня ціна не зберігається", await p.run('document.querySelector("#svcCost").value') === "110" && (await one()).price_minor === 11000);
+	await fill({ "#svcWork": "Правки", "#svcWorkSum": "100" });
+	await click("#svcWorkAdd");
+	await p.until('document.querySelector("[data-svc-sum]")');
+	ok("оплачена робота ціни не міняє, неоплачена — міняє", await p.run('document.querySelectorAll("[data-svc-sum]").length') === 1);
+	await typed("[data-svc-sum]", "150");
+	await leave("[data-svc-sum]");
+	await p.until('document.querySelector("[data-svc-sum]").defaultValue === "150"');
+	ok("ціна роботи — теж у картці", (await s.rows("SELECT amount_minor FROM service_entries WHERE title = 'Правки'"))[0].amount_minor === 15000);
 	await click("[data-svc-client]");
 	await p.until('document.querySelector("[data-svc-open]")');
 	ok("у вікні контакта — його послуги й борг", (await text("#contactMore")).includes("Сайт <Квіти>") && (await text("#contactMore")).includes("борг"));
