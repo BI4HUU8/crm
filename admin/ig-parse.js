@@ -16,11 +16,13 @@ const uniq = (a) => [...new Set(a)];
 
 const LETTERS = "(?:\\d?X{0,3}[SL]|M)";
 const TOKEN = new RegExp(`(?<![\\p{L}\\d])(?:(\\d{1,3})(?:\\s*([/–—-])\\s*(\\d{1,3}))?(?!\\d)|(${LETTERS})(?![\\p{L}]))`, "gu");
+const UNIVERSAL = /^\s*(?:розмір\p{L}*\s*[:–—-]?\s*)?(?:універсальн\p{L}*|one\s*size)(?:\s+розмір\p{L}*)?[\s.,!]*$/iu;
 const INSOLE = /(?<!\d)(\d{2})\s*[-–—]\s*(\d{2}[.,]\d(?!\d)(?:\s*см)?|\d{2}\s*см)/gu; // «27-17,5 см»: розмір взуття й довжина устілки
 
 /** «92,98/104» · «0-3,3-6 місяців» · «від 92 до 140 р» · «24-15.8» → { names, checks }; null — це не перелік розмірів. strict — у рядку має бути лише він. */
 export function parseSizes(text, W, strict) {
 	const names = [], checks = [];
+	if (UNIVERSAL.test(text)) return { names: ["Універсальний"], checks };
 	let t = text;
 	const range = /від\s*(\d{1,3})\s*(?:р\p{L}*\.?|см|м\p{L}*\.?)?\s*до\s*(\d{1,3})\s*(р\p{L}*)?/iu.exec(t);
 	if (range) {
@@ -90,7 +92,7 @@ export function parseCaption(caption, W, all = false) {
 		}
 		if (/(?<!\p{L})ціна(?!\p{L})/iu.test(line)) { noPrice = true; checks.push(`ціни немає: «${line}»`); continue; }
 		const word = /розмір\p{L}*/iu.exec(line), colon = line.search(/:(?!\d\d(?!\d))[^:]*$/); // «10:00» — час, а не «назва: розміри»
-		const tail = colon >= 0 ? line.slice(colon + 1) : word ? line.slice(word.index + word[0].length) : line;
+		const tail = UNIVERSAL.test(line) ? line : colon >= 0 ? line.slice(colon + 1) : word ? line.slice(word.index + word[0].length) : line;
 		const list = parseSizes(tail, W, !(word && (colon < 0 || colon > word.index)));
 		if (list || (word && colon === line.length - 1)) {
 			const before = (word ? line.slice(0, word.index).replace(/(?:\s+(?:в|у|є|наявності|\d+(?:-х)?|останн\p{L}+|два|три))+\s*$/iu, "") : colon >= 0 ? line.slice(0, colon) : "").trim();
