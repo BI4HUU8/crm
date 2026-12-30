@@ -565,7 +565,7 @@
      "summary": "Додати в кошик",
      "values": {
       "button_label": "Додати в кошик",
-      "back_label": "← До каталогу",
+      "back_label": "",
       "back_url": "/shop",
       "payment_note": "",
       "unavailable_label": "Немає в наявності",

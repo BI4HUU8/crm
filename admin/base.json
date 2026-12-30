@@ -4517,7 +4517,7 @@
    "slug": "product-template",
    "title": "Товар",
    "status": "published",
-   "updated": "2026-12-25T11:26:52.000Z",
+   "updated": "2026-12-30T20:42:14.000Z",
    "published": "2026-12-11T12:40:00.602Z",
    "deleted": null,
    "blocks": [
@@ -4527,7 +4527,7 @@
      "summary": "В кошик.",
      "values": {
       "button_label": "В кошик.",
-      "back_label": "← Головна",
+      "back_label": "",
       "back_url": "/",
       "payment_note": "",
       "unavailable_label": "Зараз немає в наявності",
