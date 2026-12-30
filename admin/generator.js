@@ -19,6 +19,8 @@
  */
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import { TRANSLATIONS } from "./site-texts.js";
+import { MORE_BLOCKS, MORE_CSS, MORE_RUNTIME, moreBlocks } from "./more-blocks.js";
+export { MORE_BLOCKS };
 
 /* ================= Без даних сайту: функції й сталі ================= */
 /** «/znyzhka-50%» — звичайне посилання, а decodeURIComponent на такому «%» падає: тоді рядок лишається як є. */
@@ -124,6 +126,10 @@ export const SITE_TEXTS = [
 		["messageLabel", "Повідомлення"], ["formSubmit", "Надіслати"], ["formDone", "Дякуємо! Ми отримали повідомлення й скоро відповімо."],
 		["formConsent", "Я погоджуюся на обробку моїх персональних даних для відповіді на звернення.", "Підписи імені, телефону й email — з розділу «Кошик»"],
 		["formNoContact", "Вкажіть телефон або email, щоб ми могли відповісти."], ["formError", "Не вдалося надіслати повідомлення. Спробуйте ще раз."],
+	]],
+	["Слайдер, карусель і «до і після»", [
+		["railPrev", "Попередні", "Кнопка зі стрілкою, для читачів екрана"], ["railNext", "Наступні", "Кнопка зі стрілкою, для читачів екрана"], ["slideNumber", "Слайд {n}", "Крапка під слайдером, для читачів екрана"],
+		["slidePause", "Зупинити гортання", "Для читачів екрана"], ["photoBefore", "До", "На фото, коли в блоці «До і після» не вписано свого"], ["photoAfter", "Після", "Так само"], ["compareHandle", "Межа між фото «до» і «після»", "Повзунок, для читачів екрана"],
 	]],
 	["Згода на cookie", [
 		["cookieText", "Ми використовуємо cookie для аналітики й реклами ({names}). Вони вмикаються лише з вашої згоди.", "{names} — назви ваших лічильників"],
@@ -395,6 +401,10 @@ const LINE = {
 	home: '<path d="M3 11 12 3l9 8"/><path d="M5 9.5V21h14V9.5"/>',
 	grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 	up: '<path d="M12 20V4M5 11l7-7 7 7"/>',
+	prev: '<path d="m15 5-7 7 7 7"/>',
+	next: '<path d="m9 5 7 7-7 7"/>',
+	pause: '<path d="M8 5v14M16 5v14"/>',
+	"arrow-right": '<path d="M4 12h16M14 6l6 6-6 6"/>',
 	close: '<path d="M18 6 6 18M6 6l12 12"/>',
 	pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
 	time: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
@@ -836,7 +846,7 @@ export const SITE_CSS = `
   .cookie-banner { inset-block-end: calc(16px + var(--dock, 0px)); }
   .footer__cookie { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; opacity: .8; }
 }
-`;
+` + MORE_CSS;
 
 /** Рантайм сайту: частини, з яких sitePage складає JS сторінки. Частина потрапляє на сторінку, лише коли в її HTML є `when`.
  * Кожна — самодостатня функція (береться через toString), спільне лежить у S: $$, root, а після cart — money, load, save, update.
@@ -1869,6 +1879,7 @@ const RUNTIME = [
 			$$("iframe[data-html-block]").forEach((f) => f.contentWindow === e.source && (f.style.height = Math.ceil(e.data.height) + "px"));
 	});
 	} },
+	...MORE_RUNTIME,
 ];
 /** JS сторінки: лише потрібні їй частини, одним скриптом для <head> (чекає готового DOM). */
 const slimJS = (s) => s.replace(/^\s*\/\*[\s\S]*?\*\/\s*$/gm, "").replace(/^\s*\/\/.*$/gm, "").replace(/^\s+/gm, "");
@@ -3082,7 +3093,15 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 <p class="cart__status" data-cart-status role="status"></p>
 </form></div></section>`;
 		},
+		...moreBlocks({ esc, has, lines, paras, brText, imgSrc, tableRows, T, H, icon, imgTag, altOf, srcsetOf, sizedImg, itemPath, shopProducts, findProduct, findCategory, saleOf, priceHTML, cartButton, goodsCards, lang: numLocale }),
 	};
+	/** Картки товарів для сіток поза каталогом (карусель, вкладки): ті самі <li>, що й у блоці «Товари». Немає товарів — порожньо. */
+	function goodsCards(prods, ctx) {
+		if (!prods.length) return "";
+		const box = document.createElement("template");
+		box.innerHTML = renderBlock({ _type: "shop_products", values: { _products: prods, limit: prods.length } }, ctx);
+		return box.content.querySelector("ul.grid")?.innerHTML || "";
+	}
 
 	const anchorAttr = (v) => (has(v.anchor_id) ? ` id="${esc(v.anchor_id.trim())}"` : "");
 	/** HTML одного блоку сторінки з підставленими полями. */

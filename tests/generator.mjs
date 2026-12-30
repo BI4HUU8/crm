@@ -78,6 +78,17 @@ function everything(base) {
 		["marketing_form", { ...T, submit_label: "Надіслати «запит»", success_message: "Дякуємо!\nСкоро відповімо", show_email: false }], ["marketing_form", { show_phone: false }], ["marketing_form", {}],
 		["marketing_map", { ...T, address: "Черкаси, вул. Смілянська, 1", details: "Пн-Пт\nСб", zoom: 12 }], ["marketing_map", { embed_code: '<iframe src="https://example.com/m?a=1&amp;b=2"></iframe>' }], ["marketing_map", {}],
 		["marketing_cta", { ...T, ...cta, body: "Текст", image: img }], ["marketing_code", { html: "<b>HTML</b>", css: "b{color:red}", js: "console.log(1)" }], ["marketing_code", {}], ["nema_takogo", { a: 1 }],
+		// more-blocks.js: з усіма полями, порожні та з адресою, якої немає
+		["marketing_slider", { slides: [{ title: "Слайд «1» & <b>", eyebrow: "Над", text: "Рядок\nдругий", button_label: "Далі", button_url: "/shop", image: img }, { title: "Два" }], interval: "4", height: "tall" }], ["marketing_slider", {}],
+		["marketing_tiles", { ...T, columns: "4", tiles: [{ title: "Широка", text: "Опис", url: "/shop", link_label: "Глянути", image: img, size: "wide" }, { title: "Без посилання", size: "nema" }, { image: img, url: "/shop" }] }], ["marketing_tiles", { headline: "Порожньо" }],
+		["shop_carousel", { ...T, link_label: "Усі", link_url: "/shop", source: "new", limit: 5 }], ["shop_carousel", { category_slug: "nema" }],
+		["shop_tabs", { ...T, tabs: [{ title: "Нові", source: "new" }, { category_slug: d.categories.find((c) => !c.deleted)?.slug }, { title: "Порожня", category_slug: "nema" }], limit: 3 }], ["shop_tabs", {}],
+		["marketing_countdown", { ...T, until: "2099-01-31T18:00", body: "Текст", done_text: "Час\nвийшов", button_label: "Купити", button_url: "/shop", image: img }], ["marketing_countdown", { headline: "Минув", until: "2020-01-01" }], ["marketing_countdown", { headline: "Без дати", until: "скоро" }],
+		["marketing_before_after", { ...T, ratio: "1x1", before_label: "Було", pairs: [{ title: "Пара", before: img, after: { image: img } }, { before: img }] }],
+		["shop_look", { ...T, image: { image: img }, points: [{ product_slug: p?.slug, x: 20, y: 80 }, { title: "Своя", text: "Пояснення", x: "33,5", y: 400 }, { product_slug: "nema", title: "Зниклий" }, {}] }], ["shop_look", { points: [{ title: "Без фото" }] }],
+		["marketing_tabs", { ...T, tabs: [{ title: "Одна", body: "Абзац.\n\nДругий", points: "а\nб", link_label: "Далі", link_url: "/shop", image: img }, { title: "Друга", image: img }, { title: "Порожня" }] }],
+		["marketing_price_list", { ...T, columns: "2", note: "Примітка", cta_label: "Записатися", cta_url: "/shop", groups: [{ title: "Розділ", rows: "Назва | 100 грн | коротко\nЛише назва\n| | " }, { rows: "Ще | від 5" }, { title: "Порожній" }] }],
+		["marketing_popup", { headline: "Вікно", body: "Текст", button_label: "Добре", button_url: "/shop", image: img, delay: "5", days: "0" }], ["marketing_popup", { headline: "За посиланням", delay: "link", anchor_id: "vikno" }], ["marketing_popup", { headline: "Нікуди", delay: "link" }],
 	].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
 	const page = (slug, title, extra = {}) => ({ id: "T-" + slug, slug, title, status: "published", updated: "2026-01-02T03:04:05.000Z", published: "2026-01-01T00:00:00.000Z", ...extra });
 	d.pages.push(page("vse-odrazu", "Все одразу", { blocks, oldSlugs: ["stare", "stare-2"], seo: { title: "Свій заголовок", description: "Свій опис", canonical: "https://example.com/c", image: img } }),
@@ -137,7 +148,9 @@ function clothes(base, text = (k) => "en:" + k) {
 		row("P5", "scarf", "Scarf", { price: 5, currency: "USD", inStock: true, color: "White, black", variants: [{ id: "V1", name: "One", inStock: false }] })];
 	d.categories[0].size_chart = "Size\tHips\nXL\t110";
 	d.theme.photoRatio = "portrait";
-	const blocks = [["shop_categories", { headline: L }], ["marketing_logos", { headline: L, logos: [{ name: "Acme" }] }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }], ["marketing_form", { headline: L }]].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
+	const blocks = [["shop_categories", { headline: L }], ["marketing_logos", { headline: L, logos: [{ name: "Acme" }] }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }], ["marketing_form", { headline: L }],
+		["marketing_slider", { slides: [{ title: L }, { title: L }], interval: "4" }], ["marketing_tiles", { tiles: [{ title: L, url: "/catalog", image: "media/a.webp" }] }], ["shop_carousel", { source: "sale" }], ["shop_tabs", { tabs: [{ category_slug: "tees" }, { source: "badge" }] }], ["marketing_countdown", { headline: L, until: "2099-01-01" }],
+		["marketing_before_after", { pairs: [{ before: "media/a.webp", after: "media/b.webp" }] }], ["shop_look", { image: "media/a.webp", points: [{ product_slug: "red-tee" }] }], ["marketing_tabs", { tabs: [{ title: L, body: L }, { title: L, points: L }] }], ["marketing_price_list", { groups: [{ rows: "Lorem | 5" }] }], ["marketing_popup", { headline: L }]].map(([_type, values], i) => ({ _type, _key: "k" + i, values }));
 	d.pages = [row("H", "about", "About", { blocks }), row("F", "footer", "Footer", { blocks: [{ _type: "site_footer", values: {} }] }), row("V", "privacy", "Privacy", { blocks: [] })];
 	d.menus = [{ name: "primary", label: "Main", items: [{ label: "Catalog", url: "/catalog" }] }];
 	return d;
@@ -230,7 +243,7 @@ const untouched = (base, lang) => {
 
 /** Адмінка, шаблони блоків і заготовка — без тематики конкретного магазину. Дозволено: тип магазину в списку для Google і старі підписи полів у файлах товарів. */
 const THEMED = /запчаст|авторозб|двигун|бампер|амортиз|японськ|черкас|lexus|toyota|nissan|dismantl|gearbox|auto save/i;
-const themed = () => ["index.html", "generator.js", "site-texts.js", "settings.js", "theme.js", "launch.js", "products-io.js", "crop.js", "sizes.js", "fill.js", "compon.js", "starter.json", "kinds.json", "designs.json", "components.json"].flatMap((f) => (f === "kinds.json" ? JSON.stringify(JSON.parse(work(f)).filter((k) => k.id !== "auto"), null, 1) : work(f)) // вид «Автозапчастини» — сам про тематику
+const themed = () => ["index.html", "generator.js", "more-blocks.js", "site-texts.js", "settings.js", "theme.js", "launch.js", "products-io.js", "crop.js", "sizes.js", "fill.js", "compon.js", "starter.json", "kinds.json", "designs.json", "components.json"].flatMap((f) => (f === "kinds.json" ? JSON.stringify(JSON.parse(work(f)).filter((k) => k.id !== "auto"), null, 1) : work(f)) // вид «Автозапчастини» — сам про тематику
 	.replace(/\["AutoPartsStore", "[^"]*"\]/, "").replace(/const OLD_NAMES = .*/, "").split("\n").flatMap((l, i) => { const m = THEMED.exec(l); return m ? [`${f}:${i + 1}: …${l.slice(Math.max(0, m.index - 40), m.index + 60).trim()}…`] : []; }));
 
 const br = await chrome();

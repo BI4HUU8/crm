@@ -96,7 +96,7 @@ export default async function initLaunch(ctx) {
 			const v = o?.[f.slug];
 			if (f.type === "repeater") { for (const row of Array.isArray(v) ? v : []) yield* fieldTexts(f.subFields, row); continue; }
 			const text = f.type === "portableText" ? v?.pt : v;
-			if (typeof text !== "string" || !has(text) || ["select", "image", "boolean", "number"].includes(f.type) || /^(anchor_id|css|js)$|_slug$/.test(f.slug)) continue;
+			if (typeof text !== "string" || !has(text) || ["select", "image", "boolean", "number", "datetime"].includes(f.type) || /^(anchor_id|css|js)$|_slug$/.test(f.slug)) continue;
 			if (f.slug === "html" || f.slug === "embed_code") { yield { text: htmlToText(text), kind: "text" }; yield { text, kind: "code" }; continue; }
 			yield { text, kind: /(^|_)(url|href|link)$/.test(f.slug) ? "url" : /_label$/.test(f.slug) ? "label" : /^(name|author|company|role)$/.test(f.slug) ? "name" : "text", qa: /^(question|answer)$/.test(f.slug) };
 		}

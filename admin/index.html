@@ -340,6 +340,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .repeater .rep-item img { width: 32px; height: 32px; object-fit: cover; border-radius: 5px; }
 .repeater .rep-empty { padding: 22px; text-align: center; color: var(--text-2); font-size: 13px; border-bottom: 1px solid var(--border); }
 .repeater .rep-foot { padding: 8px; }
+.spots { position: relative; width: fit-content; max-width: 100%; border-radius: var(--radius-lg); overflow: hidden; }
+.spots img { display: block; max-width: 100%; max-height: 460px; cursor: crosshair; }
+.spot { position: absolute; width: 30px; height: 30px; translate: -50% -50%; padding: 0; border: 2px solid #fff; border-radius: 999px; background: var(--brand-fill); color: #fff; font-size: 13px; font-weight: 600; line-height: 1; cursor: grab; touch-action: none; }
 .size-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
 .size-row > label { flex: 1 1 96px; min-width: 90px; display: grid; gap: 3px; color: var(--text-2); font-size: 12px; }
 .size-row > label.wide { flex-basis: 150px; }
@@ -727,8 +730,9 @@ details.st > .body { padding: 0 10px 10px; }
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import {
 	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, excerpt, isKidsSet,
-	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, GALLERY_FIELDS, SALE_FIELDS, saleEnd, defaultTexts, pageKind, SITE_IGNORE,
+	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, MORE_BLOCKS, GALLERY_FIELDS, SALE_FIELDS, saleEnd, defaultTexts, pageKind, SITE_IGNORE,
 } from "./generator.js";
+import { untilOf, blockWhy } from "./more-blocks.js";
 
 /* ================= Дані: base.json + components.json =================
  * base.json        — вміст сайту: налаштування, сторінки, товари, категорії, меню, медіа, тема
@@ -1083,7 +1087,7 @@ const GH = {
 /** Скільки щонайбільше класти в один запит із деревом: великий GitHub обриває через 10 секунд. */
 const TREE_MAX = { files: 100, bytes: 2e6 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
-const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "sizes.js", "fill.js", "ig-parse.js", "ig-words.json", "starter.json", "kinds.json", "designs.json", "README.md", "CNAME", "LICENSE"];
+const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "more-blocks.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "sizes.js", "fill.js", "ig-parse.js", "ig-words.json", "starter.json", "kinds.json", "designs.json", "README.md", "CNAME", "LICENSE"];
 
 const GitHubIO = {
 	kind: "github",
@@ -2209,7 +2213,7 @@ function* fieldLinks(fields, o) {
 function* blockLinks(blocks) {
 	for (const b of blocks || []) {
 		yield* fieldLinks(BT[b._type]?.fields, b.values);
-		for (const key of Object.keys(SLUG_FIELD)) { const url = b.values?.[key], bad = slugProblem(key, url); if (bad) yield { label: BT[b._type]?.label || b._type, url, bad }; }
+		for (const { o, key } of slugRefs(b)) { const bad = slugProblem(key, o[key]); if (bad) yield { label: BT[b._type]?.label || b._type, url: o[key], bad }; }
 		if (b._type === "marketing_code") for (const [, url] of String(b.values?.html || "").matchAll(/<a\s[^>]*?\bhref=["']([^"'#][^"']*)["']/gi)) yield { label: "", url };
 	}
 }
@@ -2218,13 +2222,15 @@ const linkProblem = (url, page) => { const r = url ? checkLink(url, page) : "а�
 const linkBad = (l, page) => l.bad || linkProblem(l.url, page);
 /** Поля блоків з адресою запису, який блок показує: поле → колекція. */
 const SLUG_FIELD = { product_slug: "products", category_slug: "product_categories" };
+/** Де саме в блоці вписано адресу запису: у його полях і в рядках списків (вкладки, позначки на фото) — [{ o, key }], адреса — o[key]. */
+const slugRefs = (b) => [b?.values, ...Object.values(b?.values || {}).filter(Array.isArray).flat()].flatMap((o) => Object.keys(SLUG_FIELD).filter((key) => has(o?.[key])).map((key) => ({ o, key })));
 /** Чи є що показати блоку за адресою в полі key; "" — є, або поле порожнє. */
 function slugProblem(key, slug) {
 	const col = SLUG_FIELD[key];
 	if (!col || !has(slug) || (col === "products" ? findProduct(slug) : findCategory(slug))) return "";
-	if (col !== "products") return "категорії з такою адресою немає, тож блок без товарів";
+	if (col !== "products") return "категорії з такою адресою немає, тож товарів тут не буде";
 	const p = live(D.products).find((x) => x.slug === slug);
-	return `${p ? `товар «${p.title}» ${p.status === "published" ? "приховано з магазину" : "ще не опубліковано"}` : "товару з такою адресою немає"}, тож блока на сайті не буде`;
+	return `${p ? `товар «${p.title}» ${p.status === "published" ? "приховано з магазину" : "ще не опубліковано"}` : "товару з такою адресою немає"}, тож на сайті його тут не буде`;
 }
 /** Під полем адреси — одразу видно, що з нею не так. Поки людина пише (typing), нове зауваження не зʼявляється, лише зникає виправлене. */
 function linkHint(el, typing = false) {
@@ -2415,10 +2421,10 @@ const filled = (f, v) => f.type === "repeater" ? Array.isArray(v) && v.some((row
 /** Чого бракує блоку, щоб покупець щось побачив; "" — усе гаразд. Порожній він чи ні, видно з того, що збере генератор. */
 function blockGap(b) {
 	const t = BT[b._type];
-	if (!t || [FORM_BLOCK.type, "site_footer", "shop_product_detail"].includes(b._type) || Object.keys(SLUG_FIELD).some((k) => slugProblem(k, b.values?.[k]))) return ""; // про форму й адресу запису каже інше зауваження, підвал і товар малює не блок
+	if (!t || [FORM_BLOCK.type, "site_footer", "shop_product_detail"].includes(b._type) || slugRefs(b).some(({ o, key }) => slugProblem(key, o[key]))) return ""; // про форму й адресу запису каже інше зауваження, підвал і товар малює не блок
 	const box = document.createElement("template");
 	box.innerHTML = renderBlocks([b], { prefix: "", scripts: new Set() });
-	if (!box.content.querySelector("img[src], video, iframe, form") && !/[\p{L}\p{N}]/u.test(box.content.textContent)) return "порожній: на сайті від нього нічого не видно";
+	if (!box.content.querySelector("img[src], video, iframe, form") && !/[\p{L}\p{N}]/u.test(box.content.textContent)) return blockWhy(b) || "порожній: на сайті від нього нічого не видно";
 	const list = t.fields.find((f) => f.type === "repeater");
 	return list && !filled(list, b.values?.[list.slug]) ? `список «${list.label}» порожній` : "";
 }
@@ -3504,6 +3510,7 @@ function blockBody(b, t) {
 			const text = (val && val.pt) || "";
 			return `<div class="bf"><div class="bl">${esc(f.label)}</div>${rteHtml(text, bb(v, f.slug, { set: (pt) => (v[f.slug] = { pt }) }), `role="textbox" aria-multiline="true" aria-label="${esc(f.label)}"`)}</div>`;
 		}
+		if (f.type === "datetime") return `<div class="bf"><div class="bl">${esc(f.label)}${f.required ? ' <span style="color:var(--danger)">*</span>' : ""}</div><input class="ghost-input" type="datetime-local" style="max-width:240px" value="${esc(untilOf(val).slice(0, 16))}" aria-label="${esc(f.label)}" ${bb(v, f.slug)}></div>`;
 		const isText = f.type === "text" || (typeof val === "string" && val.length > 90);
 		const hd = f.slug === "headline" ? " h" : "";
 		const ph = /caption/.test(f.slug) ? "Додати підпис" : "Порожньо";
@@ -3545,13 +3552,15 @@ function repeaterBlock(f, v, b) {
 		arr.push(added);
 		S.openRows.add(rowKey(added));
 	});
+	/** Назва рядка: своя, а без неї — товару чи категорії, які він показує. */
+	const nameOf = (r) => (titleKey && r[titleKey]) || Object.entries(SLUG_FIELD).map(([k, col]) => has(r[k]) && itemsOf(col).find((x) => x.slug === r[k])?.title).find(Boolean) || "";
 	return `<div class="bf"><div class="bl">${esc(f.label)} <span class="faint">· ${rows.length}${f.maxItems ? ` з ${f.maxItems}` : ""}</span></div>
-		<div class="repeater">
+		${f.spots ? spotsHTML(f, v, rows, nameOf) : ""}<div class="repeater">
 			${rows.length ? rows.map((r, i) => {
 				const k = rowKey(r);
 				return `<div class="rep-wrap" ${sortAttr(list, i)}><div class="rep-item" data-act="rep-toggle" data-k="${esc(k)}" style="cursor:pointer"><span class="grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span>
 				<button type="button" class="row-btn" aria-expanded="${S.openRows.has(k)}">${imgKey && r[imgKey]?.image ? `<img src="${esc(r[imgKey].image)}" alt="">` : ""}
-				<span class="grow">${esc((titleKey && r[titleKey]) || `Елемент ${i + 1}`)}</span>${linkBadge([...fieldLinks(sub, r)].map((l) => linkProblem(l.url, S.current?.item)))}</button>
+				<span class="grow">${f.spots ? `${i + 1}. ` : ""}${esc(nameOf(r) || `Елемент ${i + 1}`)}</span>${linkBadge([...[...fieldLinks(sub, r)].map((l) => linkProblem(l.url, S.current?.item)), ...Object.keys(SLUG_FIELD).map((key) => slugProblem(key, r[key]))])}</button>
 				${moveBtns(list, i)}<button class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => rows.splice(i, 1))} title="Видалити елемент">${ic("trash", "i-sm")}</button></div>
 				<div class="rep-sub" ${S.openRows.has(k) ? "" : "hidden"} style="padding:12px 16px;border-bottom:1px solid var(--border);background:var(--bg-subtle)">
 					${sub.map((s) => {
@@ -3561,6 +3570,7 @@ function repeaterBlock(f, v, b) {
 							return `<div class="bf"><div class="bl">${esc(s.label)}</div>${val?.image ? `<div class="btn-row"><button type="button" class="thumb-btn" title="Замінити фото" aria-label="Замінити фото" data-drop="one" data-act="media-picker" ${pick(set)}><img src="${esc(val.image)}" alt=""></button><button type="button" class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (r[s.slug] = null))}>${ic("x", "i-sm")} Прибрати фото</button></div>` : imagePick(set)}</div>`;
 						}
 						if (s.type === "boolean") return `<div class="bf check-row">${sw(val, bb(r, s.slug))} ${esc(s.label)}</div>`;
+						if (s.type === "number") return `<div class="bf"><div class="bl">${esc(s.label)}</div><input class="ghost-input" type="number" style="max-width:120px"${s.min != null ? ` min="${esc(s.min)}"` : ""}${s.max != null ? ` max="${esc(s.max)}"` : ""} value="${esc(val)}" aria-label="${esc(s.label)}" ${bb(r, s.slug, f.spots ? { after: (_, el) => placeSpot(el.closest(".bf:has(> .spots)")?.querySelector(`.spot[data-k="${k}"]`), r) } : {})}></div>`;
 						if (s.type === "select") {
 							const isIcon = s.slug === "icon", def = s.defaultValue ?? (isIcon ? ICON_DEFAULT[b._type] : undefined);
 							const seen = isIcon ? { after: (x, el) => (el.previousElementSibling.innerHTML = siteIcon(x)) } : {}; // поруч зі списком — сама іконка, як на сайті
@@ -3575,12 +3585,31 @@ function repeaterBlock(f, v, b) {
 		</div></div>`;
 }
 
+/** Позначки на фото: f.spots — поле блока з фото, x і y рядка — місце у відсотках. Натиснули на фото — нова позначка (data-act="spot-add"),
+ * на позначку — її рядок, потягнули — пересунули (pointerdown нижче). */
+const spotAt = (n) => (has(n) ? Math.min(100, Math.max(0, Number(n) || 0)) : 50);
+const placeSpot = (el, r) => { if (el) Object.assign(el.style, { left: spotAt(r.x) + "%", top: spotAt(r.y) + "%" }); };
+function spotsHTML(f, v, rows, nameOf) {
+	const src = imgSrc(v[f.spots]);
+	if (!src) return `<div class="hint">Спершу додайте фото: позначки ставлять натисканням на нього.</div>`;
+	const add = (x, y) => {
+		if (f.maxItems && rows.length >= f.maxItems) { toast(`Позначок може бути щонайбільше ${f.maxItems}`, true); return CANCEL; }
+		const added = { x, y };
+		(Array.isArray(v[f.slug]) ? v[f.slug] : (v[f.slug] = [])).push(added);
+		S.openRows.add(rowKey(added));
+	};
+	return `<div class="spots"><img src="${esc(src)}" alt="" draggable="false" data-act="spot-add" ${pick(add)}>${rows.map((r, i) => `<button type="button" class="spot" data-act="spot" data-k="${esc(rowKey(r))}" ${pick((x, y) => Object.assign(r, { x, y }))} style="left:${spotAt(r.x)}%;top:${spotAt(r.y)}%" title="${esc(nameOf(r))}" aria-label="Позначка ${i + 1}: ${esc(nameOf(r) || "без назви")}">${i + 1}</button>`).join("")}</div>
+		<div class="hint" style="margin:6px 0 10px">Натисніть на фото, щоб додати позначку. Позначку можна перетягнути.</div>`;
+}
+
 /** Те, чого може не бути в старому base.json (написи, поля SEO/AEO/GEO): додається під час запуску. */
 function ensureSeoSchema() {
 	D.site.seo ??= {};
-	if (!BT[FORM_BLOCK.type]) D.blockTypes.push(BT[FORM_BLOCK.type] = structuredClone(FORM_BLOCK)); // блок зʼявився 24.12.2026
 	const allowed = COL.pages?.fields.find((x) => x.type === "blocks")?.validation?.allowedTypes; // окремо від blockTypes: у сайтів, створених до 28.12.2026, блок є, а дозволу немає
-	if (allowed && !allowed.includes(FORM_BLOCK.type)) allowed.push(FORM_BLOCK.type);
+	for (const def of [FORM_BLOCK, ...MORE_BLOCKS]) { // блоки, описані в коді: форма — з 24.12.2026, решта — з 30.12.2026
+		if (!BT[def.type]) D.blockTypes.push(BT[def.type] = structuredClone(def));
+		if (allowed && !allowed.includes(def.type)) allowed.push(def.type);
+	}
 	const gallery = BT.marketing_gallery?.fields; // розмір і форма фото зʼявилися 27.12.2026
 	if (gallery) for (const def of GALLERY_FIELDS.toReversed()) if (!gallery.some((x) => x.slug === def.slug)) gallery.splice(gallery.findIndex((x) => x.slug === "columns") + 1, 0, structuredClone(def));
 	D.site.features ??= {}; // вимикачі «Функцій магазину»: порожньо — усе типове
@@ -3633,7 +3662,7 @@ function followSlug(item, b) {
 	const key = Object.keys(SLUG_FIELD).find((k) => itemsOf(SLUG_FIELD[k]).includes(item)), was = b.last;
 	if (!key || !item.slug || item.slug === was) return;
 	const shared = itemsOf(SLUG_FIELD[key]).some((x) => x !== item && !x.deleted && x.slug === was), mine = new Set();
-	for (const p of D.pages) for (const { values: v } of p.blocks || []) if (v?.[key] === was && (!shared || b.mine?.has(v))) { v[key] = item.slug; mine.add(v); }
+	for (const p of D.pages) for (const { o, key: k } of (p.blocks || []).flatMap(slugRefs)) if (k === key && o[k] === was && (!shared || b.mine?.has(o))) { o[k] = item.slug; mine.add(o); }
 	Object.assign(b, { last: item.slug, mine });
 }
 /** Запамʼятати нинішню адресу як ту, з якої її мінятимуть. auto — назви ще не давали: адреса піде за нею. */
@@ -5523,6 +5552,19 @@ document.addEventListener("click", (e) => {
 			if (el.dataset.k) sub.hidden ? S.openRows.delete(el.dataset.k) : S.openRows.add(el.dataset.k);
 			break;
 		}
+		case "spot-add": {
+			const box = el.getBoundingClientRect(), pct = (n, all) => Math.round((n / all) * 1000) / 10;
+			if (BIND[+el.dataset.pick]?.set(pct(e.clientX - box.left, box.width), pct(e.clientY - box.top, box.height)) === CANCEL) break;
+			Store.touch("base");
+			rerender();
+			break;
+		}
+		case "spot":
+			if (el.dataset.moved) break; // її щойно перетягнули
+			S.openRows.add(el.dataset.k);
+			rerender();
+			document.querySelector(`.rep-item[data-k="${el.dataset.k}"]`)?.scrollIntoView({ block: "nearest" });
+			break;
 		case "run": {
 			const B = BIND[+el.dataset.pick];
 			if (!B || B.set() === CANCEL) break;
@@ -6066,6 +6108,26 @@ document.addEventListener("pointerdown", (e) => {
 	w.draggable = true;
 	document.addEventListener("pointerup", () => { w.draggable = false; }, { once: true }); // просто клацнули: текст у полях далі виділяється
 });
+document.addEventListener("pointerdown", (e) => { // позначка на фото (spotsHTML)
+	const el = e.button ? null : e.target.closest?.(".spot"), B = BIND[+el?.dataset.pick];
+	if (!B) return;
+	const box = el.parentElement.getBoundingClientRect(), at = {}, pct = (n, all) => Math.min(100, Math.max(0, Math.round((n / all) * 1000) / 10));
+	const move = (m) => {
+		if (!el.dataset.moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 4) return; // рука здригнулася — це натискання
+		el.dataset.moved = "1";
+		placeSpot(el, Object.assign(at, { x: pct(m.clientX - box.left, box.width), y: pct(m.clientY - box.top, box.height) }));
+	};
+	const end = () => {
+		document.removeEventListener("pointermove", move);
+		for (const ev of ["pointerup", "pointercancel"]) document.removeEventListener(ev, end);
+		if (!el.dataset.moved) return;
+		B.set(at.x, at.y);
+		Store.touch("base");
+		setTimeout(rerender); // після click, який браузер шле слідом
+	};
+	document.addEventListener("pointermove", move);
+	for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, end);
+});
 document.addEventListener("dragstart", (e) => {
 	const w = e.target;
 	if (!w.dataset?.sort || !w.draggable) return;
@@ -6266,6 +6328,12 @@ function previewClicks(doc) {
 			pause.setAttribute("aria-pressed", String(on));
 			pause.parentElement.querySelector(".marquee")?.toggleAttribute("data-paused", on);
 		}
+		const tab = at("[data-tab]"), pair = at("[data-before-after]");
+		if (tab) for (const x of tab.parentElement.children) {
+			x.setAttribute("aria-selected", String(x === tab));
+			doc.getElementById(x.getAttribute("aria-controls")).hidden = x !== tab;
+		}
+		if (pair) { const r = pair.getBoundingClientRect(); pair.style.setProperty("--at", ((e.clientX - r.left) / r.width) * 100 + "%"); }
 	});
 }
 /** theme: true — тема сайту, false — без неї, обʼєкт — інша тема (зразок готового дизайну). */
@@ -6456,7 +6524,7 @@ function openPagePreview(item) {
 	const ctx = { prefix: "", scripts: new Set(), hasCart: true, page: item, product: item.slug === "product-template" ? shopProducts()[0] : null };
 	const html = renderBlocks(pageBlocks(item), ctx);
 	if (!html) return toast("На сторінці ще немає блоків", true);
-	openBlocksPreview(`Макет сторінки «${item.title || "Без назви"}»`, [{ html: html + [...ctx.scripts].join("\n"), styles: Object.keys(C.styles) }]);
+	openPreview(`Макет сторінки «${item.title || "Без назви"}»`, (frame, scheme) => renderFrame(frame, html, [...C.globalStyles, ...Object.keys(C.styles)], { scheme, css: SITE_CSS })); // SITE_CSS — стилі магазину, форми й блоків із more-blocks.js
 }
 
 /* ================= Експорт: ZIP-архів ================= */
