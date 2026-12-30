@@ -4,6 +4,7 @@
 svc = (() => {
   document.head.insertAdjacentHTML("beforeend", `<style>
     table.svc tbody tr{cursor:pointer}
+    table.svc td:first-child{min-width:170px}
     table.svc select{width:auto;min-width:140px;max-width:190px;padding:6px 9px}
     .svc-sub{font-size:13px;color:var(--muted)}
     .svc-sub a,.svc-link{color:var(--accent-text);overflow-wrap:anywhere}
