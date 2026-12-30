@@ -119,16 +119,16 @@ const noUrl = (base) => { const d = everything(base); d.site.url = ""; return d;
 function clothes(base, text = (k) => "en:" + k) {
 	const L = "Lorem", d = { ...structuredClone(base), site: {}, menus: [], redirects: [], categories: [], products: [], pages: [], theme: { enabled: true, topbarEnabled: true, topbarPhone: "+48 123 456 789" } };
 	const row = (id, slug, title, extra) => ({ id, slug, title, status: "published", updated: "2026-01-02T03:04:05.000Z", published: "2026-01-01T00:00:00.000Z", ...extra });
-	d.site = { title: "Shirts", tagline: "Cotton shirts", url: "https://shirts.test", lang: "en", orderApiUrl: "https://api.test/api/public/order", analytics: { ga4: "G-TEST123" },
+	d.site = { features: { newDays: 365 }, title: "Shirts", tagline: "Cotton shirts", url: "https://shirts.test", lang: "en", orderApiUrl: "https://api.test/api/public/order", analytics: { ga4: "G-TEST123" },
 		paths: { shop: "catalog", category: "catalog/type", cart: "basket" }, oldPaths: [{}, { shop: "goods", category: "goods/kind", cart: "bag" }],
 		business: { city: "London", phone: "+44 000", hours: "Mon-Fri 09:00-18:00", areaServed: "UK" }, seo: { llmsLimit: 1 },
-		checkout: { delivery: ["np_branch", "np_postomat", "np_courier", "address", "ukrposhta", "carrier", "pickup"].map((type) => ({ id: type, type, label: type, enabled: true })), payment: [{ id: "cod", label: "Cash", enabled: true }, { id: "card", label: "Card", enabled: true }] } };
+		checkout: { freeFrom: 3000, delivery: ["np_branch", "np_postomat", "np_courier", "address", "ukrposhta", "carrier", "pickup"].map((type) => ({ id: type, type, label: type, enabled: true })), payment: [{ id: "cod", label: "Cash", enabled: true }, { id: "card", label: "Card", enabled: true }] } };
 	d.site.texts = new Proxy({}, { ownKeys: () => [], get: (_, k) => k === "weekDays" ? "Mon, Tue, Wed, Thu, Fri, Sat, Sun" : k === "priceFormat" && text(k) === "en:" + k ? "{price} {currency}" : text(k) });
 	const F = [["title", "Name", "string"], ["fabric", "Fabric", "string", "specs", "property"], ["sizes", "Sizes", "text", "list", ""], ["ean", "EAN", "string", "", "gtin"], ["condition", "State", "select", "specs", ""], ["fits", "Fits", "text", "list", "product"], ["category", "Type", "reference", "specs", ""],
 		["variants", "Cup", "variants", "specs", "size", true], ["color", "Colour", "string", "specs", "color", true], ["style", "Style", "string", "", "model"], ["stuff", "Stuff", "string", "", "material"], ["sex", "For", "select", "", "gender", true], ["years", "Years", "select", "", "age"], ["one", "One", "string", "", "", true]];
 	d.collections = [{ slug: "products", label: "Products", fields: F.map(([slug, label, type, place, role, filter]) => ({ slug, label, type, ...(role == null ? {} : { site: { label: label + "!", place, role, ...(filter ? { filter } : {}) } }) })) }];
 	d.categories = [row("C1", "tees", "Tees", { image: "" }), row("C2", "empty", "Empty", { image: "" })];
-	d.products = [row("P1", "red-tee", "Red tee", { price: 1500.5, compareAt: 2000, currency: "USD", inStock: true, category: "C1", sku: "S1", condition: "Б/в", fabric: "Cotton", sizes: "S\nM", ean: "4 006381 333931", fits: "Men", oem: "HIDDEN-OEM", brand: "HIDDEN-BRAND", compat: "HIDDEN-COMPAT", image: "media/a.webp", gallery: ["media/b.webp"], faq: [{ q: "Q", a: "A" }], oldSlugs: ["old-tee"] }),
+	d.products = [row("P1", "red-tee", "Red tee", { price: 1500.5, compareAt: 2000, sale_until: "2027-01-05", badge: "Hot", currency: "USD", inStock: true, category: "C1", sku: "S1", condition: "Б/в", fabric: "Cotton", sizes: "S\nM", ean: "4 006381 333931", fits: "Men", oem: "HIDDEN-OEM", brand: "HIDDEN-BRAND", compat: "HIDDEN-COMPAT", image: "media/a.webp", gallery: ["media/b.webp"], faq: [{ q: "Q", a: "A" }], oldSlugs: ["old-tee"] }),
 		row("P2", "blue-tee", "Blue tee", { price: 10, currency: "GBP", inStock: false, image: "", noPostomat: true }),
 		// модель у двох кольорах: у білої розміри з різною ціною (L розпроданий), у чорної — однаковою; таблиця розмірів — своя й з категорії
 		row("P3", "shirt-white", "Shirt white", { price: 40, currency: "USD", inStock: true, category: "C1", sku: "W1", color: "White", style: "Oxford 1", stuff: "Linen", sex: "Women", years: "Adults", one: "same", image: "media/a.webp", size_chart: "Size | Chest\nS | 88\nM | 92",
@@ -143,7 +143,7 @@ function clothes(base, text = (k) => "en:" + k) {
 	return d;
 }
 /** Що лишається українською за задумом: коментарі в коді, коди стану в даних, слова в примітці замовлення (її читає CRM). */
-const SERVICE = ["# Створено адмінкою", "# AI-боти", "Відділення", "Зв'язок: ", "Доставка: ", "Оплата: ", "Примітка: ", "буд. ", "кв. "];
+const SERVICE = ["# Створено адмінкою", "# AI-боти", "Відділення", "Зв'язок: ", "Безкоштовна доставка: ", "Доставка: ", "Оплата: ", "Примітка: ", "буд. ", "кв. "];
 function editable(files) {
 	const bad = [], all = new Map(files), used = new Set();
 	const must = (ok, msg) => { if (!ok) bad.push(msg); };
@@ -211,7 +211,7 @@ const KEYS = [...(/export const SITE_TEXTS = \[([\s\S]*?)\n\];/.exec(work("gener
 const UNUSED = new Set(["weekDays", "priceFormat", "curUAH", "curEUR", "curPLN", "condNew", "condRefurbished", "siteName", "noCategories", "noProducts", "products", "searchLabel", "pagination", "pageNumber", "pagePrev", "pageNext"]); // чотири останні — у tests/catalog.mjs
 
 /** Переклади типових написів: усі ключі, ті самі підстановки, жодної української літери. Без перекладу — лише однакове для всіх мов. */
-const SAME = new Set(["curUAH", "curUSD", "curEUR", "curPLN", "phoneExample"]);
+const SAME = new Set(["saleBadge", "curUAH", "curUSD", "curEUR", "curPLN", "phoneExample"]);
 function translations({ TRANSLATIONS }, uk) {
 	const holes = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
 	return Object.entries(TRANSLATIONS).flatMap(([lang, t]) => [

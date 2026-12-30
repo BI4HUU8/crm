@@ -15,7 +15,7 @@ const SAFE_ID = /^(?!new$)[\w-]{1,64}$/; // id потрапляє в адрес�
 /** Колонки CSV: [назва, значення(товар)]. attrs — характеристики зі схеми; самі назви потрібні й settings.js: полем товару вони бути не можуть. */
 export const csvCols = (attrs, catOf) => [
 	["id", (p) => p.id], ["slug", (p) => p.slug], ["title", (p) => p.title], ["status", (p) => p.status], ["sku", (p) => p.sku],
-	["price", (p) => p.price], ["compareAt", (p) => p.compareAt], ["currency", (p) => p.currency], ["inStock", (p) => (p.inStock === false ? 0 : 1)], ["active", (p) => (p.active === false ? 0 : 1)], ["noPostomat", (p) => (p.noPostomat ? 1 : 0)],
+	["price", (p) => p.price], ["compareAt", (p) => p.compareAt], ["saleUntil", (p) => p.sale_until], ["badge", (p) => p.badge], ["currency", (p) => p.currency], ["inStock", (p) => (p.inStock === false ? 0 : 1)], ["active", (p) => (p.active === false ? 0 : 1)], ["noPostomat", (p) => (p.noPostomat ? 1 : 0)],
 	["category", (p) => catOf(p)?.title || ""], ["categorySlug", (p) => catOf(p)?.slug || ""], ...attrs.map((f) => [f.slug, (p) => (f.type === "variants" ? sizesText(p[f.slug]) : p[f.slug])]),
 	["description", (p) => p.description], ["image", (p) => imgSrc(p.image)], ["gallery", (p) => (p.gallery || []).map(imgSrc).filter(Boolean).join(" | ")], ["imageAlt", (p) => p.imageAlt],
 	["crmId", (p) => p.crmId], ["seoTitle", (p) => p.seo?.title], ["seoDescription", (p) => p.seo?.description],
@@ -34,6 +34,8 @@ const csvCell = (v) => { const t = v == null ? "" : String(v); return /[";\n\r]/
 const xmlEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
 const cdata = (s) => `<![CDATA[${String(s ?? "").replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
 const num = (v) => { if (!has(v)) return null; const n = Number(String(v).replace(/\s/g, "").replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
+/** «05.01.2027» (так дату переписує Excel) чи «2027-01-05» → «2027-01-05»; не дата — порожньо. */
+const dayOf = (v) => { const m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(String(v).trim()), d = m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(v).trim().slice(0, 10); return /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d)) ? d : ""; };
 const yes = (v) => !/^(0|ні|no|false|немає|нет|out)$/i.test(String(v).trim());
 /** Наявність у файлі буває словами й числом: «немає в наявності», «нет в наличии», «out of stock», «під замовлення», «0 шт», «-». */
 const NO_STOCK = [
@@ -158,7 +160,7 @@ ${offers.join("\n")}
 		row.push(cell);
 		if (row.some((x) => x !== "")) rows.push(row);
 		if (!rows.length) return [];
-		const ALIAS = { ...attrNames(), назва: "title", name: "title", артикул: "sku", ціна: "price", "стара ціна": "compareAt", oldprice: "compareAt", валюта: "currency", категорія: "category", опис: "description", фото: "image", picture: "image", vendor: "brand", vendorcode: "sku", наявність: "inStock", available: "inStock" };
+		const ALIAS = { ...attrNames(), назва: "title", name: "title", артикул: "sku", ціна: "price", "стара ціна": "compareAt", oldprice: "compareAt", "акція діє до": "saleUntil", "позначка на фото": "badge", валюта: "currency", категорія: "category", опис: "description", фото: "image", picture: "image", vendor: "brand", vendorcode: "sku", наявність: "inStock", available: "inStock" };
 		const known = new Map(csvCols(attrFields(), catOf).map(([k]) => [k.toLowerCase(), k]));
 		const head = rows[0].map((h) => { const k = h.trim().toLowerCase(); return known.get(k) || ALIAS[k] || h.trim(); });
 		return rows.slice(1).map((r) => {
@@ -339,6 +341,8 @@ ${offers.join("\n")}
 			if (has(r.description) && !(r.plain && text(r.description) === htmlToText(descHTML(p)))) put("description", r.description.replace(/\r/g, ""), text);
 			if (has(r.price)) put("price", num(r.price), num);
 			if (has(r.compareAt)) put("compareAt", num(r.compareAt) || null, (v) => num(v) || null); // 0 — прибрати стару ціну
+			if (has(r.saleUntil)) put("sale_until", dayOf(r.saleUntil), (v) => v || "");
+			if (has(r.badge)) put("badge", r.badge.trim());
 			if (has(r.currency)) put("currency", currencyOf(r.currency) || p.currency, (v) => v || "UAH");
 			if (has(r.inStock)) put("inStock", inStockOf(r.inStock), shown);
 			if (has(r.active)) put("active", yes(r.active), shown);

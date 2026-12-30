@@ -151,7 +151,7 @@ const TESTS = [
 		ok("одяг: у даних — поля, товари з розмірами двох кольорів і вертикальні фото", ["model", "color", "variants", "size_chart"].every((x) => f.includes(x)) && !f.includes("warranty") && d.products.length === 2 && d.products.every((p) => p.variants.length === 3) && d.theme.photoRatio === "portrait" && !/\{\{/.test(JSON.stringify(d.products)), [f, d.products?.[0]]);
 		const issues = await t.run(`READY.validateSite().filter((x) => x.level === "error").map((x) => x.msg)`);
 		ok("одяг: перевірка сайту без помилок", !issues.length, issues);
-		const files = await t.run(`READY.buildSite().filter(([f]) => /^shop\\/|^index/.test(f)).map(([f, x]) => [f, /data-options/.test(x), /data-filter/.test(x), /ratio-4x5/.test(x)])`);
+		const files = await t.run(`READY.buildSite().filter(([f]) => /^shop\\/|^index/.test(f)).map(([f, x]) => [f, /data-options/.test(x.replace(/<script[^]*?<\\/script>/g, "")), /data-filter/.test(x), /ratio-4x5/.test(x)])`);
 		ok("одяг: на сайті — вибір розміру, фільтри, вертикальні фото", files.filter(([f, o]) => o).length === 2 && files.some(([f, , x]) => f === "shop/index.html" && x) && files.some((x) => x[3]), files);
 		await t.run(`(location.hash = "#/launch", 1)`);
 		const launch = await t.run(`document.getElementById("main").innerText`, `/Готово|Замін|зразк/i.test(document.getElementById("main").innerText) && !/Завантаж/.test(document.getElementById("main").innerText)`);

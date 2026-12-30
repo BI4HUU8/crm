@@ -727,7 +727,7 @@ details.st > .body { padding: 0 10px 10px; }
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import {
 	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, excerpt, isKidsSet,
-	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, GALLERY_FIELDS, defaultTexts, pageKind, SITE_IGNORE,
+	isSvg, ICON_SIZES, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, GALLERY_FIELDS, SALE_FIELDS, saleEnd, defaultTexts, pageKind, SITE_IGNORE,
 } from "./generator.js";
 
 /* ================= Дані: base.json + components.json =================
@@ -2165,6 +2165,7 @@ function validateItem(slug, item, publish = false) {
 			if (typeof item.price === "number" && item.price < 0) out.push({ level: "error", field: "price", msg: "Ціна не може бути від'ємною" });
 			if (zeroPrice(item)) out.push({ level: "warn", field: "price", msg: ZERO_PRICE });
 			if (item.compareAt != null && item.compareAt !== "" && Number(item.compareAt) <= Number(item.price)) out.push({ level: "warn", field: "compareAt", msg: "Стара ціна має бути більшою за поточну" });
+			if (saleEnd(item) && saleEnd(item) < Date.now()) out.push({ level: "warn", field: "sale_until", msg: "Акція вже скінчилася, а знижка лишилася: поверніть звичайну ціну або змініть дату" });
 		}
 	}
 	if (slug === "products" && variantsOf(item).length) {
@@ -3304,6 +3305,8 @@ const FIELD_HINTS = {
 		warranty: "Наприклад: «12 місяців». Показується в характеристиках товару.",
 		compat: "До чого підходить товар: моделі, розміри чи пристрої, кожен варіант з нового рядка. Допомагає покупцям і пошуку.",
 		compare_at_uah: "Стара ціна, закреслена поруч із поточною. Має бути більшою за ціну, інакше не показується як знижка.",
+		sale_until: "Останній день знижки: на сторінці товару зʼявиться зворотний відлік. Ціна сама не повернеться — змініть її, коли акція скінчиться.",
+		badge: "Коротке слово на фото в каталозі: «Хіт», «Передзамовлення». Відсоток знижки ставиться сам, коли є стара ціна.",
 		description: "Текст на сторінці товару. Перший абзац стає метаописом для Google, якщо SEO-опис порожній.",
 		image: "Головне фото: у каталозі, кошику, на сторінці товару й у прев'ю для соцмереж.",
 		gallery: "Ще фото — гортаються на сторінці товару під головним.",
@@ -3329,7 +3332,7 @@ function renderFieldBody(slug, item, f) {
 	const key = fkey(slug, f);
 	const v = item[key];
 	const id = `f-${esc(f.slug)}`;
-	const opt = !f.required && ["string", "number", "reference"].includes(f.type) ? ` <span class="opt">(необов'язково)</span>` : "";
+	const opt = !f.required && ["string", "number", "date", "reference"].includes(f.type) ? ` <span class="opt">(необов'язково)</span>` : "";
 	const label = `<label class="label" for="${id}">${esc(String(f.label).replace(/\s*\((та сама валюта, )?необов'язково\)/i, ""))}${opt}</label>`;
 	switch (f.type) {
 		case "string":
@@ -3340,6 +3343,8 @@ function renderFieldBody(slug, item, f) {
 			return `<div class="field">${label}<textarea class="textarea" id="${id}" rows="${f.slug === "description" ? 9 : 4}" ${bind(item, key)}>${esc(v)}</textarea></div>`;
 		case "number":
 			return `<div class="field">${label}<input class="input" id="${id}" type="number" step="any" value="${esc(v ?? "")}" ${bind(item, key, key === "price" ? { after: () => { const el = document.getElementById("crm-uah"); if (el) el.textContent = crmUahText(item); const zero = document.getElementById("price-zero"); if (zero) zero.hidden = !zeroPrice(item); } } : {})}>${key === "price" ? `<div class="hint err" id="price-zero" ${zeroPrice(item) ? "" : "hidden"}>${ZERO_PRICE}.</div>` : ""}</div>`;
+		case "date":
+			return `<div class="field">${label}<input class="input" id="${id}" type="date" style="max-width:200px" value="${esc(v || "")}" ${bind(item, key)}></div>`;
 		case "image":
 			return `<div class="field">${label}${imageField(v, (src) => (item[key] = src))}</div>`;
 		case "boolean":
@@ -3578,6 +3583,7 @@ function ensureSeoSchema() {
 	if (allowed && !allowed.includes(FORM_BLOCK.type)) allowed.push(FORM_BLOCK.type);
 	const gallery = BT.marketing_gallery?.fields; // розмір і форма фото зʼявилися 27.12.2026
 	if (gallery) for (const def of GALLERY_FIELDS.toReversed()) if (!gallery.some((x) => x.slug === def.slug)) gallery.splice(gallery.findIndex((x) => x.slug === "columns") + 1, 0, structuredClone(def));
+	D.site.features ??= {}; // вимикачі «Функцій магазину»: порожньо — усе типове
 	const X = (D.site.texts ??= {});
 	for (const [k, v] of Object.entries(defaultTexts(D.site.lang))) X[k] ??= v; // усі тексти сайту — в base.json: їх видно й texts.py
 	const f = COL.products?.fields;
@@ -3598,6 +3604,7 @@ function ensureSeoSchema() {
 			after = def.slug;
 		}
 	}
+	for (const [after, def] of SALE_FIELDS) add(after, structuredClone(def)); // зʼявилися 30.12.2026
 	add("image", { slug: "image_alt", label: "Alt-текст фото", type: "string" });
 	add("in_stock", { slug: "no_postomat", label: "Не вміщується в поштомат", type: "boolean", defaultValue: false });
 	// «Додаткові фото товару» — одразу під «Фото товару»
@@ -4382,7 +4389,7 @@ const revOn = (slug) => !!COL[slug]?.supports?.includes("revisions");
 const sizeData = (v) => (v && typeof v === "object" ? (({ crmPending, crmLinked, crmSeen, ...x }) => x)(v) : v); // розмір без службових полів складу
 const revData = (it) => JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(it).filter(([k]) => !REV_SKIP.has(k) && !REV_KEEP.has(k)).map(([k, v]) => [k, k === "variants" && Array.isArray(v) ? v.map(sizeData) : v]))));
 const revKey = (it) => JSON.stringify(revData(it));
-const REV_LABEL = { title: "назва", slug: "slug", blocks: "блоки", price: "ціна", compareAt: "стара ціна", currency: "валюта", description: "опис", image: "фото", gallery: "галерея", active: "показ у магазині", inStock: "наявність", noPostomat: "поштомат", category: "категорія", sku: "артикул", seo: "SEO", faq: "FAQ", brand: "бренд", oem: "номер виробника", condition: "стан", warranty: "гарантія", compat: "сумісність", variants: "розміри", size_chart: "таблиця розмірів", crmId: "ID в CRM", imageAlt: "alt фото" };
+const REV_LABEL = { title: "назва", slug: "slug", blocks: "блоки", price: "ціна", compareAt: "стара ціна", sale_until: "кінець акції", badge: "позначка на фото", currency: "валюта", description: "опис", image: "фото", gallery: "галерея", active: "показ у магазині", inStock: "наявність", noPostomat: "поштомат", category: "категорія", sku: "артикул", seo: "SEO", faq: "FAQ", brand: "бренд", oem: "номер виробника", condition: "стан", warranty: "гарантія", compat: "сумісність", variants: "розміри", size_chart: "таблиця розмірів", crmId: "ID в CRM", imageAlt: "alt фото" };
 const revLabel = (k) => REV_LABEL[k] || COL.products?.fields.find((f) => f.slug === k)?.site?.label || k;
 /** Поля, якими версія a відрізняється від b. */
 function revDiff(a, b) {
@@ -6617,15 +6624,15 @@ async function runExport() {
  * Незмінені файли (той самий git sha) не завантажуються. Сторінки знятих і видалених записів прибираються завжди;
  * з mirror — і решта файлів, яких сайт більше не потребує. */
 const DEPLOY_KEEP = /^(\.github\/|\.gitignore$|\.gitattributes$|CNAME$|README\.md$|LICENSE|wrangler\.(jsonc?|toml)$)/;
-/** Ознаки файлів, які кладе генератор: сторінка, перенаправлення зі старої адреси, фід товарів, картки довгого каталогу. Покладене в репозиторій руками їх не має. */
-const MADE = { "index.html": /<main id="main" class="page-blocks">|<meta http-equiv="refresh" content="0; url=/, "feed.xml": /<rss version="2\.0" xmlns:g=/, "cards.json": /^\{"catalog":\[/ };
+/** Ознаки файлів, які кладе генератор: сторінка, перенаправлення зі старої адреси, фід товарів, картки довгого каталогу, перелік товарів для пошуку й списків. Покладене в репозиторій руками їх не має. */
+const MADE = { "index.html": /<main id="main" class="page-blocks">|<meta http-equiv="refresh" content="0; url=/, "feed.xml": /<rss version="2\.0" xmlns:g=/, "cards.json": /^\{"catalog":\[/, "goods.json": /^\{"goods":\[/ };
 /** Дані сайту: коли вони лежать разом із ним, публікація їх не чіпає (фото — теж: частина потрібна лише чернеткам). */
 const DATA_KEEP = /^(base\.json|components\.json|revisions\/[^/]+\.json|media\/.+)$/;
 /** Файл на сайті, якого немає в новій збірці: true — лишити. */
 async function deployKeep(p) {
 	if (DEPLOY_KEEP.test(p) || (together() && DATA_KEEP.test(p))) return true;
 	if (GH.cfg.mirror !== false) return false;
-	const made = MADE[p === "feed.xml" ? p : p.split("/").pop() === "index.html" ? "index.html" : /\/page\/cards(-\d+)?\.json$/.test(p) ? "cards.json" : ""];
+	const made = MADE[p === "feed.xml" ? p : p.split("/").pop() === "index.html" ? "index.html" : /\/page\/cards(-\d+)?\.json$/.test(p) ? "cards.json" : /(^|\/)page\/goods\.json$/.test(p) ? "goods.json" : ""];
 	return !made || !made.test(await (await GH.read(GH.siteBranch, joinPath(GH.siteDir, p), GH.siteRepo))?.text() ?? "");
 }
 /** Остання публікація з цього браузера; Sites.at("checked") — коли вона востаннє завершилась успішно (навіть «без змін»), Sites.at("published") — з якої версії даних. */

@@ -31,7 +31,12 @@ const br = await chrome();
 try {
 	const admin = await newTab(br, adminFiles(work, base, JSON.parse(work("components.json")), `globalThis.READY = { D, buildSite, defaultTexts, deployKeep, GH };`));
 	await admin.open("index.html");
-	const build = async (o = "") => new Map(await admin.run(`READY.buildSite(${o}).filter(([, t]) => typeof t === "string")`));
+	/** Сайт на 1000 товарів — понад 100 МБ, а стільки одним повідомленням Chrome не віддає: забираємо частинами. */
+	const build = async (o = "") => {
+		const n = await admin.run(`(READY.files = READY.buildSite(${o}).filter(([, t]) => typeof t === "string")).length + 1`), all = [];
+		for (let i = 0; i < n; i += 300) all.push(...await admin.run(`READY.files.slice(${i}, ${i + 300})`));
+		return new Map(all);
+	};
 	const files = await build(), body = (f) => (files.get(f) || "").replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ""), cards = (f) => (body(f).match(/data-fv=/g) || []).length;
 
 	/* ---------- файли ---------- */
@@ -107,7 +112,7 @@ try {
 	ok("своя сторінка: назва й заголовок блока на другій сторінці", /<h1[^>]*>Мій каталог<\/h1>/.test(mine.get("shop/page/2-2/index.html")) && />Усе</.test(mine.get("shop/page/2-2/index.html")));
 	await admin.run(`(() => { READY.D.products.length = ${SIZE}; return 1; })()`);
 	const few = await build();
-	ok("48 товарів — одна сторінка, як і раніше", ![...few.keys()].some((f) => f.includes("/page/")) && !/data-cards=|data-shop-pages=?"?/.test(few.get("shop/index.html").replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "")));
+	ok("48 товарів — одна сторінка, як і раніше", ![...few.keys()].some((f) => f.includes("/page/") && !f.endsWith("/page/goods.json")) && !/data-cards=|data-shop-pages=?"?/.test(few.get("shop/index.html").replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "")));
 	ok("адмінка: помилок немає", !admin.errors.length, admin.errors);
 } finally {
 	await br.close();

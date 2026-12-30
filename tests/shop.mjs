@@ -47,7 +47,7 @@ try {
 	const key = async (k, code) => { for (const type of ["keyDown", "keyUp"]) await s.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }); await sleep(60); };
 
 	await go(path);
-	const count = `(() => { const b = document.querySelector(".nav__cart-count"), r = b.getBoundingClientRect(); return [b.hidden, r.width > 0, b.textContent.trim()]; })()`;
+	const count = `(() => { const b = document.querySelector(".nav [data-cart-count]"), r = b.getBoundingClientRect(); return [b.hidden, r.width > 0, b.textContent.trim()]; })()`;
 	const empty = await s.run(count);
 	await s.run(`(document.querySelector("[data-add-to-cart], .shop-add, [data-add]")?.click(), 1)`);
 	const one = await s.run(count);

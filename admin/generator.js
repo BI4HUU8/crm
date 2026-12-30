@@ -99,6 +99,19 @@ export const SITE_TEXTS = [
 		["commentLabel", "Примітка до замовлення"], ["commentExample", "Колір, принт чи інше побажання", "Підказка в порожньому полі примітки"],
 		["phoneError", "Вкажіть телефон (мінімум 10 цифр)."], ["captchaError", "Зачекайте перевірку «я не робот» і надішліть ще раз."],
 	]],
+	["Функції магазину", [
+		["search", "Пошук", "Кнопка в шапці й у нижньому меню телефона"], ["searchAll", "Усі результати", "Посилання під знайденим: веде в каталог"],
+		["wishlist", "Бажане", "Список товарів, позначених сердечком"], ["wishAdd", "Додати в бажане"], ["wishDone", "Додано в бажане"], ["wishEmpty", "Тут поки порожньо. Натисніть сердечко біля товару, щоб зберегти його."],
+		["compare", "Порівняння"], ["compareAdd", "Порівняти"], ["compareDone", "Додано до порівняння"], ["compareEmpty", "Тут поки порожньо. Додайте товари, щоб порівняти їх."], ["compareFull", "Порівняти можна до {n} товарів: спершу приберіть один.", "{n} — скільки щонайбільше"],
+		["openList", "Переглянути", "Кнопка в повідомленні «Додано…»"], ["quickView", "Швидкий перегляд"], ["listRemove", "Прибрати", "Кнопка в бажаному й порівнянні"],
+		["saleBadge", "−{n}%", "Позначка знижки на фото"], ["newBadge", "Новинка", "Позначка на фото нового товару"], ["saleEnds", "Акція діє до {date}", "{date} — дата з товару"], ["daysShort", "дн", "«2 дн 05:12:33» — скільки лишилося до кінця акції"],
+		["quantity", "Кількість"], ["buyNow", "Купити зараз"], ["share", "Поділитися"], ["linkCopied", "Посилання скопійовано"],
+		["related", "Схожі товари"], ["recent", "Ви переглядали"],
+		["checkout", "Оформити замовлення", "Кнопка в бічному кошику"], ["keepShopping", "Продовжити покупки"],
+		["freeLeft", "До безкоштовної доставки ще {price}"], ["freeDone", "Доставка безкоштовна"],
+		["priceMin", "Від", "Фільтр за ціною"], ["priceMax", "До", "Фільтр за ціною"], ["filterShow", "Показати", "Фільтр: лише зі знижкою, лише в наявності"], ["onSale", "Зі знижкою"],
+		["quickMenu", "Швидке меню", "Для читачів екрана: нижнє меню телефона"], ["toTop", "Нагору"], ["loadError", "Не вдалося завантажити. Перевірте інтернет і спробуйте ще раз."],
+	]],
 	["Доставка й оплата", [
 		["delivery", "Доставка"], ["payment", "Оплата"], ["cityLabel", "Місто"], ["cityExample", "Київ", "Приклад у полі"], ["branchLabel", "Номер відділення"],
 		["streetLabel", "Вулиця"], ["buildingLabel", "Будинок"], ["flatLabel", "Квартира"], ["addressLabel", "Вулиця, будинок, квартира"],
@@ -183,6 +196,43 @@ export const PRODUCT_FIELDS = [
 	{ slug: "compat", label: "Сумісність: до чого підходить (по одному на рядок)", type: "text", site: { label: "Сумісність", place: "list", role: "product" } },
 	{ slug: "category", label: "Категорія товару", type: "reference", site: { label: "Категорія", place: "specs", role: "" } },
 ];
+
+/* ---------- Функції магазину ----------
+ * data.site.features = { ключ: true | false }; ключа немає — типове звідси. Групи: [розділ, [[ключ, типово, назва, пояснення для адмінки], …]].
+ * Поруч у features — newDays: скільки днів після публікації товар має позначку «Новинка» (порожньо чи 0 — ніколи).
+ * Без товарів на сайті діє лише toTop. Списки, пошук і швидкий перегляд беруть товари з <каталог>/page/goods.json (goodsItem). */
+export const FEATURES = [
+	["Каталог", [
+		["search", true, "Пошук у шапці", "Показує знайдене одразу, з фото й ціною, на будь-якій сторінці."],
+		["quickView", true, "Швидкий перегляд", "Кнопка на фото товару: відкриває його у вікні, не залишаючи каталогу. Для мишки: на телефоні картка й так веде до товару."],
+		["wishlist", true, "Список бажаного", "Сердечко на товарах і список у шапці. Зберігається в браузері покупця."],
+		["compare", true, "Порівняння товарів", "До чотирьох товарів поруч: ціна, наявність і характеристики."],
+		["badges", true, "Позначки на фото", "Відсоток знижки, «Новинка» й власна позначка з поля товару."],
+		["hoverPhoto", true, "Друге фото під курсором", "Наведіть мишку на картку — видно перше з додаткових фото."],
+		["filters", true, "Фільтри за ціною й наявністю", "Ціна від і до, «Зі знижкою», «В наявності»: коли товарам є чим відрізнятися."],
+	]],
+	["Сторінка товару", [
+		["quantity", true, "Вибір кількості", "Скільки штук покласти в кошик."],
+		["buyNow", true, "Кнопка «Купити зараз»", "Кладе товар у кошик і одразу відкриває оформлення."],
+		["stickyBuy", true, "Смуга купівлі внизу екрана", "Назва, ціна й кнопка, коли основну кнопку вже прогорнули."],
+		["related", true, "Схожі товари", "До чотирьох товарів тієї самої категорії. Є на шаблоні товару своя «Сітка товарів» — цей ряд не додається."],
+		["recent", true, "Нещодавно переглянуті", "Товари, які покупець відкривав раніше на цьому пристрої."],
+		["share", true, "Кнопка «Поділитися»", "Відкриває вікно телефона, а на компʼютері копіює посилання."],
+	]],
+	["Кошик і навігація", [
+		["miniCart", true, "Бічний кошик", "Відкривається після «Додати в кошик» і з шапки, не залишаючи сторінки."],
+		["bottomBar", true, "Нижнє меню на телефоні", "Головна, каталог, пошук, бажане й кошик під великим пальцем."],
+		["toTop", true, "Кнопка «Нагору»", "Зʼявляється на довгій сторінці."],
+	]],
+];
+const FEATURE_ON = Object.fromEntries(FEATURES.flatMap(([, list]) => list.map(([k, on]) => [k, on])));
+/** Поля товару для позначки й акції: у старі base.json їх дописує ensureSeoSchema. [після якого поля, поле]. */
+export const SALE_FIELDS = [
+	["compare_at_uah", { slug: "sale_until", label: "Акція діє до", type: "date" }],
+	["sale_until", { slug: "badge", label: "Позначка на фото", type: "string" }],
+];
+/** Останній день акції → мить, коли вона скінчиться (за годинником того, хто дивиться); немає дати чи вона хибна — 0. */
+export const saleEnd = (p) => (/^\d{4}-\d\d-\d\d$/.test(p?.sale_until || "") ? Date.parse(p.sale_until + "T23:59:59") || 0 : 0);
 
 /* ---------- Адреси магазину ----------
  * data.site.paths = { shop, category, cart }; порожньо — shop, <shop>/category, cart. data.site.oldPaths = [{ shop, category, cart }] — колишні: з них 301. */
@@ -338,6 +388,13 @@ const LINE = {
 	sales: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><path d="M7 7h.01"/>',
 	cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.5L22 7H6"/>',
 	menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+	search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+	compare: '<path d="M7 4v16M7 4 3.5 7.5M7 4l3.5 3.5M17 20V4M17 20l-3.5-3.5M17 20l3.5-3.5"/>',
+	eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+	share: '<path d="M12 15V3M7.5 7.5 12 3l4.5 4.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+	home: '<path d="M3 11 12 3l9 8"/><path d="M5 9.5V21h14V9.5"/>',
+	grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+	up: '<path d="M12 20V4M5 11l7-7 7 7"/>',
 	close: '<path d="M18 6 6 18M6 6l12 12"/>',
 	pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
 	time: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
@@ -516,7 +573,7 @@ function siteURL(u, ctx) {
 }
 const localize = (html, ctx) =>
 	html
-		.replace(/(\s(?:href|src|poster|action|data-md|data-full|data-product-image|data-cards|data-root)=")([^"]*)"/g, (m, a, u) => `${a}${siteURL(u, ctx)}"`)
+		.replace(/(\s(?:href|src|poster|action|data-md|data-full|data-product-image|data-cards|data-root|data-goods|data-cart-url|data-results|data-hover)=")([^"]*)"/g, (m, a, u) => `${a}${siteURL(u, ctx)}"`)
 		.replace(/(\ssrcset=")([^"]*)"/g, (m, a, v) => `${a}${v.split(",").map((x) => { const [u, ...w] = x.trim().split(/\s+/); return [siteURL(u, ctx), ...w].join(" "); }).join(", ")}"`)
 		.replace(/url\((['"]?)\/?(media\/[^'")]+)\1\)/g, (m, qt, u) => `url(${qt}${ctx.prefix}${u}${qt})`);
 const ICON_TYPE = { png: "image/png", svg: "image/svg+xml", ico: "image/x-icon", webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", avif: "image/avif" };
@@ -672,6 +729,110 @@ export const SITE_CSS = `
   .cookie-banner__text { margin: 0; }
   .cookie-banner__text a { color: inherit; text-decoration: underline; }
   .cookie-banner__btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .nav__tool { border: 0; background: none; color: inherit; font-family: inherit; cursor: pointer; }
+  .nav__tool[hidden] { display: none; }
+  .goods { position: relative; }
+  .flags { position: absolute; z-index: 2; inset-block-start: 10px; inset-inline-start: 10px; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 64px); pointer-events: none; }
+  .flag { padding: 4px 9px; border-radius: 999px; background: var(--color-night); color: var(--color-on-night); font-size: 12px; font-weight: 600; line-height: 1.3; }
+  .flag--sale { background: light-dark(#c81e1e, #dc2626); color: #fff; }
+  .flag[hidden], .product-sale[hidden] { display: none; }
+  .goods__tools { position: absolute; z-index: 2; inset-block-start: 8px; inset-inline-end: 8px; display: grid; gap: 6px; }
+  .tool { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 999px; background: var(--color-surface); color: var(--color-text); box-shadow: 0 0 0 1px var(--color-border); font-size: 18px; cursor: pointer; }
+  .tool:hover { background: var(--color-sunken); }
+  .tool[aria-pressed="true"] { color: light-dark(#c81e1e, #f87171); }
+  .tool[aria-pressed="true"] svg { fill: color-mix(in srgb, currentColor 25%, transparent); }
+  .goods__tools .tool[data-compare], .goods__tools .tool[data-quick] { opacity: 0; transition: opacity var(--transition-fast); }
+  .goods:is(:hover, :focus-within) .tool, .goods__tools .tool[aria-pressed="true"] { opacity: 1; }
+  @media (hover: none) { .goods__tools .tool[data-compare], .goods__tools .tool[data-quick] { display: none; } }
+  .goods .media .media__next { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--transition-base); }
+  .goods:hover .media .media__next.is-ready { opacity: 1; }
+  .product-buy { align-items: stretch; }
+  .product-tools { gap: 8px; }
+  .product-tools .tool { width: 50px; height: 50px; }
+  .product-qty { gap: 0; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); }
+  .product-qty button { min-width: 44px; min-height: 46px; border: 0; font-size: 18px; }
+  .product-qty input { width: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; text-align: center; }
+  .product-sale { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-weight: 600; color: light-dark(#c81e1e, #f87171); }
+  .product-sale b { font-variant-numeric: tabular-nums; }
+  .buybar { position: fixed; z-index: 40; inset-inline: 0; inset-block-end: var(--dock, 0px); border-block-start: 1px solid var(--color-border); background: var(--color-surface); }
+  .buybar[hidden] { display: none; }
+  .buybar__in { display: flex; align-items: center; gap: 14px; min-height: 66px; }
+  .buybar__in img { flex: none; width: 46px; height: 46px; object-fit: cover; border-radius: 8px; }
+  .buybar__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .buybar .price { flex: none; }
+  .buybar .btn { flex: none; }
+  @media (max-width: 640px) { .buybar__in { gap: 10px; } .buybar__title { display: none; } .buybar .price { flex: 1; } }
+  body:has(.buybar:not([hidden])) { --bar: 66px; padding-block-end: calc(66px + var(--dock, 0px)); }
+  .dock { display: none; }
+  @media (max-width: 960px) {
+    body:has(> .dock) { --dock: 60px; padding-block-end: 60px; }
+    body:has(> .dock):has(.buybar:not([hidden])) { padding-block-end: 126px; }
+    body:has(> .dock) .nav__tool:not([data-open="compare"]) { display: none; }
+    .dock { position: fixed; z-index: 45; inset-inline: 0; inset-block-end: 0; display: flex; height: 60px; border-block-start: 1px solid var(--color-border); background: var(--color-surface); }
+    .dock__item { position: relative; flex: 1 1 0; min-width: 0; display: grid; align-content: center; justify-items: center; gap: 3px; padding: 0 2px; border: 0; background: none; color: var(--color-text-secondary); font: inherit; font-size: 11px; line-height: 1.2; text-decoration: none; cursor: pointer; }
+    .dock__item[aria-current] { color: var(--color-brand); }
+    .dock__item svg { width: 22px; height: 22px; }
+    .dock__item > span:not(.nav__cart-count) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dock__item .nav__cart-count { position: absolute; inset-block-start: 4px; inset-inline-start: calc(50% + 6px); }
+  }
+  .to-top { position: fixed; z-index: 39; inset-inline-end: 16px; inset-block-end: calc(16px + var(--dock, 0px) + var(--bar, 0px)); display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 999px; background: var(--color-surface); color: var(--color-text); box-shadow: 0 0 0 1px var(--color-border-strong); font-size: 20px; cursor: pointer; }
+  .to-top[hidden] { display: none; }
+  .to-top:hover { background: var(--color-sunken); }
+  .sheet { position: fixed; inset: 0 0 0 auto; width: min(430px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: var(--color-surface); color: var(--color-text); }
+  .sheet[open] { display: flex; flex-direction: column; }
+  .sheet::backdrop { background: rgb(0 0 0 / .5); }
+  .sheet[data-sheet="search"] { inset: 0 0 auto; width: min(720px, 100vw); height: auto; max-height: min(680px, 100dvh); margin-inline: auto; border-radius: 0 0 22px 22px; }
+  .sheet[data-sheet="quick"], .sheet[data-sheet="compare"] { inset: 0; width: min(1040px, 100vw - 24px); height: fit-content; max-height: calc(100dvh - 24px); margin: auto; border-radius: 22px; }
+  @media (pointer: coarse) { html:has(.sheet[open]) { overflow: hidden; } }
+  .sheet__head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 20px; border-block-end: 1px solid var(--color-border); }
+  .sheet__title { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3; }
+  .sheet__close { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 999px; background: none; color: inherit; font-size: 28px; line-height: 1; cursor: pointer; }
+  .sheet__close:hover { background: var(--color-sunken); }
+  .sheet__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
+  .sheet[data-sheet="quick"] .heading { font-size: clamp(22px, 3vw, 30px); text-align: start; }
+  .sheet[data-sheet="quick"] .product-detail > .link { justify-self: end; margin-block-start: 16px; }
+  .sheet__note { margin: 0; color: var(--color-text-secondary); }
+  .sheet__note:empty { display: none; }
+  .goods-list { display: grid; }
+  .goods-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 14px; padding-block: 12px; border-block-end: 1px solid var(--color-border); }
+  .goods-row__pic { grid-row: span 3; display: block; width: 64px; height: 72px; overflow: hidden; border-radius: 10px; background: var(--color-sunken); }
+  .goods-row__pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .goods-row__name { font-weight: 500; line-height: 1.35; text-decoration: none; }
+  .goods-row__name:hover { text-decoration: underline; }
+  .goods-row__do { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-block-start: 4px; }
+  .text-btn { min-height: 40px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm, 14px); text-decoration: underline; cursor: pointer; }
+  .search__input { width: 100%; min-height: 50px; padding: 10px 18px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: var(--color-surface); color: inherit; font: inherit; font-size: 16px; }
+  .search__note { margin: 12px 0 0; }
+  .search__note:empty { display: none; }
+  .search__all { display: inline-flex; align-items: center; min-height: 44px; margin-block-start: 8px; text-decoration: underline; }
+  .search__all[hidden] { display: none; }
+  .compare__scroll { overflow-x: auto; }
+  .compare { border-collapse: collapse; font-size: var(--fs-sm, 14px); }
+  .compare th, .compare td { min-width: 160px; max-width: 240px; padding: 10px 12px; border-block-end: 1px solid var(--color-border); text-align: start; vertical-align: top; font-weight: 400; }
+  .compare tr > :first-child { min-width: 104px; color: var(--color-text-secondary); }
+  .compare .goods-row { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; }
+  .compare .goods-row__pic { grid-row: auto; width: 100%; height: 140px; }
+  .mini__foot { position: sticky; inset-block-end: -20px; display: grid; gap: 10px; margin: 0 -20px -20px; padding: 14px 20px 20px; background: var(--color-surface); }
+  .mini__foot[hidden] { display: none; }
+  .mini__total { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 17px; }
+  .sheet .cart__line { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; }
+  .sheet .cart__qty { grid-column: 1; }
+  .sheet .cart__line-total { grid-area: 2 / 2; }
+  .sheet .cart__remove { grid-area: 1 / 2; justify-self: end; }
+  .freebar { display: grid; gap: 6px; font-size: var(--fs-sm, 14px); }
+  .freebar[hidden] { display: none; }
+  .freebar p { margin: 0; }
+  .freebar progress { width: 100%; height: 8px; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--color-sunken); }
+  .freebar progress::-webkit-progress-bar { background: var(--color-sunken); }
+  .freebar progress::-webkit-progress-value { background: var(--color-success, #22c55e); }
+  .freebar progress::-moz-progress-bar { background: var(--color-success, #22c55e); }
+  .shop-cart .freebar { max-width: 560px; margin: 16px 0 0 auto; }
+  .shop-toast { position: fixed; z-index: 950; inset-inline: 16px; inset-block-end: calc(16px + var(--dock, 0px) + var(--bar, 0px)); width: fit-content; max-width: 480px; margin-inline: auto; display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 6px 18px; border-radius: 16px; background: var(--color-night); color: var(--color-on-night); font-size: var(--fs-sm, 14px); }
+  .shop-toast[hidden] { display: none; }
+  .shop-filter__price label { gap: 8px; }
+  .shop-filter__price label > span { min-width: 28px; }
+  .shop-filter__price label input { flex: 1; width: 120px; height: 44px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); color: inherit; font: inherit; font-size: 16px; }
+  .cookie-banner { inset-block-end: calc(16px + var(--dock, 0px)); }
   .footer__cookie { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; opacity: .8; }
 }
 `;
@@ -721,21 +882,244 @@ const RUNTIME = [
 	};
 	S.update();
 	} },
+	/* Пошук словами: у каталозі й у шапці однаково */
+	{ when: /\sdata-shop-(?:filter|layer)(?=[\s=>])/, run: function seek(S) {
+	S.flat = (t) => String(t || "").toLowerCase().replace(/[ʼ’‘`]/g, "'");
+	// без останньої літери довгого слова: «куртки» знаходить «куртка»
+	S.words = (t) => S.flat(t).split(/\s+/).filter(Boolean).map((w) => (/^\p{L}{5,}$/u.test(w) ? w.slice(0, -1) : w));
+	} },
+	/* Спільне для функцій магазину: вікна (S.sheet), перелік товарів (S.goods), списки в браузері (S.read, S.write), повідомлення (S.say).
+	 * S.open — що відкривають кнопки data-open. Немає такого ключа — посилання веде, куди написано. */
+	{ when: /\sdata-shop-layer(?=[\s=>])/, run: function shopLayer(S) {
+	const { $$ } = S, L = document.querySelector("[data-shop-layer]").dataset, root = new URL(L.root, location.href), mem = {};
+	const key = (k) => "site-" + k + ":" + root.pathname; // на одному домені буває кілька сайтів
+	S.shop = L;
+	S.open = {};
+	S.at = (u) => (u ? new URL(u, root).href : "");
+	S.read = (k) => {
+		if (mem[k]) return [...mem[k]];
+		try { const v = JSON.parse(localStorage.getItem(key(k)) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch (e) { return []; }
+	};
+	S.write = (k, v) => { try { localStorage.setItem(key(k), JSON.stringify(v)); } catch (e) { mem[k] = v; } }; // памʼять закрито — тримаємо, доки відкрито сторінку
+	let wait = null;
+	S.goods = () => (wait = wait || fetch(L.goods).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => j.goods).catch((e) => { wait = null; throw e; }));
+	let bar = null, timer = 0;
+	S.sheet = (name, title) => {
+		let d = document.getElementById("sheet-" + name);
+		if (!d) {
+			d = document.createElement("dialog");
+			d.id = "sheet-" + name;
+			d.className = "sheet";
+			d.setAttribute("data-sheet", name);
+			d.setAttribute("aria-label", title);
+			d.innerHTML = '<div class="sheet__head"><h2 class="sheet__title"></h2><button type="button" class="sheet__close" aria-label="@@html:close@@">×</button></div><div class="sheet__body"></div>';
+			d.querySelector("h2").textContent = title;
+			d.addEventListener("click", (e) => { if (e.target === d || e.target.closest(".sheet__close")) d.close(); });
+			document.body.append(d);
+		}
+		$$("dialog[open]").forEach((x) => x !== d && x.close());
+		if (bar) bar.hidden = true;
+		if (!d.open) d.showModal();
+		return d.querySelector(".sheet__body");
+	};
+	document.addEventListener("click", (e) => {
+		const b = e.target.closest("[data-open]"), show = b && S.open[b.dataset.open];
+		if (!show || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+		e.preventDefault();
+		show();
+	});
+	/** Коротке повідомлення; list — вікно, яке відкриє кнопка поруч. */
+	S.say = (text, list) => {
+		if (!bar) { bar = document.createElement("div"); bar.className = "shop-toast"; bar.setAttribute("role", "status"); }
+		const at = document.querySelector("dialog[open]") || document.body, p = document.createElement("span");
+		if (bar.parentElement !== at) at.append(bar); // над відкритим вікном видно лише те, що в ньому
+		p.textContent = text;
+		bar.replaceChildren(p);
+		if (list && S.open[list]) {
+			const b = document.createElement("button");
+			b.type = "button";
+			b.className = "text-btn";
+			b.textContent = "@@openList@@";
+			b.addEventListener("click", () => { bar.hidden = true; S.open[list](); });
+			bar.append(b);
+		}
+		bar.hidden = false;
+		clearTimeout(timer);
+		timer = setTimeout(() => { bar.hidden = true; }, 5000);
+	};
+	const price = (g) => {
+		const box = document.createElement("div"), now = document.createElement("span");
+		box.className = "price";
+		now.className = "strong";
+		now.textContent = g.p;
+		box.append(now);
+		if (g.w) { const was = document.createElement("s"); was.className = "card__was"; was.textContent = g.w; box.append(" ", was); }
+		return box;
+	};
+	const photo = (a, g) => {
+		if (!g.i) return a;
+		const img = document.createElement("img");
+		img.alt = ""; // назва поруч
+		img.loading = "lazy";
+		img.addEventListener("error", () => img.remove());
+		img.src = S.at(g.i);
+		a.append(img);
+		return a;
+	};
+	const link = (g) => { const a = document.createElement("a"); a.href = S.at(g.u); return a; };
+	/** Товар рядком: фото, назва, ціна; nodes — що стоїть під ними. */
+	S.row = (g, ...nodes) => {
+		const el = document.createElement("article"), pic = photo(link(g), g), name = link(g);
+		el.className = "goods-row";
+		pic.className = "goods-row__pic"; // класи — лише className = "…": за ними сайт добирає стилі
+		name.className = "goods-row__name";
+		pic.tabIndex = -1;
+		pic.setAttribute("aria-hidden", "true");
+		name.textContent = g.t;
+		el.append(pic, name, price(g));
+		if (nodes.length) { const box = document.createElement("div"); box.className = "goods-row__do"; box.append(...nodes); el.append(box); }
+		return el;
+	};
+	/** Товар карткою, як у каталозі. */
+	S.card = (g) => {
+		const li = document.createElement("li"), pic = photo(link(g), g), name = document.createElement("h3"), a = link(g), box = document.createElement("div"), art = document.createElement("article");
+		pic.tabIndex = -1;
+		pic.setAttribute("aria-hidden", "true");
+		pic.className = "media zoom ratio-1";
+		a.className = "card__link";
+		a.textContent = g.t;
+		name.className = "title";
+		name.append(a);
+		box.className = "stack";
+		box.append(name, price(g));
+		art.append(pic, box);
+		li.append(art);
+		return li;
+	};
+	/** Кнопка купівлі для товару з переліку: з розмірами — на його сторінку. */
+	S.buy = (g) => {
+		if (!g.a) { const no = document.createElement("span"); no.className = "card__soldout"; no.textContent = "@@outOfStock@@"; return no; }
+		if (g.o) { const a = link(g); a.className = "btn btn--sm"; a.textContent = "@@chooseOption@@"; return a; }
+		const b = document.createElement("button");
+		b.type = "button";
+		b.className = "btn btn--sm";
+		b.textContent = "@@addToCart@@";
+		b.setAttribute("aria-label", "@@addToCart@@" + ": " + g.t);
+		Object.assign(b.dataset, { addToCart: "", productSlug: g.s, productId: g.id, productCrmId: g.crm || "", productSku: g.sku || "", productTitle: g.t, productPriceMinor: g.m, productCurrency: g.cur, ...(g.big ? { productBig: "" } : {}), ...(g.i ? { productImage: S.at(g.i) } : {}) });
+		return b;
+	};
+	S.textBtn = (text, run) => { const b = document.createElement("button"); b.type = "button"; b.className = "text-btn"; b.textContent = text; b.addEventListener("click", run); return b; };
+	} },
+	/* Рядки кошика — для сторінки кошика й бічного */
+	{ when: /\sdata-(?:cart(?=[\s=>])|open="cart")/, run: function cartLines(S) {
+	/** each, remove — написи блоку «Кошик». */
+	S.lines = (box, each, remove) => box.replaceChildren(...S.load().map((x, i) => {
+		const row = document.createElement("div");
+		row.className = "cart__line";
+		row.dataset.i = i;
+		row.innerHTML = '<div class="cart__item"><div><a class="cart__title"></a><div class="cart__unit-price"></div></div></div><div class="cart__qty"><button type="button" data-q="-1" aria-label="@@html:cartLess@@">−</button><span class="cart__count"></span><button type="button" data-q="1" aria-label="@@html:cartMore@@">+</button></div><b class="cart__line-total"></b><button type="button" class="cart__remove"></button>';
+		const a = row.querySelector("a");
+		a.textContent = x.title;
+		if (x.url) a.href = x.url;
+		if (x.img) {
+			const pic = document.createElement("img");
+			pic.className = "cart__photo";
+			pic.alt = ""; // назва поруч
+			pic.addEventListener("error", () => pic.remove()); // фото вже немає на сайті
+			pic.src = x.img;
+			row.querySelector(".cart__item").prepend(pic);
+		}
+		row.querySelector(".cart__unit-price").textContent = S.money(x.price, x.currency) + " " + each;
+		row.querySelector(".cart__count").textContent = x.qty;
+		row.querySelector('[data-q="-1"]').disabled = x.qty <= 1;
+		row.querySelector('[data-q="1"]').disabled = x.qty >= S.max;
+		row.querySelector(".cart__line-total").textContent = S.money(x.price * x.qty, x.currency);
+		row.querySelector(".cart__remove").textContent = remove || "×";
+		return row;
+	}));
+	S.sum = () => {
+		const sum = {};
+		S.load().forEach((x) => (sum[x.currency] = (sum[x.currency] || 0) + x.price * x.qty));
+		return Object.entries(sum).map(([cur, v]) => S.money(v, cur)).join(" + ");
+	};
+	S.steps = (box) => box.addEventListener("click", (e) => {
+		const row = e.target.closest(".cart__line");
+		if (!row) return;
+		const i = +row.dataset.i, c = S.load(), x = c[i];
+		if (!x) return;
+		const qb = e.target.closest("[data-q]");
+		if (qb) {
+			x.qty = Math.max(1, Math.min(S.max, x.qty + +qb.dataset.q));
+			S.save(c);
+			box.querySelector('[data-i="' + i + '"] [data-q="' + qb.dataset.q + '"]')?.focus(); // рядки намальовано наново
+		}
+		else if (e.target.closest(".cart__remove")) { c.splice(i, 1); S.save(c); }
+	});
+	const L = document.querySelector("[data-shop-layer]")?.dataset || {}, from = +L.free || 0;
+	/** Скільки лишилося до безкоштовної доставки, у копійках; null — межі немає або в кошику ціни без курсу. */
+	S.freeLeft = () => {
+		const uah = S.load().map((x) => (x.currency === "UAH" ? x.price : x.currency === "USD" && +L.usdRate ? Math.round(x.price * L.usdRate) : NaN) * x.qty), sum = uah.reduce((a, b) => a + b, 0);
+		return from && uah.length && !Number.isNaN(sum) ? Math.max(0, from - sum) : null;
+	};
+	S.freeFrom = from;
+	S.freeBar = (box) => {
+		const left = S.freeLeft();
+		if (!box) return;
+		box.hidden = left == null;
+		if (left == null) return;
+		box.querySelector("p").textContent = left ? "@@freeLeft@@".replace("{price}", () => S.money(left, "UAH")) : "@@freeDone@@";
+		box.querySelector("progress").value = Math.round(((from - left) / from) * 100);
+	};
+	} },
+	{ when: /\sdata-open="cart"/, run: function miniCart(S) {
+	if (document.querySelector("[data-cart]")) return; // сторінка кошика й так перед очима
+	let box = null;
+	S.render = () => {
+		if (!box) return;
+		const n = S.load().length;
+		box.querySelector(".mini__empty").hidden = n > 0;
+		box.querySelector(".mini__foot").hidden = !n;
+		S.lines(box.querySelector(".mini__lines"), "@@cartEach@@", "@@cartRemove@@");
+		box.querySelector(".mini__total b").textContent = S.sum();
+		S.freeBar(box.querySelector(".freebar"));
+	};
+	S.open.cart = () => {
+		const body = S.sheet("cart", "@@cart@@");
+		if (!box) {
+			box = body;
+			body.innerHTML = '<p class="mini__empty sheet__note">@@html:cartEmpty@@</p><div class="mini__lines"></div><div class="mini__foot"><div class="freebar" hidden><p></p><progress max="100" value="0"></progress></div><p class="mini__total"><span>@@html:cartTotal@@</span> <b></b></p><a class="btn btn--lg">@@html:checkout@@</a><button type="button" class="btn btn--lg btn--soft">@@html:keepShopping@@</button></div>';
+			body.querySelector(".mini__foot a").href = S.shop.cartUrl;
+			body.querySelector(".mini__foot button").addEventListener("click", () => body.closest("dialog").close());
+			S.steps(body);
+		}
+		S.render();
+	};
+	} },
 	{ when: /\sdata-add-to-cart(?=[\s=>])/, run: function addToCart(S) {
+	/* Кількість на сторінці товару: одне поле на «Додати в кошик» і «Купити зараз» */
+	const amount = (b) => b.closest(".product-buy")?.querySelector("[data-qty] input");
+	const whole = (i) => Math.max(1, Math.min(S.max, Math.floor(+i.value) || 1));
+	document.addEventListener("click", (e) => {
+		const s = e.target.closest("[data-step]"), i = s?.parentElement.querySelector("input");
+		if (i) i.value = Math.max(1, Math.min(S.max, whole(i) + +s.dataset.step));
+	});
+	document.addEventListener("change", (e) => { if (e.target.closest("[data-qty]")) e.target.value = whole(e.target); });
 	document.addEventListener("click", (e) => {
 		const b = e.target.closest("[data-add-to-cart]");
 		if (!b) return;
 		const o = S.option ? S.option(b) : {};
 		if (!o) return; // розмір ще не обрано
-		const d = { ...b.dataset, ...o }, c = S.load();
+		const d = { ...b.dataset, ...o }, c = S.load(), qty = amount(b), n = qty ? whole(qty) : 1, now = "buyNow" in b.dataset;
 		let it = c.find((x) => S.same(x, { slug: d.productSlug, variant: d.productVariant }));
-		if (it) it.qty = Math.min(S.max, it.qty + 1);
+		if (it) it.qty = now ? Math.max(it.qty, n) : Math.min(S.max, it.qty + n); // «Купити зараз» двічі — не подвійне замовлення
 		else {
 			const card = b.closest("article");
-			c.push(it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: 1, ...(d.productImage ? { img: new URL(d.productImage, location.href).href } : {}), url: card ? (card.querySelector("a[href]") || {}).href : location.href, ...(d.productVariant ? { variant: d.productVariant } : {}) });
+			c.push(it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: n, ...(d.productImage ? { img: new URL(d.productImage, location.href).href } : {}), url: d.productUrl || (card ? (card.querySelector("a[href]") || {}).href : location.href), ...(d.productVariant ? { variant: d.productVariant } : {}) });
 		}
 		it.big = "productBig" in d; // не вміщується в поштомат
 		S.save(c);
+		if (now) { location.href = S.shop.cartUrl; return; }
+		if (S.open?.cart) S.open.cart();
 		b.dataset.label = b.dataset.label || b.textContent;
 		b.textContent = "@@inCart@@";
 		clearTimeout(b._t);
@@ -745,16 +1129,17 @@ const RUNTIME = [
 	/* Розмір (чи інший вибір) на сторінці товару: обраний підставляє в кнопку «Додати в кошик» свій ID у CRM, назву й ціну. Адреса з ?option=… відкриває товар уже з вибором. */
 	{ when: /\sdata-options(?=[\s=>])/, run: function options(S) {
 	const { $$ } = S;
-	$$("[data-options]").forEach((box) => {
-		const now = box.closest(".product-detail").querySelector("[data-price-now]"), all = $$("input", box), free = all.filter((i) => !i.disabled);
-		const show = (i) => { if (now) now.textContent = S.money(+i.dataset.priceMinor, box.dataset.currency); box.querySelector("[data-options-note]").textContent = ""; };
+	S.options = (root) => $$("[data-options]", root).forEach((box) => {
+		const now = $$("[data-price-now]", box.closest(".product-detail")), all = $$("input", box), free = all.filter((i) => !i.disabled), own = !box.closest("dialog"); // у вікні адресу сторінки не чіпаємо
+		const show = (i) => { now.forEach((x) => { x.textContent = S.money(+i.dataset.priceMinor, box.dataset.currency); }); box.querySelector("[data-options-note]").textContent = ""; };
 		const want = new URLSearchParams(location.search).get("option"), first = free.find((i) => i.value === want) || free.find((i) => i.checked) || (all.length === 1 && free[0]);
 		if (first) { first.checked = true; show(first); }
 		box.addEventListener("change", (e) => {
 			show(e.target);
-			try { history.replaceState(history.state, "", "?option=" + encodeURIComponent(e.target.value) + location.hash); } catch (err) {}
+			if (own) try { history.replaceState(history.state, "", "?option=" + encodeURIComponent(e.target.value) + location.hash); } catch (err) {}
 		});
 	});
+	S.options(document);
 	/** Обране для кнопки: {} — вибору в товару немає, null — ще не обрано. */
 	S.option = (b) => {
 		const box = "productOptions" in b.dataset && b.closest(".product-detail")?.querySelector("[data-options]");
@@ -770,10 +1155,11 @@ const RUNTIME = [
 	} },
 	/* Каталог: фільтри й пошук ховають картки на місці, сортування їх переставляє; обране лежить в адресі, тож «Назад» і надіслане посилання його повертають.
 	 * Каталог на кілька сторінок (data-cards): решту карток довантажуємо, лише коли шукають, відбирають чи сортують; скинули — знову картки своєї сторінки */
-	{ when: /\sdata-shop-filter(?=[\s=>])/, run: function shopFilter({ $$ }) {
+	{ when: /\sdata-shop-filter(?=[\s=>])/, run: function shopFilter(S) {
+	const { $$, flat } = S;
 	$$("[data-shop-filter]").forEach((form) => {
 		const box = form.parentElement, groups = $$("details", form), inputs = $$("input[type=checkbox]", form), find = form.querySelector("[data-filter-search]"), sort = form.querySelector("[data-filter-sort]"), none = box.querySelector("[data-filter-none]");
-		const flat = (t) => t.toLowerCase().replace(/[ʼ’‘`]/g, "'");
+		const min = form.querySelector("[data-filter-min]"), max = form.querySelector("[data-filter-max]"), edge = (i) => (i && i.value.trim() !== "" && +i.value >= 0 ? +i.value : null);
 		const read = (list) => list.map((el) => { const v = JSON.parse(el.dataset.fv); return { el, v, price: +el.dataset.price || 0, text: flat([el.querySelector(".title")?.textContent, el.dataset.find, ...Object.values(v).flat()].join(" ")) }; }), names = new Set(inputs.map((i) => i.name));
 		const own = read($$("[data-fv]", box)), grid = own.length ? own[0].el.parentElement : null, src = form.dataset.cards, pages = box.querySelector("[data-shop-pages]");
 		const foot = form.querySelector("[data-filter-foot]"), found = form.querySelector("[data-filter-found]");
@@ -785,22 +1171,23 @@ const RUNTIME = [
 		}).catch((err) => { wait = null; throw err; }));
 		const keep = (keys, on, text, by) => {
 			const q = new URLSearchParams(location.search);
-			[...names, "q", "sort"].forEach((k) => q.delete(k));
+			[...names, "q", "sort", "min", "max"].forEach((k) => q.delete(k));
 			keys.forEach((k) => on[k].forEach((x) => q.append(k, x)));
 			if (text) q.set("q", text);
 			if (by) q.set("sort", by);
+			if (edge(min) != null) q.set("min", edge(min));
+			if (edge(max) != null) q.set("max", edge(max));
 			try { history.replaceState(history.state, "", location.pathname + (String(q) ? "?" + q : "") + location.hash); } catch (err) {}
 		};
 		const apply = (store) => {
 			const on = {};
 			let n = 0;
 			inputs.forEach((i) => { if (i.checked) (on[i.name] = on[i.name] || []).push(i.value); });
-			// без останньої літери довгого слова: «куртки» знаходить «куртка»
-			const keys = Object.keys(on), text = find ? find.value.trim() : "", words = flat(text).split(/\s+/).filter(Boolean).map((w) => (/^\p{L}{5,}$/u.test(w) ? w.slice(0, -1) : w));
+			const keys = Object.keys(on), text = find ? find.value.trim() : "", words = S.words(text), low = edge(min), high = edge(max), cost = low != null || high != null;
 			const by = sort ? sort.value : "";
 			if (store) keep(keys, on, text, by);
-			groups.forEach((g) => { const k = g.querySelectorAll("input:checked").length, s = g.querySelector("summary"); k ? s.setAttribute("data-n", k) : s.removeAttribute("data-n"); });
-			const picked = keys.length || words.length || by;
+			groups.forEach((g) => { const k = g.contains(min) ? +cost : g.querySelectorAll("input:checked").length, s = g.querySelector("summary"); k ? s.setAttribute("data-n", k) : s.removeAttribute("data-n"); });
+			const picked = keys.length || words.length || cost || by;
 			if (picked && !all) {
 				found.textContent = "@@catalogLoading@@";
 				foot.hidden = false;
@@ -808,29 +1195,31 @@ const RUNTIME = [
 				return;
 			}
 			const next = picked ? all : own;
-			if (next !== items) { items = next; order = ""; grid.replaceChildren(...items.map((x) => x.el)); }
+			if (next !== items) { items = next; order = ""; grid.replaceChildren(...items.map((x) => x.el)); S.mark?.(); }
 			if (pages) pages.hidden = !!picked;
-			items.forEach(({ el, v, text: t }) => { el.hidden = !(keys.every((k) => (v[k] || []).some((x) => on[k].includes(x))) && words.every((w) => t.includes(w))); if (!el.hidden) n++; });
+			// «Показати»: зі знижкою і в наявності — разом, решта полів — будь-яке з обраних значень
+			items.forEach(({ el, v, price, text: t }) => { el.hidden = !(keys.every((k) => (k === "show" ? on[k].every((x) => (v[k] || []).includes(x)) : (v[k] || []).some((x) => on[k].includes(x)))) && words.every((w) => t.includes(w)) && (low == null || price >= low) && (high == null || price <= high)); if (!el.hidden) n++; });
 			if (by !== order && grid) {
 				order = by;
 				const list = by ? [...items].sort((a, b) => (by === "dear" ? b.price - a.price : a.price - b.price)) : items;
 				grid.append(...list.map((x) => x.el));
 			}
-			foot.hidden = !keys.length && !words.length;
-			found.textContent = keys.length || words.length ? "@@filterFound@@".replace("{n}", n) : "";
+			foot.hidden = !keys.length && !words.length && !cost;
+			found.textContent = keys.length || words.length || cost ? "@@filterFound@@".replace("{n}", n) : "";
 			none.textContent = words.length ? "@@searchNone@@" : "@@filterNone@@";
 			none.hidden = n > 0;
 		};
 		const q = new URLSearchParams(location.search);
 		inputs.forEach((i) => { i.checked = q.getAll(i.name).includes(i.value); });
 		if (find) find.value = q.get("q") || "";
+		if (min) { min.value = q.get("min") || ""; max.value = q.get("max") || ""; }
 		if (sort) sort.value = ["cheap", "dear"].includes(q.get("sort")) ? q.get("sort") : "";
 		form.hidden = false;
 		apply();
 		form.addEventListener("change", () => apply(true));
-		find?.addEventListener("input", () => apply()); // адресу міняє change: Safari обмежує кількість її змін
+		[find, min, max].forEach((i) => i?.addEventListener("input", () => apply())); // адресу міняє change: Safari обмежує кількість її змін
 		form.addEventListener("submit", (e) => e.preventDefault());
-		form.querySelector("[data-filter-reset]").addEventListener("click", () => { inputs.forEach((i) => { i.checked = false; }); if (find) find.value = ""; apply(true); (find || groups[0].querySelector("summary")).focus(); });
+		form.querySelector("[data-filter-reset]").addEventListener("click", () => { inputs.forEach((i) => { i.checked = false; }); [find, min, max].forEach((i) => { if (i) i.value = ""; }); apply(true); (find || groups[0].querySelector("summary")).focus(); });
 		const shut = (but) => groups.forEach((g) => { if (g !== but) g.open = false; });
 		document.addEventListener("click", (e) => shut(e.target.closest("details")));
 		document.addEventListener("keydown", (e) => { const g = e.key === "Escape" && groups.find((x) => x.open); if (g) { g.open = false; g.querySelector("summary").focus(); } });
@@ -921,52 +1310,20 @@ const RUNTIME = [
 	}
 	} },
 	{ when: /\sdata-cart(?=[\s=>])/, run: function cartPage(S) {
-	const { $$, money, load, save } = S;
+	const { $$, load, save } = S;
 	const cart = document.querySelector("[data-cart]");
 	function renderCart() {
 		const c = load(), L = cart.dataset;
 		cart.querySelector("[data-cart-empty]").hidden = c.length > 0 || !cart.querySelector("[data-cart-done]").hidden;
 		cart.querySelector("[data-cart-full]").hidden = !c.length;
-		cart.querySelector("[data-cart-lines]").replaceChildren(...c.map((x, i) => {
-			const row = document.createElement("div");
-			row.className = "cart__line";
-			row.dataset.i = i;
-			row.innerHTML = '<div class="cart__item"><div><a class="cart__title"></a><div class="cart__unit-price"></div></div></div><div class="cart__qty"><button type="button" data-q="-1" aria-label="@@html:cartLess@@">−</button><span class="cart__count"></span><button type="button" data-q="1" aria-label="@@html:cartMore@@">+</button></div><b class="cart__line-total"></b><button type="button" class="cart__remove"></button>';
-			const a = row.querySelector("a");
-			a.textContent = x.title;
-			if (x.url) a.href = x.url;
-			if (x.img) {
-				const pic = document.createElement("img");
-				pic.className = "cart__photo";
-				pic.alt = ""; // назва поруч
-				pic.addEventListener("error", () => pic.remove()); // фото вже немає на сайті
-				pic.src = x.img;
-				row.querySelector(".cart__item").prepend(pic);
-			}
-			row.querySelector(".cart__unit-price").textContent = money(x.price, x.currency) + " " + (L.each || "");
-			row.querySelector(".cart__count").textContent = x.qty;
-			row.querySelector('[data-q="-1"]').disabled = x.qty <= 1;
-			row.querySelector('[data-q="1"]').disabled = x.qty >= S.max;
-			row.querySelector(".cart__line-total").textContent = money(x.price * x.qty, x.currency);
-			row.querySelector(".cart__remove").textContent = L.remove || "×";
-			return row;
-		}));
-		const sum = {};
-		c.forEach((x) => (sum[x.currency] = (sum[x.currency] || 0) + x.price * x.qty));
-		cart.querySelector("[data-cart-total]").textContent = Object.entries(sum).map(([cur, v]) => money(v, cur)).join(" + ");
+		S.lines(cart.querySelector("[data-cart-lines]"), L.each || "", L.remove);
+		cart.querySelector("[data-cart-total]").textContent = S.sum();
+		S.freeBar(cart.querySelector("[data-freebar]"));
 	}
 	S.render = renderCart;
 	renderCart();
 
-	cart.addEventListener("click", (e) => {
-		const row = e.target.closest(".cart__line");
-		if (!row) return;
-		const c = load(), x = c[+row.dataset.i];
-		if (!x) return;
-		const qb = e.target.closest("[data-q]");
-		if (qb) { x.qty = Math.max(1, Math.min(S.max, x.qty + +qb.dataset.q)); save(c); }
-		else if (e.target.closest(".cart__remove")) { c.splice(+row.dataset.i, 1); save(c); }
-	});
+	S.steps(cart);
 	const form = cart.querySelector("[data-cart-form]");
 	// Доставка: показуємо лише поля обраного способу (місто, відділення, адреса)
 	const dset = form?.querySelector("[data-delivery]");
@@ -1155,6 +1512,7 @@ const RUNTIME = [
 			if (sep) payload.delivery = d;
 			// «Відділення №12: …» зі списку вже з назвою, а самому номеру потрібен підпис
 			const place = d.branch && (/^\d/.test(d.branch) ? (dr.dataset.branchLabel || "Відділення").replace(/\s*\(.*$/, "") + ": " : "") + d.branch;
+			if (S.freeLeft() === 0 && d.type !== "pickup") notes.push("Безкоштовна доставка: " + S.money(S.freeFrom, "UAH")); // обіцяне кошиком має бачити менеджер
 			notes.push("Доставка: " + [d.method, d.city, d.region, place, d.address].filter(Boolean).join(", "));
 		}
 		if (pr) {
@@ -1315,6 +1673,194 @@ const RUNTIME = [
 			}
 		});
 	});
+	} },
+	/* Бажане й порівняння: у браузері лежать адреси товарів, решта — з переліку, тож ціна й наявність завжди нинішні */
+	{ when: /\sdata-(?:wish|compare)-count(?=[\s=>])/, run: function lists(S) {
+	const { $$ } = S, MOST = 4;
+	S.mark = () => ["wish", "compare"].forEach((k) => {
+		const list = S.read(k);
+		$$("[data-" + k + "]").forEach((b) => b.setAttribute("aria-pressed", String(list.includes(b.dataset[k]))));
+		$$("[data-" + k + "-count]").forEach((c) => { c.textContent = list.length; c.hidden = !list.length; if (k === "compare") c.closest("button").hidden = !list.length; });
+	});
+	S.mark();
+	addEventListener("storage", () => S.mark()); // змінили в сусідній вкладці
+	const drop = (k, slug) => { S.write(k, S.read(k).filter((x) => x !== slug)); S.mark(); };
+	document.addEventListener("click", (e) => {
+		const b = e.target.closest("[data-wish], [data-compare]");
+		if (!b) return;
+		const k = "wish" in b.dataset ? "wish" : "compare", slug = b.dataset[k], list = S.read(k);
+		if (list.includes(slug)) return drop(k, slug);
+		if (k === "compare" && list.length >= MOST) return S.say("@@compareFull@@".replace("{n}", MOST), k);
+		S.write(k, [...list, slug]);
+		S.mark();
+		S.say(k === "wish" ? "@@wishDone@@" : "@@compareDone@@", k);
+	});
+	/** Товари списку, які ще є в магазині; решту прибираємо. */
+	const pick = async (k) => {
+		const all = new Map((await S.goods()).map((g) => [g.s, g])), list = S.read(k).filter((x) => all.has(x));
+		if (list.length !== S.read(k).length) { S.write(k, list); S.mark(); }
+		return list.map((x) => all.get(x));
+	};
+	const note = (body, text) => { const p = document.createElement("p"); p.className = "sheet__note"; p.textContent = text; body.replaceChildren(p); };
+	const panel = (k, title, empty, draw) => {
+		const show = async () => {
+			const body = S.sheet(k, title);
+			if (!body.childElementCount) note(body, "…");
+			try {
+				const goods = await pick(k);
+				goods.length ? draw(body, goods, (g) => S.textBtn("@@listRemove@@", () => { drop(k, g.s); show(); })) : note(body, empty);
+			} catch (e) { note(body, "@@loadError@@"); }
+		};
+		S.open[k] = show;
+	};
+	panel("wish", "@@wishlist@@", "@@wishEmpty@@", (body, goods, off) => {
+		const box = document.createElement("div");
+		box.className = "goods-list";
+		box.append(...goods.map((g) => S.row(g, S.buy(g), off(g))));
+		body.replaceChildren(box);
+	});
+	panel("compare", "@@compare@@", "@@compareEmpty@@", (body, goods, off) => {
+		const box = document.createElement("div"), table = document.createElement("table"), names = [...new Set(goods.flatMap((g) => (g.d || []).map(([n]) => n)))];
+		const row = (tag, title, cells) => {
+			const tr = document.createElement("tr"), th = document.createElement("th");
+			th.scope = "row";
+			th.textContent = title;
+			tr.append(th, ...cells.map((x) => { const c = document.createElement(tag); if (tag === "th") c.scope = "col"; c.append(x); return c; }));
+			return tr;
+		};
+		box.className = "compare__scroll";
+		box.tabIndex = 0;
+		table.className = "compare";
+		table.append(row("th", "", goods.map((g) => S.row(g, S.buy(g), off(g)))), row("td", "@@stock@@", goods.map((g) => (g.a ? "@@inStock@@" : "@@outOfStock@@"))), ...names.map((n) => row("td", n, goods.map((g) => (g.d || []).find(([x]) => x === n)?.[1] || "—"))));
+		box.append(table);
+		body.replaceChildren(box);
+	});
+	} },
+	/* Пошук у шапці: перелік товарів вантажиться, коли пошук уперше відкрили */
+	{ when: /\sdata-open="search"/, run: function search(S) {
+	const MOST = 8;
+	let input = null;
+	S.open.search = () => {
+		const body = S.sheet("search", "@@search@@");
+		if (!input) {
+			body.innerHTML = '<form class="search" role="search"><input class="search__input" type="search" aria-label="@@html:searchLabel@@" placeholder="@@html:searchLabel@@" maxlength="80" autocomplete="off" enterkeyhint="search"></form><p class="search__note sheet__note" role="status"></p><div class="goods-list"></div><a class="search__all" hidden>@@html:searchAll@@</a>';
+			input = body.querySelector("input");
+			const say = body.querySelector(".search__note"), box = body.querySelector(".goods-list"), more = body.querySelector(".search__all");
+			let first = "", turn = 0;
+			const run = async () => {
+				const words = S.words(input.value), my = ++turn;
+				let list = [];
+				if (words.length) {
+					try {
+						const goods = await S.goods();
+						if (my !== turn) return; // уже набрали інше
+						list = goods.map((g) => { const name = S.flat(g.t), all = name + " " + S.flat(g.k); return { g, rank: words.every((w) => name.includes(w)) ? 0 : words.every((w) => all.includes(w)) ? 1 : 2 }; }).filter((x) => x.rank < 2).sort((a, b) => a.rank - b.rank || b.g.a - a.g.a).map((x) => x.g);
+						say.textContent = list.length ? "@@filterFound@@".replace("{n}", list.length) : "@@searchNone@@";
+					} catch (e) { if (my === turn) say.textContent = "@@loadError@@"; }
+				} else say.textContent = "";
+				if (my !== turn) return;
+				first = list.length ? S.at(list[0].u) : "";
+				box.replaceChildren(...list.slice(0, MOST).map((g) => S.row(g)));
+				more.hidden = !S.shop.results || list.length <= MOST;
+				if (S.shop.results) more.href = S.shop.results + "?q=" + encodeURIComponent(input.value.trim());
+			};
+			input.addEventListener("input", run);
+			body.querySelector("form").addEventListener("submit", async (e) => {
+				e.preventDefault();
+				await run();
+				if (first) location.href = S.shop.results ? more.href : first;
+			});
+		}
+		input.focus();
+		input.select();
+		S.goods().catch(() => {});
+	};
+	} },
+	/* Швидкий перегляд: справжня сторінка товару, показана у вікні */
+	{ when: /\sdata-quick(?=[\s=>])/, run: function quickView(S) {
+	const { $$ } = S;
+	let turn = 0;
+	document.addEventListener("click", async (e) => {
+		const b = e.target.closest("[data-quick]");
+		if (!b) return;
+		const url = b.closest("article").querySelector("a[href]").href, my = ++turn, body = S.sheet("quick", "@@quickView@@");
+		body.textContent = "…";
+		try {
+			const r = await fetch(url);
+			if (!r.ok) throw new Error(r.status);
+			const src = new DOMParser().parseFromString(await r.text(), "text/html").querySelector(".product-detail .split");
+			if (my !== turn) return;
+			const box = document.createElement("div"), more = document.createElement("a");
+			// адреси на сторінці товару — від неї самої
+			$$("*", src).forEach((el) => ["src", "href", "data-md", "data-full", "data-product-image"].forEach((k) => { const v = el.getAttribute(k); if (v && !v.startsWith("#")) el.setAttribute(k, new URL(v, url).href); }));
+			$$("[data-gallery-zoom]", src).forEach((a) => { a.removeAttribute("data-gallery-zoom"); a.href = url; });
+			$$("[data-add-to-cart]", src).forEach((x) => { x.dataset.productUrl = url; });
+			$$("[data-share]", src).forEach((x) => x.remove());
+			box.className = "product-detail";
+			more.className = "link";
+			more.href = url;
+			more.textContent = "@@details@@";
+			box.append(document.adoptNode(src), more);
+			body.replaceChildren(box);
+			body.scrollTop = 0;
+			S.options?.(box);
+			S.mark?.();
+		} catch (err) { if (my === turn) location.href = url; }
+	});
+	} },
+	{ when: /\sdata-hover(?=[\s=>])/, run: function hoverPhoto() {
+	document.addEventListener("pointerover", (e) => {
+		const a = e.pointerType === "mouse" && e.target.closest?.("article")?.querySelector("[data-hover]");
+		if (!a || a.querySelector(".media__next")) return;
+		const img = document.createElement("img");
+		img.className = "media__next";
+		img.alt = "";
+		img.addEventListener("load", () => img.classList.add("is-ready"));
+		img.src = a.dataset.hover;
+		a.append(img);
+	});
+	} },
+	/* Кінець акції: скільки лишилося; минув — напис зникає */
+	{ when: /\sdata-until(?=[\s=>])/, run: function countdown({ $$ }) {
+	const two = (n) => String(n).padStart(2, "0");
+	const tick = () => $$("[data-until]").forEach((el) => {
+		const s = Math.floor((Date.parse(el.dataset.until) - Date.now()) / 1000), left = el.querySelector("[data-left]"), days = Math.floor(s / 86400);
+		if (!(s > 0)) el.hidden = true;
+		else if (left) left.textContent = (days ? days + " " + "@@daysShort@@" + " " : "") + two(Math.floor(s / 3600) % 24) + ":" + two(Math.floor(s / 60) % 60) + ":" + two(s % 60);
+	});
+	tick();
+	setInterval(tick, 1000);
+	} },
+	{ when: /\sdata-buybar(?=[\s=>])/, run: function buyBar() {
+	const bar = document.querySelector("[data-buybar]"), main = document.querySelector(".product-buy [data-add-to-cart]");
+	if (!bar || !main) return;
+	bar.querySelector("button").addEventListener("click", () => main.click());
+	new IntersectionObserver(([x]) => { bar.hidden = x.isIntersecting || x.boundingClientRect.top > 80; }, { rootMargin: "-80px 0px 0px 0px" }).observe(main); // 80 — шапка сайту
+	} },
+	{ when: /\sdata-recent(?=[\s=>])/, run: function recent(S) {
+	const box = document.querySelector("[data-recent]"), now = box.dataset.recent, seen = S.read("seen").filter((x) => x !== now);
+	S.write("seen", [now, ...seen].slice(0, 12));
+	if (seen.length) S.goods().then((goods) => {
+		const all = new Map(goods.map((g) => [g.s, g])), list = seen.map((x) => all.get(x)).filter(Boolean).slice(0, 4);
+		box.querySelector("ul").replaceChildren(...list.map(S.card));
+		box.hidden = !list.length;
+	}).catch(() => {}); // без переліку сторінка товару повна й так
+	} },
+	{ when: /\sdata-share(?=[\s=>])/, run: function share(S) {
+	document.addEventListener("click", async (e) => {
+		if (!e.target.closest("[data-share]")) return;
+		const url = location.origin + location.pathname, touch = matchMedia("(pointer: coarse)").matches;
+		try {
+			if (touch && navigator.share) await navigator.share({ title: document.title, url });
+			else { await navigator.clipboard.writeText(url); S.say("@@linkCopied@@"); }
+		} catch (err) { if (err.name !== "AbortError") S.say(url); } // скопіювати не дозволено — показуємо саму адресу
+	});
+	} },
+	{ when: /\sdata-to-top(?=[\s=>])/, run: function toTop() {
+	const b = document.querySelector("[data-to-top]"), sync = () => { b.hidden = scrollY < innerHeight * 1.5; };
+	addEventListener("scroll", sync, { passive: true });
+	sync();
+	b.addEventListener("click", () => { scrollTo({ top: 0 }); });
 	} },
 	{ when: /\sdata-html-block(?=[\s=>])/, run: function htmlBlock({ $$ }) {
 	addEventListener("message", (e) => {
@@ -1667,10 +2213,19 @@ export function createGenerator(data, theme) {
 			for (const p of prods) for (const v of filterValues(f, p)) if (!seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
 			const values = [...seen.values()].sort(f.type === "variants" ? bySize : (a, b) => a.localeCompare(b, siteLang(), { numeric: true }));
 			return { slug: f.slug, label: fieldLabel(f), values, of: (p) => uniqList(filterValues(f, p).map((v) => seen.get(v.toLowerCase()))) };
-		}).filter((x) => x.values.length > 1);
+		}).filter((x) => x.values.length > 1).concat(stateFilter(prods));
+	}
+	/** Фільтр «Показати»: зі знижкою, в наявності — коли це відрізняє одні товари від інших. */
+	function stateFilter(prods) {
+		const all = !feature("filters") ? [] : [[T("onSale"), (p) => saleOf(p) > 0], [T("inStock"), isAvail]].filter(([, fits]) => prods.some(fits) && !prods.every(fits));
+		return all.length ? [{ slug: "show", label: T("filterShow"), values: all.map(([v]) => v), of: (p) => all.filter(([, fits]) => fits(p)).map(([v]) => v) }] : [];
 	}
 	/** Пошук — від 6 товарів, сортування — коли ціни різні. */
-	const catalogTools = (prods) => ({ search: prods.length > 5, sort: new Set(prods.map(sortPrice)).size > 1 });
+	const catalogTools = (prods) => {
+		const costs = prods.map(sortPrice), cur = new Set(prods.map((p) => p.currency || "UAH")), sort = new Set(costs).size > 1;
+		const same = cur.size === 1 ? !cur.has("USD") || !usdRate() : [...cur].every((c) => c === "UAH" || c === "USD") && usdRate() > 0; // sortPrice рахує долари в гривнях: межі мають бути тими самими грошима, що й ціни на картках
+		return { search: prods.length > 5, sort, price: sort && same && feature("filters") ? [Math.floor(Math.min(...costs)), Math.ceil(Math.max(...costs))] : null };
+	};
 	const sortPrice = (p) => (Number(priceOf(p).price) || 0) * (p.currency === "USD" ? usdRate() || 1 : 1);
 	/** Довгий каталог ділиться на сторінки: перша — за своєю адресою, далі page/2/, page/3/… Другий каталог тієї ж сторінки — page/2-2/, page/2-3/…
 	 * cards — готові картки всіх товарів, file — вони ж одним файлом для пошуку, фільтрів і сортування (місце кореня сайту в них — CARD_ROOT). */
@@ -1685,7 +2240,8 @@ export function createGenerator(data, theme) {
 		const link = (n, text, more = "") => `<a class="shop-pages__link" href="/${esc(at(n))}"${more}>${text}</a>`, nums = [1, now - 1, now, now + 1, count].filter((n, i, all) => n >= 1 && n <= count && all.indexOf(n) === i);
 		return `<nav class="shop-pages" data-shop-pages aria-label="${H("pagination")}">${now > 1 ? link(now - 1, H("pagePrev"), ' rel="prev"') : ""}${nums.map((n, i) => (i && n - nums[i - 1] > 1 ? "<span>…</span>" : "") + (n === now ? `<span class="shop-pages__link" aria-current="page" aria-label="${H("pageNumber", { n })}">${n}</span>` : link(n, n, ` aria-label="${H("pageNumber", { n })}"`))).join("")}${now < count ? link(now + 1, H("pageNext"), ' rel="next"') : ""}</nav>`;
 	}
-	const filterHTML = (list, { search, sort }) => `<form class="shop-filter" data-shop-filter aria-label="${H("filters")}" hidden>${search ? `<input class="shop-filter__search" type="search" data-filter-search aria-label="${H("searchLabel")}" placeholder="${H("searchLabel")}" maxlength="80" autocomplete="off" enterkeyhint="search">` : ""}${list.map((x) => `<details class="shop-filter__group"><summary>${esc(x.label)}</summary><div class="shop-filter__list">${x.values.map((v) => `<label><input type="checkbox" name="${esc(x.slug)}" value="${esc(v)}" autocomplete="off"><span>${esc(v)}</span></label>`).join("")}</div></details>`).join("")}${sort ? `<select class="shop-filter__sort" data-filter-sort aria-label="${H("sortLabel")}" autocomplete="off"><option value="">${H("sortDefault")}</option><option value="cheap">${H("sortCheap")}</option><option value="dear">${H("sortDear")}</option></select>` : ""}<p class="shop-filter__foot" data-filter-foot hidden><span data-filter-found role="status"></span><button class="shop-filter__reset" type="button" data-filter-reset>${H("filterReset")}</button></p></form>`;
+	const priceFilter = ([low, high]) => `<details class="shop-filter__group"><summary>${H("price")}</summary><div class="shop-filter__list shop-filter__price">${[["min", "priceMin", low], ["max", "priceMax", high]].map(([k, text, v]) => `<label><span>${H(text)}</span><input type="number" min="0" step="any" inputmode="decimal" data-filter-${k} placeholder="${v}" autocomplete="off"></label>`).join("")}</div></details>`;
+	const filterHTML = (list, { search, sort, price }) => `<form class="shop-filter" data-shop-filter aria-label="${H("filters")}" hidden>${search ? `<input class="shop-filter__search" type="search" data-filter-search aria-label="${H("searchLabel")}" placeholder="${H("searchLabel")}" maxlength="80" autocomplete="off" enterkeyhint="search">` : ""}${list.map((x) => `<details class="shop-filter__group"><summary>${esc(x.label)}</summary><div class="shop-filter__list">${x.values.map((v) => `<label><input type="checkbox" name="${esc(x.slug)}" value="${esc(v)}" autocomplete="off"><span>${esc(v)}</span></label>`).join("")}</div></details>`).join("")}${price ? priceFilter(price) : ""}${sort ? `<select class="shop-filter__sort" data-filter-sort aria-label="${H("sortLabel")}" autocomplete="off"><option value="">${H("sortDefault")}</option><option value="cheap">${H("sortCheap")}</option><option value="dear">${H("sortDear")}</option></select>` : ""}<p class="shop-filter__foot" data-filter-foot hidden><span data-filter-found role="status"></span><button class="shop-filter__reset" type="button" data-filter-reset>${H("filterReset")}</button></p></form>`;
 
 	/** Значення поля одним рядком. */
 	function fieldText(f, p) {
@@ -1698,6 +2254,82 @@ export function createGenerator(data, theme) {
 	const fieldLabel = (f) => (has(f.site.label) ? f.site.label : f.label || f.slug);
 	const specsOf = (p) => siteFields().filter((f) => f.site.place === "specs" || (f.type === "variants" && f.site.place)).map((f) => [f, fieldLabel(f), fieldText(f, p)]).filter(([, , x]) => has(x));
 	const listsOf = (p) => siteFields().filter((f) => f.site.place === "list" && f.type !== "variants").map((f) => [fieldLabel(f), lines(f.slug === "category" || f.slug === "condition" ? fieldText(f, p) : p[f.slug])]).filter(([, x]) => x.length);
+
+	/* ---------- функції магазину (FEATURES) ---------- */
+	/** Чи ввімкнено функцію: вибір власника, а без нього — типове. */
+	const feature = (k) => { const own = D.site.features?.[k]; return typeof own === "boolean" ? own : FEATURE_ON[k]; };
+	/** Чи може сторінка читати перелік товарів: з диска (посилання з index.html) браузер його не віддасть. */
+	const rich = (ctx) => !!ctx?.hasCart && !ctx.fileLinks;
+	/** Знижка у відсотках; старої ціни немає — 0. */
+	const saleOf = (p) => { const now = Number(priceOf(p).price), was = Number(p.compareAt); return now > 0 && was > now ? Math.round((1 - now / was) * 100) : 0; };
+	const saleOn = (p) => saleEnd(p) > Date.now();
+	/** Позначки на фото: знижка, «Новинка» (сама зникає, коли мине строк) і власна. */
+	function flagsHTML(p) {
+		if (!feature("badges")) return "";
+		const days = Number(D.site.features?.newDays) || 0, fresh = days > 0 && p.published ? Date.parse(p.published) + days * 864e5 : 0;
+		const all = [saleOf(p) > 0 && `<span class="flag flag--sale">${H("saleBadge", { n: saleOf(p) })}</span>`, fresh > Date.now() && `<span class="flag" data-until="${new Date(fresh).toISOString()}">${H("newBadge")}</span>`, has(p.badge) && `<span class="flag">${esc(String(p.badge).trim())}</span>`].filter(Boolean);
+		return all.length ? `<div class="flags">${all.join("")}</div>` : "";
+	}
+	const toolBtn = (attr, text, pic, p, more = "") => `<button class="tool" type="button" ${attr}${more} title="${H(text)}" aria-label="${H(text)}: ${esc(p.title)}">${icon(pic)}</button>`;
+	/** Сердечко й порівняння: чи товар уже в списку, ставить скрипт. */
+	const listTools = (p) => [["wishlist", "wish", "wishAdd", "heart"], ["compare", "compare", "compareAdd", "compare"]].filter(([k]) => feature(k)).map(([, k, text, pic]) => toolBtn(`data-${k}="${esc(p.slug)}"`, text, pic, p, ' aria-pressed="false"'));
+	/** Поверх картки в каталозі. */
+	function cardExtras(p, ctx) {
+		const tools = rich(ctx) ? [...listTools(p), feature("quickView") && toolBtn("data-quick", "quickView", "eye", p)].filter(Boolean) : [];
+		return flagsHTML(p) + (tools.length ? `<div class="goods__tools">${tools.join("")}</div>` : "");
+	}
+	/** Перелік товарів для пошуку в шапці, бажаного, порівняння й переглянутих: <каталог>/page/goods.json. */
+	const goodsFile = () => shopDir() + "page/goods.json";
+	const needGoods = () => ["search", "wishlist", "compare", "recent"].some(feature);
+	const fromRoot = (u) => (/^[a-z][\w+.-]*:|^\/\//i.test(u) ? u : encodePath(String(u).replace(/^\/+/, "")));
+	/** s — slug, u — адреса, t — назва, i — мале фото, p і w — ціна й стара ціна написом, a — є в наявності, o — є вибір розміру, k — слова для пошуку, d — характеристики;
+	 * id, crm, sku, m (копійки), cur, big — для кошика. */
+	function goodsItem(p) {
+		const src = imgSrc(p.image), some = (x) => x || undefined;
+		return {
+			s: p.slug, u: productDir(p).split("/").map(encodeURIComponent).join("/"), t: p.title, i: src ? fromRoot(sizedImg(src, "sm").src) : undefined, p: priceText(p), w: saleOf(p) ? money(p.compareAt, p.currency) : undefined,
+			a: isAvail(p) ? 1 : 0, o: variantsOf(p).length ? 1 : undefined, id: p.id, crm: some(p.crmId), sku: some(p.sku), m: Math.round((Number(p.price) || 0) * 100), cur: p.currency || "UAH", big: p.noPostomat ? 1 : undefined,
+			k: [p.sku, brandOf(p), siteCat(p)?.title, colorOf(p), ...mpnsOf(p)].filter(has).join(" ") || undefined,
+			d: feature("compare") ? [...specsOf(p).map(([, k, x]) => [k, x]), ...listsOf(p).map(([k, list]) => [k, list.join(", ")])] : undefined,
+		};
+	}
+	/** Нижнє меню телефона, «Нагору» і дані для скриптів — у кінці сторінки. */
+	function shopLayer(ctx) {
+		const up = feature("toTop") ? `<button class="to-top" type="button" data-to-top aria-label="${H("toTop")}" title="${H("toTop")}" hidden>${icon("up")}</button>\n` : "";
+		if (!ctx.hasCart) return up;
+		const here = (url) => (ctx.dir != null && "/" + ctx.dir.replace(/\/$/, "") === url ? ' aria-current="page"' : ""), count = (k) => `<span class="nav__cart-count" data-${k}-count hidden>0</span>`;
+		const item = (tag, attr, pic, text, more = "") => `<${tag} class="dock__item" ${attr}>${icon(pic)}${more}<span>${H(text)}</span></${tag}>`;
+		const dock = !feature("bottomBar") ? "" : `<nav class="dock" aria-label="${H("quickMenu")}">${[
+			item("a", `href="/"${here("/")}`, "home", "home"), item("a", `href="${esc(shopURL())}"${here(shopURL())}`, "grid", "catalog"),
+			rich(ctx) && feature("search") && item("button", 'type="button" data-open="search"', "search", "search"),
+			rich(ctx) && feature("wishlist") && item("button", 'type="button" data-open="wish"', "heart", "wishlist", count("wish")),
+			item("a", `href="${esc(cartURL())}"${here(cartURL())}${feature("miniCart") ? ' data-open="cart"' : ""}`, "cart", "cart", count("cart")),
+		].filter(Boolean).join("")}</nav>\n`;
+		const free = Math.round((Number(String(D.site.checkout?.freeFrom ?? "").replace(",", ".")) || 0) * 100);
+		const data = [["root", "/"], ["cart-url", cartURL()], rich(ctx) && needGoods() && ["goods", "/" + goodsFile()], shopProducts().length > 5 && ["results", shopURL()], free > 0 && ["free", free], usdRate() && ["usd-rate", usdRate()]].filter(Boolean);
+		return `${dock}${up}<div data-shop-layer${data.map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")} hidden></div>\n`;
+	}
+	let QUICK = null; // розмітка сторінок товарів без текстів: стилі й скрипти для них потрібні й там, де їх показує швидкий перегляд
+	const skeleton = (html) => html.replace(/(\s(?!class=)[\w-]+)="[^"]*"/g, '$1=""').replace(/>[^<]+</g, "><");
+	const quickLook = () => (QUICK ??= uniqList(shopProducts().map((p) => skeleton(CUSTOM.shop_product_detail({}, { product: p, hasCart: true })))).join(""));
+	let KIN = null; // категорія → її товари з ціною й наявністю: рахується раз на збірку, бо товарів буває й тисяча
+	function kinOf(p, c) {
+		if (!KIN) { KIN = new Map(); for (const x of shopProducts()) { const k = siteCat(x); if (!k) continue; if (!KIN.has(k)) KIN.set(k, []); KIN.get(k).push({ x, cost: sortPrice(x), avail: +isAvail(x) }); } }
+		const own = new Set([p, ...sameModel(p)]), cost = sortPrice(p), top = [];
+		for (const y of KIN.get(c) || []) {
+			if (own.has(y.x)) continue;
+			const z = { x: y.x, avail: y.avail, far: Math.abs(y.cost - cost) }, i = top.findIndex((t) => z.avail > t.avail || (z.avail === t.avail && z.far < t.far));
+			if (i >= 0) top.splice(i, 0, z); else if (top.length < 4) top.push(z);
+			if (top.length > 4) top.pop();
+		}
+		return top.map((t) => t.x);
+	}
+	/** Під товаром: схожі (та сама категорія, найближчі за ціною, спершу ті, що є) і місце для переглянутих. blocks — блоки шаблону товару. */
+	function afterProduct(p, blocks, ctx) {
+		const c = siteCat(p), kin = !feature("related") || !c || blocks.some((b) => b._type === "shop_products") ? [] : kinOf(p, c);
+		return (kin.length ? "\n\n" + renderBlock({ _type: "shop_products", values: { headline: T("related"), _products: kin } }, ctx) : "")
+			+ (feature("recent") && rich(ctx) ? `\n\n<section class="wrap sec" data-recent="${esc(p.slug)}" hidden><header class="head"><h2 class="heading">${H("recent")}</h2></header><ul class="grid grid--tiles" role="list" style="--cols: 4"></ul></section>` : "");
+	}
 
 	/** now — на сторінці товару: ціну в позначці data-price-now скрипт міняє на ціну обраного розміру. */
 	const priceHTML = (p, now = false) =>
@@ -2262,7 +2894,7 @@ export function createGenerator(data, theme) {
 				form.setAttribute("data-root", "/");
 				ul.after(htmlEl(ul, pagerHTML(part, v._page || 1)));
 			}
-			if (v._part) { ctx.look = part.look; ul.innerHTML = partCards(part, v._page); return; }
+			if (v._part) { ctx.look = part.look + (feature("quickView") ? quickLook() : ""); ul.innerHTML = partCards(part, v._page); return; }
 			list(ul, prods, (li, p) => {
 				const url = itemPath("products", p);
 				if (bar) {
@@ -2282,7 +2914,11 @@ export function createGenerator(data, theme) {
 				if (pr) pr.innerHTML = priceHTML(p);
 				if (freeVariants(p).length) pr?.after(htmlEl(li, `<p class="card__options">${esc(fieldText(variantField(), p))}</p>`));
 				q(li, "[data-add-to-cart]")?.replaceWith(htmlEl(li, cartButton(p, "", "btn btn--sm")));
+				const art = q(li, "article"), extra = cardExtras(p, ctx), next = feature("hoverPhoto") && imgSrc(p.image) && (p.gallery || []).map(imgSrc).find((x) => x && x !== imgSrc(p.image));
+				if (extra) { art?.classList.add("goods"); art?.append(htmlEl(li, extra)); }
+				if (next && a) { art?.classList.add("goods"); a.setAttribute("data-hover", sizedImg(next, shape === "ratio-1" ? "sm" : "md").src); }
 			});
+			if (ctx && ctx.dir != null && rich(ctx) && feature("quickView")) ctx.look = (ctx.look || "") + quickLook();
 			if (part) return () => { // картки вже остаточні: тут лишається перша сторінка, решта — в catalogPart
 				part.cards = [...ul.children].map((li) => li.outerHTML);
 				part.look = [...new Set(part.cards.map((c) => c.replace(/(\s(?!class=)[\w-]+)="[^"]*"/g, '$1=""').replace(/>[^<]+</g, "><")))].join("");
@@ -2397,7 +3033,7 @@ ${key ? `<div class="cf-turnstile cart__captcha" data-sitekey="${esc(key)}" data
 			const pics = [imgSrc(p.image), ...(v.show_gallery === false ? [] : (p.gallery || []).map(imgSrc))].filter(Boolean);
 			// слайдер: головне фото 800×800, мініатюри 300×300; повний розмір (до 3000) — лише у повноекранному перегляді
 			const main = pics[0]
-				? `<figure class="media ${photoRatio(pics[0])} product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="${H("openPhoto")}">${imgTag(pics[0], imgSrc(p.image) ? prodAlt(p) : altOf(pics[0], p.title), " data-gallery-main", "md", true)}</a></figure>`
+				? `<figure class="media ${photoRatio(pics[0])} product-main"><a class="media-img product-zoom" href="${esc(pics[0])}" data-gallery-zoom aria-label="${H("openPhoto")}">${imgTag(pics[0], imgSrc(p.image) ? prodAlt(p) : altOf(pics[0], p.title), " data-gallery-main", "md", true)}</a>${flagsHTML(p)}</figure>`
 				: `<div class="media ${photoRatio()} product-main"><span class="card__empty" style="height:100%">${H("noPhoto")}</span></div>`;
 			const thumbs = pics.length > 1 ? `<ul class="grid product-thumbs" role="list">${pics.map((src, i) => `<li><button type="button" class="media ${photoRatio()}" data-gallery-thumb data-i="${i}" data-md="${esc(sizedImg(src, "md").src)}" data-full="${esc(src)}" aria-label="${H("photoWord")} ${i + 1}"${i ? "" : ' aria-current="true"'}>${imgTag(src, !i && has(p.imageAlt) && imgSrc(p.image) ? p.imageAlt : altOf(src, `${p.title}, ${T("photoWord").toLowerCase()} ${i + 1}`), "", "sm")}</button></li>`).join("")}</ul>` : "";
 			const desc = v.show_description !== false && has(p.description) ? `<div class="prose">${richText(p.description)}</div>` : "";
@@ -2406,13 +3042,18 @@ ${key ? `<div class="cf-turnstile cart__captcha" data-sitekey="${esc(key)}" data
 			const extra = (specs.length ? `<dl class="product-specs">${specs.map(([, k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join("")}</dl>` : "")
 				+ listsOf(p).map(([k, list]) => `<div class="product-compat"><h2 class="heading">${esc(k)}</h2><ul>${list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("");
 			const faqHtml = faq.length ? `<div class="product-faq"><h2 class="heading">${H("productFaq")}</h2>${faq.map((f) => `<details><summary>${esc(f.q)}</summary><p>${brText(f.a)}</p></details>`).join("")}</div>` : "";
+			const avail = isAvail(p), sale = saleOn(p) ? `<p class="product-sale" data-until="${esc(p.sale_until)}T23:59:59">${H("saleEnds", { date: new Date(p.sale_until + "T12:00:00").toLocaleDateString(numLocale()) })} <b data-left aria-hidden="true"></b></p>\n` : "";
+			const qty = avail && feature("quantity") ? `<div class="cart__qty product-qty" data-qty><button type="button" data-step="-1" aria-label="${H("cartLess")}">−</button><input type="text" inputmode="numeric" maxlength="3" value="1" autocomplete="off" aria-label="${H("quantity")}"><button type="button" data-step="1" aria-label="${H("cartMore")}">+</button></div>` : "";
+			const now = avail && feature("buyNow") ? `<button class="btn btn--lg btn--soft" type="button" ${cartData(p).replace(/ aria-label="[^"]*"$/, "")} data-buy-now>${H("buyNow")}</button>` : "";
+			const tools = rich(ctx) ? listTools(p).join("") : "", share = feature("share") ? toolBtn("data-share", "share", "share", p) : "";
+			const bar = avail && feature("stickyBuy") && ctx.dir != null ? `<div class="buybar" data-buybar hidden><div class="wrap buybar__in">${imgTag(pics[0], "", "", "sm")}<b class="buybar__title">${esc(p.title)}</b><span class="price">${priceHTML(p, true)}</span><button class="btn btn--sm" type="button">${esc(v.button_label || T("addToCart"))}</button></div></div>` : "";
 			return `<section class="wrap sec product-detail">
 ${breadcrumbNav(crumbsFor("product", p))}${has(v.back_label) ? `<p class="product-back"><a class="link" href="${esc(v.back_url || "/")}">${esc(v.back_label)}</a></p>` : ""}
 <div class="split"><div class="stack">${main}${thumbs}</div>
 <div class="stack product-info"><h1 class="display d3">${esc(p.title)}</h1>${has(p.sku) ? `<p class="meta">${H("sku")}: ${esc(p.sku)}</p>` : ""}
 <div class="price product-price">${priceHTML(p, true)}</div>
-${[colorsHTML(p), optionsHTML(p), sizeChartHTML(p)].filter(Boolean).map((x) => x + "\n").join("")}<div class="row">${cartButton(p, v.button_label, "btn btn--lg", v.unavailable_label, true)}</div>
-${has(v.payment_note) ? `<p class="meta">${brText(v.payment_note)}</p>` : ""}${desc}${extra}</div></div>${faqHtml}</section>`;
+${sale}${[colorsHTML(p), optionsHTML(p), sizeChartHTML(p)].filter(Boolean).map((x) => x + "\n").join("")}<div class="row product-buy">${qty}${cartButton(p, v.button_label, "btn btn--lg", v.unavailable_label, true)}${now}${tools || share ? `<div class="row product-tools">${tools}${share}</div>` : ""}</div>
+${has(v.payment_note) ? `<p class="meta">${brText(v.payment_note)}</p>` : ""}${desc}${extra}</div></div>${faqHtml}${bar}</section>`;
 		},
 		shop_cart(v, ctx) {
 			const L = (k) => esc(has(v[k]) ? v[k] : T(CART_TEXTS[k])); // своє в блоці «Кошик», інакше — напис сайту
@@ -2423,6 +3064,7 @@ ${has(v.payment_note) ? `<p class="meta">${brText(v.payment_note)}</p>` : ""}${d
 <div data-cart-full hidden>
 <div class="cart__lines" data-cart-lines></div>
 <p class="cart__total"><span>${L("total_label")}</span> <b data-cart-total></b></p>
+<div class="freebar" data-freebar hidden><p></p><progress max="100" value="0" aria-hidden="true"></progress></div>
 ${has(v.payment_note) ? `<p class="cart__pay-note">${brText(v.payment_note)}</p>` : ""}
 <form class="cart__form" data-cart-form>
 <h2>${L("form_heading")}</h2>
@@ -2508,12 +3150,14 @@ ${/* TODO: повернути перед запуском — Turnstile тимч
 		const style = { solid: "header--solid", minimal: "header--minimal", dark: "header--night" }[kind] || "";
 		const items = menuItems("primary");
 		const logo = D.site.logo ? logoImg("nav__logo-img") : esc(D.site.title);
-		const cart = ctx.hasCart ? `<a class="nav__cart" href="${esc(cartURL())}" aria-label="${H("cart")}">${icon("cart")}<span class="nav__cart-count" data-cart-count hidden>0</span></a>` : "";
+		const tool = (name, attr, pic, text, count) => (rich(ctx) && feature(name) ? `<button class="nav__cart nav__tool" type="button" data-open="${attr}" aria-label="${H(text)}" title="${H(text)}"${attr === "compare" ? " hidden" : ""}>${icon(pic)}${count ? `<span class="nav__cart-count" data-${attr}-count hidden>0</span>` : ""}</button>` : "");
+		const tools = tool("search", "search", "search", "search") + tool("compare", "compare", "compare", "compare", true) + tool("wishlist", "wish", "heart", "wishlist", true);
+		const cart = ctx.hasCart ? `<a class="nav__cart" href="${esc(cartURL())}"${feature("miniCart") ? ' data-open="cart"' : ""} aria-label="${H("cart")}">${icon("cart")}<span class="nav__cart-count" data-cart-count hidden>0</span></a>` : "";
 		const btn = items.length ? `<button class="nav__menu-btn" type="button" aria-expanded="false" aria-controls="nav-panel" aria-label="${H("menu")}"><span class="nav__menu-open">${icon("menu")}</span><span class="nav__menu-close">${icon("close")}</span></button>` : "";
 		return `${topbar(kind)}<header class="site-header ${style}"><nav class="nav" aria-label="${H("mainMenu")}">
 <a class="nav__logo" href="/">${logo}</a>
 <div class="nav__links">${items.map((i) => i.children.length ? `<div class="nav__item nav__item--sub">${menuLink(i)}<div class="nav__sub">${i.children.map((c) => menuLink(c)).join("")}</div></div>` : menuLink(i)).join("")}</div>
-<div class="nav__actions">${cart}${btn}</div>
+<div class="nav__actions">${tools}${cart}${btn}</div>
 ${items.length ? `<div class="nav__panel" id="nav-panel" hidden>${items.map((i) => menuLink(i) + (i.children.length ? `<div class="nav__panel-sub">${i.children.map((c) => menuLink(c)).join("")}</div>` : "")).join("")}</div>` : ""}
 </nav></header>`;
 	}
@@ -2636,7 +3280,7 @@ ${head}
 ${body}
 </main>
 ${foot}
-${late.join("\n")}
+${shopLayer(ctx)}${late.join("\n")}
 ${cookie}</body>
 </html>
 `;
@@ -2738,7 +3382,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 	function productLD(p, url) {
 		const base = siteBase(), c = siteCat(p), cond = CONDITIONS[condOf(p)]?.[0], mpns = mpnsOf(p), brand = brandOf(p), list = variantsOf(p), model = modelOf(p), kin = sameModel(p).filter((x) => x !== p), age = ageOf(p);
 		const imgs = [p.image, ...(p.gallery || [])].map(imgSrc).filter(Boolean).map((u) => absURL(u));
-		const offer = (price, avail, at = url) => { const num = Number(price); return has(price) && Number.isFinite(num) ? { "@type": "Offer", url: at, price: num, priceCurrency: p.currency || "UAH", availability: "https://schema.org/" + (avail ? "InStock" : "OutOfStock"), itemCondition: cond ? "https://schema.org/" + cond : undefined, seller: { "@id": base + "/#organization" } } : undefined; };
+		const offer = (price, avail, at = url) => { const num = Number(price); return has(price) && Number.isFinite(num) ? { "@type": "Offer", url: at, price: num, priceCurrency: p.currency || "UAH", priceValidUntil: saleOf(p) && saleOn(p) ? p.sale_until : undefined, availability: "https://schema.org/" + (avail ? "InStock" : "OutOfStock"), itemCondition: cond ? "https://schema.org/" + cond : undefined, seller: { "@id": base + "/#organization" } } : undefined; };
 		// Розміри — ProductGroup: у кожного своя ціна й наявність; інші кольори моделі мають власні сторінки, тож на них лише посилання
 		const color = colorOf(p) || undefined, group = list.length ? {
 			"@type": "ProductGroup", productGroupID: model || p.id, variesBy: ["https://schema.org/size", ...(kin.length ? ["https://schema.org/color"] : [])],
@@ -2996,7 +3640,8 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 	function buildSite({ fileLinks = false } = {}) {
 		resetTheme();
 		MODELS = modelMap();
-		try { return buildFiles(fileLinks); } finally { MODELS = null; } // поза збіркою (перегляди в адмінці) товари міняються
+		QUICK = KIN = null;
+		try { return buildFiles(fileLinks); } finally { MODELS = QUICK = KIN = null; } // поза збіркою (перегляди в адмінці) товари міняються
 	}
 	function buildFiles(fileLinks) {
 		const files = [];
@@ -3051,13 +3696,14 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 		}
 
 		if (hasCart) {
+			if (needGoods() && !fileLinks) files.push([goodsFile(), `{"goods":[\n${products.map((p) => JSON.stringify(goodsItem(p))).join(",\n")}\n]}\n`]);
 			const tpl = pubOf(D.pages).find((p) => p.slug === "product-template");
 			let blocks = tpl?.blocks?.length ? tpl.blocks : [];
 			if (!blocks.some((b) => b._type === "shop_product_detail")) blocks = [{ _type: "shop_product_detail", values: { back_label: T("backToCatalog"), back_url: shopURL() } }, ...blocks];
 			for (const p of products) {
 				const dir = productDir(p);
 				const ctx = ctxFor(dir, { product: p });
-				emit(dir, seoTitle("products", p), renderBlocks(blocks, ctx), ctx, seoDesc("products", p), { noindex: p.seo?.noindex, lastmod: p.updated, images: [p.image, ...(p.gallery || [])].map(imgSrc), ld: { kind: "product", item: p, product: p, crumbs: crumbsFor("product", p), faq: [...pageFaq(blocks), ...prodFaq(p)] }, seo: { type: "product", title: p.seo?.title || p.title, canonical: p.seo?.canonical, image: p.seo?.image || p.image || p.gallery?.[0], imageAlt: p.seo?.image || !p.image ? "" : prodAlt(p), og: ogExtra(p) } });
+				emit(dir, seoTitle("products", p), renderBlocks(blocks, ctx) + afterProduct(p, blocks, ctx), ctx, seoDesc("products", p), { noindex: p.seo?.noindex, lastmod: p.updated, images: [p.image, ...(p.gallery || [])].map(imgSrc), ld: { kind: "product", item: p, product: p, crumbs: crumbsFor("product", p), faq: [...pageFaq(blocks), ...prodFaq(p)] }, seo: { type: "product", title: p.seo?.title || p.title, canonical: p.seo?.canonical, image: p.seo?.image || p.image || p.gallery?.[0], imageAlt: p.seo?.image || !p.image ? "" : prodAlt(p), og: ogExtra(p) } });
 			}
 			for (const c of pubOf(D.categories)) {
 				const dir = categoryDir(c);
@@ -3093,7 +3739,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 	}
 
 	return {
-		sizeChartOf, buildSite, indexNowUrls, llmsTxt, redirectList, indexable,
+		feature, sizeChartOf, buildSite, indexNowUrls, llmsTxt, redirectList, indexable,
 		resetTheme,
 		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon, iconSource,
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,

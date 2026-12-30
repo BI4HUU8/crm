@@ -114,7 +114,7 @@ try {
 	const tick = (name, value) => s.run(`(() => { const i = document.querySelector('[data-shop-filter] input[name="${name}"][value="${value}"]'); i.closest("details").open = true; i.click(); return 1; })()`), found = `document.querySelector("[data-filter-found]").textContent`;
 	ok("картка з розмірами веде обирати, без розмірів — кладе в кошик", (await s.run(`[...document.querySelectorAll("[data-fv]")].map((x) => x.querySelector("a.btn, button.btn, .card__soldout")?.textContent.trim()).sort().join()`)) === "Немає в наявності,Обрати розмір,Обрати розмір,У кошик" || (await s.run(`document.querySelectorAll("[data-fv] a.btn").length`)) === 2, await s.run(`[...document.querySelectorAll("[data-fv]")].map((x) => x.innerText)`));
 	const groups = await s.run(`[...document.querySelectorAll("[data-shop-filter] details")].map((d) => d.querySelector("summary").textContent + ":" + [...d.querySelectorAll("input")].map((i) => i.value).join("/")).join()`);
-	ok("фільтри: лише поля, де є з чого вибрати; розміри — за зростанням, «чорний» і «Чорний» — разом", groups === "Колір:Білий/Чорний,Розмір:S/M/L", groups);
+	ok("фільтри: лише поля, де є з чого вибрати; розміри — за зростанням, «чорний» і «Чорний» — разом", groups === "Колір:Білий/Чорний,Розмір:S/M/L,Показати:В наявності,Ціна:/", groups);
 	const all = await s.run(shown);
 	await shot("catalog", "[data-shop-filter]");
 	await tick("color", "Чорний");

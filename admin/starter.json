@@ -12,7 +12,8 @@
   "crmUrl": "",
   "reading": {},
   "business": {},
-  "checkout": {}
+  "checkout": {},
+  "features": {}
  },
  "collections": [
   {
@@ -169,6 +170,20 @@
      "validation": {
       "min": 0
      }
+    },
+    {
+     "slug": "sale_until",
+     "label": "Акція діє до",
+     "type": "date",
+     "required": false,
+     "validation": null
+    },
+    {
+     "slug": "badge",
+     "label": "Позначка на фото",
+     "type": "string",
+     "required": false,
+     "validation": null
     },
     {
      "slug": "description",

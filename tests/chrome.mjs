@@ -63,7 +63,7 @@ export async function newTab(br, files, { net = () => null, same } = {}) {
 		if (method === "Page.javascriptDialogOpening") send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
 		if (method !== "Fetch.requestPaused") return;
 		const u = new URL(params.request.url), f = decodeURIComponent(u.pathname.slice(1));
-		let status = 200, body = null, type = MIME[extname(f)] || "text/plain", extra = {};
+		let status = 200, body = null, type = MIME[extname(f)] || (extname(f) ? "text/plain" : "text/html"), extra = {};
 		if (u.origin === ORIGIN) body = files(f);
 		if (body != null) { if (f === "index.html") extra = { "content-security-policy": await adminCsp(body, ORIGIN + "/") }; } // файл адмінки; CSP — той самий, що дає worker.js
 		else if (params.request.method === "OPTIONS") body = ""; // CORS: дозвіл на запит із токеном

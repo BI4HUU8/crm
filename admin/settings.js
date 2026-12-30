@@ -4,7 +4,7 @@
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadSettings.
  */
 import {
-	DELIVERY_TYPES, ICON_SIZES, PRODUCT_FIELDS, SITE_TEXTS, cleanLD, defaultRobots, defaultTexts, deliveryType, esc, fullPaths,
+	DELIVERY_TYPES, FEATURES, ICON_SIZES, PRODUCT_FIELDS, SITE_TEXTS, cleanLD, defaultRobots, defaultTexts, deliveryType, esc, fullPaths,
 	has, imgSrc, isDefaultText, isKidsSet, lines, live, pageFaq, pageKind, plain, prodFaq, slugify, splitList,
 } from "./generator.js";
 import { csvCols } from "./products-io.js";
@@ -20,7 +20,7 @@ export default function initSettings(ctx) {
 	const SETTINGS = [
 		["Сайт", [["general", "globe", "Загальні", "Ідентичність сайту, логотип, favicon та налаштування читання"], ["texts", "pencil", "Написи сайту", "Кнопки, кошик, підписи полів, повідомлення й вигляд ціни: усе, що сайт каже сам"], ["social", "share", "Соціальні посилання", "Посилання на профілі в соцмережах"]]],
 		["SEO · AEO · GEO", [["audit", "checkCircle", "SEO-аудит", "Перевірка заголовків, розмітки, локації та AI-готовності сайту"], ["seo", "search", "SEO", "Заголовки, шаблони, мови, індексація та верифікація"], ["business", "globe", "Бізнес і локація", "Адреса, телефон, години роботи й координати для Google та AI"], ["ai", "database", "AI-пошук: llms.txt і боти", "llms.txt, правила для AI-ботів у robots.txt, фід товарів"], ["redirects", "link", "Редіректи", "Старі адреси, що ведуть на нові"], ["analytics", "plug", "Аналітика та IndexNow", "GA4, GTM, Meta Pixel й швидка індексація"]]],
-		["Магазин", [["crm", "external", "CRM і замовлення", "Адреса CRM і API, куди кошик надсилає замовлення"], ["checkout", "cart", "Доставка й оплата", "Способи доставки (Нова Пошта, кур'єр, самовивіз) і оплати, які покупець обирає в кошику"], ["fields", "list", "Поля товару", "Характеристики товару: які є, як підписані на сайті й що кажуть Google"], ["paths", "link", "Адреси каталогу й кошика", "Де на сайті каталог, категорії й кошик, напр. /shop і /cart"]]],
+		["Магазин", [["crm", "external", "CRM і замовлення", "Адреса CRM і API, куди кошик надсилає замовлення"], ["checkout", "cart", "Доставка й оплата", "Способи доставки (Нова Пошта, кур'єр, самовивіз) і оплати, які покупець обирає в кошику"], ["features", "star", "Функції магазину", "Пошук, бажане, порівняння, швидкий перегляд, бічний кошик: що ввімкнено на сайті"], ["fields", "list", "Поля товару", "Характеристики товару: які є, як підписані на сайті й що кажуть Google"], ["paths", "link", "Адреси каталогу й кошика", "Де на сайті каталог, категорії й кошик, напр. /shop і /cart"]]],
 		["Сховище і публікація", [["storage", "database", "Сховище і GitHub", "Репозиторій GitHub, де лежать дані, токен і публікація сайту"]]],
 	];
 
@@ -387,10 +387,19 @@ export default function initSettings(ctx) {
 					<div class="btn-row"><button class="btn btn-sm" data-act="crm-check">Перевірити</button><span class="hint" id="crm-check" style="margin:0"></span></div>
 					<div class="hint">Каталог: <span class="mono">${esc(CRM.url() || "—")}</span>. Назва й ціна (у гривнях) ідуть з адмінки в CRM, а залишок, мінімум і облік живуть у CRM і визначають «В наявності». Кнопка «Синхронізувати з CRM» — у списку товарів.</div></div>`,
 			checkout: viewCheckout,
+			features: viewFeatures,
 
 		};
 		return `<div class="page page-narrow">${(S2[id] || SETTINGS_VIEWS[id] || viewNotFound)()}</div>`;
 	}
+	/** Функції магазину (FEATURES у generator.js): вимикачі пишуть site.features. */
+	function viewFeatures() {
+		const F = (D.site.features ??= {});
+		return `${settingsHead("Функції магазину", "Що вміє сайт, крім каталогу й кошика: пошук, бажане, порівняння, швидкий перегляд")}
+			${FEATURES.map(([title, list], i) => `<div class="panel"><h3>${esc(title)}</h3>${list.map(([k, on, name, hint]) => sfSw(esc(name), F, k, on, esc(hint))).join("")}${i ? "" : `<div class="field" style="margin:0"><label for="f-new-days">Позначка «${esc(siteText("newBadge"))}», днів після публікації</label><input class="input" id="f-new-days" type="number" min="0" max="365" step="1" placeholder="0 — не показувати" style="max-width:200px" value="${esc(F.newDays ?? "")}" ${bind(F, "newDays", { map: (v) => Math.max(0, Math.floor(Number(v)) || 0) || null })}><div class="hint">Стільки днів новий товар матиме позначку на фото. Далі вона зникає сама.</div></div>`}</div>`).join("")}
+			<div class="panel"><h3>Де решта</h3><div class="hint">Кінець акції й власна позначка на фото — у картці товару. Смуга «До безкоштовної доставки ще…» — у <a href="#/settings/checkout">«Доставці й оплаті»</a>. Тексти кнопок — у <a href="#/settings/texts">«Написах сайту»</a>. Після змін збережіть і натисніть «Опублікувати сайт».</div></div>`;
+	}
+
 	const DELIVERY_FIELDS = { city: "місто", address: "адреса", street: "вулиця", building: "будинок", flat: "квартира" };
 	const checkoutDefaults = () => ({
 		delivery: [
@@ -434,7 +443,8 @@ export default function initSettings(ctx) {
 				${DL.map((x, i) => row(DL, x, i, "delivery")).join("")}
 				<div class="btn-row">${fill ? "" : quick(DL, "delivery", "type")}<button class="btn btn-sm" data-act="run" ${pick(() => DL.push({ id: "d-" + randHex(6), type: "np_branch", label: "", note: "", enabled: true }))}>${ic("plus", "i-sm")} Додати спосіб доставки</button></div>
 				<div class="hint" style="margin-top:10px">Тип визначає, що кошик питає в покупця:<br>${types}</div>
-				<div class="hint">Поштомат: Нова Пошта не приймає туди великі посилки й накладений платіж. Кошик не дасть його обрати, коли там є товар із позначкою «Не вміщується в поштомат», а разом із поштоматом — накладений платіж.</div></div>
+				<div class="hint">Поштомат: Нова Пошта не приймає туди великі посилки й накладений платіж. Кошик не дасть його обрати, коли там є товар із позначкою «Не вміщується в поштомат», а разом із поштоматом — накладений платіж.</div>
+				<div class="field" style="margin:16px 0 0"><label for="f-free-from">Безкоштовна доставка від, грн</label><input class="input" id="f-free-from" inputmode="decimal" style="max-width:200px" placeholder="напр. 2000" value="${esc(C.freeFrom ?? "")}" ${bind(C, "freeFrom")}><div class="hint">Кошик покаже, скільки лишилося докупити, а в примітці до замовлення буде «Безкоштовна доставка». Порожньо — не показувати.</div></div></div>
 			<div class="panel"><h3>Оплата</h3>
 				${sfIn("Заголовок у кошику", C, "paymentHeading", { ph: siteText("payment"), max: 320 })}
 				${PL.map((x, i) => row(PL, x, i, "payment")).join("")}

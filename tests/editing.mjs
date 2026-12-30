@@ -645,11 +645,11 @@ const TESTS = [
 		await t.run(`(window.confirm = () => true, Math.random = () => 0.3, READY.saveAll())`);
 		await t.run(`(location.hash = "#/content/products/new", 1)`, idle);
 		await t.run(`(document.getElementById("f-title").focus(), 1)`, `document.getElementById("f-title")?.value === ""`);
-		await t.type("Новинка");
+		await t.type("Щойно вписане");
 		t.G.crm = [row("t1", 0), row("t2", 0)];
 		await t.run(`(READY.Store.dirty.base = READY.Store.pending.base = false, READY.crmAutoSync(true))`);
-		const bg = await t.run(`[READY.Store.dirty.base, READY.D.products.some((p) => p.title === "Новинка"), document.activeElement.id]`);
-		ok("новий: фонове збереження форму не чіпає й лишає незбереженою", bg.join() === "true,false,f-title" && !JSON.stringify(t.saved()).includes("Новинка"), bg);
+		const bg = await t.run(`[READY.Store.dirty.base, READY.D.products.some((p) => p.title === "Щойно вписане"), document.activeElement.id]`);
+		ok("новий: фонове збереження форму не чіпає й лишає незбереженою", bg.join() === "true,false,f-title" && !JSON.stringify(t.saved()).includes("Щойно вписане"), bg);
 		return t;
 	},
 	async function зняте(br) {
@@ -1169,7 +1169,8 @@ const TESTS = [
 		t.G.limits.push({ what: "POST /repos/me/shop/git/trees", times: 1, headers: { "retry-after": 1 } }, { what: "POST /repos/me/shop/git/commits", times: 1, headers: { "x-ratelimit-remaining": 0, "x-ratelimit-reset": Date.parse("2026-12-23T12:00:01Z") / 1000 } });
 		const yes = await publish(), files = t.G.files("me/shop");
 		ok(`публікація: ${N} товарів після двох обмежень — на сайті`, /опубліковано/i.test(yes.toast) && files.filter((f) => /tovar-\d+\/index\.html$/.test(f)).length === N, [yes, files.length]);
-		ok("публікація: сторінки йдуть пачками, а не по запиту на файл", first < 40 && posts("trees") <= Math.ceil(files.length / 100) + 5, [first, posts("trees"), files.length]);
+		const weight = files.filter((f) => /\.(html|json|xml|txt)$/.test(f)).reduce((n, f) => n + (t.G.text("me/shop", f) || "").length, 0); // пачка — до 100 файлів і 2 МБ
+		ok("публікація: сторінки йдуть пачками, а не по запиту на файл", first < 40 && posts("trees") <= Math.ceil(files.length / 100) + Math.ceil(weight / 2e6) + 5, [first, posts("trees"), files.length, weight]);
 		ok("публікація: після обриву картинки вдруге не надсилаються", first > 0 && posts("blobs") === 0, [first, posts("blobs")]);
 		const texts = await t.run(`READY.buildSite().filter(([, x]) => typeof x === "string")`);
 		ok("публікація: тексти записано без змін", texts.length > N && texts.every(([p, x]) => t.G.text("me/shop", p) === x), texts.filter(([p, x]) => t.G.text("me/shop", p) !== x).map(([p]) => p).slice(0, 5));
@@ -1604,7 +1605,7 @@ const TESTS = [
 		for (const e of s.errors) ok("форма: помилка на сайті", false, e);
 		await s.close();
 		const key = await site(`READY.D.site.turnstileSiteKey = "0xKEY"`), off = await site(`READY.D.site.orderApiUrl = ""`);
-		ok("форма: «я не робот» тимчасово вимкнено (TODO: повернути — тоді з ключем віджет має бути), без адреси API форми немає", /<form/.test(key) && !/<div class="cf-turnstile/.test(key) && !/challenges\.cloudflare\.com/.test(key) && !/<form/.test(off));
+		ok("форма: «я не робот» тимчасово вимкнено (TODO: повернути — тоді з ключем віджет має бути), без адреси API форми немає", /<form/.test(key) && !/<div class="cf-turnstile/.test(key) && !/challenges\.cloudflare\.com/.test(key) && !/<form/.test(off.replace(/<script[^]*?<\/script>/g, "")));
 		return t;
 	},
 	async function формаВДозволених(br) { // сайт, створений «Новим сайтом» до 28.12.2026: тип блока є, а в allowedTypes його немає
