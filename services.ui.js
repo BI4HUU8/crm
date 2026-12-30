@@ -44,6 +44,9 @@ svc = (() => {
   const today = () => (all()[0] || {}).today || ymd(Date.now()); // за годинником сервера: він приймає оплату й рахує борг, а тутешній може поспішати
   const dash = '<span class="muted">—</span>';
   const isPaying = (s) => s.price_minor > 0 && s.period_months > 0;
+  const must = () => settings.services_must_pay; // ні — оплата добровільна: next_pay показуємо як «оплачено до», а не як борг
+  const isPaid = (s) => s.state === "active" && isPaying(s) && s.next_pay > today();
+  const nextLabel = () => must() ? "Наступна оплата" : "Оплачено до";
   const clientOf = (s) => contactName(s.contact_id) || s.client || "";
   const priceText = (s) => !s.period_months ? "без регулярної оплати" : uah(s.price_minor) + " / " + (s.period_months === 1 ? "міс" : s.period_months === 12 ? "рік" : s.period_months + " міс");
   const stateText = (s) => s.state === "prep" ? s.step || SERVICE_STATES.prep : SERVICE_STATES[s.state];
@@ -55,6 +58,7 @@ svc = (() => {
     return day === now ? '<span class="pill lead">сьогодні</span>' : day <= addDays(now, lead) ? '<span class="pill lead">' + esc(fmtDate(day)) + '</span>' : esc(fmtDate(day));
   }
   const payHtml = (s) => !isPaying(s) || s.state === "closed" ? dash : s.state === "paused" ? '<span class="muted">призупинено</span>'
+    : !must() && s.state === "active" ? (isPaid(s) ? esc(fmtDate(s.next_pay)) : '<span class="muted">не оплачено</span>')
     : !s.next_pay ? dash : s.state === "prep" ? esc(fmtDate(s.next_pay)) : dayHtml(s.next_pay, payDays(), "прострочено");
   const deadlineHtml = (d) => esc(d.label) + ": " + dayHtml(d.date, deadlineDays(), "минув");
 
@@ -87,15 +91,15 @@ svc = (() => {
   const MONTHS = ["січень","лютий","березень","квітень","травень","червень","липень","серпень","вересень","жовтень","листопад","грудень"];
   function view() {
     const f = state.f.svc, q = state.q.trim().toLowerCase(), rank = { prep:0, active:1, paused:2, closed:3 };
-    let rows = all().filter(s => f.kind === "all" || (f.kind === "current" ? s.state !== "closed" : f.kind === "debt" ? s.debt_minor > 0 : s.state === f.kind));
+    let rows = all().filter(s => f.kind === "all" || (f.kind === "current" ? s.state !== "closed" : f.kind === "debt" ? s.debt_minor > 0 : f.kind === "paid" ? isPaid(s) : s.state === f.kind));
     if (q) rows = rows.filter(s => matchQ([s.name, s.url, stateText(s), clientOf(s), s.client_phone, s.notes, ...parse(s.fields).map(v => v.value), ...parse(s.deadlines).map(d => d.label)].join(" "), onlyDigits(s.client_phone), q));
     rows = [...rows].sort((a, b) => (b.debt_minor > 0) - (a.debt_minor > 0) || rank[a.state] - rank[b.state] || cmp(a.next_pay || "9", b.next_pay || "9") || b.id - a.id);
 
     const on = all().filter(s => s.state === "active"), debtors = all().filter(s => s.debt_minor > 0), sum = (list, fn) => list.reduce((n, s) => n + fn(s), 0);
     const now = rep.rows && rep.rows[0], card = (k, v, s) => '<div class="card"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>';
     const cards = '<div class="cards">' +
-      card("Дохід на місяць", uah(sum(on.filter(isPaying), s => s.price_minor / s.period_months)), "за регулярними оплатами") +
-      card("Борг", debtors.length ? '<span class="bad-num">' + uah(sum(debtors, s => s.debt_minor)) + '</span>' : uah(0), debtors.length ? "записів: " + debtors.length : "усе оплачено") +
+      card("Дохід на місяць", uah(sum(on.filter(must() ? isPaying : isPaid), s => s.price_minor / s.period_months)), must() ? "за регулярними оплатами" : "оплачених зараз: " + on.filter(isPaid).length) +
+      card("Борг", debtors.length ? '<span class="bad-num">' + uah(sum(debtors, s => s.debt_minor)) + '</span>' : uah(0), debtors.length ? "записів: " + debtors.length : must() ? "усе оплачено" : "за зроблені роботи") +
       card("Отримано цього місяця", now ? uah(now.period_minor + now.work_minor) : "…", now && now.work_minor ? "з них роботи: " + uah(now.work_minor) : "за датою оплати") +
       card("Працює", on.length, "готується: " + all().filter(s => s.state === "prep").length + ", призупинено: " + all().filter(s => s.state === "paused").length) + '</div>';
 
@@ -111,11 +115,11 @@ svc = (() => {
           (settings.delete_buttons ? '<button class="btn danger" data-svc-del="' + s.id + '">Видалити</button>' : '')) + '</td></tr>';
     }).join("");
 
-    const bar = '<div class="filters">' + filterSelect("svc.kind", "Показати", [["current","Поточні"],["debt","З боргом"],["prep","Готуються"],["active","Працюють"],["paused","Призупинені"],["closed","Завершені"],["all","Усі"]], f.kind) +
+    const bar = '<div class="filters">' + filterSelect("svc.kind", "Показати", [["current","Поточні"],["paid","Оплачені зараз"],["debt","З боргом"],["prep","Готуються"],["active","Працюють"],["paused","Призупинені"],["closed","Завершені"],["all","Усі"]], f.kind) +
       '<span class="grow-sp"></span>' + csvLink("services") + csvLink("service_entries", "", "CSV оплат") + '</div>';
     const empty = !all().length ? 'Тут — те, за що клієнти платять регулярно. Натисніть «+ Новий», щоб додати перший запис. Назву розділу, етапи й поля задають у «Налаштуваннях».' : 'Немає записів за ' + (q ? "вашим пошуком" : "цим фільтром") + '.';
     return cards + '<div class="panel" style="margin-bottom:18px">' + bar + '<div class="table-wrap">' + (rows.length
-      ? '<table class="svc"><thead><tr><th>Назва</th><th>Клієнт</th><th>Стан</th><th>Ціна</th><th>Наступна оплата</th><th>Строк</th><th>Борг</th><th></th></tr></thead><tbody>' + body + '</tbody></table>'
+      ? '<table class="svc"><thead><tr><th>Назва</th><th>Клієнт</th><th>Стан</th><th>Ціна</th><th>' + nextLabel() + '</th><th>Строк</th><th>Борг</th><th></th></tr></thead><tbody>' + body + '</tbody></table>'
       : '<div class="empty">' + empty + '</div>') + '</div></div>' + reportHtml();
   }
   function reportHtml() {
@@ -137,7 +141,7 @@ svc = (() => {
     const s = byId(id), body = readState(v);
     if (!await closeOk(s, body.state)) return false;
     const row = await api("/services/" + id, {method:"PUT", body: JSON.stringify(body)});
-    toast("Стан: " + stateText(row) + (row.state === "paused" ? ". Оплата не нараховується, доки не відновите" : row.state === "active" && isPaying(row) && s && s.state !== "active" ? ". Наступна оплата: " + fmtDate(row.next_pay) : ""));
+    toast("Стан: " + stateText(row) + (row.state === "paused" ? ". Оплата не нараховується, доки не відновите" : must() && row.state === "active" && isPaying(row) && s && s.state !== "active" ? ". Наступна оплата: " + fmtDate(row.next_pay) : ""));
     return true;
   }
   async function remove(id) {
@@ -191,8 +195,8 @@ svc = (() => {
       (s.notes ? field("Нотатки", '<div style="white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere">' + esc(s.notes) + '</div>') : '') +
       (checks.length ? '<div class="deal-card-items"><h4>Чекліст: ' + checks.filter(c => c.done).length + ' із ' + checks.length + '</h4>' + checks.map((c, i) =>
         '<label class="svc-check' + (c.done ? " on" : "") + '"><input type="checkbox" data-svc-check="' + i + '"' + (c.done ? " checked" : "") + '><span>' + esc(c.text) + '</span></label>').join("") + '</div>' : '') +
-      (s.period_months ? '<div class="deal-card-items"><h4>Оплата</h4><div class="np-status" style="margin:0"><div class="np-row"><span>Наступна оплата</span><span>' + payHtml(s) + '</span></div>' +
-          (s.debt_minor > 0 ? '<div class="np-row"><span>Борг, разом із роботами</span><span class="bad-num">' + uah(s.debt_minor) + '</span></div>' : '') + '</div>' +
+      (s.period_months ? '<div class="deal-card-items"><h4>Оплата</h4><div class="np-status" style="margin:0"><div class="np-row"><span>' + nextLabel() + '</span><span>' + payHtml(s) + '</span></div>' +
+          (s.debt_minor > 0 ? '<div class="np-row"><span>' + (must() ? 'Борг, разом із роботами' : 'Борг за роботи') + '</span><span class="bad-num">' + uah(s.debt_minor) + '</span></div>' : '') + '</div>' +
         '<div class="svc-pay"><label class="flt"><span>Періодів</span><input type="number" id="svcPeriods" min="1" max="60" step="1" value="1"></label>' +
           '<label class="flt"><span>Сума, ₴</span><input type="number" id="svcAmount" min="0" step="any" value="' + (s.price_minor ? s.price_minor / 100 : "") + '"></label>' +
           '<label class="flt"><span>Коли</span><input type="date" id="svcPaidAt" max="' + today() + '" value="' + today() + '"></label>' +
@@ -230,7 +234,7 @@ svc = (() => {
     on("[data-svc-paid]", "onchange", (b) => act(b, () => send("PUT", "/works/" + b.dataset.svcPaid, { paid: b.checked }), uncheck(b)));
     on("[data-svc-drop]", "onclick", (b) => act(b, async () => {
       const e = entries.find(r => r.id === Number(b.dataset.svcDrop)), pay = e.kind === "period";
-      if (!await ask(pay ? "Видалити оплату " + uah(e.amount_minor) + " від " + fmtDate(e.paid_at) + "? «Наступна оплата» повернеться на " + fmtDate(e.period_from) + "." : "Видалити роботу «" + e.title + "»" + (e.paid_at ? " разом з оплатою " + uah(e.amount_minor) : "") + "?")) return false;
+      if (!await ask(pay ? "Видалити оплату " + uah(e.amount_minor) + " від " + fmtDate(e.paid_at) + "? «" + nextLabel() + "» повернеться на " + fmtDate(e.period_from) + "." : "Видалити роботу «" + e.title + "»" + (e.paid_at ? " разом з оплатою " + uah(e.amount_minor) : "") + "?")) return false;
       const r = await send("DELETE", "/entries/" + e.id);
       if (pay && !r.back) toast("Оплату видалено. «Наступну оплату» після неї міняли руками, тож вона лишилася як була: перевірте її", true); else toast("Видалено");
     }));
@@ -241,7 +245,7 @@ svc = (() => {
       periods.oninput = () => { if (!mine && s.price_minor && Number(periods.value) >= 1) amount.value = Math.floor(Number(periods.value)) * s.price_minor / 100; };
       const go = $("#svcPayBtn").onclick = act($("#svcPayBtn"), async () => {
         const { service } = await send("POST", "/pay", { amount_minor: Math.round(Number(amount.value) * 100), periods: Number(periods.value), paid_at: $("#svcPaidAt").value === $("#svcPaidAt").defaultValue ? undefined : $("#svcPaidAt").value, next_was: s.next_pay });
-        toast("Оплату записано. Наступна: " + fmtDate(service.next_pay));
+        toast("Оплату записано. " + nextLabel() + ": " + fmtDate(service.next_pay));
       });
       for (const inp of [periods, amount, $("#svcPaidAt")]) inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
     }
@@ -297,8 +301,8 @@ svc = (() => {
       '<div class="row">' + field("svcFormState", "Стан", '<select id="svcFormState">' + stateOptions(s) + '</select>') + field("svcUrl", "Посилання", '<input type="text" id="svcUrl" inputmode="url" maxlength="500" placeholder="https://…" value="' + esc(s.url) + '">') + '</div>' +
       '<div class="row">' + field("svcPrice", "Ціна за період, ₴", '<input type="number" id="svcPrice" min="0" step="any" value="' + (s.price_minor ? s.price_minor / 100 : "") + '">') +
         field("svcPeriod", "Оплата", '<select id="svcPeriod">' + periods.map(([v, l]) => '<option value="' + v + '"' + (v === s.period_months ? " selected" : "") + '>' + l + '</option>').join("") + '</select>') + '</div>' +
-      '<div class="row">' + field("svcStart", "Початок", '<input type="date" id="svcStart" value="' + esc(s.started_at) + '">') + field("svcNext", "Наступна оплата", '<input type="date" id="svcNext" value="' + esc(s.next_pay) + '">') + '</div>' +
-      '<div class="np-hint" style="margin:-6px 0 12px">Порожня «Наступна оплата» заповниться сама, коли запис почне працювати. Далі її рухають записані оплати.</div>' +
+      '<div class="row">' + field("svcStart", "Початок", '<input type="date" id="svcStart" value="' + esc(s.started_at) + '">') + field("svcNext", nextLabel(), '<input type="date" id="svcNext" value="' + esc(s.next_pay) + '">') + '</div>' +
+      '<div class="np-hint" style="margin:-6px 0 12px">' + (must() ? 'Порожня «Наступна оплата» заповниться сама, коли запис почне працювати. Далі її рухають записані оплати.' : 'Дату «Оплачено до» рухають записані оплати. Оплата добровільна: боргу CRM не рахує.') + '</div>' +
       '<div class="field"><span class="lbl">Строки</span><div id="svcDates">' + known("deadlines", parse(s.deadlines)).map(v => row("date", v)).join("") + '</div><button type="button" class="btn sm" data-svc-more="date">+ Строк</button>' +
         '<div class="np-hint">Домен, договір, гарантія… CRM нагадає заздалегідь. Рядок без дати не зберігається.</div></div>' +
       '<div class="field"><span class="lbl">Додаткові поля</span><div id="svcFields">' + known("fields", parse(s.fields)).map(v => row("field", v)).join("") + '</div><button type="button" class="btn sm" data-svc-more="field">+ Поле</button>' +
@@ -338,8 +342,10 @@ svc = (() => {
       '<div class="setting"><div><label class="setting-t" for="svcKind">Готовий набір</label><div class="hint">Заповнить поля нижче під вашу справу. Діє після «Зберегти»</div></div>' +
         '<select id="svcKind"><option value="">Оберіть…</option>' + KINDS.map(([l], i) => '<option value="' + i + '">' + l + '</option>').join("") + '</select></div>' +
       '<div class="setting"><div style="flex:1"><label class="setting-t" for="svcSet_name">Назва розділу</label><div class="hint">Так він зветься в меню</div><input type="text" id="svcSet_name" maxlength="30" style="margin-top:6px" value="' + esc(settings.services_name) + '"></div></div>' +
-      TEXTS.map(area).join("") + dayField("svcPayDays", "Нагадати про оплату, за скільки днів", payDays()) + dayField("svcDeadlineDays", "Нагадати про строк, за скільки днів", deadlineDays()) +
-      '<div class="setting"><div><div class="setting-t">Нагадування в Telegram</div><div class="hint">Після 9:00: оплата чи строк наближається, настав або прострочено (далі — раз на тиждень). Про строки — ще й за 14, 7, 3 і 1 день</div></div>' +
+      TEXTS.map(area).join("") + '<div class="setting"><div><div class="setting-t">Оплата обовʼязкова</div><div class="hint">Увімкнено — CRM рахує борг за кожен неоплачений період і нагадує про оплату. Вимкнено — лише показує, до якого дня оплачено</div></div>' +
+        '<label class="switch"><input type="checkbox" aria-label="Оплата обовʼязкова" data-setting="services_must_pay"' + (must() ? " checked" : "") + '><span class="slider"></span></label></div>' +
+      dayField("svcPayDays", "Нагадати про обовʼязкову оплату, за скільки днів", payDays()) + dayField("svcDeadlineDays", "Нагадати про строк, за скільки днів", deadlineDays()) +
+      '<div class="setting"><div><div class="setting-t">Нагадування в Telegram</div><div class="hint">Після 9:00. Про строк (домен, договір) — один раз. Про оплату — лише коли вона обовʼязкова</div></div>' +
         '<label class="switch"><input type="checkbox" aria-label="Нагадування в Telegram про оплати й строки" data-setting="tg_notify_services"' + (settings.tg_notify_services ? " checked" : "") + '><span class="slider"></span></label></div>' +
       '<div class="setting"><div class="hint">Оплати послуг рахуються в самому розділі. У «Звітах» — лише замовлення.</div><button type="button" class="btn primary" id="svcSetSave">Зберегти</button></div></div></div>';
   }

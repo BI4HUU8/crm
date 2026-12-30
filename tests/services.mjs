@@ -39,6 +39,17 @@ const listed = async (id) => (await call("GET", "/api/services")).body.find((s) 
 const pay = (id, body = {}) => call("POST", "/api/services/" + id + "/pay", { amount_minor: 10000, ...body });
 assert.equal((await call("GET", "/api/shell")).status, 200); // база готова
 const today = localDay(Date.now(), "Europe/Kyiv");
+const must = (on) => call("PUT", "/api/settings", { services_must_pay: on ? "1" : "0" });
+
+test("типово оплата добровільна: боргу за періоди немає, після перерви період іде від дня оплати", async () => {
+	const s = await make({ next_pay: addDays(today, -100) });
+	assert.equal((await listed(s.id)).debt_minor, 0);
+	const one = (await pay(s.id)).body.service;
+	assert.equal(one.next_pay, addMonths(today, 1), "за минулі місяці не платять");
+	assert.equal((await pay(s.id)).body.service.next_pay, addMonths(today, 2, Number(today.slice(8))), "наперед — від оплаченого");
+	assert.equal((await make({ started_at: addDays(today, 20) })).next_pay, today, "майбутній початок — ще не «оплачено»");
+	await must(true); // далі — правила обовʼязкової оплати
+});
 
 test("дати: кінець місяця не зʼїжджає, неіснуючий день — не день", () => {
 	const year = [1, 2, 3, 12, 13].map((n) => addMonths("2026-01-31", n, 31));
@@ -227,8 +238,14 @@ test("нагадування: раз на день після 9:00, лише к�
 	assert.deepEqual(seen(), [], "сьогодні вже було");
 	await run(now + 864e5);
 	assert.deepEqual(seen(), [], "завтра нового немає");
+	await must(false);
+	await make({ name: "Домен", deadlines: [{ label: "Домен", date: "2027-01-12" }] });
+	await make({ name: "Не платить", next_pay: "2026-11-01" });
+	for (let i = 2; i < 50; i++) await run(now + i * 864e5);
+	assert.deepEqual(seen(), ["<b>📅 Строки</b>\n• 12.01.2027 — Домен: Домен"], "лише строк, один раз за 30 днів");
 	await call("PUT", "/api/settings", { tg_notify_services: "0", services_reminded: "2020-01-01" });
-	await run(now + 2 * 864e5);
+	await make({ name: "Ще", deadlines: [{ label: "Домен", date: "2027-02-28" }] });
+	await run(now + 51 * 864e5);
 	assert.deepEqual(seen(), [], "нагадування вимкнено");
-	assert.equal((await rows("SELECT value FROM settings WHERE key = 'services_reminded'"))[0].value, "2026-12-11", "дату веде лише сервер");
+	assert.equal((await rows("SELECT value FROM settings WHERE key = 'services_reminded'"))[0].value, "2027-01-28", "дату веде лише сервер");
 });

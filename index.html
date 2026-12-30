@@ -719,6 +719,7 @@ function applySettings(raw) {
   settings = {
     companies: truthy(raw.companies),
     services: truthy(raw.services),
+    services_must_pay: truthy(raw.services_must_pay),
     services_name: String(raw.services_name || "").trim() || "Послуги",
     tg_notify_services: raw.tg_notify_services === undefined ? true : truthy(raw.tg_notify_services),
     // За замовчуванням кнопка «Видалити» вимкнена
@@ -1555,6 +1556,7 @@ function bindSwitches(box) {
       await api("/settings", {method:"PUT", body: JSON.stringify({[k]: on ? "1" : "0"})});
       toast("Збережено");
       if (k === "services") await paintServices();
+      if (k === "services_must_pay") { await loadLists(["services"]); renderNav(); }
     }
     catch (e) { settings[k] = !on; cb.checked = !on; renderNav(); fail("Налаштування не збережено")(e); }
   });

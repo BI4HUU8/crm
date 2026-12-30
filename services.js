@@ -4,6 +4,8 @@
 
    next_pay — день наступної оплати. Минув — борг: по ціні за кожен початий період. Оплата зсуває його на період уперед від нього самого,
    а не від дня, коли заплатили. pay_day — число місяця: 31 січня → 28 лютого → 31 березня.
+   Типово оплата добровільна: next_pay — «оплачено до», боргу за періоди й нагадувань про оплату немає, а після перерви новий період іде від дня оплати.
+   Борг і нагадування вмикає settings.services_must_pay = "1".
    Доки послугу призупинено чи завершено, оплата не нараховується: після відновлення next_pay зсувається на ці дні (stopped_at) */
 import { json, bad, getSettings, saveSettings, timeZone, localDay, localStamp, addDays, money } from "./shared.js";
 import { note, diff } from "./audit.js";
@@ -36,7 +38,7 @@ export function periodsOwed(s, today) {
   return n;
 }
 /* Борг разом: неоплачені періоди й зроблені, але не оплачені роботи. У завершеної послуги боргу немає */
-export const debtOf = (s, today) => s.state === "closed" ? 0 : periodsOwed(s, today) * s.price_minor + (Number(s.unpaid_minor) || 0);
+export const debtOf = (s, today, must) => s.state === "closed" ? 0 : (must ? periodsOwed(s, today) * s.price_minor : 0) + (Number(s.unpaid_minor) || 0);
 
 /* ---------- Перевірка надісланого ---------- */
 const line = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -91,7 +93,7 @@ function read(body, create) {
 }
 
 /* Що тягне за собою зміна: дати стану й наступної оплати. pre — послуга до зміни ({} — нова) */
-function follow(pre, data, today) {
+function follow(pre, data, today, must) {
   const was = pre.state || "prep", now = data.state ?? was, chosen = data.next_pay && data.next_pay !== pre.next_pay;
   if (now !== "prep") data.step = null;
   if (now !== was) {
@@ -104,7 +106,7 @@ function follow(pre, data, today) {
   const next = { ...pre, ...data };
   // Дату не вказали — платити від початку, але не заднім числом: інакше давній клієнт чи нова ціна одразу дали б борг за роки
   if (now === "active" && bills(next) && !chosen && (!next.next_pay || !bills(pre) && next.next_pay < today)) {
-    data.next_pay = next.started_at > today ? next.started_at : today;
+    data.next_pay = must && next.started_at > today ? next.started_at : today;
   }
   if (data.next_pay !== undefined && data.next_pay !== pre.next_pay) data.pay_day = data.next_pay ? dayOf(data.next_pay) : null;
   return data;
@@ -119,14 +121,15 @@ const SELECT = "SELECT s.*, COALESCE(w.unpaid, 0) AS unpaid_minor, COALESCE(w.op
   "TRIM(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')) AS client, c.phone AS client_phone " +
   "FROM services s LEFT JOIN " + WORKS + " w ON w.service_id = s.id LEFT JOIN contacts c ON c.id = s.contact_id ";
 /* today — день сервера: за ним порахувано борг, а годинник компʼютера менеджера може поспішати */
-const shown = (s, today) => ({ ...s, debt_minor: debtOf(s, today), today });
+const shown = (s, today, must) => ({ ...s, debt_minor: debtOf(s, today, must), today });
+const mustPay = async (env) => (await getSettings(env)).services_must_pay === "1";
 const todayOf = async (env) => localDay(Date.now(), timeZone(await getSettings(env)));
 const find = (env, id) => env.DB.prepare("SELECT * FROM services WHERE id = ?").bind(id).first();
 
 async function create(env, body) {
   const { data, error } = read(body, true);
   if (error) return bad(error);
-  follow({}, data, await todayOf(env));
+  follow({}, data, await todayOf(env), await mustPay(env));
   const keys = Object.keys(data);
   const row = await env.DB.prepare("INSERT INTO services (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *").bind(...keys.map((k) => data[k])).first();
   note(env, { id: row.id, changes: diff("services", FIELDS, {}, row) });
@@ -139,7 +142,7 @@ async function update(env, id, body) {
   if (!Object.keys(data).length) return bad("Немає що зберігати");
   const pre = await find(env, id);
   if (!pre) return bad(GONE, 404);
-  follow(pre, data, await todayOf(env));
+  follow(pre, data, await todayOf(env), await mustPay(env));
   const keys = Object.keys(data);
   // Стан і день оплати — ті, від яких рахували: інша вкладка могла щойно записати оплату чи поставити паузу
   const row = await env.DB.prepare("UPDATE services SET " + keys.map((k) => k + " = ?").join(", ") + " WHERE id = ? AND state = ? AND next_pay IS ? RETURNING *")
@@ -162,7 +165,8 @@ async function pay(env, id, body) {
   if (!s.period_months) return bad("Тут немає регулярної оплати: запишіть її як разову роботу");
   const again = () => bad("Оплату вже записано або дату змінено в іншій вкладці. Перевірте історію оплат", 409);
   if (body.next_was !== undefined && (body.next_was || null) !== s.next_pay) return again();
-  const from = s.next_pay || paidAt, payDay = s.pay_day || dayOf(from), to = addMonths(from, periods * s.period_months, payDay);
+  const lapsed = !s.next_pay || s.next_pay < paidAt && !await mustPay(env); // добровільна оплата після перерви: за минулі місяці не платять
+  const from = lapsed ? paidAt : s.next_pay, payDay = !lapsed && s.pay_day || dayOf(from), to = addMonths(from, periods * s.period_months, payDay);
   const [added, moved] = await env.DB.batch([
     env.DB.prepare("INSERT INTO service_entries (service_id, kind, amount_minor, paid_at, done, period_from, period_to) " +
       "SELECT id, 'period', ?2, ?3, 1, ?4, ?5 FROM services WHERE id = ?1 AND next_pay IS ?6 RETURNING *").bind(id, Number(body.amount_minor), paidAt, from, to, s.next_pay),
@@ -254,9 +258,9 @@ export async function handleServices(request, env, url, parts, pageParams) {
   if (method === "GET") {
     if (parts[2] === "report") return report(env);
     if (id) return json((await env.DB.prepare("SELECT * FROM service_entries WHERE service_id = ? ORDER BY id DESC LIMIT 300").bind(id).all()).results);
-    const { limit, offset } = pageParams(url), today = await todayOf(env);
+    const { limit, offset } = pageParams(url), today = await todayOf(env), must = await mustPay(env);
     const { results } = await env.DB.prepare(SELECT + "ORDER BY s.id DESC LIMIT ? OFFSET ?").bind(limit, offset).all();
-    return json(results.map((s) => shown(s, today)));
+    return json(results.map((s) => shown(s, today, must)));
   }
   if (method === "DELETE") {
     if (!id) return bad("Не вказано номер запису");
@@ -291,6 +295,8 @@ export function reminds(date, from, to, lead) {
   return [lead, ...POINTS.filter((p) => p < lead)].some((p) => p < a && p >= b) || b < 0 && Math.floor(-b / 7) > Math.max(0, Math.floor(-a / 7));
 }
 
+/* Про строк — один раз, за deadlineLead днів (або щойно cron зможе); payLead = null — про оплату не нагадувати */
+const once = (date, from, to, lead) => daysBetween(from, date) > lead && daysBetween(to, date) <= lead;
 export function servicesMessage(rows, from, today, payLead, deadlineLead) {
   const short = (day) => day.split("-").reverse().slice(0, day.slice(0, 4) === today.slice(0, 4) ? 2 : 3).join(".");
   const cut = (v, max) => { const c = [...line(v, 1000)]; return c.length > max ? c.slice(0, max).join("") + "…" : c.join(""); };
@@ -298,7 +304,7 @@ export function servicesMessage(rows, from, today, payLead, deadlineLead) {
   const soon = [], late = [], dates = [];
   for (const s of rows) {
     const name = tgEsc(cut(s.name, 80));
-    if (s.state === "active" && bills(s) && s.next_pay && reminds(s.next_pay, from, today, payLead)) {
+    if (payLead !== null && s.state === "active" && bills(s) && s.next_pay && reminds(s.next_pay, from, today, payLead)) {
       const owed = periodsOwed(s, today);
       if (owed) late.push([s.next_pay, name + " — <b>" + money(owed * s.price_minor / 100) + " ₴</b>, з " + short(s.next_pay) + who(s)]);
       else soon.push([s.next_pay, (s.next_pay === today ? "сьогодні" : short(s.next_pay)) + " — " + name + ", " + money(s.price_minor / 100) + " ₴" + who(s)]);
@@ -306,7 +312,7 @@ export function servicesMessage(rows, from, today, payLead, deadlineLead) {
     let deadlines = [];
     try { deadlines = JSON.parse(s.deadlines || "[]"); } catch (e) { /* зіпсований запис решті не заважає */ }
     for (const d of deadlines) {
-      if (reminds(d.date, from, today, deadlineLead)) dates.push([d.date, (d.date < today ? "минув " : "") + (d.date === today ? "сьогодні" : short(d.date)) + " — " + tgEsc(cut(d.label, 60)) + ": " + name + who(s)]);
+      if (once(d.date, from, today, deadlineLead)) dates.push([d.date, (d.date < today ? "минув " : "") + (d.date === today ? "сьогодні" : short(d.date)) + " — " + tgEsc(cut(d.label, 60)) + ": " + name + who(s)]);
     }
   }
   const part = (title, all) => !all.length ? [] : ["<b>" + title + "</b>\n" + all.sort((x, y) => x[0] < y[0] ? -1 : 1).slice(0, MAX_LINES).map((x) => "• " + x[1]).join("\n") +
@@ -323,7 +329,7 @@ export async function remindServices(env, now = Date.now()) {
   if (!token || !chatIds.length) return; // Telegram не підключено
   const { results } = await env.DB.prepare(SELECT + "WHERE s.state <> 'closed' AND (s.next_pay IS NOT NULL OR s.deadlines IS NOT NULL)").all();
   const from = s.services_reminded && s.services_reminded < today ? s.services_reminded : addDays(today, -1);
-  const text = servicesMessage(results, from, today, daysSetting(s.services_pay_days, PAY_DAYS), daysSetting(s.services_deadline_days, DEADLINE_DAYS));
+  const text = servicesMessage(results, from, today, s.services_must_pay === "1" ? daysSetting(s.services_pay_days, PAY_DAYS) : null, daysSetting(s.services_deadline_days, DEADLINE_DAYS));
   if (text && !(await sendTelegram(env, text, "services", s)).ok) return; // не дійшло — наступний запуск cron спробує ще раз
   await saveSettings(env, { services_reminded: today });
 }

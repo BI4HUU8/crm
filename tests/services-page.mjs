@@ -30,6 +30,9 @@ try {
 	await p.until('settings.services_name === "Сайти"');
 	ok("набір дав назву, етапи й поля", await text('[data-tab="services"]') === "Сайти" && await p.run('settings.x.services_steps.split("\\n").length') === 5, await p.run("settings.x"));
 
+	ok("типово оплата добровільна", await p.run("settings.services_must_pay") === false);
+	await click('[data-setting="services_must_pay"]');
+	await p.until('settings.services_must_pay');
 	await p.go("services");
 	await p.until('!document.querySelector("#view").innerText.includes("…")');
 	ok("порожній розділ каже, що робити", (await text("#view")).includes("Натисніть «+ Новий»"), await text("#view"));
@@ -91,6 +94,9 @@ try {
 	await p.go("services");
 	await p.until('document.querySelector(\'[data-tab="services"] .nav-badge\')');
 	ok("вхід у розділ перераховує борг; у меню — кількість боржників", await text('[data-tab="services"] .nav-badge') === "1" && (await text("tr[data-svc]")).includes("прострочено"));
+	await p.run('(() => { settings.services_must_pay = false; render(); })()');
+	ok("добровільна оплата: «не оплачено» замість прострочення", (await text("tr[data-svc]")).includes("не оплачено") && (await text("#view thead")).toLowerCase().includes("оплачено до"), await text("#view"));
+	await p.run('(() => { settings.services_must_pay = true; render(); })()');
 	await fill({ "[data-svc-state]": "closed" });
 	await p.until('document.querySelector("dialog.ask")');
 	await click('dialog.ask button[value=""]');
