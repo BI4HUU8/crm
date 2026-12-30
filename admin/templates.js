@@ -62,7 +62,7 @@ ${NOTE} { padding: 0; border-radius: 0; background: none; box-shadow: none; }
   main .hero:not(.hero--center) > .hero-media { aspect-ratio: 1; }
   main .hero:not(.hero--center):has(> .hero-media) .hero-title { font-size: clamp(38px, 4.3vw, 66px); }
   main .hero:not(.hero--center):has(> .hero-media) .hero-row { --split: minmax(0, 1fr); --align: start; }
-  ${GOODS}:has(> li:nth-child(5)):not(:has(> .shop-item)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  ${GOODS}:has(> li:nth-child(4)):not(:has(> .shop-item)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   ${GOODS}:not(:has(> .shop-item)) > li:first-child:has(~ li:nth-child(5)) { grid-column: span 2; grid-row: span 2; }
   ${GOODS}:not(:has(> .shop-item)) > li:first-child:has(~ li:nth-child(5)) .title { font-family: var(--font-display); font-size: clamp(20px, 2vw, 28px); font-weight: var(--font-weight-display); }
   main .product-detail .split { --split: minmax(0, 7fr) minmax(0, 5fr); --split-gap: clamp(32px, 4vw, 64px); }
