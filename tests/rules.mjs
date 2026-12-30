@@ -160,3 +160,28 @@ test("завдання без терміну — після тих, що маю�
 	for (const due_date of ["", "2026-12-30", "2026-12-28", ""]) await made("/api/activities", { subject: "x", due_date });
 	assert.deepEqual((await call("GET", "/api/activities")).body.map((t) => t.due_date || ""), ["2026-12-28", "2026-12-30", "", ""]);
 });
+
+test("термін завдання — лише справжня дата, порожній — без терміну", async () => {
+	for (const due_date of ["завтра", "2026-02-31", "2026-12-25T10:00", "25.12.2026", 20261225, ["2026-12-25"]])
+		assert.equal((await call("POST", "/api/activities", { subject: "x", due_date })).status, 400, String(due_date));
+	const t = await made("/api/activities", { subject: "x", due_date: "2026-12-25" });
+	assert.equal((await call("PUT", "/api/activities/" + t.id, { due_date: "колись" })).status, 400);
+	assert.equal((await rows("SELECT due_date FROM activities WHERE id = " + t.id))[0].due_date, "2026-12-25");
+	assert.equal((await call("PUT", "/api/activities/" + t.id, { due_date: "" })).body.due_date, null);
+	await DB.prepare("UPDATE activities SET due_date = 'колись' WHERE id = ?").bind(t.id).run();
+	assert.equal((await call("PUT", "/api/activities/" + t.id, { done: 1 })).status, 200, "давнє хибне значення не заважає правити решту");
+});
+
+test("статус замовлення — лише з наявних; видалений давно не заважає правити решту", async () => {
+	const count = async () => (await rows("SELECT COUNT(*) AS n FROM deals"))[0].n, before = await count();
+	const r = await call("POST", "/api/deals", { title: "З", amount: 1, stage: "nema" });
+	assert.deepEqual([r.status, r.body.error, await count()], [400, "Такого статусу немає. Оновіть сторінку", before]);
+	const own = (await call("POST", "/api/stages", { label: "Свій" })).body.stages.find((s) => s.label === "Свій").key;
+	const d = await made("/api/deals", { title: "З", amount: 1, stage: own });
+	assert.deepEqual([d.stage, (await made("/api/deals", { title: "Без статусу", amount: 1 })).stage], [own, "new"]);
+	assert.equal((await call("PUT", "/api/deals/" + d.id, { stage: "nema" })).status, 400);
+	assert.equal((await rows("SELECT stage FROM deals WHERE id = " + d.id))[0].stage, own);
+	await DB.prepare("UPDATE deals SET stage = 'колишній' WHERE id = ?").bind(d.id).run();
+	assert.equal((await call("PUT", "/api/deals/" + d.id, { stage: "колишній", amount: 2 })).body.amount, 2);
+	assert.equal((await call("PUT", "/api/deals/" + d.id, { stage: "won" })).body.stage, "won");
+});

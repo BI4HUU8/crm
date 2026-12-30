@@ -83,6 +83,8 @@ try {
 	await p.go("activities");
 	const tasks = await p.run('[...document.querySelectorAll("tr[data-task]")].map((r) => r.innerText)');
 	ok("завдання: прострочене — перше й позначене, без терміну — останнє", tasks[0].includes("прострочено") && tasks[1].includes("сьогодні") && tasks.at(-1).includes("Без терміну"), tasks);
+	ok("термін — як усі дати в CRM, шукається теж так", tasks[0].includes("20.12.2026") && !tasks.join().includes("2026-12-20") && (await find("20.12.2026")).length === 1, tasks);
+	await find("");
 	ok("завдання шукаються за клієнтом, слова в будь-якому порядку", (await find("Коваль Оля")).join().includes("Передзвонити") && (await find("коваль")).length === 1, await find("Коваль Оля"));
 
 	/* ---------- Пошук, порожня вкладка й CSV ---------- */
@@ -102,6 +104,16 @@ try {
 	ok("CSV з пошуком — лише те, що на екрані", JSON.parse(asked[1]).ids.join() === String(id) && csv.includes("Коваль") && !csv.includes("Інше") && csv.trim().split("\r\n").length === 2, [asked, csv]);
 	await find("");
 	ok("CSV без фільтрів — усі, як і було", await p.run('document.querySelector("[data-csv]").dataset.csv') === "resource=deals&all=1");
+
+	/* ---------- Контакти: за скількома замовленнями пораховано ---------- */
+	await p.go("contacts");
+	const whole = await text("#view .banner");
+	await one("PUT", "/api/settings", { list_limit: "1" });
+	await js("await load(); return 1;");
+	const partly = await text("#view .banner");
+	await one("PUT", "/api/settings", { list_limit: "500" });
+	await js("await load(); return 1;");
+	ok("«Успішні / Відмовленні»: примітка, лише коли завантажено не всі замовлення", whole === null && partly.includes("за останніми замовленнями: 1 із 2") && await text("#view .banner") === null, [whole, partly]);
 
 	/* ---------- Контакт ---------- */
 	const bare = await one("POST", "/api/deals", { title: "Із CRM", amount: 7, contact_id: s.deal.contact_id });

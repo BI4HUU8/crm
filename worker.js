@@ -21,7 +21,7 @@ import { actorEnv, note, diff, writeAudit, writeAttack, ATTACKS_HOUR, logRequest
 import { eraseContact } from "./privacy.js";
 import { mergeContacts, contactUsage } from "./contacts.js";
 import { remindTasks } from "./tasks.js";
-import { handleServices, remindServices } from "./services.js";
+import { handleServices, remindServices, isDay } from "./services.js";
 import { NOT_CHANGE, changeQueries, collectChanges } from "./changes.js";
 
 /* Токен Нової Пошти, ТТН, статуси й друк. Пізніше. Вмикає NOVA_POSHTA = "on" у wrangler.jsonc */
@@ -92,7 +92,13 @@ function fieldError(resource, body, create) {
     } else if (!(whole ? Number.isSafeInteger(v) : Number.isFinite(v)) || v < min) return error;
     else if (v > max) return error.split(" — ")[0] + " — завелике число";
   }
+  if (resource === "activities" && !isBlank(body.due_date) && !isDay(body.due_date)) return "Термін завдання — дата, наприклад 2026-12-31";
   return null;
+}
+/* Статус замовлення — лише з наявних. pre — замовлення до зміни: його власний статус, навіть давно видалений, не заважає правити решту */
+async function stageError(env, stage, pre) {
+  if (isBlank(stage) || (pre && pre.stage === stage)) return null;
+  return stageList(await getSettings(env)).some((s) => s.key === stage) ? null : "Такого статусу немає. Оновіть сторінку";
 }
 
 /* Відмова бази — словами менеджера; решта помилок — збій, подробиці — у журналі воркера й полі detail */
@@ -451,7 +457,7 @@ async function handleApi(request, env, url, ctx) {
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") return bad("Некоректний запит");
     if (resource === "deals" && body.delivery && cleanDelivery(body.delivery) === undefined) return bad(DELIVERY_ERROR);
-    const wrong = fieldError(resource, body, true);
+    const wrong = fieldError(resource, body, true) || (resource === "deals" && await stageError(env, body.stage));
     if (wrong) return bad(wrong);
     const data = pick(resource, body);
     if (resource === "deal_items") {
@@ -525,6 +531,8 @@ async function handleApi(request, env, url, ctx) {
     if (resource === "products" && "slug" in data && !data.slug) return bad("Вкажіть ID товару");
     const pre = await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first();
     if (!pre) return bad("Запису не знайдено: його могли видалити", 404);
+    const wrongStage = resource === "deals" && await stageError(env, data.stage, pre);
+    if (wrongStage) return bad(wrongStage);
     if (resource === "contacts" && !body.allow_duplicate) {
       const same = await duplicatePhone(env, data.phone, pre);
       if (same) return same;

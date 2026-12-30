@@ -947,9 +947,11 @@ async function refresh(update = sync) {
 function limitNote() {
   const r = state.tab.indexOf("stage:") === 0 ? "deals" : state.tab;
   if (!["deals", "contacts", "shipments", "activities"].includes(r) || settings.list_limit === "all") return "";
-  const total = Number(state.stats[r]) || 0, shown = state.data[r].length;
-  if (shown >= total || !shown) return "";
-  return '<div class="banner">Завантажено ' + num(shown) + ' із ' + num(total) + ' записів: старіших немає у списку й пошуку. Змінити: Налаштування → «Скільки записів показувати».</div>';
+  const part = (k) => { const total = Number(state.stats[k]) || 0, shown = state.data[k].length; return shown && shown < total ? num(shown) + " із " + num(total) : ""; };
+  const list = part(r), orders = r === "contacts" ? part("deals") : ""; // успішні й відмовлені рахує contactStats — лише за завантаженими замовленнями
+  const text = (list ? "Завантажено " + list + " записів: старіших немає у списку й пошуку. " : "") +
+    (orders ? "«Успішні», «Відмовленні» й фільтр «Клієнти» пораховано за останніми замовленнями: " + orders + ". " : "");
+  return text && '<div class="banner">' + text + 'Змінити: Налаштування → «Скільки записів показувати».</div>';
 }
 
 /* «Завантаження…» — лише вперше. Далі старий список лишається на екрані, доки не прийде новий: сторінка не стрибає вгору */
@@ -1416,7 +1418,7 @@ function viewTable(tab) {
     const people = new Map(state.data.contacts.map(c => [c.id, c])), deals = new Map(state.data.deals.map(d => [d.id, d]));
     rows = rows.filter(r => {
       const c = people.get(r.contact_id) || {}, d = deals.get(r.deal_id);
-      return matchQ([r.subject, r.notes, typeLabel(r.type), r.due_date, c.first_name, c.last_name, c.phone, c.email, d ? dealName(d) : r.deal_id ? "№" + r.deal_id : ""].join(" "), onlyDigits(c.phone), q);
+      return matchQ([r.subject, r.notes, typeLabel(r.type), r.due_date, fmtDate(r.due_date), c.first_name, c.last_name, c.phone, c.email, d ? dealName(d) : r.deal_id ? "№" + r.deal_id : ""].join(" "), onlyDigits(c.phone), q);
     });
   } else if (q) rows = rows.filter(r => matchQ(Object.values(r).join(" "), onlyDigits(r.phone) + " " + onlyDigits(r.delivery_phone), q));
   // Діють лише на те, що видно: сховане пошуком чи видалене з вибраного випадає
@@ -1477,8 +1479,8 @@ function cell(resource, c, r) {
 /* Термін завдання: незроблене на сьогодні й прострочене видно одразу */
 function dueHtml(t) {
   const day = String(t.due_date).slice(0, 10), today = ymd(Date.now());
-  if (Number(t.done) || day > today) return esc(day);
-  return day === today ? '<span class="pill lead">сьогодні</span>' : '<b class="bad-num">' + esc(day) + '</b><div class="bad-num" style="font-size:12px">прострочено</div>';
+  if (Number(t.done) || day > today) return esc(fmtDate(day));
+  return day === today ? '<span class="pill lead">сьогодні</span>' : '<b class="bad-num">' + esc(fmtDate(day)) + '</b><div class="bad-num" style="font-size:12px">прострочено</div>';
 }
 
 /* Згода з форми сайту — доказ, тож у базі лишається, але в завданні її не показуємо (рядок пише handleContact у crm-public) */
@@ -2793,7 +2795,7 @@ function auditChange(entity, k, v) {
   const label = (/^service/.test(entity) && AUDIT_SERVICES[k]) || AUDIT_FIELDS[k] || (f && f.l) || k;
   if (!v) return label;
   const show = (x) => k === "stage" ? stageLabel(x) : k === "status" ? statusLabel(x) : k === "state" ? SERVICE_STATES[x] || x : k === "type" ? typeLabel(x) :
-    k === "done" || k === "track" ? (Number(x) ? "так" : "ні") : /_minor$/.test(k) ? num(x / 100) + " ₴" : /_id$/.test(k) ? "№" + x : String(x);
+    k === "done" || k === "track" ? (Number(x) ? "так" : "ні") : /_minor$/.test(k) ? num(x / 100) + " ₴" : /_id$/.test(k) ? "№" + x : k === "due_date" ? fmtDate(x) : String(x);
   const [was, now] = v.map(x => x === null || x === "" ? "" : show(x));
   return label + ": " + (was && now ? was + " → " + now : now || was || "—");
 }

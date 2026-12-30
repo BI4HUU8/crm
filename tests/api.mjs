@@ -94,7 +94,7 @@ test("обовʼязковий статус не видаляється, нев�
 
 /* ---------- посилки ---------- */
 test("ТТН, внесена вже отриманою, одразу міняє статус замовлення", async () => {
-	await set({ np_token: "np", stages: JSON.stringify([["new", "Новий"], ["qualified", "Пакування"], ["proposal", "Відправлені"], ["won", "Виконані"], ["lost", "Відмовлено"]].map(([key, label]) => ({ key, label }))) });
+	await set({ np_token: "np", stages: JSON.stringify([["new", "Новий"], ["contacted", "Обговорення"], ["qualified", "Пакування"], ["proposal", "Відправлені"], ["won", "Виконані"], ["lost", "Відмовлено"]].map(([key, label]) => ({ key, label }))) });
 	for (const [id, code, stage] of [[10, "9", "won"], [11, "102", "lost"], [12, "5", "proposal"], [13, "1", "new"]]) {
 		const number = "204500000000" + id;
 		ttn[number] = code;
