@@ -33,7 +33,7 @@ const scenario = async (A) => {
 	go("#/theme");
 	ok("екран: відкрився", $("h1")?.textContent === "Тема сайту" && $$("#tab-colors .color-table tbody tr").length === 11 && $$(".preset").length === 9);
 	const openTabs = () => $$(".theme-tab").filter((x) => !x.hidden).map((x) => x.id).join();
-	ok("вкладки: відкрита одна, перша — дизайни", openTabs() === "tab-designs" && $$(".tab.active").map((x) => x.dataset.id).join() === "designs", openTabs());
+	ok("вкладки: відкрита одна, перша — шаблони", openTabs() === "tab-templates" && $$(".tab.active").map((x) => x.dataset.id).join() === "templates", openTabs());
 	for (const id of $$('[data-act="theme-tab"]').map((x) => x.dataset.id)) {
 		tab(id);
 		ok(`вкладка ${id}: відкрилась, адреса своя`, openTabs() === "tab-" + id && location.hash === "#/theme/" + id && $("#tab-" + id).textContent.trim().length > 50, openTabs() + location.hash);

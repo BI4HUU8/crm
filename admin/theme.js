@@ -1,10 +1,11 @@
 /*
- * theme.js — екран адмінки «Тема сайту», вкладки: готові дизайни, кольори й палітри, кнопки, шрифти, шапка й підвал, форма, додатково. Поруч — перегляд:
+ * theme.js — екран адмінки «Тема сайту», вкладки: шаблони (розкладка сторінок, templates.js), готові дизайни, кольори й палітри, кнопки, шрифти, шапка й підвал, форма, додатково. Поруч — перегляд:
  * справжні шапка, головна й підвал сайту в рамках (розмітку дає generator.js, рамку малює renderFrame з index.html).
  * Підвантажується з index.html (loadTheme) при першому вході в «Тему сайту»; стилі теми для сайту збирає generator.js.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadTheme.
  */
 import { FONT_STACKS, SITE_CSS, THEME_TOKENS, esc, has } from "./generator.js";
+import { TEMPLATES } from "./templates.js";
 
 export default function initTheme(ctx) {
 	const {
@@ -13,7 +14,7 @@ export default function initTheme(ctx) {
 	} = ctx;
 
 	/** Вкладки екрана: [назва в адресі #/theme/…, підпис]. */
-	const TABS = [["designs", "Дизайни"], ["colors", "Кольори"], ["buttons", "Кнопки"], ["fonts", "Шрифти"], ["header", "Шапка й підвал"], ["shape", "Форма"], ["more", "Додатково"]];
+	const TABS = [["templates", "Шаблони"], ["designs", "Дизайни"], ["colors", "Кольори"], ["buttons", "Кнопки"], ["fonts", "Шрифти"], ["header", "Шапка й підвал"], ["shape", "Форма"], ["more", "Додатково"]];
 
 	const COLORS = [
 		["bg", "Фон сторінки"],
@@ -32,6 +33,7 @@ export default function initTheme(ctx) {
 	const HEADERS = [["glass", "Скляна плаваюча капсула (стандарт)", "Напівпрозора, прилипає зверху з відступом"], ["solid", "Суцільна смуга на всю ширину", "Біла смуга від краю до краю, з тінню"], ["minimal", "Мінімальний, напівпрозорий з розмиттям", "Смуга на всю ширину, фон 50% прозорості з розмиттям, прилипає зверху"], ["dark", "Темна капсула", "Капсула кольору темних панелей"]];
 	const FOOTERS = [["columns", "Колонки з великим логотипом (стандарт)", "Логотип, колонки меню і великий напис внизу"], ["simple", "Простий, в один рядок по центру", "Усе по центру, без заголовків колонок і великого напису"], ["panel", "Темна панель", "Заокруглена темна панель з відступом від країв"]];
 	const BAR_STYLES = [["sunken", "Світла смуга"], ["plain", "Прозора"], ["night", "Темна"], ["brand", "Колір кнопок"]];
+	const LAYOUTS = TEMPLATES.map((x) => [x.id, x.name, x.note]);
 	const RADII = [["", "Стандартні"], ["none", "Прямі кути"], ["sm", "Малі"], ["lg", "Великі"]];
 	const PHOTOS = [["", "Квадратні"], ["portrait", "Вертикальні, 4:5"], ["auto", "Як саме фото"]];
 	const SPACES = [["", "Стандартно"], ["compact", "Компактно"], ["spacious", "Просторо"]];
@@ -195,14 +197,15 @@ export default function initTheme(ctx) {
 	 * головну можна прокрутити. Кольори й шрифти міняються одразу, без перемальовування рамки. */
 	const mobile = () => S.themeDevice === "mobile";
 	const screenWidth = () => (mobile() ? 390 : 1200), screenName = () => (mobile() ? "телефон (390 px)" : "комп'ютер");
-	/** Місце під рамку: part — "design" (готовий дизайн id), "header", "footer", "buttons" (зразки кнопок) чи "site" (уся головна), id — варіант шапки чи підвалу, height — висота на екрані (без неї — за вмістом). */
-	const frameBox = (part, { id = "", scheme = "light", height = "" } = {}) => `<div class="site-view" data-part="${part}" data-id="${id}" data-scheme="${scheme}" data-height="${height}"><iframe sandbox="allow-same-origin" tabindex="-1" title="${{ design: "Зразок дизайну", header: "Шапка сайту", footer: "Підвал сайту", buttons: "Зразки кнопок", site: "Головна сторінка сайту" }[part]}" ${part === "site" ? "" : 'aria-hidden="true" inert scrolling="no"'}></iframe></div>`;
-	let home = "", sample = ""; // блоки головної і зразок для дизайнів: від теми не залежать, тож складаються раз на відкриття екрана
+	/** Місце під рамку: part — "template" (шаблон id), "design" (готовий дизайн id), "header", "footer", "buttons" (зразки кнопок) чи "site" (уся головна), id — варіант шапки чи підвалу, height — висота на екрані (без неї — за вмістом). */
+	const frameBox = (part, { id = "", scheme = "light", height = "" } = {}) => `<div class="site-view" data-part="${part}" data-id="${id}" data-scheme="${scheme}" data-height="${height}"><iframe sandbox="allow-same-origin" tabindex="-1" title="${{ template: "Зразок шаблону", design: "Зразок дизайну", header: "Шапка сайту", footer: "Підвал сайту", buttons: "Зразки кнопок", site: "Головна сторінка сайту" }[part]}" ${part === "site" ? "" : 'aria-hidden="true" inert scrolling="no"'}></iframe></div>`;
+	let home = "", sample = "", layout = ""; // блоки головної і зразок для дизайнів: від теми не залежать, тож складаються раз на відкриття екрана
 	function partHTML(part, id = "") {
 		const ctx = { prefix: "", scripts: new Set(), hasCart: shopProducts().length > 0, [part + "Style"]: id };
 		if (part === "footer") return siteFooter(ctx);
 		if (part === "buttons") return buttonSamples();
 		if (part === "design") return siteHeader({ ...ctx, headerStyle: designOf(id).look.headerStyle }) + `<main id="main" class="page-blocks">${sample}</main>`;
+		if (part === "template") return `<main id="main" class="page-blocks">${layout}</main>`;
 		const main = `<main id="main" class="page-blocks">${home}</main>`;
 		return part === "header" ? siteHeader(ctx) + main : siteHeader(ctx) + main + siteFooter(ctx);
 	}
@@ -212,6 +215,12 @@ export default function initTheme(ctx) {
 		const goods = renderBlocks([{ _type: "shop_products", values: { limit: 4 } }], { prefix: "", scripts: new Set(), hasCart: true });
 		return `<section class="sec"><div class="wrap"><div class="head" style="margin-bottom:0"><h2 class="heading d2">${esc(D.site.title)}</h2>${has(D.site.tagline) ? `<p class="lead" style="margin-top:14px">${esc(D.site.tagline)}</p>` : ""}<div class="row row--center" style="margin-top:22px"><span class="btn">${esc(siteText("addToCart"))}</span><span class="btn btn--soft">${esc(siteText("details"))}</span></div></div></div></section>${goods}`;
 	}
+	/** Зразок для шаблонів — те, що шаблон переставляє: вступ, категорії й товари сайту. Немає товарів — головна як є. */
+	function templateSample() {
+		if (!shopProducts().length) return home;
+		const box = Object.assign(document.createElement("template"), { innerHTML: home }).content, hero = box.querySelector(".hero")?.outerHTML || "";
+		return hero + renderBlocks([{ _type: "shop_products", values: { headline: siteText("catalog"), limit: 6 } }, { _type: "shop_categories", values: {} }], { prefix: "", scripts: new Set(), hasCart: true });
+	}
 	/** Зразки кнопок: справжні класи й написи сайту; навести курсор можна, Tab сюди не заходить. */
 	function buttonSamples() {
 		const b = (key, cls = "") => `<button type="button" tabindex="-1" class="btn ${cls}">${esc(siteText(key))}</button>`;
@@ -220,7 +229,7 @@ export default function initTheme(ctx) {
 	}
 	const drawFrame = (f, html, scheme, css = "", theme = true) => renderFrame(f, html, Object.keys(C.styles), { scheme, bare: true, css: SITE_CSS + css, theme });
 	function paint(box) {
-		const f = box.firstElementChild, { part, id, scheme } = box.dataset, html = partHTML(part, id), theme = part !== "design" || { ...D.theme, ...designOf(id).look };
+		const f = box.firstElementChild, { part, id, scheme } = box.dataset, html = partHTML(part, id), theme = part === "template" ? { ...D.theme, templateStyle: id } : part !== "design" || { ...D.theme, ...designOf(id).look };
 		if (f._html === html) {
 			f._themeSheet.replaceSync(themeCSS(false, theme === true ? undefined : theme));
 			frameFont(f.contentDocument, theme);
@@ -304,6 +313,7 @@ export default function initTheme(ctx) {
 		resetTheme();
 		home = homeBody({ prefix: "", scripts: new Set(), hasCart: shopProducts().length > 0 });
 		sample = designSample();
+		layout = templateSample();
 		draw();
 		watch.disconnect();
 		document.querySelectorAll(".site-view").forEach((b) => watch.observe(b));
@@ -361,12 +371,16 @@ export default function initTheme(ctx) {
 		shown = siteColors(themeDecls());
 		const choices = (group, list) => list.map(([id, ti, d]) => {
 			const on = id === (t[group + "Style"] || list[0][0]);
-			return `<div class="choice ${on ? "active" : ""}" data-act="choice" data-group="${group}" data-id="${id}"><button type="button" class="row-btn" aria-pressed="${on}"><b>${ti} <span class="badge badge-info" ${on ? "" : "hidden"}>обрано</span></b><small>${d}</small></button>${frameBox(group, { id })}</div>`;
+			return `<div class="choice ${on ? "active" : ""}" data-act="choice" data-group="${group}" data-id="${id}"><button type="button" class="row-btn" aria-pressed="${on}"><b>${ti} <span class="badge badge-info" ${on ? "" : "hidden"}>обрано</span></b><small>${d}</small></button>${frameBox(group, { id, height: group === "template" ? 300 : "" })}</div>`;
 		}).join("");
 		const range = (key, label, [def, min, max, step] = RANGES[key]) => `<div class="range-row"><span>${label}: ${t[key] ? esc(t[key]) + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${esc(t[key] || def)}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), navSample()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
 		const VIEWS = {
+			templates: () => `
+				<p class="hint tab-lead">Шаблон міняє лише те, як розставлено сторінки: вступ, категорії, картки товарів і сторінку товару. Товари, тексти, адреси сторінок, кошик, замовлення й CRM працюють як працювали. Кольори, шрифти, шапка й підвал теж лишаються ваші: вони на сусідніх вкладках.</p>
+				${t.enabled === false ? "" : `<div class="choice-grid template-grid">${choices("template", LAYOUTS)}</div>`}`,
+
 			designs: () => `
-				<p class="hint tab-lead">Дизайн одним натисканням міняє весь вигляд сайту: кольори, шрифти, кнопки, картки, шапку й підвал. Товари, тексти, меню, контакти, кошик і замовлення лишаються як є. Далі будь-що можна підправити на сусідніх вкладках.</p>
+				<p class="hint tab-lead">Дизайн одним натисканням міняє вигляд сайту: кольори, шрифти, кнопки, картки, шапку й підвал. Розкладку сторінок задає вкладка «Шаблони». Товари, тексти, меню, контакти, кошик і замовлення лишаються як є. Далі будь-що можна підправити на сусідніх вкладках.</p>
 				${GROUPS.map((g) => `<h2 class="section-title">${esc(g.group)}</h2>${g.note ? `<p class="hint tab-lead">${esc(g.note)}</p>` : ""}
 				<div class="design-grid">${g.items.map(({ id, name, note }) => {
 					const on = design === id;
@@ -488,7 +502,7 @@ export default function initTheme(ctx) {
 		...Object.fromEntries(["enabled", "glows", "navUppercase", "topbarEnabled", "topbarSocial", "fontPlain", ...BUTTON_FLAGS].map((k) => [k, flag])),
 		...Object.fromEntries(Object.entries(BUTTONS).map(([k, list]) => [k, listed(list)])), fontWeightBtn: listed(WEIGHTS),
 		...Object.fromEntries(Object.keys(BAR_TEXTS).map((k) => [k, string])),
-		headerStyle: listed(HEADERS), footerStyle: listed(FOOTERS), topbarStyle: listed(BAR_STYLES), radius: listed(RADII), sectionSpace: listed(SPACES), photoRatio: listed(PHOTOS), cardStyle: listed(CARDS),
+		headerStyle: listed(HEADERS), footerStyle: listed(FOOTERS), templateStyle: listed(LAYOUTS), topbarStyle: listed(BAR_STYLES), radius: listed(RADII), sectionSpace: listed(SPACES), photoRatio: listed(PHOTOS), cardStyle: listed(CARDS),
 		fontStylesheetUrl: link, customCss: string,
 	};
 	/** Файл → { theme: що взяти, bad: поля, значення яких не підходять }; null — це не тема: полів теми в ньому немає або їх менше, ніж чужих. */
@@ -521,8 +535,8 @@ export default function initTheme(ctx) {
 	/* ---------- готові дизайни: designs.json ----------
 	 * Група: { group, note, base — спільні поля теми, items: [{ id, name, note, theme }] }; новий дизайн — запис там, коду не треба.
 	 * Дизайн — усі поля вигляду одразу (не назване ним стає стандартним), тож результат не залежить від того, що було. Не чіпає KEEP:
-	 * вміст міні-надменю, форму фото товарів (вона від самих фото) і «Додатковий CSS». */
-	const KEEP = new Set([...Object.keys(BAR_TEXTS), "topbarEnabled", "topbarSocial", "photoRatio", "customCss"]);
+	 * вміст міні-надменю, форму фото товарів (вона від самих фото), шаблон (розкладку обирають окремо) і «Додатковий CSS». */
+	const KEEP = new Set([...Object.keys(BAR_TEXTS), "topbarEnabled", "topbarSocial", "photoRatio", "templateStyle", "customCss"]);
 	const PLAIN = { glows: true, enabled: true, headerStyle: "glass", footerStyle: "columns", topbarStyle: "sunken" };
 	const plainLook = () => Object.fromEntries(Object.keys(THEME_FIELDS).filter((k) => !KEEP.has(k)).map((k) => [k, PLAIN[k] ?? (k in RANGES ? 0 : ["navUppercase", "fontPlain", ...BUTTON_FLAGS].includes(k) ? false : "")]));
 	const GROUPS = (Array.isArray(designs) ? designs : []).map((g) => ({ ...g, items: g.items.map((d) => ({ ...d, look: { ...plainLook(), ...readTheme({ ...g.base, ...d.theme })?.theme } })) }));

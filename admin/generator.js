@@ -20,6 +20,7 @@
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import { TRANSLATIONS } from "./site-texts.js";
 import { MORE_BLOCKS, MORE_CSS, MORE_RUNTIME, moreBlocks } from "./more-blocks.js";
+import { templateOf } from "./templates.js";
 export { MORE_BLOCKS };
 
 /* ================= Без даних сайту: функції й сталі ================= */
@@ -2585,6 +2586,7 @@ export function createGenerator(data, theme) {
 		const decls = Object.entries(themeDecls(t)).filter(([, v]) => !cssFault(v)); // незакрита лапка у «Власному font-family» стерла б і кольори
 		const parts = [];
 		if (withImport && t.enabled !== false && t.fontStylesheetUrl) parts.push(`@import url("${t.fontStylesheetUrl.replace(/"/g, "%22")}");`);
+		if (templateOf(t).css) parts.push(templateOf(t).css.trim()); // перед рештою: своє налаштування власника сильніше за шаблон
 		if (decls.length) parts.push(`:root {\n${decls.map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}`);
 		if (t.enabled !== false && /^[1-9]00$/.test(t.fontWeightBody)) parts.push(`body {\n  font-weight: ${t.fontWeightBody};\n}`); // токена для цього немає; у заголовків, кнопок і меню насиченість своя
 		if (t.enabled !== false && t.fontPlain === true) parts.push("body {\n  font-feature-settings: normal;\n}"); // шаблони вмикають cv11 і ss01: в Inter це інші «а» та цифри
@@ -2961,7 +2963,7 @@ export function createGenerator(data, theme) {
 			put(q(f, ".head .lead"), v.subheadline, true);
 			let prods = v._part?.prods || v._products || shopProducts(v.category_slug);
 			if (Number(v.limit) > 0) prods = prods.slice(0, Number(v.limit));
-			const ul = q(f, "ul.grid");
+			const ul = q(f, "ul.grid"), big = templateOf(D.theme).photos === "big"; // картки шаблону ширші за малу копію фото
 			if (!prods.length) return ul?.replaceWith(htmlEl(ul, `<p class="categories__empty">${esc(v._empty || T("noProducts"))}</p>`));
 			// фільтри — лише там, де весь каталог чи категорія: на сторінці каталогу, зібраній самим сайтом або власником, але не в добірці на головній
 			const catalog = v._filter || (ctx?.page?.slug === paths().shop && !(Number(v.limit) > 0)), { filters, tools } = v._part || { filters: catalog ? filtersOf(prods) : [], tools: catalog ? catalogTools(prods) : {} };
@@ -2990,7 +2992,7 @@ export function createGenerator(data, theme) {
 				a?.setAttribute("href", url);
 				const shape = photoRatio(imgSrc(p.image)); // копія 300×300 — лише для квадрата: у вертикального вона завузька
 				a?.classList.replace("ratio-1", shape);
-				if (a && !image(q(a, "img"), p.image, prodAlt(p), shape === "ratio-1" ? "sm" : undefined)) a.innerHTML = `<span class="card__empty">${H("noPhoto")}</span>`;
+				if (a && !image(q(a, "img"), p.image, prodAlt(p), shape === "ratio-1" && !big ? "sm" : undefined)) a.innerHTML = `<span class="card__empty">${H("noPhoto")}</span>`;
 				const ta = q(li, ".title a");
 				if (ta) { ta.textContent = p.title; ta.setAttribute("href", url); }
 				const pr = q(li, ".price");
@@ -2999,7 +3001,7 @@ export function createGenerator(data, theme) {
 				q(li, "[data-add-to-cart]")?.replaceWith(htmlEl(li, cartButton(p, "", "btn btn--sm")));
 				const art = q(li, "article"), extra = cardExtras(p, ctx), next = feature("hoverPhoto") && imgSrc(p.image) && (p.gallery || []).map(imgSrc).find((x) => x && x !== imgSrc(p.image));
 				if (extra) { art?.classList.add("goods"); art?.append(htmlEl(li, extra)); }
-				if (next && a) { art?.classList.add("goods"); a.setAttribute("data-hover", sizedImg(next, shape === "ratio-1" ? "sm" : "md").src); }
+				if (next && a) { art?.classList.add("goods"); a.setAttribute("data-hover", sizedImg(next, shape === "ratio-1" && !big ? "sm" : "md").src); }
 			});
 			if (ctx && ctx.dir != null && rich(ctx) && feature("quickView")) ctx.look = (ctx.look || "") + quickLook();
 			if (part) return () => { // картки вже остаточні: тут лишається перша сторінка, решта — в catalogPart

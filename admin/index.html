@@ -1087,7 +1087,7 @@ const GH = {
 /** Скільки щонайбільше класти в один запит із деревом: великий GitHub обриває через 10 секунд. */
 const TREE_MAX = { files: 100, bytes: 2e6 };
 /** Файли проєкту, які публікація сайту з mirror ніколи не видаляє. */
-const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "more-blocks.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "sizes.js", "fill.js", "ig-parse.js", "ig-words.json", "starter.json", "kinds.json", "designs.json", "README.md", "CNAME", "LICENSE"];
+const PROTECTED = ["base.json", "components.json", "index.html", "generator.js", "more-blocks.js", "templates.js", "site-texts.js", "blocks-css.js", "compon.js", "settings.js", "theme.js", "products-io.js", "launch.js", "crop.js", "sizes.js", "fill.js", "ig-parse.js", "ig-words.json", "starter.json", "kinds.json", "designs.json", "README.md", "CNAME", "LICENSE"];
 
 const GitHubIO = {
 	kind: "github",
@@ -1836,7 +1836,7 @@ const S = {
 	pageSlug: "",
 	mediaView: "grid",
 	themeDevice: "desktop",
-	themeTab: "designs",
+	themeTab: "templates",
 	openBlocks: new Set(), // розгорнуті блоки сторінки (_key)
 	openRows: new Set(), // розгорнуті елементи повторювачів і меню
 	pickFn: null, // куди вставити обране зображення
