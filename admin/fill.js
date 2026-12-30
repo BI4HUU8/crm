@@ -9,7 +9,7 @@
  */
 import { esc, has, imgSrc, live, nowISO, slugify } from "./generator.js";
 import { decodeFile } from "./products-io.js";
-import { toRows } from "./ig-parse.js";
+import { NO_PRICE, toRows } from "./ig-parse.js";
 import { sameLegal } from "./launch.js";
 
 const PHOTO = /\.(jpe?g|png|webp|gif|avif|svg)$/i, LIST = /\.(csv|yml|xml|txt)$/i;
@@ -126,7 +126,8 @@ export default function initFill(ctx) {
 				if (!n && !known(ref)) checks.push(`немає фото «${base(ref)}»`);
 				else if (n > 1) checks.push(`кілька фото з назвою «${base(ref)}»`);
 			}
-			return { r: { ...r }, old, checks, on: true, live: has(r.status) ? !checks.length && r.status !== "draft" : old ? old.status === "published" : !checks.length }; // наявний товар без колонки status лишається, яким був
+			const fine = !checks.some((x) => x !== NO_PRICE);
+			return { r: { ...r }, old, checks, on: true, live: has(r.status) ? fine && r.status !== "draft" : old ? old.status === "published" : fine }; // наявний товар без колонки status лишається, яким був
 		});
 		const list = [], put = (x) => { if (has(x.title) && !list.some((y) => low(y.title) === low(x.title))) list.push(x); };
 		for (const c of cats) put({ title: c.title, slug: c.slug, description: c.description, image: c.image, size_chart: c.size_chart ?? c["таблиця розмірів"], menu: c.menu ?? c["меню"], own: true });
@@ -341,7 +342,7 @@ export default function initFill(ctx) {
 			<datalist id="fl-cats">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
 			<div class="btn-row" style="margin-top:10px">${P.rows.length > P.shown ? `<button class="btn btn-sm" data-act="run" ${act(() => { P.shown += 100; rerender(); })}>Показати ще (${P.rows.length - P.shown})</button>` : ""}${P.ig && F.ig.next ? `<button class="btn btn-sm" data-act="run" ${act(() => openIG(true))} ${F.loading ? "disabled" : ""}>${F.loading ? "Читаю…" : "Старіші дописи"}</button>` : ""}
 				<button class="btn btn-ghost btn-sm" data-act="run" ${act(() => { const all = P.rows.some((x) => !x.on); for (const x of P.rows) x.on = all; rerender(); })}>${P.rows.some((x) => !x.on) ? "Позначити всі" : "Зняти всі"}</button></div>
-			<div class="hint" style="margin-top:8px">Без позначки «На сайт» товар стане чернеткою — так і з тими, де є зауваження.${noPrice ? ` <span class="err">Без ціни: ${noPrice}. Впишіть її, інакше ці товари буде пропущено.</span>` : ""}</div>` : ""}
+			<div class="hint" style="margin-top:8px">Без позначки «На сайт» товар стане чернеткою — так і з тими, де є зауваження.${noPrice ? ` <span class="err">Без ціни: ${noPrice}. На сайті буде «Ціну уточнюйте», у кошик їх не покласти.</span>` : ""}</div>` : ""}
 			${cats.length ? `<h3 style="margin:18px 0 10px">Категорії</h3>${cats.map((c) => `<div class="size-row" style="margin-bottom:10px"><label class="wide"><span>${esc(c.title)} <span class="badge">${c.old ? "оновити" : "нова"}</span></span><input class="input input-sm" placeholder="Опис: один рядок для покупця й Google" value="${esc(c.description || "")}" ${bind(c, "description", { store: false })}></label>
 				${charts.length && chartField() && !has(c.size_chart) && !has(c.old?.size_chart) ? `<label>Таблиця розмірів<select class="select select-sm" ${bind(c, "chart", { store: false })}><option value="">Без таблиці</option>${charts.map((k) => `<option value="${esc(k)}" ${c.chart === k ? "selected" : ""}>${esc(kitOn().kit.charts[k].split("\n")[0].split(" | ").slice(0, 2).join(", "))}</option>`).join("")}</select></label>` : ""}
 				<label class="check-row" style="display:flex;flex:0 0 auto"><input type="checkbox" class="checkbox" ${c.inMenu ? "checked" : ""} ${bind(c, "inMenu", { store: false })}> У меню</label></div>`).join("")}` : ""}

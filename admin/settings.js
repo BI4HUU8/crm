@@ -14,7 +14,7 @@ export default function initSettings(ctx) {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		loadKinds, addKindFields, rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
-		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
+		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, priceOf, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
 	} = ctx;
 
 	const SETTINGS = [
@@ -307,7 +307,8 @@ export default function initSettings(ctx) {
 
 		/* --- AEO --- */
 		if (base) check("AEO", docs.filter((d) => !d.doc.querySelector('script[type="application/ld+json"]')).map(nm), "Структуровані дані (JSON-LD) є на всіх сторінках", "Немає JSON-LD", "#/settings/general", "error");
-		check("AEO", products.filter((p) => !(p.price > 0) || !imgSrc(p.image)).map((p) => p.title), "У всіх товарів є ціна й фото для розмітки Product", "Товари без ціни чи фото (Google не покаже розширений сніпет)", "#/content/products", "error");
+		check("AEO", products.filter((p) => !imgSrc(p.image)).map((p) => p.title), "У всіх товарів є фото для розмітки Product", "Товари без фото (Google не покаже розширений сніпет)", "#/content/products", "error");
+		check("AEO", products.filter((p) => priceOf(p).price == null).map((p) => p.title), "У всіх товарів є ціна для розмітки Product", "Товари без ціни (Google не покаже розширений сніпет)", "#/content/products");
 		check("AEO", products.filter((p) => plain(p.description).length < 80).map((p) => p.title), "Описи товарів змістовні (80+ символів)", "Короткі описи товарів", "#/content/products");
 		// бренд і поля, які щось означають для Google (номер виробника, штрихкод, до чого підходить)
 		for (const f of attrFields().filter((x) => x.slug === "brand" || ["mpn", "gtin", "vehicle", "product"].includes(x.site.role)))

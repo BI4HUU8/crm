@@ -203,6 +203,8 @@
    "chooseOption": "Обрати розмір",
    "pickOption": "Спершу оберіть розмір.",
    "priceFrom": "від {price}",
+   "priceAsk": "Ціну уточнюйте",
+   "askPrice": "Уточнити ціну",
    "sizeChart": "Таблиця розмірів",
    "otherColors": "Інші кольори",
    "filters": "Фільтри",

@@ -70,7 +70,7 @@ const scenario = async (A) => {
 
 	const p = alive().find((x) => x.sku), title = p.title, count = D.products.length, cats = D.categories.length;
 	await open(`назва;ціна;артикул;id;категорія;фото;опис\n;777;${p.sku};;;;\nНовий;12,5;NEW-1;"a"" onclick=x";Нова категорія;javascript:alert(1);"два; рядки\nопису"\nБез ціни;;;;;;\nПогана;abc;;;;;\n`);
-	ok("чужий CSV: план — оновити 1, створити 1, пропустити 2, нова категорія", $$(".modal .dl b").map((b) => b.textContent).join() === "1,1,2" && $(".modal .tag").textContent === "Нова категорія", $(".modal")?.textContent);
+	ok("чужий CSV: план — оновити 1, створити 2 (один без ціни), пропустити 1, нова категорія", $$(".modal .dl b").map((b) => b.textContent).join() === "1,2,1" && $(".modal").textContent.includes("Нові без ціни") && $(".modal .tag").textContent === "Нова категорія", $(".modal")?.textContent);
 	click('#overlay [data-act="close"]');
 	ok("чужий CSV: «Скасувати» нічого не міняє", D.products.length === count && p.price !== 777);
 	await open(`назва;ціна;артикул;id;категорія;фото;опис\n;777;${p.sku};;;;\nНовий;12,5;NEW-1;"a"" onclick=x";Нова категорія;javascript:alert(1);"два; рядки\nопису"\n`);
@@ -145,7 +145,7 @@ const scenario = async (A) => {
 	ok("двічі новий артикул: один товар, другий рядок пояснено", bySkuTwice === "Раз,Інший" && saidSku.includes("той самий, що в рядку 2") && saidSku.includes("рядок 4"), bySkuTwice + saidSku);
 	const [variants] = await news("id;sku;title;price\nV-1;ART-8;Розмір S;1\nV-2;ART-8;Розмір M;1\n;;Без кодів;1\n;;Без кодів;1\n");
 	ok("різні id з одним артикулом і рядки без кодів — різні товари", variants === "Розмір S,Розмір M,Без кодів,Без кодів", variants);
-	const [afterBad] = await news("sku;title;price\nART-7;Без ціни;\nART-7;З ціною;3\n");
+	const [afterBad] = await news("sku;title;price\nART-7;Погана ціна;abc\nART-7;З ціною;3\n");
 	ok("перший рядок пропущено через помилку — другий створюється", afterBad === "З ціною", afterBad);
 
 	// ---------- кілька рядків файлу про один наявний товар: ціна не вгадується ----------

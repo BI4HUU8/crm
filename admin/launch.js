@@ -66,7 +66,7 @@ const STUB = /^(заголовок( (блоку|сайту|акції))?|під�
 const TEST_TITLE = /(?<![\p{L}\d])(?:тест|тестов(?:ий|а|е|і)|test|testing|копія)(?![\p{L}\d])/iu;
 
 export default async function initLaunch(ctx) {
-	const { D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName, siteFields, fieldLabel, variantsOf, sizeChartOf } = ctx;
+	const { D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName, siteFields, fieldLabel, variantsOf, priceOf, sizeChartOf } = ctx;
 
 	/* Тексти заготовки «Новий сайт», які треба замінити своїми: сторінки-чернетки й приклади записів. Не прочиталась — перевірка йде без неї. */
 	const starter = new Set(), samples = new Set();
@@ -221,7 +221,7 @@ export default async function initLaunch(ctx) {
 		const first = (list) => (list.length === 1 ? pageHref("products", list[0]) : "#/content/products");
 		const lack = (list, level, msg) => (list.length ? [{ level, href: first(list), msg: `${msg} (${list.length}): ${names(list)}` }] : []);
 		if (goods.length) {
-			check("shop", `У всіх товарів є ціна, фото й опис (${goods.length})`, [...lack(goods.filter((p) => !(Number(p.price) > 0)), "error", "Товари без ціни"), ...lack(goods.filter((p) => !has(p.image?.image ?? p.image)), "warn", "Товари без фото"), ...lack(goods.filter((p) => !has(p.description)), "warn", "Товари без опису")]);
+			check("shop", `У всіх товарів є ціна, фото й опис (${goods.length})`, [...lack(goods.filter((p) => priceOf(p).price == null), "warn", "Товари без ціни: на сайті «Ціну уточнюйте», у кошик їх не покласти"), ...lack(goods.filter((p) => !has(p.image?.image ?? p.image)), "warn", "Товари без фото"), ...lack(goods.filter((p) => !has(p.description)), "warn", "Товари без опису")]);
 			// чого покупець питає перед покупкою: лише поля, які на цьому сайті є
 			const role = (r) => siteFields().find((f) => f.site.role === r), stuff = role("material"), care = siteFields().find((f) => f.slug === "care"), sized = goods.filter((p) => variantsOf(p).length);
 			check("shop", "Фото з різних боків, склад, догляд і таблиці розмірів є", [

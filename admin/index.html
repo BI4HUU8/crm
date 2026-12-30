@@ -1581,7 +1581,7 @@ const {
 	iconSource, navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, contactUrl, themeCSS,
 	blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, findProduct, findCategory, renderBlocks, resetTheme,
 	siteText, usdRate, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel, pageBlocks, cartMissing,
-	variantField, variantsOf, variantTitle, variantPrice, isAvail, sizeChartOf,
+	variantField, variantsOf, variantTitle, variantPrice, priceOf, isAvail, sizeChartOf,
 } = createGenerator(D, C);
 /* Налаштування адмінки в base.json: D.admin = { github: { repo, branch, dir, siteBranch, siteDir, mirror, nojekyll, message }, mediaResize, mediaSizes: { max, md, sm }, exportFileLinks }.
  * Не потрапляють ні в експорт, ні в parts/site.json. Токен GitHub сюди не пишеться ніколи — він лише в localStorage. */
@@ -2143,8 +2143,10 @@ const RESERVED_SLUGS = { pages: new Set(["media", "styles.css", "site.js", "site
 const reservedSlug = (slug, sl) => !!RESERVED_SLUGS[slug]?.has(sl) || (slug === "products" && `${paths().shop}/${sl}`.toLowerCase() === paths().category.toLowerCase());
 const FIELD_EMPTY = (v) => v == null || v === "" || (typeof v === "number" && Number.isNaN(v)) || (Array.isArray(v) && !v.length);
 
-const ZERO_PRICE = "Ціна 0: на сайті товар буде з нульовою ціною";
+const ZERO_PRICE = "Ціна 0: на сайті буде «Ціну уточнюйте», а покласти товар у кошик не можна";
 const zeroPrice = (p) => has(p.price) && Number(p.price) === 0;
+/** Чи обов'язкове поле. Ціна — ні, хоч би що казала схема сайту: без неї на сайті «Ціну уточнюйте». */
+const needed = (f) => f.required && f.slug !== "price_uah";
 /** Помилки одного запису. publish — перевірка перед публікацією (обов'язкові поля), інакше лише назва й slug. */
 function validateItem(slug, item, publish = false) {
 	const out = [];
@@ -2160,7 +2162,7 @@ function validateItem(slug, item, publish = false) {
 	} else if (!item.isNew) out.push({ level: "error", field: "slug", msg: "Порожній slug" });
 	if (publish && col) {
 		for (const f of col.fields) {
-			if (!f.required || f.slug === "title") continue;
+			if (!needed(f) || f.slug === "title") continue;
 			let v = fieldValue(slug, item, f);
 			if (f.slug === "currency" && FIELD_EMPTY(v)) continue; // типово UAH
 			if (FIELD_EMPTY(v)) out.push({ level: "error", field: f.slug, msg: `Заповніть поле «${f.label}»` });
@@ -3338,7 +3340,7 @@ function renderFieldBody(slug, item, f) {
 	const key = fkey(slug, f);
 	const v = item[key];
 	const id = `f-${esc(f.slug)}`;
-	const opt = !f.required && ["string", "number", "date", "reference"].includes(f.type) ? ` <span class="opt">(необов'язково)</span>` : "";
+	const opt = !needed(f) && ["string", "number", "date", "reference"].includes(f.type) ? ` <span class="opt">(необов'язково)</span>` : "";
 	const label = `<label class="label" for="${id}">${esc(String(f.label).replace(/\s*\((та сама валюта, )?необов'язково\)/i, ""))}${opt}</label>`;
 	switch (f.type) {
 		case "string":
@@ -3348,7 +3350,7 @@ function renderFieldBody(slug, item, f) {
 				return `<div class="field">${label}${rteHtml(v, bind(item, key))}<div class="hint">Заголовки, жирний, курсив, списки, цитати й посилання зберігаються як простий текст (markdown).</div></div>`;
 			return `<div class="field">${label}<textarea class="textarea" id="${id}" rows="${f.slug === "description" ? 9 : 4}" ${bind(item, key)}>${esc(v)}</textarea></div>`;
 		case "number":
-			return `<div class="field">${label}<input class="input" id="${id}" type="number" step="any" value="${esc(v ?? "")}" ${bind(item, key, key === "price" ? { after: () => { const el = document.getElementById("crm-uah"); if (el) el.textContent = crmUahText(item); const zero = document.getElementById("price-zero"); if (zero) zero.hidden = !zeroPrice(item); } } : {})}>${key === "price" ? `<div class="hint err" id="price-zero" ${zeroPrice(item) ? "" : "hidden"}>${ZERO_PRICE}.</div>` : ""}</div>`;
+			return `<div class="field">${label}<input class="input" id="${id}" type="number" step="any" value="${esc(v ?? "")}" ${bind(item, key, key === "price" ? { after: () => { const el = document.getElementById("crm-uah"); if (el) el.textContent = crmUahText(item); const zero = document.getElementById("price-zero"); if (zero) zero.hidden = !zeroPrice(item); } } : {})}>${key === "price" ? `<div class="hint err" id="price-zero" ${zeroPrice(item) ? "" : "hidden"}>${ZERO_PRICE}.</div><div class="hint">Порожньо — на сайті буде «Ціну уточнюйте» й кнопка «Уточнити ціну» замість кошика.</div>` : ""}</div>`;
 		case "date":
 			return `<div class="field">${label}<input class="input" id="${id}" type="date" style="max-width:200px" value="${esc(v || "")}" ${bind(item, key)}></div>`;
 		case "image":
@@ -6432,7 +6434,7 @@ function loadSettings() {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		loadKinds, addKindFields, rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
-		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
+		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, priceOf, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
 	}))).catch((e) => { stLoading = null; throw e; });
 }
 
@@ -6440,7 +6442,7 @@ function loadSettings() {
 let LC = null, lcLoading = null;
 function loadLaunch() {
 	return lcLoading ??= import("./launch.js").then((m) => m.default({
-		D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName, siteFields, fieldLabel, variantsOf, sizeChartOf,
+		D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName, siteFields, fieldLabel, variantsOf, priceOf, sizeChartOf,
 	})).then((x) => (LC = x)).catch((e) => { lcLoading = null; throw e; });
 }
 /** Рядок на головній: скільки заважає запуску. */

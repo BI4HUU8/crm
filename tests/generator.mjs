@@ -145,7 +145,8 @@ function clothes(base, text = (k) => "en:" + k) {
 		row("P3", "shirt-white", "Shirt white", { price: 40, currency: "USD", inStock: true, category: "C1", sku: "W1", color: "White", style: "Oxford 1", stuff: "Linen", sex: "Women", years: "Adults", one: "same", image: "media/a.webp", size_chart: "Size | Chest\nS | 88\nM | 92",
 			variants: [{ id: "V1", name: "S", crmId: "sw-s", inStock: true }, { id: "V2", name: "M", price: 45, sku: "W1-M", crmId: "sw-m", inStock: true }, { id: "V3", name: "L", price: 30, inStock: false }, { id: "V4", name: "" }] }),
 		row("P4", "shirt-black", "Shirt black", { price: 40, currency: "USD", inStock: true, category: "C1", color: "black", style: "oxford 1", one: "same", image: "", variants: [{ id: "V1", name: "XL", inStock: true }] }),
-		row("P5", "scarf", "Scarf", { price: 5, currency: "USD", inStock: true, color: "White, black", variants: [{ id: "V1", name: "One", inStock: false }] })];
+		row("P5", "scarf", "Scarf", { price: 5, currency: "USD", inStock: true, color: "White, black", variants: [{ id: "V1", name: "One", inStock: false }] }),
+		row("P6", "belt", "Belt", { price: null, inStock: true })];
 	d.categories[0].size_chart = "Size\tHips\nXL\t110";
 	d.theme.photoRatio = "portrait";
 	const blocks = [["shop_categories", { headline: L }], ["marketing_logos", { headline: L, logos: [{ name: "Acme" }] }], ["shop_products", { headline: L }], ["shop_featured", { product_slug: "blue-tee" }], ["marketing_map", { address: "London" }], ["marketing_video", { video_url: "https://youtu.be/dQw4w9WgXcQ" }], ["marketing_code", { html: "<b>x</b>" }], ["marketing_form", { headline: L }],

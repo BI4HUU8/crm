@@ -5,6 +5,9 @@
  */
 import { slugify } from "./generator.js";
 
+/** Єдине зауваження, яке не робить товар чернеткою: без ціни на сайті «Ціну уточнюйте». */
+export const NO_PRICE = "немає ціни";
+
 const rx = (s, flags = "iu") => new RegExp(`(?<!\\p{L})(?:${s})`, flags); // слово починається з цього
 const EMOJI = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f\u20e3\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]/gu;
 const tidy = (s) => s.replace(/^\s*[✔✅☑✓]\ufe0f?\s*/u, "- ").replace(EMOJI, " ").replace(/#[\p{L}\d_]+/gu, " ").replace(/@[\w.]+/g, (m, i, all) => (/[\p{L}\d]/u.test(all[i - 1] || "") ? m : " ")).replace(/[ \t\u00a0]+/g, " ").trim();
@@ -60,8 +63,9 @@ const BARE = new RegExp(`^${MONEY}\\s*(?:грн|₴|uah)\\.?(?:\\s*/?\\s*(?:шт
 const OWN = new RegExp(`^розмір\\p{L}*\\s*[:–—-]?\\s*(.+?)\\s*[–—:-]\\s*${MONEY}\\s*(?:грн|₴)`, "iu"); // «Розмір-146 р-2900 грн»
 const money = (s) => +s.replace(/\D/g, "");
 
-/** Підпис → [{ title, price, sizes: [{ name, price }], category, brand, …, description, checks }]; порожньо — у дописі товару немає. */
-export function parseCaption(caption, W) {
+/** Підпис → [{ title, price, sizes: [{ name, price }], category, brand, …, description, checks }]; порожньо — у дописі товару немає.
+ * all — товаром є кожен допис, хоч у ньому немає ні ціни, ні розмірів (магазин пише «ціна в дірект»). */
+export function parseCaption(caption, W, all = false) {
 	const lines = caption.replace(/\r/g, "").split("\n").map(tidy), sections = [], labelled = [], head = [], text = [], checks = [];
 	let open = null, noPrice = false, priced = false;
 	const section = (label) => { sections.push(open = { label, names: [], price: null, checks: [], own: [] }); return open; };
@@ -101,13 +105,13 @@ export function parseCaption(caption, W) {
 		if (!sections.length) head.push(line);
 		text.push(line);
 	}
-	if (!priced && !noPrice && !sections.some((s) => s.names.length)) return [];
+	if (!all && !priced && !noPrice && !sections.some((s) => s.names.length)) return [];
 	if (!sections.length) section("");
 
-	const all = [...head, ...text].join("\n"), split = labelled.length || (sections.length > 1 && sections.filter((s) => s.label).length >= sections.length - 1);
+	const whole = [...head, ...text].join("\n"), split = labelled.length || (sections.length > 1 && sections.filter((s) => s.label).length >= sections.length - 1);
 	const goods = labelled.length ? labelled.map((l) => ({ ...sections[0], label: l.label, price: l.price }))
 		: split ? sections : [merge(sections)];
-	return goods.map((g) => build(g, { all, head, text, checks: [...checks, ...(split ? [`у дописі товарів: ${goods.length} — фото в них спільне`] : [])], split }, W));
+	return goods.map((g) => build(g, { all: whole, head, text, checks: [...checks, ...(split ? [`у дописі товарів: ${goods.length} — фото в них спільне`] : [])], split }, W));
 }
 /** Кілька переліків без власних назв — один товар, де розміри мають різну ціну. */
 function merge(sections) {
@@ -128,7 +132,7 @@ function build(g, post, W) {
 	const adj = type ? W.adjectives.filter((a) => beside(near, a.find, type.find)).map((a) => a[type.form]) : [];
 	const title = type ? [type.title, ...uniq(adj), brand, sex ? W.gender[sex][1] : ""].filter(Boolean).join(" ") + (same ? `: ${same}` : "") : cap((g.label || line).replace(/[.!…]+$/, "")).slice(0, 70);
 	if (!type) checks.push("не впізнано, що за товар: назва й категорія");
-	if (g.price == null) checks.push("немає ціни");
+	if (g.price == null) checks.push(NO_PRICE);
 	const extra = new Map(g.own.map((x) => [x.name, x.price])), sizes = uniq([...g.names, ...extra.keys()]).map((name) => ({ name, price: extra.has(name) && extra.get(name) !== g.price ? extra.get(name) : null }));
 	if (!sizes.length) checks.push("немає розмірів");
 	const skip = (l) => W.skip.some((x) => rx(x).test(l));
@@ -162,13 +166,13 @@ const cell = (v) => { const t = v == null ? "" : String(v); return /[";\n\r]/.te
 export const toCSV = (rows) => "\uFEFF" + [COLS.join(";"), ...rows.map((r) => COLS.map((k) => cell(r[k])).join(";"))].join("\r\n") + "\r\n";
 
 /** Дописи → рядки CSV і фото, які до них потрібні. taken — що вже є на сайті: артикули, назви, файли. */
-export function toRows(posts, W, taken = { sku: new Set(), titles: new Set(), media: new Set() }) {
+export function toRows(posts, W, taken = { sku: new Set(), titles: new Set(), media: new Set() }, all = false) {
 	const rows = [], shots = [], skipped = [], known = [], titles = new Set(taken.titles), stems = new Set(taken.media), seen = new Set();
 	const free = (base) => { let s = base, n = 2; while (stems.has(s)) s = `${base}-${n++}`; stems.add(s); return s; };
 	for (const p of posts) {
 		if (seen.has(p.id)) continue;
 		seen.add(p.id);
-		const goods = parseCaption(p.caption, W);
+		const goods = parseCaption(p.caption, W, all);
 		if (!goods.length) { skipped.push(p); continue; }
 		let names = null;
 		goods.forEach((g, i) => {

@@ -64,7 +64,7 @@ export const SITE_TEXTS = [
 		["price", "Ціна"], ["oldPrice", "Стара ціна"], ["sku", "Артикул"],
 		["inStock", "В наявності"], ["outOfStock", "Немає в наявності"],
 		["chooseOption", "Обрати розмір", "Кнопка в каталозі, коли в товарі є вибір: веде на сторінку товару"], ["pickOption", "Спершу оберіть розмір.", "Натиснули «Додати в кошик», нічого не обравши"],
-		["priceFrom", "від {price}", "Ціна товару, розміри якого коштують по-різному"], ["sizeChart", "Таблиця розмірів"], ["otherColors", "Інші кольори", "Для читачів екрана: перехід між кольорами однієї моделі"],
+		["priceFrom", "від {price}", "Ціна товару, розміри якого коштують по-різному"], ["priceAsk", "Ціну уточнюйте", "Замість ціни в товарі, де її не вписано"], ["askPrice", "Уточнити ціну", "Кнопка замість «Додати в кошик» у товарі без ціни: веде в контакти"], ["sizeChart", "Таблиця розмірів"], ["otherColors", "Інші кольори", "Для читачів екрана: перехід між кольорами однієї моделі"],
 		["condNew", "Нове", "Так на сайті зветься стан «Нове»"], ["condUsed", "Б/в", "Так на сайті зветься стан «Б/в»"], ["condRefurbished", "Відновлене", "Так на сайті зветься стан «Відновлене»"],
 		["productFaq", "Питання й відповіді"],
 		["noCategories", "Категорій поки немає."], ["noProducts", "Товарів поки немає."], ["emptyCategory", "У цій категорії поки немає товарів."],
@@ -1043,6 +1043,7 @@ const RUNTIME = [
 	S.buy = (g) => {
 		if (!g.a) { const no = document.createElement("span"); no.className = "card__soldout"; no.textContent = "@@outOfStock@@"; return no; }
 		if (g.o) { const a = link(g); a.className = "btn btn--sm"; a.textContent = "@@chooseOption@@"; return a; }
+		if (g.n) { const a = link(g); a.className = "btn btn--sm"; a.textContent = "@@details@@"; return a; }
 		const b = document.createElement("button");
 		b.type = "button";
 		b.className = "btn btn--sm";
@@ -1241,10 +1242,10 @@ const RUNTIME = [
 			if (next !== items) { items = next; order = ""; grid.replaceChildren(...items.map((x) => x.el)); S.mark?.(); }
 			if (pages) pages.hidden = !!picked;
 			// «Показати»: зі знижкою і в наявності — разом, решта полів — будь-яке з обраних значень
-			items.forEach(({ el, v, price, text: t }) => { el.hidden = !(keys.every((k) => (k === "show" ? on[k].every((x) => (v[k] || []).includes(x)) : (v[k] || []).some((x) => on[k].includes(x)))) && words.every((w) => t.includes(w)) && (low == null || price >= low) && (high == null || price <= high)); if (!el.hidden) n++; });
+			items.forEach(({ el, v, price, text: t }) => { el.hidden = !(keys.every((k) => (k === "show" ? on[k].every((x) => (v[k] || []).includes(x)) : (v[k] || []).some((x) => on[k].includes(x)))) && words.every((w) => t.includes(w)) && (!cost || price > 0) && (low == null || price >= low) && (high == null || price <= high)); if (!el.hidden) n++; });
 			if (by !== order && grid) {
 				order = by;
-				const list = by ? [...items].sort((a, b) => (by === "dear" ? b.price - a.price : a.price - b.price)) : items;
+				const list = by ? [...items].sort((a, b) => !a.price - !b.price || (by === "dear" ? b.price - a.price : a.price - b.price)) : items;
 				grid.append(...list.map((x) => x.el));
 			}
 			foot.hidden = !keys.length && !words.length && !cost;
@@ -2243,10 +2244,21 @@ export function createGenerator(data, theme) {
 	const variantTitle = (p, v) => `${String(p.title ?? "").trim()}, ${fieldLabel(variantField()).trim().replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())} ${String(v.name).trim()}`;
 	/** Ціна товару: найменша серед розмірів, які є; many — вони коштують по-різному. */
 	function priceOf(p) {
-		const list = freeVariants(p).length ? freeVariants(p) : variantsOf(p), all = list.map((v) => variantPrice(p, v)).filter((x) => has(x));
-		return all.length ? { price: Math.min(...all), many: new Set(all.map(Number)).size > 1 } : { price: p.price, many: false };
+		const list = freeVariants(p).length ? freeVariants(p) : variantsOf(p), all = list.map((v) => variantPrice(p, v)).filter((x) => Number(x) > 0);
+		return all.length ? { price: Math.min(...all), many: new Set(all.map(Number)).size > 1 } : { price: Number(p.price) > 0 ? p.price : null, many: false };
 	}
-	const priceText = (p) => { const x = priceOf(p), s = money(x.price, p.currency); return x.many ? T("priceFrom", { price: s }) : s; };
+	/** Ціни немає (порожня або 0): на сайті «Ціну уточнюйте», у кошик не покласти — CRM такого замовлення не прийме. */
+	const unpriced = (p) => priceOf(p).price == null;
+	/** Де питають ціну: сторінка контактів, без неї — соцмережа, без неї — телефон. */
+	function askURL() {
+		const page = pubOf(D.pages).find((x) => pageKind(x) === "contact"), soc = D.site.social || {}, tel = String(biz().phone || "").replace(/[^\d+]/g, "");
+		return page ? itemPath("pages", page) : [soc.instagram, soc.telegram, ...Object.values(soc)].find((u) => /^https?:\/\//i.test(String(u || "").trim()))?.trim() || (tel ? "tel:" + tel : "");
+	}
+	function askButton(p, cls) {
+		const url = askURL();
+		return url ? `<a class="${cls}" href="${esc(url)}"${/^http/i.test(url) ? ' target="_blank" rel="noopener"' : ""} aria-label="${H("askPrice")}: ${esc(p.title)}">${H("askPrice")}</a>` : "";
+	}
+	const priceText = (p) => { const x = priceOf(p); if (x.price == null) return T("priceAsk"); const s = money(x.price, p.currency); return x.many ? T("priceFrom", { price: s }) : s; };
 	/** Кольори однієї моделі — окремі товари з однаковим кодом моделі (role: "model"). */
 	const modelOf = (p) => String(byRole(p, "model").map((f) => p[f.slug])[0] ?? "").trim();
 	const colorOf = (p) => byRole(p, "color").map((f) => String(p[f.slug]).trim()).join(", ");
@@ -2284,7 +2296,7 @@ export function createGenerator(data, theme) {
 	}
 	/** Пошук — від 6 товарів, сортування — коли ціни різні. */
 	const catalogTools = (prods) => {
-		const costs = prods.map(sortPrice), cur = new Set(prods.map((p) => p.currency || "UAH")), sort = new Set(costs).size > 1;
+		const costs = prods.map(sortPrice).filter((x) => x > 0), cur = new Set(prods.map((p) => p.currency || "UAH")), sort = new Set(costs).size > 1;
 		const same = cur.size === 1 ? !cur.has("USD") || !usdRate() : [...cur].every((c) => c === "UAH" || c === "USD") && usdRate() > 0; // sortPrice рахує долари в гривнях: межі мають бути тими самими грошима, що й ціни на картках
 		return { search: prods.length > 5, sort, price: sort && same && feature("filters") ? [Math.floor(Math.min(...costs)), Math.ceil(Math.max(...costs))] : null };
 	};
@@ -2344,13 +2356,13 @@ export function createGenerator(data, theme) {
 	const goodsFile = () => shopDir() + "page/goods.json";
 	const needGoods = () => ["search", "wishlist", "compare", "recent"].some(feature);
 	const fromRoot = (u) => (/^[a-z][\w+.-]*:|^\/\//i.test(u) ? u : encodePath(String(u).replace(/^\/+/, "")));
-	/** s — slug, u — адреса, t — назва, i — мале фото, p і w — ціна й стара ціна написом, a — є в наявності, o — є вибір розміру, k — слова для пошуку, d — характеристики;
+	/** s — slug, u — адреса, t — назва, i — мале фото, p і w — ціна й стара ціна написом, a — є в наявності, n — ціни немає, o — є вибір розміру, k — слова для пошуку, d — характеристики;
 	 * id, crm, sku, m (копійки), cur, big — для кошика. */
 	function goodsItem(p) {
 		const src = imgSrc(p.image), some = (x) => x || undefined;
 		return {
 			s: p.slug, u: productDir(p).split("/").map(encodeURIComponent).join("/"), t: p.title, i: src ? fromRoot(sizedImg(src, "sm").src) : undefined, p: priceText(p), w: saleOf(p) ? money(p.compareAt, p.currency) : undefined,
-			a: isAvail(p) ? 1 : 0, o: variantsOf(p).length ? 1 : undefined, id: p.id, crm: some(p.crmId), sku: some(p.sku), m: Math.round((Number(p.price) || 0) * 100), cur: p.currency || "UAH", big: p.noPostomat ? 1 : undefined,
+			a: isAvail(p) ? 1 : 0, n: unpriced(p) ? 1 : undefined, o: variantsOf(p).length ? 1 : undefined, id: p.id, crm: some(p.crmId), sku: some(p.sku), m: Math.round((Number(p.price) || 0) * 100), cur: p.currency || "UAH", big: p.noPostomat ? 1 : undefined,
 			k: [p.sku, brandOf(p), siteCat(p)?.title, colorOf(p), ...mpnsOf(p)].filter(has).join(" ") || undefined,
 			d: feature("compare") ? [...specsOf(p).map(([, k, x]) => [k, x]), ...listsOf(p).map(([k, list]) => [k, list.join(", ")])] : undefined,
 		};
@@ -2395,12 +2407,13 @@ export function createGenerator(data, theme) {
 
 	/** now — на сторінці товару: ціну в позначці data-price-now скрипт міняє на ціну обраного розміру. */
 	const priceHTML = (p, now = false) =>
-		`<span class="strong"><span class="visually-hidden">${H("price")}: </span>${now && priceOf(p).many ? `<span data-price-now>${esc(priceText(p))}</span>` : esc(priceText(p))}</span>${p.compareAt > priceOf(p).price ? ` <s class="card__was"><span class="visually-hidden">${H("oldPrice")}: </span>${esc(money(p.compareAt, p.currency))}</s>` : ""}`;
+		unpriced(p) ? `<span class="strong">${H("priceAsk")}</span>` : `<span class="strong"><span class="visually-hidden">${H("price")}: </span>${now && priceOf(p).many ? `<span data-price-now>${esc(priceText(p))}</span>` : esc(priceText(p))}</span>${p.compareAt > priceOf(p).price ? ` <s class="card__was"><span class="visually-hidden">${H("oldPrice")}: </span>${esc(money(p.compareAt, p.currency))}</s>` : ""}`;
 	const cartData = (p) =>
 		`data-add-to-cart data-product-slug="${esc(p.slug)}" data-product-id="${esc(p.id)}" data-product-crm-id="${esc(p.crmId || "")}" data-product-currency="${esc(p.currency || "UAH")}" data-product-sku="${esc(p.sku || "")}" data-product-title="${esc(p.title)}" data-product-price-minor="${Math.round((p.price || 0) * 100)}"${p.noPostomat ? " data-product-big" : ""}${variantsOf(p).length ? " data-product-options" : ""}${imgSrc(p.image) ? ` data-product-image="${esc(sizedImg(imgSrc(p.image), "sm").src)}"` : ""} aria-label="${H("addToCart")}: ${esc(p.title)}"`;
 	/** here — сторінка самого товару, де розмір обирають. Деінде товар із розмірами веде туди: покласти його в кошик без розміру не можна. */
 	const cartButton = (p, label, cls, unavailable, here = false) =>
 		!isAvail(p) ? `<span class="card__soldout">${esc(unavailable || T("outOfStock"))}</span>`
+			: unpriced(p) ? askButton(p, cls)
 			: variantsOf(p).length && !here ? `<a class="${cls}" href="${esc(itemPath("products", p))}" aria-label="${esc(label || T("chooseOption"))}: ${esc(p.title)}">${esc(label || T("chooseOption"))}</a>` : `<button class="${cls}" type="button" ${cartData(p)}>${esc(label || T("addToCart"))}</button>`;
 
 	/** ID товару чи розміру у фіді: той самий іде в події лічильників, щоб реклама впізнала товар. */
@@ -2412,7 +2425,7 @@ export function createGenerator(data, theme) {
 		return ` data-view-item="${esc(JSON.stringify({ feed: feedId(p, v), title: p.title, currency: p.currency || "UAH", price: Math.round(((v ? variantPrice(p, v) : p.price) || 0) * 100), qty: 1 }))}"`;
 	}
 	/** Вибір розміру на сторінці товару: кожен несе свій ID у CRM, назву й ціну для кошика. Розпроданий видно, але не обрати. */
-	const optionsHTML = (p) => !variantsOf(p).length ? "" : `<fieldset class="product-options" data-options data-currency="${esc(p.currency || "UAH")}"><legend>${esc(fieldLabel(variantField()))}</legend><div class="product-options__list">${variantsOf(p).map((v) => `<label class="product-options__item"><input type="radio" name="option" value="${esc(String(v.name).trim())}" data-crm-id="${esc(v.crmId || "")}" data-sku="${esc(v.sku || p.sku || "")}" data-title="${esc(variantTitle(p, v))}" data-price-minor="${Math.round((variantPrice(p, v) || 0) * 100)}"${v.inStock === false ? " disabled" : ""}${consentOn() ? ` data-feed="${esc(feedId(p, v))}"` : ""} autocomplete="off"><span>${esc(String(v.name).trim())}${v.inStock === false ? `<span class="visually-hidden"> — ${H("outOfStock")}</span>` : ""}</span></label>`).join("")}</div><p class="product-options__note" data-options-note role="status"></p></fieldset>`;
+	const optionsHTML = (p) => !variantsOf(p).length ? "" : `<fieldset class="product-options" data-options data-currency="${esc(p.currency || "UAH")}"><legend>${esc(fieldLabel(variantField()))}</legend><div class="product-options__list">${variantsOf(p).map((v) => [v, !unpriced(p) && !(Number(variantPrice(p, v)) > 0)]).map(([v, ask]) => `<label class="product-options__item"><input type="radio" name="option" value="${esc(String(v.name).trim())}" data-crm-id="${esc(v.crmId || "")}" data-sku="${esc(v.sku || p.sku || "")}" data-title="${esc(variantTitle(p, v))}" data-price-minor="${Math.round((variantPrice(p, v) || 0) * 100)}"${v.inStock === false || ask ? " disabled" : ""}${consentOn() ? ` data-feed="${esc(feedId(p, v))}"` : ""} autocomplete="off"><span>${esc(String(v.name).trim())}${v.inStock === false || ask ? `<span class="visually-hidden"> — ${H(ask ? "priceAsk" : "outOfStock")}</span>` : ""}</span></label>`).join("")}</div><p class="product-options__note" data-options-note role="status"></p></fieldset>`;
 	/** Кольори тієї самої моделі: посилання на сусідні товари, з фото замість кружечка. */
 	function colorsHTML(p) {
 		const list = sameModel(p);
@@ -3112,7 +3125,7 @@ ${key ? `<div class="cf-turnstile cart__captcha" data-sitekey="${esc(key)}" data
 			const extra = (specs.length ? `<dl class="product-specs">${specs.map(([, k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join("")}</dl>` : "")
 				+ listsOf(p).map(([k, list]) => `<div class="product-compat"><h2 class="heading">${esc(k)}</h2><ul>${list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("");
 			const faqHtml = faq.length ? `<div class="product-faq"><h2 class="heading">${H("productFaq")}</h2>${faq.map((f) => `<details><summary>${esc(f.q)}</summary><p>${brText(f.a)}</p></details>`).join("")}</div>` : "";
-			const avail = isAvail(p), sale = saleOn(p) ? `<p class="product-sale" data-until="${esc(p.sale_until)}T23:59:59">${H("saleEnds", { date: new Date(p.sale_until + "T12:00:00").toLocaleDateString(numLocale()) })} <b data-left aria-hidden="true"></b></p>\n` : "";
+			const avail = isAvail(p) && !unpriced(p), sale = saleOn(p) && !unpriced(p) ? `<p class="product-sale" data-until="${esc(p.sale_until)}T23:59:59">${H("saleEnds", { date: new Date(p.sale_until + "T12:00:00").toLocaleDateString(numLocale()) })} <b data-left aria-hidden="true"></b></p>\n` : "";
 			const qty = avail && feature("quantity") ? `<div class="cart__qty product-qty" data-qty><button type="button" data-step="-1" aria-label="${H("cartLess")}">−</button><input type="text" inputmode="numeric" maxlength="3" value="1" autocomplete="off" aria-label="${H("quantity")}"><button type="button" data-step="1" aria-label="${H("cartMore")}">+</button></div>` : "";
 			const now = avail && feature("buyNow") ? `<button class="btn btn--lg btn--soft" type="button" ${cartData(p).replace(/ aria-label="[^"]*"$/, "")} data-buy-now>${H("buyNow")}</button>` : "";
 			const tools = rich(ctx) ? listTools(p).join("") : "", share = feature("share") ? toolBtn("data-share", "share", "share", p) : "";
@@ -3435,7 +3448,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 		const S = D.site.seo || {};
 		const tpl = slug === "products" ? S.descProduct : slug === "product_categories" ? S.descCategory : "";
 		if (has(tpl)) { const t = fillTpl(tpl, seoVars(slug, it)); if (t) return excerpt(t, 160); }
-		if (slug === "products") return has(it.description) ? excerpt(plain(it.description), 160) : T("descProduct", { title: it.title, price: priceText(it), stock: T(isAvail(it) ? "inStock" : "outOfStock") });
+		if (slug === "products") return has(it.description) ? excerpt(plain(it.description), 160) : (unpriced(it) ? T("descProduct").replace(/[^.]*\{price\}[^.]*(?:\.\s*|$)/, " ").trim() : T("descProduct")).replace(/\{(\w+)\}/g, (m, k) => ({ title: it.title, price: priceText(it), stock: T(isAvail(it) ? "inStock" : "outOfStock") })[k] ?? m);
 		if (slug === "product_categories") return has(it.description) ? excerpt(plain(it.description), 160) : has(it.title) ? T("descCategory", { title: it.title, site: D.site.title }) : "";
 		if (it.slug === "home") return D.site.tagline || pageAutoDesc(it);
 		return pageAutoDesc(it) || D.site.tagline || "";
@@ -3460,7 +3473,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 	function productLD(p, url) {
 		const base = siteBase(), c = siteCat(p), cond = CONDITIONS[condOf(p)]?.[0], mpns = mpnsOf(p), brand = brandOf(p), list = variantsOf(p), model = modelOf(p), kin = sameModel(p).filter((x) => x !== p), age = ageOf(p);
 		const imgs = [p.image, ...(p.gallery || [])].map(imgSrc).filter(Boolean).map((u) => absURL(u));
-		const offer = (price, avail, at = url) => { const num = Number(price); return has(price) && Number.isFinite(num) ? { "@type": "Offer", url: at, price: num, priceCurrency: p.currency || "UAH", priceValidUntil: saleOf(p) && saleOn(p) ? p.sale_until : undefined, availability: "https://schema.org/" + (avail ? "InStock" : "OutOfStock"), itemCondition: cond ? "https://schema.org/" + cond : undefined, seller: { "@id": base + "/#organization" } } : undefined; };
+		const offer = (price, avail, at = url) => { const num = Number(price); return num > 0 && Number.isFinite(num) ? { "@type": "Offer", url: at, price: num, priceCurrency: p.currency || "UAH", priceValidUntil: saleOf(p) && saleOn(p) ? p.sale_until : undefined, availability: "https://schema.org/" + (avail ? "InStock" : "OutOfStock"), itemCondition: cond ? "https://schema.org/" + cond : undefined, seller: { "@id": base + "/#organization" } } : undefined; };
 		// Розміри — ProductGroup: у кожного своя ціна й наявність; інші кольори моделі мають власні сторінки, тож на них лише посилання
 		const color = colorOf(p) || undefined, group = list.length ? {
 			"@type": "ProductGroup", productGroupID: model || p.id, variesBy: ["https://schema.org/size", ...(kin.length ? ["https://schema.org/color"] : [])],
@@ -3822,7 +3835,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 		checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon, iconSource,
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,
 		npUrl, contactUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, homeBody, pageBlocks, cartMissing, shopProducts, findProduct, findCategory, renderBlocks,
-		variantField, variantsOf, variantTitle, variantPrice, isAvail, priceText, modelOf, colorOf,
+		variantField, variantsOf, variantTitle, variantPrice, isAvail, priceOf, priceText, modelOf, colorOf,
 		siteText: T, money, usdRate, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,
 	};
 }

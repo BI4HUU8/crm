@@ -1778,7 +1778,7 @@ const TESTS = [
 		const list = (patch = "") => t.run(`(() => { ${patch}; return READY.LC.launchCheck().filter((x) => x.level !== "ok" && !x.hidden).map((x) => x.level + ": " + x.msg); })()`, "READY.LC");
 		await t.run("1", `document.querySelector('.badge[href="#/launch"]')`);
 		const badge = await t.run(`document.querySelector('.badge[href="#/launch"]').textContent`), was = await list();
-		const need = [/error: Сторінка «Контакти» — не українською.*Welcome to our store/, /заглушка.*Lorem ipsum/, /Товар «Товар 1» — заглушка.*«Запитання\?», «Відповідь!»/, /не заповнено: «Телефон:»/, /error: Адреса API замовлень.*127\.0\.0\.1/, /error: Телефону на сайті немає ніде/, /error: .*«Далі»/, /error: Товари без ціни.*Тест копія/, /warn: «Тест копія» схоже на тестовий/];
+		const need = [/error: Сторінка «Контакти» — не українською.*Welcome to our store/, /заглушка.*Lorem ipsum/, /Товар «Товар 1» — заглушка.*«Запитання\?», «Відповідь!»/, /не заповнено: «Телефон:»/, /error: Адреса API замовлень.*127\.0\.0\.1/, /error: Телефону на сайті немає ніде/, /error: .*«Далі»/, /warn: Товари без ціни.*Тест копія/, /warn: «Тест копія» схоже на тестовий/];
 		ok("готово до запуску: чужий текст, заглушка, 127.0.0.1, телефон, кнопка без адреси, товар без ціни", need.every((r) => was.some((x) => r.test(x))), [need.filter((r) => !was.some((x) => r.test(x))).map(String), was]);
 		ok("готово до запуску: своє й назви марок — не чужі", !was.some((x) => /«Головна» — не укр|Range Rover|Меню/.test(x)), was);
 		ok("готово до запуску: на головній видно, скільки заважає", badge === `заважає: ${was.filter((x) => x.startsWith("error")).length}`, badge);
