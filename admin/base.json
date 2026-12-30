@@ -3289,6 +3289,229 @@
  ],
  "pages": [
   {
+   "id": "MY9SLYAYRUM5Y1OT",
+   "slug": "test-novi-bloky",
+   "title": "ТЕСТ нові блоки",
+   "status": "published",
+   "blocks": [
+    {
+     "_type": "marketing_slider",
+     "_key": "ecgjz15g",
+     "summary": "Запчастини з перевіркою і Подарунок покупцям",
+     "values": {
+      "slides": [
+       {
+        "title": "Запчастини з перевіркою",
+        "eyebrow": "Тест слайдера",
+        "text": "Перший слайд гортається сам кожні 6 секунд.",
+        "button_label": "До каталогу",
+        "button_url": "/shop",
+        "image": {
+         "image": "media/m02.jpg"
+        }
+       },
+       {
+        "title": "Подарунок покупцям",
+        "text": "Кнопка відкриває спливне вікно.",
+        "button_label": "Показати вікно",
+        "button_url": "#podarunok",
+        "image": {
+         "image": "media/m04.webp"
+        }
+       }
+      ],
+      "interval": "6"
+     }
+    },
+    {
+     "_type": "marketing_tiles",
+     "_key": "nm8t7vhd",
+     "summary": "Банери плиткою",
+     "values": {
+      "headline": "Банери плиткою",
+      "tiles": [
+       {
+        "title": "Кузов",
+        "text": "Бампери й оптика",
+        "url": "/shop",
+        "link_label": "Переглянути",
+        "image": {
+         "image": "media/m01.png"
+        },
+        "size": "big"
+       },
+       {
+        "title": "Салон",
+        "url": "/shop",
+        "image": {
+         "image": "media/m03.webp"
+        }
+       },
+       {
+        "title": "Двигун",
+        "url": "/shop",
+        "image": {
+         "image": "media/m05.webp"
+        },
+        "size": ""
+       }
+      ]
+     }
+    },
+    {
+     "_type": "shop_carousel",
+     "_key": "0itgocpu",
+     "summary": "Карусель товарів",
+     "values": {
+      "headline": "Карусель товарів",
+      "link_label": "Увесь каталог",
+      "link_url": "/shop",
+      "source": "new"
+     }
+    },
+    {
+     "_type": "shop_tabs",
+     "_key": "fni2ipco",
+     "summary": "Товари у вкладках",
+     "values": {
+      "headline": "Товари у вкладках",
+      "tabs": [
+       {
+        "category_slug": "lexus-rx-300-330-350-400"
+       },
+       {
+        "title": "Найновіші",
+        "source": "new"
+       }
+      ]
+     }
+    },
+    {
+     "_type": "marketing_countdown",
+     "_key": "kpu9dix4",
+     "summary": "До кінця січневої акції",
+     "values": {
+      "headline": "До кінця січневої акції",
+      "body": "Приклад зворотного відліку.",
+      "until": "2027-01-31T18:00",
+      "done_text": "Акція завершилася",
+      "button_label": "До каталогу",
+      "button_url": "/shop"
+     }
+    },
+    {
+     "_type": "marketing_before_after",
+     "_key": "tk4d5x8a",
+     "summary": "До і після",
+     "values": {
+      "headline": "До і після",
+      "pairs": [
+       {
+        "title": "Приклад пари",
+        "before": {
+         "image": "media/m01.png"
+        },
+        "after": {
+         "image": "media/m03.webp"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "_type": "shop_look",
+     "_key": "2nizf6x4",
+     "summary": "Фото з позначками",
+     "values": {
+      "headline": "Фото з позначками",
+      "image": {
+       "image": "media/m01.png"
+      },
+      "points": [
+       {
+        "product_slug": "nissan-x-trail-t32-bamper-perednii",
+        "x": 50,
+        "y": 38
+       },
+       {
+        "title": "Протитуманка",
+        "text": "Стоїть з обох боків.",
+        "x": 20,
+        "y": 70
+       }
+      ]
+     }
+    },
+    {
+     "_type": "marketing_tabs",
+     "_key": "upbbr9wq",
+     "summary": "Вкладки",
+     "values": {
+      "headline": "Вкладки",
+      "tabs": [
+       {
+        "title": "Доставка",
+        "body": "Надсилаємо Новою поштою.\n\nУ день замовлення.",
+        "points": "Огляд перед оплатою\nПакуємо надійно",
+        "image": {
+         "image": "media/m04.webp"
+        }
+       },
+       {
+        "title": "Гарантія",
+        "body": "14 днів на перевірку.",
+        "link_label": "Повернення товару",
+        "link_url": "/povernennya-tovaru"
+       }
+      ]
+     }
+    },
+    {
+     "_type": "marketing_price_list",
+     "_key": "ol5ob5oc",
+     "summary": "Прайс-лист",
+     "values": {
+      "headline": "Прайс-лист",
+      "groups": [
+       {
+        "title": "Діагностика",
+        "rows": "Комп'ютерна діагностика | 500 грн | до 30 хвилин\nОгляд ходової | 300 грн"
+       },
+       {
+        "title": "Встановлення",
+        "rows": "Бампер | від 800 грн\nФара | від 400 грн | з налаштуванням світла"
+       }
+      ],
+      "note": "Ціни — приклад для перевірки блока."
+     }
+    },
+    {
+     "_type": "marketing_popup",
+     "_key": "9k5z5d1g",
+     "summary": "Подарунок",
+     "values": {
+      "headline": "Подарунок",
+      "body": "Так виглядає спливне вікно.",
+      "button_label": "До каталогу",
+      "button_url": "/shop",
+      "image": {
+       "image": "media/m05.webp"
+      },
+      "delay": "link",
+      "anchor_id": "podarunok"
+     }
+    }
+   ],
+   "crmId": "test-novi-bloky",
+   "seo": {
+    "noindex": true
+   },
+   "created": "2026-12-30T07:08:19.961Z",
+   "updated": "2026-12-30T07:08:19.961Z",
+   "published": "2026-12-30T07:08:19.961Z",
+   "deleted": null
+  },
+  {
    "id": "01M8NZPK4J5SA8ZDMHH9GZ67DX",
    "slug": "contact",
    "title": "Контакти",
@@ -5583,11 +5806,11 @@
  },
  "admin": {
   "github": {
-   "repo": "BI4HUU8/crm",
-   "siteRepo": "BI4HUU8/shop",
-   "siteBranch": "main",
+   "repo": "bi4huu8/crm",
    "branch": "main",
    "dir": "admin",
+   "siteRepo": "BI4HUU8/shop",
+   "siteBranch": "main",
    "mirror": false
   },
   "launchWords": "вело, Halden"
