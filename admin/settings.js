@@ -150,7 +150,8 @@ export default function initSettings(ctx) {
 				${sfIn("Google Analytics 4 (ID вимірювання)", a, "ga4", { ph: "G-XXXXXXXXXX", mono: true, max: 260 })}
 				${sfIn("Google Tag Manager (ID контейнера)", a, "gtm", { ph: "GTM-XXXXXXX", mono: true, max: 260 })}
 				${sfIn("Meta Pixel (ID)", a, "metaPixel", { ph: "1234567890", mono: true, max: 260 })}
-				<div class="hint">Скрипти додаються на всі сторінки експорту, але запускаються тільки після згоди в банері cookie. У GTM згода передається як Consent Mode (усі сигнали «granted»).</div></div>
+				<div class="hint">Скрипти додаються на всі сторінки експорту, але запускаються тільки після згоди в банері cookie. У GTM згода передається як Consent Mode (усі сигнали «granted»).<br>
+				Магазин сам надсилає події: перегляд товару, додано в кошик і прибрано з нього, перегляд кошика, початок оформлення й замовлення із сумою. Імен, телефонів і адрес у них немає. Якщо GA4 чи Pixel уже підключено всередині GTM, тут їх не вписуйте: інакше все порахується двічі.</div></div>
 			<div class="panel"><h3>Банер згоди на cookie</h3>
 				${sfArea("Текст банера", CB, "text", { ph: consentDefaultText(), h: 70, hint: "Порожньо — типовий текст із назвами ваших лічильників." })}
 				<div class="two-col">${sfIn("Кнопка «Прийняти»", CB, "accept", { ph: siteText("cookieAccept") })}${sfIn("Кнопка «Відхилити»", CB, "decline", { ph: siteText("cookieDecline") })}</div>

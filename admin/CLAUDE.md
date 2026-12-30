@@ -51,6 +51,7 @@
 - Після зміни функцій: `node tests/features.mjs` (`SHOTS=тека` — зі знімками екрана).
 - Форма зв'язку — блок `marketing_form` (`FORM_BLOCK`; у старі `base.json` його дописує `ensureSeoSchema`). Шле на `…/contact` поруч з `orderApiUrl` (`contactUrl`); без адреси API форми на сайті немає.
 - Новий вид блока — у `more-blocks.js`, а не в `components.json` (там у кожного сайту своя копія): опис у `MORE_BLOCKS`, розмітка в `moreBlocks`, стилі в `MORE_CSS`, скрипт у `MORE_RUNTIME`; `ensureSeoSchema` сам дописує його в `blockTypes` і дозволені наявних сайтів, а в `starter.json` → `allowedTypes` допиши сам. Опис лишається в `base.json` сайту: поле, додане до блока пізніше, туди саме не потрапить (як `GALLERY_FIELDS`). У перегляді адмінки (`ctx.dir == null`) скриптів немає — блок має бути видно й без них. Поля — у `SITE.md`.
+- Події лічильників: `shopEvents` у `RUNTIME` (лише на сайті з лічильником) порівнює кошик до й після `S.save`, тож новій кнопці кошика нічого додавати не треба; `S.track(подія, рядки кошика)` → `siteTrack` у `consentRuntime`, який чекає згоди. Даних покупця в події не клади. ID — `feedId`, як у фіді. Після зміни: `node tests/events.mjs`.
 - `RUNTIME` і `consentRuntime` потрапляють на сторінки через `toString()`: правка тексту функції, навіть відступу в `consentRuntime`, міняє сайт.
 - Після зміни: `node tests/generator.mjs` (з теки `crm`) — порівнює зібраний сайт із кодом останнього коміту файл у файл і шукає зашите; `node tests/shop.mjs` — кошик, підказки й підвал у браузері; `node tests/settings.mjs` — екрани адмінки, які це редагують.
 

@@ -893,6 +893,38 @@ const RUNTIME = [
 	};
 	S.update();
 	} },
+	/* Події для лічильників (consentRuntime); без лічильників цієї частини на сайті немає. Стоїть перед рештою кошика: та бере вже цей S.save.
+	 * Що додали й прибрали, видно з різниці кошика до й після, хоч би яка кнопка його змінила. */
+	{ when: /\bsiteTrack\b[\s\S]*\sdata-(?:cart-count|add-to-cart|cart|view-item)(?=[\s=>])/, run: function shopEvents(S) {
+	const { load, save } = S, page = document.querySelector("[data-cart]"), rate = +(page || document.querySelector("[data-shop-layer]"))?.dataset.usdRate || 0;
+	let sold = false;
+	S.track = (name, list, more) => {
+		if (name === "purchase") sold = true;
+		if (!list.length) return;
+		try { // лічильник не має зламати кошик
+			const own = (x) => x.currency || "UAH", cur = list.every((x) => own(x) === own(list[0])) ? own(list[0]) : "UAH";
+			const price = (x) => (own(x) === cur ? x.price : own(x) === "USD" && rate ? Math.round(x.price * rate) : NaN), sum = list.reduce((n, x) => n + price(x) * x.qty, 0);
+			window.siteTrack(name, {
+				...more, currency: cur, ...(Number.isNaN(sum) ? {} : { value: sum / 100 }),
+				items: list.map((x) => ({ item_id: x.feed || x.id || x.slug, item_name: x.title, ...(x.variant ? { item_variant: x.variant } : {}), ...(Number.isNaN(price(x)) ? {} : { price: price(x) / 100 }), quantity: x.qty })),
+			});
+		} catch (e) {}
+	};
+	const more = (a, b) => a.map((x) => ({ ...x, qty: x.qty - (b.find((y) => S.same(x, y))?.qty || 0) })).filter((x) => x.qty > 0);
+	S.save = (c) => {
+		const was = load();
+		save(c);
+		if (sold) { sold = false; return; } // кошик спорожнів, бо його купили
+		S.track("add_to_cart", more(c, was));
+		S.track("remove_from_cart", more(was, c));
+	};
+	const seen = document.querySelector("[data-view-item]");
+	if (seen) S.track("view_item", [JSON.parse(seen.dataset.viewItem)]);
+	if (page) {
+		S.track("view_cart", load());
+		page.querySelector("[data-cart-form]")?.addEventListener("input", () => S.track("begin_checkout", load()), { once: true });
+	}
+	} },
 	/* Пошук словами: у каталозі й у шапці однаково */
 	{ when: /\sdata-shop-(?:filter|layer)(?=[\s=>])/, run: function seek(S) {
 	S.flat = (t) => String(t || "").toLowerCase().replace(/[ʼ’‘`]/g, "'");
@@ -1125,7 +1157,7 @@ const RUNTIME = [
 		if (it) it.qty = now ? Math.max(it.qty, n) : Math.min(S.max, it.qty + n); // «Купити зараз» двічі — не подвійне замовлення
 		else {
 			const card = b.closest("article");
-			c.push(it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: n, ...(d.productImage ? { img: new URL(d.productImage, location.href).href } : {}), url: d.productUrl || (card ? (card.querySelector("a[href]") || {}).href : location.href), ...(d.productVariant ? { variant: d.productVariant } : {}) });
+			c.push(it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: n, ...(d.productFeed ? { feed: d.productFeed } : {}), ...(d.productImage ? { img: new URL(d.productImage, location.href).href } : {}), url: d.productUrl || (card ? (card.querySelector("a[href]") || {}).href : location.href), ...(d.productVariant ? { variant: d.productVariant } : {}) });
 		}
 		it.big = "productBig" in d; // не вміщується в поштомат
 		S.save(c);
@@ -1161,7 +1193,7 @@ const RUNTIME = [
 			box.querySelector("input:not(:disabled)")?.focus();
 			return null;
 		}
-		return { productVariant: i.value, productTitle: i.dataset.title, productCrmId: i.dataset.crmId, productSku: i.dataset.sku, productPriceMinor: i.dataset.priceMinor };
+		return { productVariant: i.value, productTitle: i.dataset.title, productCrmId: i.dataset.crmId, productSku: i.dataset.sku, productPriceMinor: i.dataset.priceMinor, ...(i.dataset.feed ? { productFeed: i.dataset.feed } : {}) };
 	};
 	} },
 	/* Каталог: фільтри й пошук ховають картки на місці, сортування їх переставляє; обране лежить в адресі, тож «Назад» і надіслане посилання його повертають.
@@ -1626,6 +1658,7 @@ const RUNTIME = [
 			np.city = null;
 			np.ref = {};
 			st.textContent = "";
+			S.track?.("purchase", c, { transaction_id: String(ref || payload.orderId) });
 			save([]); // ховає форму й оновлює поля
 			// Форма зникла, і екран лишився б на підвалі: повертаємо покупця до підтвердження
 			done.focus({ preventScroll: true });
@@ -2040,12 +2073,26 @@ export const prodFaq = (p) => (p.faq || []).filter((i) => has(i.q) && has(i.a)).
 
 /* ---------- Аналітика ---------- */
 /* Лічильники (GA4, GTM, Meta Pixel) вмикаються лише після згоди відвідувача в банері cookie.
+ * Події покупки (siteTrack, назви й поля GA4) надсилає частина shopEvents у RUNTIME: перегляд товару, кошик, оформлення, замовлення. Даних покупця в них немає.
  * Вибір зберігається в localStorage «cookie-consent» (granted | denied); змінити — кнопка «Налаштування cookie» у підвалі. */
 const ANALYTICS_NAMES = [["ga4", "Google Analytics"], ["gtm", "Google Tag Manager"], ["metaPixel", "Meta Pixel"]];
 
 /** Рантайм згоди: вбудовується в <head> кожної сторінки, коли задано хоч один лічильник. */
 function consentRuntime(c) {
-	var K = "cookie-consent", w = window, d = document, loaded = false;
+	var K = "cookie-consent", w = window, d = document, loaded = false, wait = [];
+	var META = { view_item: "ViewContent", add_to_cart: "AddToCart", begin_checkout: "InitiateCheckout", purchase: "Purchase" };
+	function send(name, data) {
+		if (c.gtm) { w.dataLayer.push({ ecommerce: null }); w.dataLayer.push({ event: name, ecommerce: data }); }
+		if (c.ga) w.gtag("event", name, data);
+		if (!c.px || !META[name]) return;
+		var m = { content_type: "product", currency: data.currency };
+		if (data.value != null) m.value = data.value;
+		m.content_ids = data.items.map(function (x) { return x.item_id; });
+		m.contents = data.items.map(function (x) { return { id: x.item_id, quantity: x.quantity }; });
+		w.fbq("track", META[name], m, data.transaction_id ? { eventID: "order-" + data.transaction_id } : {});
+	}
+	// Подія до вибору в банері чекає в памʼяті сторінки: згода — піде, відмова — забудемо
+	w.siteTrack = function (name, data) { if (loaded) send(name, data); else if (wait) wait.push([name, data]); };
 	function add(src) { var s = d.createElement("script"); s.async = true; s.src = src; d.head.appendChild(s); }
 	function load() {
 		if (loaded) return;
@@ -2062,6 +2109,8 @@ function consentRuntime(c) {
 			w.fbq("init", c.px);
 			w.fbq("track", "PageView");
 		}
+		(wait || []).forEach(function (x) { send(x[0], x[1]); });
+		wait = null;
 	}
 	function clear() { // після відмови прибираємо cookie лічильників
 		d.cookie.split(";").forEach(function (p) {
@@ -2077,12 +2126,13 @@ function consentRuntime(c) {
 		try { localStorage.setItem(K, v); } catch (e) {}
 		banner(false);
 		if (v === "granted") load();
-		else { clear(); if (loaded) location.reload(); }
+		else { wait = null; clear(); if (loaded) location.reload(); }
 	}
 	var v = null;
 	try { v = localStorage.getItem(K); } catch (e) {}
 	if (v === "granted") load();
-	else if (v !== "denied") d.addEventListener("DOMContentLoaded", function () { banner(true); });
+	else if (v === "denied") wait = null;
+	else d.addEventListener("DOMContentLoaded", function () { banner(true); });
 	d.addEventListener("click", function (e) {
 		var t = e.target.closest && e.target.closest("[data-consent]");
 		if (!t) return;
@@ -2353,8 +2403,16 @@ export function createGenerator(data, theme) {
 		!isAvail(p) ? `<span class="card__soldout">${esc(unavailable || T("outOfStock"))}</span>`
 			: variantsOf(p).length && !here ? `<a class="${cls}" href="${esc(itemPath("products", p))}" aria-label="${esc(label || T("chooseOption"))}: ${esc(p.title)}">${esc(label || T("chooseOption"))}</a>` : `<button class="${cls}" type="button" ${cartData(p)}>${esc(label || T("addToCart"))}</button>`;
 
+	/** ID товару чи розміру у фіді: той самий іде в події лічильників, щоб реклама впізнала товар. */
+	const feedId = (p, v) => (v ? `${p.id}-${v.id || slugify(v.name)}` : p.id);
+	/** Товар для події «перегляд»; з розмірами — перший, який є в наявності. Лише з лічильниками. */
+	function viewItem(p) {
+		if (!consentOn()) return "";
+		const all = variantsOf(p), v = all.find((x) => x.inStock !== false) || all[0];
+		return ` data-view-item="${esc(JSON.stringify({ feed: feedId(p, v), title: p.title, currency: p.currency || "UAH", price: Math.round(((v ? variantPrice(p, v) : p.price) || 0) * 100), qty: 1 }))}"`;
+	}
 	/** Вибір розміру на сторінці товару: кожен несе свій ID у CRM, назву й ціну для кошика. Розпроданий видно, але не обрати. */
-	const optionsHTML = (p) => !variantsOf(p).length ? "" : `<fieldset class="product-options" data-options data-currency="${esc(p.currency || "UAH")}"><legend>${esc(fieldLabel(variantField()))}</legend><div class="product-options__list">${variantsOf(p).map((v) => `<label class="product-options__item"><input type="radio" name="option" value="${esc(String(v.name).trim())}" data-crm-id="${esc(v.crmId || "")}" data-sku="${esc(v.sku || p.sku || "")}" data-title="${esc(variantTitle(p, v))}" data-price-minor="${Math.round((variantPrice(p, v) || 0) * 100)}"${v.inStock === false ? " disabled" : ""} autocomplete="off"><span>${esc(String(v.name).trim())}${v.inStock === false ? `<span class="visually-hidden"> — ${H("outOfStock")}</span>` : ""}</span></label>`).join("")}</div><p class="product-options__note" data-options-note role="status"></p></fieldset>`;
+	const optionsHTML = (p) => !variantsOf(p).length ? "" : `<fieldset class="product-options" data-options data-currency="${esc(p.currency || "UAH")}"><legend>${esc(fieldLabel(variantField()))}</legend><div class="product-options__list">${variantsOf(p).map((v) => `<label class="product-options__item"><input type="radio" name="option" value="${esc(String(v.name).trim())}" data-crm-id="${esc(v.crmId || "")}" data-sku="${esc(v.sku || p.sku || "")}" data-title="${esc(variantTitle(p, v))}" data-price-minor="${Math.round((variantPrice(p, v) || 0) * 100)}"${v.inStock === false ? " disabled" : ""}${consentOn() ? ` data-feed="${esc(feedId(p, v))}"` : ""} autocomplete="off"><span>${esc(String(v.name).trim())}${v.inStock === false ? `<span class="visually-hidden"> — ${H("outOfStock")}</span>` : ""}</span></label>`).join("")}</div><p class="product-options__note" data-options-note role="status"></p></fieldset>`;
 	/** Кольори тієї самої моделі: посилання на сусідні товари, з фото замість кружечка. */
 	function colorsHTML(p) {
 		const list = sameModel(p);
@@ -3059,7 +3117,7 @@ ${key ? `<div class="cf-turnstile cart__captcha" data-sitekey="${esc(key)}" data
 			const now = avail && feature("buyNow") ? `<button class="btn btn--lg btn--soft" type="button" ${cartData(p).replace(/ aria-label="[^"]*"$/, "")} data-buy-now>${H("buyNow")}</button>` : "";
 			const tools = rich(ctx) ? listTools(p).join("") : "", share = feature("share") ? toolBtn("data-share", "share", "share", p) : "";
 			const bar = avail && feature("stickyBuy") && ctx.dir != null ? `<div class="buybar" data-buybar hidden><div class="wrap buybar__in">${imgTag(pics[0], "", "", "sm")}<b class="buybar__title">${esc(p.title)}</b><span class="price">${priceHTML(p, true)}</span><button class="btn btn--sm" type="button">${esc(v.button_label || T("addToCart"))}</button></div></div>` : "";
-			return `<section class="wrap sec product-detail">
+			return `<section class="wrap sec product-detail"${viewItem(p)}>
 ${breadcrumbNav(crumbsFor("product", p))}${has(v.back_label) ? `<p class="product-back"><a class="link" href="${esc(v.back_url || "/")}">${esc(v.back_label)}</a></p>` : ""}
 <div class="split"><div class="stack">${main}${thumbs}</div>
 <div class="stack product-info"><h1 class="display d3">${esc(p.title)}</h1>${has(p.sku) ? `<p class="meta">${H("sku")}: ${esc(p.sku)}</p>` : ""}
@@ -3611,7 +3669,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 			const mpn = mpnsOf(p)[0], gtin = gtinOf(p), brand = brandOf(p); // лише номер виробника: внутрішній артикул Google вважає чужим кодом
 			const field = (role) => byRole(p, role).map((f) => fieldText(f, p))[0], group = modelOf(p) ? slugify(modelOf(p)).slice(0, 50) : v ? p.id : "", url = pageURL(productDir(p));
 			const wear = tag("item_group_id", group) + (v ? tag("size", String(v.name).trim()) : "") + tag("color", splitList(colorOf(p)).slice(0, 3).join("/")) + tag("material", field("material")) + tag("pattern", field("pattern")) + tag("gender", genderOf(p)) + tag("age_group", ageOf(p)?.[0]);
-			return `<item>${tag("id", v ? `${p.id}-${v.id || slugify(v.name)}` : p.id)}<title>${esc(excerpt(v ? variantTitle(p, v) : p.title, 150))}</title><description>${esc(excerpt(plain(p.description) || p.title, 4800))}</description><link>${esc(v ? optionURL(url, v) : url)}</link>${tag("image_link", imgs[0])}${imgs.slice(1, 10).map((u) => tag("additional_image_link", u)).join("")}${tag("availability", (v ? v.inStock === false : !isAvail(p)) ? "out of stock" : "in stock")}${tag("price", `${Number(price).toFixed(2)} ${p.currency || "UAH"}`)}${tag("condition", CONDITIONS[condOf(p)]?.[1] || "new")}${tag("brand", brand)}${tag("gtin", gtin)}${tag("mpn", mpn)}${brand || gtin || has(mpn) ? "" : "<g:identifier_exists>no</g:identifier_exists>"}${tag("product_type", siteCat(p)?.title)}${wear}</item>`;
+			return `<item>${tag("id", feedId(p, v))}<title>${esc(excerpt(v ? variantTitle(p, v) : p.title, 150))}</title><description>${esc(excerpt(plain(p.description) || p.title, 4800))}</description><link>${esc(v ? optionURL(url, v) : url)}</link>${tag("image_link", imgs[0])}${imgs.slice(1, 10).map((u) => tag("additional_image_link", u)).join("")}${tag("availability", (v ? v.inStock === false : !isAvail(p)) ? "out of stock" : "in stock")}${tag("price", `${Number(price).toFixed(2)} ${p.currency || "UAH"}`)}${tag("condition", CONDITIONS[condOf(p)]?.[1] || "new")}${tag("brand", brand)}${tag("gtin", gtin)}${tag("mpn", mpn)}${brand || gtin || has(mpn) ? "" : "<g:identifier_exists>no</g:identifier_exists>"}${tag("product_type", siteCat(p)?.title)}${wear}</item>`;
 		}).join("\n");
 		return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>${esc(D.site.title)}</title><link>${esc(base)}/</link><description>${esc(D.site.tagline || D.site.title)}</description>\n${body}\n</channel></rss>\n`;
 	}
