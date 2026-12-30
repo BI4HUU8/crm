@@ -10,6 +10,7 @@
 import { esc, has, imgSrc, live, nowISO, slugify } from "./generator.js";
 import { decodeFile } from "./products-io.js";
 import { toRows } from "./ig-parse.js";
+import { sameLegal } from "./launch.js";
 
 const PHOTO = /\.(jpe?g|png|webp|gif|avif|svg)$/i, LIST = /\.(csv|yml|xml|txt)$/i;
 const base = (p) => String(p).split(/[\\/]/).pop(), stem = (p) => base(p).replace(/\.[a-z0-9]+$/i, ""), low = (s) => String(s ?? "").trim().toLowerCase();
@@ -40,7 +41,7 @@ export async function unzip(blob) {
 const typeOf = (p) => ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", avif: "image/avif", svg: "image/svg+xml" })[/\.([a-z]+)$/i.exec(p)?.[1].toLowerCase()] || "";
 
 export default function initFill(ctx) {
-	const { D, S, Store, CRM, COL, CANCEL, PIO, kinds, ic, uid, plural, bind, pick, pickFiles, toast, rerender, rerenderSoon, downloadFile, zip, storeImages, crmLinkNew, saveAll, deployGitHub, addKindFields, kitItems, uniqueSlug, itemPath, catOf, mediaRel } = ctx;
+	const { D, S, Store, CRM, COL, CANCEL, PIO, kinds, legal, ic, uid, plural, bind, pick, pickFiles, toast, rerender, rerenderSoon, downloadFile, zip, storeImages, crmLinkNew, saveAll, deployGitHub, addKindFields, kitItems, uniqueSlug, itemPath, catOf, mediaRel } = ctx;
 	const F = (S.fill ??= { kind: "", ig: { user: "", token: "" }, opt: { crm: true, publish: true, cover: true }, pack: null, log: [], off: new Set() });
 	const goods = (n) => `${n} ${plural(n, "товар", "товари", "товарів")}`;
 	const act = (fn) => pick(() => { fn(); return CANCEL; }); // кнопка екрана: даних сайту сама не міняє
@@ -67,7 +68,7 @@ export default function initFill(ctx) {
 		}
 		for (const [i, c] of items.categories.entries()) if (!findCat(c) && !live(D.categories).some((x) => kitCat(kind, x.title) === categories[i])) out.push({ key: "cat:" + c.slug, what: "Нові категорії", label: c.title, note: c.description, run: () => D.categories.push({ ...c, slug: uniqueSlug(D.categories, c.slug) }) });
 		const old = (kind.starter?.pages || []).map(({ id, ...p }) => ({ ...structuredClone(p), id: uid(), status: "draft", updated: nowISO(), published: null }));
-		for (const p of [...old, ...items.pages]) if (!live(D.pages).some((x) => low(x.slug) === low(p.slug) || low(x.title) === low(p.title))) out.push({ key: "page:" + p.slug, what: "Сторінки", label: p.title, run: () => D.pages.push({ ...p, slug: uniqueSlug(D.pages, p.slug) }) });
+		for (const p of [...old, ...items.pages, ...kitItems({ kit: { pages: legal } }).pages]) if (!live(D.pages).some((x) => low(x.slug) === low(p.slug) || low(x.title) === low(p.title) || sameLegal(x, p))) out.push({ key: "page:" + p.slug, what: "Сторінки", label: p.title, run: () => D.pages.push({ ...p, slug: uniqueSlug(D.pages, p.slug) }) });
 		return out;
 	}
 	function kitPanel() {

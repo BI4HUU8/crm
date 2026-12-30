@@ -6466,8 +6466,8 @@ const withProductsIO = (fn) => loadProductsIO().then(fn, (e) => {
 /* ---------- «Наповнення»: товари з файлів чи Instagram разом із фото, категоріями, CRM і публікацією, готові набори — fill.js ---------- */
 let FL = null, flLoading = null;
 function loadFill() {
-	return flLoading ??= Promise.all([import("./fill.js"), loadProductsIO(), loadKinds()]).then(([m, io, kinds]) => (FL = m.default({
-		D, S, Store, CRM, COL, CANCEL, PIO: io, kinds, ic, uid, plural, bind, pick, pickFiles, toast, rerender, rerenderSoon, downloadFile, zip, storeImages, crmLinkNew, saveAll, deployGitHub, addKindFields, kitItems,
+	return flLoading ??= Promise.all([import("./fill.js"), loadProductsIO(), loadKinds(), loadLegal()]).then(([m, io, kinds, legal]) => (FL = m.default({
+		D, S, Store, CRM, COL, CANCEL, PIO: io, kinds, legal, ic, uid, plural, bind, pick, pickFiles, toast, rerender, rerenderSoon, downloadFile, zip, storeImages, crmLinkNew, saveAll, deployGitHub, addKindFields, kitItems,
 		uniqueSlug, itemPath, catOf, mediaRel,
 	}))).catch((e) => { flLoading = null; throw e; });
 }
@@ -7146,6 +7146,8 @@ async function ensureRepo(repo, isPrivate) {
 let kindsLoad = null;
 const loadKinds = () => (kindsLoad ??= fetch("kinds.json", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(`Не прочитано kinds.json (HTTP ${r.status})`); return r.json(); }).then(kindsFull).catch((e) => { kindsLoad = null; throw e; }));
 const kindsFull = (list) => list.map((k) => { const b = list.find((x) => x.id === k.like); return b ? { ...k, fields: k.fields || b.fields, starter: { ...b.starter, ...k.starter } } : k; });
+/** Оферта й повернення — starter.json → legal, у форматі сторінок набору: однакові для всіх видів, новий сайт отримує їх сам, наявному додає «Наповнення». */
+const loadLegal = () => fetch("starter.json", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(`Не прочитано starter.json (HTTP ${r.status})`); return r.json(); }).then((s) => s.legal);
 /** Дописати в схему поля виду, яких ще немає. Повертає їхні назви. */
 function addKindFields(collections, kind) {
 	const added = [];
@@ -7193,6 +7195,8 @@ async function starterFiles(vars, github, has = [], kind = "") {
 	const [starter, shared, comp, kinds] = await Promise.all(["starter.json", FILES.base, FILES.comp, "kinds.json"].map(get));
 	const parse = (text) => JSON.parse(text.replace(/\{\{(\w+)\}\}/g, (_, k) => JSON.stringify(vars[k] ?? "").slice(1, -1)));
 	const base = parse(starter), what = kindsFull(parse(kinds)).find((k) => k.id === kind);
+	base.pages.push(...kitItems({ kit: { pages: base.legal } }).pages);
+	delete base.legal; // сторінки вже серед pages
 	if (what) applyKind(base, what);
 	base.blockTypes = JSON.parse(shared).blockTypes;
 	base.site.texts = defaultTexts(base.site.lang);

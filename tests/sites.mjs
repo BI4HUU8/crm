@@ -180,7 +180,7 @@ const TESTS = [
 		const v = await t.run("READY.validateSite().map((x) => x.msg)");
 		ok("новий: перевірка вмісту просить лише URL сайту", v.length === 1 && v[0].includes("URL сайту"), v);
 		const built = await t.run(`(() => { const f = READY.buildSite(); return { names: f.map(([p]) => p), home: f.find(([p]) => p === "index.html")[1], refs: READY.mediaRefs(f) }; })()`);
-		ok("новий: сайт збирається з каталогом і кошиком, чернетки не потрапили", ["index.html", "shop/index.html", "shop/pryklad-tovaru/index.html", "shop/category/pryklad-katehorii/index.html", "cart/index.html"].every((x) => built.names.includes(x)) && !built.names.some((x) => /^(contact|pro-nas|privacy)/.test(x)), built.names);
+		ok("новий: сайт збирається з каталогом і кошиком, чернетки не потрапили", ["index.html", "shop/index.html", "shop/pryklad-tovaru/index.html", "shop/category/pryklad-katehorii/index.html", "cart/index.html"].every((x) => built.names.includes(x)) && !built.names.some((x) => /^(contact|pro-nas|privacy|publichna|obmin)/.test(x)), built.names);
 		ok("новий: назва й слоган на головній, битих картинок немає", built.home.includes("Дім &quot;Тепло&quot; &amp; \\ko") && built.home.includes("Пледи й подушки") && !built.refs.length, built.refs);
 		await t.run("READY.deployGitHub()");
 		const own = G.files("me/dim-teplo-ko");

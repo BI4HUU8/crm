@@ -71,10 +71,12 @@ const TESTS = [
 		const t = await tab(br);
 		await t.run(`(() => { const s = document.getElementById("fl-kind"); s.value = "clothes"; s.dispatchEvent(new Event("input", { bubbles: true })); return 1; })()`, `document.getElementById("fl-kind")`);
 		const keys = await t.run(`[...document.querySelectorAll("[data-kit]")].map((x) => x.dataset.kit)`, `document.querySelector("[data-kit]")`);
-		ok("набір: бракує описів, таблиці, категорій і сторінок; наявну категорію вдруге не пропонує", ["chart:C1", "desc:C1", "cat:vzuttia", "page:obmin-i-povernennia", "page:yak-obraty-rozmir"].every((k) => keys.includes(k)) && !keys.includes("cat:sukni") && !keys.includes("fields"), keys);
+		ok("набір: бракує описів, таблиці, категорій і сторінок; наявну категорію вдруге не пропонує", ["chart:C1", "desc:C1", "cat:vzuttia", "page:publichna-oferta", "page:obmin-i-povernennia", "page:yak-obraty-rozmir"].every((k) => keys.includes(k)) && !keys.includes("cat:sukni") && !keys.includes("fields"), keys);
 		await t.run(`(document.querySelector('[data-kit="cat:aksesuary"]').click(), [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Додати позначене")).click(), 1)`);
 		const d = await t.run(`({ c: READY.D.categories, p: READY.D.pages.map((p) => [p.slug, p.status]), dirty: READY.Store.dirtyAny, saved: READY.S.saving, bad: READY.validateSite().filter((x) => x.level === "error").map((x) => x.msg) })`);
 		ok("набір: таблиця й опис — у наявній категорії, нові категорії — чернетки, зняте не додано", d.c[0].size_chart.includes("Груди") && d.c[0].description && d.c.length > 4 && d.c.slice(1).every((c) => c.status === "draft") && !d.c.some((c) => c.slug === "aksesuary"), d.c.map((c) => [c.slug, c.status]));
+		const twice = await t.run(`(() => { for (const p of READY.D.pages) { if (p.slug === "publichna-oferta") Object.assign(p, { slug: "dohovir", title: "Договір публічної оферти" }); if (p.slug === "obmin-i-povernennia") Object.assign(p, { slug: "povernennya-tovaru", title: "Повернення товару" }); } location.hash = "#/"; return 1; })()`).then(() => t.run(`(location.hash = "#/fill", 1)`)).then(() => t.run(`[...document.querySelectorAll("[data-kit]")].map((x) => x.dataset.kit)`, `document.getElementById("fl-kind")`));
+		ok("набір: оферту й повернення під іншою назвою вдруге не пропонує", twice.length && !twice.some((x) => /^page:/.test(x)), twice);
 		ok("набір: сторінки — чернетки, помилок немає, нічого само не збереглося", d.p.some(([s, x]) => s === "obmin-i-povernennia" && x === "draft") && d.dirty && !d.bad.length && !t.G.log.length, [d.p, d.bad]);
 		return t;
 	},
@@ -130,12 +132,16 @@ const TESTS = [
 	},
 	async function видиМагазинів(br) {
 		const t = await tab(br);
+		for (const id of ["", ...kinds.map((k) => k.id)]) {
+			const legal = JSON.parse(await t.run(`READY.starterFiles({ site: "Проба", tagline: "", now: "2026-12-23T12:00:00Z" }, READY.GH.cfg, [], "${id}").then((x) => x[0][1])`));
+			ok(`новий сайт «${id || "без виду"}»: оферта й повернення — по одній чернетці`, !legal.legal && ["publichna-oferta", "obmin-i-povernennia"].every((s) => legal.pages.filter((p) => p.slug === s && p.status === "draft" && p.blocks[0].values.body.pt.length > 300).length === 1), legal.pages.map((p) => p.slug));
+		}
 		for (const { id } of kinds) {
 			const d = JSON.parse(await t.run(`READY.starterFiles({ site: "Проба", tagline: "", now: "2026-12-23T12:00:00Z" }, READY.GH.cfg, [], "${id}").then((x) => x[0][1])`));
 			const names = d.products.flatMap((p) => p.variants || []).map((v) => v.name), slugs = [...d.categories, ...d.pages].map((x) => x.slug), kit = d.categories.slice(1), chart = d.collections.find((c) => c.slug === "product_categories").fields.some((f) => f.slug === "size_chart");
 			ok(`новий сайт «${id}»: категорії й сторінки набору — чернетки, адреси різні, розміри свої`, kit.length > 5 && kit.every((c) => c.status === "draft" && c.description && !!c.size_chart <= chart) && new Set(slugs).size === slugs.length && d.pages.some((p) => p.slug === "obmin-i-povernennia" && p.status === "draft") && (id !== "kids" || names.join() === "98,104,110,98,104,110") && (id !== "shoes" || names[0] === "37"), [slugs, names, kit.length]);
 			const built = await t.run(`READY.starterFiles({ site: "Проба", tagline: "", now: "2026-12-23T12:00:00Z" }, READY.GH.cfg, [], "${id}").then((x) => READY.createGenerator(JSON.parse(x[0][1]), JSON.parse(x[1][1])).buildSite().map(([p]) => p))`);
-			ok(`новий сайт «${id}»: збирається, чернеток набору на ньому немає`, built.includes("shop/index.html") && !built.some((p) => kit.some((c) => p.includes("/" + c.slug + "/")) || p.startsWith("obmin")), built);
+			ok(`новий сайт «${id}»: збирається, чернеток набору на ньому немає`, built.includes("shop/index.html") && !built.some((p) => kit.some((c) => p.includes("/" + c.slug + "/")) || /^(obmin|publichna)/.test(p)), built);
 		}
 		return t;
 	},

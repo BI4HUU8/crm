@@ -11,6 +11,14 @@ import { badHost, defaultTexts, deliveryType, esc, has, htmlToText, imgSrc, isCo
 const AREAS = [["text", "Тексти"], ["photo", "Фото"], ["contact", "Контакти"], ["link", "Кнопки й посилання"], ["shop", "Магазин і замовлення"], ["base", "Основне"]];
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 const cut = (s, n = 60) => { const t = String(s).replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+/** Обовʼязкові сторінки магазину: власник називає їх по-своєму, тож упізнаємо за адресою й назвою. */
+const LEGAL = {
+	offer: /(?<!\p{L})oferta|оферт|публічн\p{L}* (?:договір|пропозиц)|(?<!\p{L})terms(?!\p{L})|umovy-(?:prodazhu|korystuvannia)|умови (?:продажу|користування)|regulamin|(?<!\p{L})agb(?!\p{L})/iu,
+	returns: /povern|obmin|vozvrat|return|refund|zwrot|widerruf|r(?:ü|ue)ckgabe|повернен|обмін|возврат|обмен/iu,
+};
+const legalIs = (p, re) => re.test(`${p.slug || ""} ${p.title || ""}`);
+/** Чи це та сама обовʼязкова сторінка, хоч і названа інакше. */
+export const sameLegal = (a, b) => Object.values(LEGAL).some((re) => legalIs(a, re) && legalIs(b, re));
 const digits = (s) => String(s ?? "").replace(/\D/g, "");
 /** «перше, друге, третє і ще 4» */
 const some = (list, n = 3) => list.slice(0, n).join(", ") + (list.length > n ? ` і ще ${list.length - n}` : "");
@@ -62,12 +70,15 @@ export default async function initLaunch(ctx) {
 
 	/* Тексти заготовки «Новий сайт», які треба замінити своїми: сторінки-чернетки й приклади записів. Не прочиталась — перевірка йде без неї. */
 	const starter = new Set(), samples = new Set();
+	/** Готова сторінка: зразок — лише рядок-підказка, решта тексту годиться й так. */
+	const hints = (pages) => { for (const p of pages || []) for (const l of lines(p.body)) if (/^(Впишіть|Вкажіть|Опишіть|Перелічіть|Допишіть|Розкажіть) /.test(l)) starter.add(norm(l)); };
 	try {
 		const r = await fetch("starter.json", { cache: "no-cache" });
 		const j = r.ok ? await r.json() : { pages: [], products: [], categories: [] };
 		const kinds = await fetch("kinds.json", { cache: "no-cache" }).then((k) => (k.ok ? k.json() : [])); // приклади видів магазинів — такі самі зразки
 		for (const { starter: s = {}, kit } of kinds) { j.pages.push(...(s.pages || [])); j.products.push(...(s.products || [])); j.categories.push(...Object.values(s.categories || {}));
-			for (const p of kit?.pages || []) for (const l of lines(p.body)) if (/^(Впишіть|Вкажіть|Опишіть|Перелічіть|Допишіть|Розкажіть) /.test(l)) starter.add(norm(l)); } // решта тексту сторінок набору годиться й так
+			hints(kit?.pages); }
+		hints(j.legal);
 		for (const p of j.pages.filter((x) => x.status === "draft")) for (const b of p.blocks || []) for (const l of lines(b.values?.body?.pt)) if (!/^\s*(#|[-*•]\s)/.test(l) && l.length >= 20) starter.add(norm(l));
 		for (const x of [...j.products, ...j.categories]) { if (has(x.title)) samples.add(norm(x.title)); if (has(x.description)) starter.add(norm(x.description)); for (const l of lines(x.size_chart)) samples.add(norm(l)); }
 	} catch (e) { console.warn("starter.json:", e.message); }
@@ -227,6 +238,17 @@ export default async function initLaunch(ctx) {
 				...(on("payment") ? [] : [{ level: "warn", href: "#/settings/checkout", msg: "Жодного способу оплати" }]),
 				...(ways("delivery").some((x) => deliveryType(x.type)[0] === "pickup") && ways("payment").some((x) => isCodPay(x) && !x.when) ? [{ level: "warn", href: "#/settings/checkout", msg: "Для самовивозу пропонується накладений платіж: поставте йому «Лише з доставкою» й додайте «Оплату в магазині» з «Лише самовивіз»" }] : []),
 			]);
+			// продавець і умови мають бути відкриті покупцю до замовлення: сторінка опублікована, і на неї щось веде
+			const linked = (p) => X.some((x) => x.key !== p.id && x.items.some((i) => new RegExp(`/${p.slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/?(?=$|[\\s)"'#?])`, "i").test(i.text)));
+			const legal = (key, name, section) => {
+				const all = live(D.pages).filter((p) => !special(p.slug) && legalIs(p, LEGAL[key])), on = all.filter((p) => p.status === "published");
+				if (on.some(linked) || section) return [];
+				if (on.length) return [{ level: "warn", key, href: "#/menus", msg: `Сторінка «${on[0].title || on[0].slug}» опублікована, але жодне посилання на неї не веде: додайте її в меню підвалу` }];
+				return [all.length ? { level: "warn", key, href: pageHref("pages", all[0]), msg: `Сторінка «${all[0].title || all[0].slug}» — чернетка: допишіть, опублікуйте й додайте в меню підвалу` }
+					: { level: "warn", key, href: "#/fill", msg: `${name} на сайті немає. Заготовка — «Наповнення» → «Готовий набір за тематикою»` }];
+			};
+			const inText = pub(D.pages).some((p) => linked(p) && !legalIs(p, LEGAL.offer) && X.find((x) => x.key === p.id).items.some((i) => lines(i.text).some((l) => /^#+\s/.test(l) && LEGAL.returns.test(l)))); // розділ у «Доставка і оплата» теж годиться, а в оферті — ні: вона лише відсилає до умов
+			check("shop", "Оферта й умови повернення є на сайті", [...legal("offer", "Публічної оферти"), ...legal("returns", "Умов обміну й повернення", inText)]);
 			if (has(D.site.orderApiUrl)) check("shop", "Кошик захищено перевіркою «я не робот»", /cf-turnstile/.test(renderBlocks([{ _type: "shop_cart", values: {} }], { prefix: "", scripts: new Set() })) ? [] : [{ level: "warn", key: "cart-captcha", href: "#/settings/crm", msg: has(D.site.turnstileSiteKey) ? "Кошик приймає замовлення без перевірки «я не робот»: ключ Turnstile є, але в коді її тимчасово вимкнено" : "Кошик приймає замовлення без перевірки «я не робот»: немає ключа Turnstile" }]);
 		}
 

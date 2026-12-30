@@ -1798,6 +1798,23 @@ const TESTS = [
 		const demo = await list(`READY.D.pages.find((p) => p.slug === "home").blocks.push({ _type: "marketing_text", _key: "z", values: { headline: "Зразок тексту", body: { pt: "Зразок тексту: одне коротке речення." } } })`);
 		ok("готово до запуску: тексти-зразки блоків видно", demo.some((x) => /^error: .*заглушка.*«Зразок тексту»/.test(x)) && demo.some((x) => /^error: .*текст-зразок.*«Зразок тексту: одне коротке речення\.»/.test(x)), demo);
 		await t.run(`(READY.D.pages.find((p) => p.slug === "home").blocks.pop(), 1)`);
+		/* Оферта й повернення: немає → чернетка → без посилання → недописана → готова. Для кожного стану — зауваження про сторінки й текст-зразок. */
+		const law = await t.run(`(async () => {
+			const D = READY.D, was = [D.pages, structuredClone(D.menus)], src = (await (await fetch("starter.json")).json()).legal, step = [];
+			const legal = src.map((p, i) => ({ id: "LEGAL" + i, slug: p.slug, title: p.title, status: "draft", updated: "2026-12-01T00:00:00.000Z", blocks: [{ _type: "marketing_text", _key: "t", values: { headline: p.title, body: { pt: p.body } } }] }));
+			const look = () => step.push(READY.LC.launchCheck().filter((x) => x.key === "offer" || x.key === "returns" || /:LEGAL/.test(x.key) || x.msg.startsWith("Оферта й умови")).map((x) => x.key + "|" + x.msg));
+			D.pages = D.pages.filter((p) => !/ofert|povern|obmin|dostavka/.test(p.slug)); for (const m of D.menus) m.items = m.items.filter((i) => !/ofert|povern|obmin/.test(i.url)); look();
+			D.pages = [...D.pages, ...legal]; look();
+			for (const p of legal) p.status = "published"; look();
+			D.menus[0].items.push(...legal.map((p) => ({ label: p.title, url: "/" + p.slug }))); look();
+			for (const p of legal) { const b = p.blocks[0].values.body; b.pt = b.pt.split("\\n").filter((l) => !/^(Впишіть|Вкажіть|Опишіть) /.test(l)).map((l) => (/^- .*:$/.test(l) ? l + " є" : l)).join("\\n"); } look();
+			legal[1].status = "draft"; look();
+			const home = D.pages.find((p) => p.slug === "home"); home.blocks.push({ _type: "marketing_text", _key: "r", values: { headline: "Доставка", body: { pt: "## Обмін і повернення\\n\\nПишіть нам." } } }); D.menus[0].items.push({ label: "Головна", url: "/home" }); look(); home.blocks.pop();
+			[D.pages, D.menus] = was; return step;
+		})()`), has2 = (l, ...re) => re.every((r) => l.some((x) => r.test(x)));
+		ok("оферта й повернення: немає, чернетка, опубліковано без посилання — кожне видно", has2(law[0], /^offer\|Публічної оферти на сайті немає/, /^returns\|Умов обміну/) && has2(law[1], /^offer\|.*чернетка/, /^returns\|.*чернетка/) && has2(law[2], /^offer\|.*не веде/, /^returns\|.*не веде/), law.slice(0, 3));
+		ok("оферта й повернення: недописане — помилка, решта готового тексту — не зразок", has2(law[3], /^sample:LEGAL0/, /^blank:LEGAL0.*Код ЄДРПОУ/, /^sample:LEGAL1/) && !law[3].some((x) => /^(offer|returns)\|/.test(x)) && law[4].join() === "Оферта й умови повернення є на сайті|Оферта й умови повернення є на сайті", law.slice(3, 5));
+		ok("оферта й повернення: розділ у самій оферті умов не замінює, а на іншій сторінці — так", has2(law[5], /^returns\|.*чернетка/) && law[6].join().startsWith("Оферта й умови"), law.slice(5));
 		const word = await list(`READY.D.admin.launchWords = "вело, розвело"`), clean = await list(`READY.D.products[0].description = "Розвело руками"; READY.D.admin.launchWords = "вело"`);
 		ok("готово до запуску: «Чужі слова» шукає за початком слова", word.filter((x) => /чуже слово «вело» \(1\): «Доставка велосипедів/.test(x)).length === 1 && !clean.some((x) => /чуже слово/.test(x)), [word, clean]);
 		const langs = await t.run(`(() => { const D = READY.D, c = D.pages.find((p) => p.slug === "contact"), was = [D.site.lang, c.blocks[0].values, { ...D.site.texts }], out = {};
