@@ -34,6 +34,7 @@ try {
 	ok("типово оплата добровільна", await p.run("settings.services_must_pay") === false);
 	await click('[data-setting="services_must_pay"]');
 	await p.until('settings.services_must_pay');
+	await fill({ "#tgChatInput": "" }); // з незбереженим поруч CRM на виході перепитала б
 	await p.go("services");
 	await p.until('!document.querySelector("#view").innerText.includes("…")');
 	ok("порожній розділ каже, що робити", (await text("#view")).includes("Натисніть «+ Новий»"), await text("#view"));

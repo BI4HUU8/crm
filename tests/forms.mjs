@@ -29,6 +29,10 @@ try {
 		one("#tgFindChat").click(); await rest(80); window.fetch = now; return one("#tgChatInput").value`);
 	ok("«Знайти chat_id» дописує нового одержувача, а решту лишає", chat === "111, 222, -333", chat);
 
+	const leave = await js(`one('#nav [data-tab="contacts"]').click(); const out = [await till(() => one("dialog.ask")), state.tab]; one('dialog.ask button[value=""]')?.click(); await rest(30);
+		out.push(state.tab, one("#tgChatInput")?.value); if (one("#tgChatInput")) put("#tgChatInput", settings.tg_chat_id); return out`);
+	ok("вихід із «Налаштувань» із незбереженим перепитує, «Скасувати» лишає набране", leave.join("|") === "true|settings|settings|111, 222, -333", leave);
+
 	/* Форму закрили, доки вона зберігалась, і відкрили іншу */
 	await p.go("contacts");
 	const other = await js(`lag = 150; openForm("contacts", state.data.contacts.find((c) => c.id === ${client})); await rest(400); put("#f_title", "Директор"); one("#saveBtn").click(); await rest(20); one("#closeX").click();
