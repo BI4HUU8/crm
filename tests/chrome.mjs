@@ -23,7 +23,7 @@ export const commit = (ref) => (f) => {
 /* ---------- Chrome ---------- */
 export async function chrome() {
 	const dir = mkdtempSync(join(tmpdir(), "generator-"));
-	const p = spawn(process.env.CHROME || "google-chrome", ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+	const p = spawn(process.env.CHROME || "google-chrome", ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "about:blank"], { detached: true, stdio: ["ignore", "ignore", "pipe"] }); // своя група: вбиваємо разом із дочірніми процесами
 	const url = await new Promise((ok, no) => {
 		let s = "";
 		p.stderr.on("data", (b) => { const m = /ws:\/\/\S+/.exec((s += b)); if (m) ok(m[0]); });
@@ -40,7 +40,10 @@ export async function chrome() {
 		else on.get(m.sessionId)?.(m);
 	};
 	const send = (method, params = {}, sessionId) => new Promise((ok, no) => { wait.set(++id, { ok, no }); ws.send(JSON.stringify({ id, method, params, sessionId })); });
-	process.on("exit", () => p.kill()); // тест обірвано — Chrome не лишається
+	// тест упав чи обірваний — не лишаються ні Chrome, ні його тимчасова тека (у live-системі вона займає памʼять)
+	const clean = () => { try { process.kill(-p.pid, "SIGKILL"); } catch {} rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
+	process.on("exit", clean);
+	for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) process.once(sig, () => process.exit(code)); // без цього сигнал минає "exit"
 	const close = async () => {
 		const gone = new Promise((ok) => p.once("exit", ok));
 		await send("Browser.close").catch(() => {});
