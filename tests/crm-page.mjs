@@ -46,3 +46,22 @@ export async function page(s) {
 	const go = (name) => run(`(() => { document.querySelector('#nav [data-tab="${name}"]').click(); return document.querySelector("#view").innerText; })()`);
 	return { tab, run, until, go };
 }
+/* Повільна й обірвана мережа у вкладці та короткі помічники для перевірок. Повертає js(код): код виконується на сторінці, там є await і return.
+   lag — затримка запиту, мс; down — звʼязку немає; lose — обірвати один запит, у «МЕТОД адреса» якого є цей шматок (з методом, якщо таку саму адресу читає фонове оновлення); broken — на такі відповідати збоєм бази; posts — скільки POST пішло */
+export async function tools(p) {
+	const js = (code) => p.run(`(async () => { ${code} })()`);
+	await js(`const real = window.fetch;
+		Object.assign(window, { lag: 5, down: false, lose: "", broken: "", posts: 0,
+			one: (q) => document.querySelector(q), text: (q) => one(q)?.innerText ?? "", toasts: () => [...document.querySelectorAll(".toast")].map((t) => t.textContent),
+			rest: (ms) => new Promise((r) => setTimeout(r, ms)), till: async (f) => { for (let i = 0; i < 80; i++) { if (f()) return true; await rest(25); } return false; },
+			put: (q, v) => { const el = one(q); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }, pick: (el, v) => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); } });
+		window.fetch = async (url, init) => {
+			const path = (init?.method || "GET") + " " + url;
+			if (init?.method === "POST") posts++;
+			await rest(lag);
+			if (down) throw new TypeError("обрив");
+			if (lose && path.includes(lose)) { lose = ""; throw new TypeError("обрив"); }
+			return broken && path.includes(broken) ? Response.json({ error: "збій бази" }, { status: 500 }) : real(url, init);
+		};`);
+	return js;
+}

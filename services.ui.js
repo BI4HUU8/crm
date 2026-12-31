@@ -236,7 +236,7 @@ svc = (() => {
       const mine = queue.then(job);
       queue = mine.catch(() => {});
       try { if (await mine !== false) await after(id, key ? "[" + key.name + '="' + key.value + '"]' : "#" + btn.id); else btn.disabled = false; }
-      catch (e) { btn.disabled = false; if (back) back(); err(e.message); }
+      catch (e) { btn.disabled = false; if (back) back(); if (here()) err(e.message); else fail("Не збережено «" + s.name + "»")(e); } // картку вже закрили: помилка не для іншого вікна
     };
     const send = (method, path, body) => api("/services/" + id + path, {method, body: body && JSON.stringify(body)});
     const on = (sel, ev, make) => el.querySelectorAll(sel).forEach(b => { b[ev] = make(b); });
@@ -307,7 +307,7 @@ svc = (() => {
         checklist: lines($("#svcChecks").value).map(text => ({ text, done: checks.some(c => c.text === text && c.done) })) };
     };
     let was = null;
-    openSheet((record ? "Редагувати: " : "Новий запис: ") + (record ? s.name : settings.services_name), { resource:"services", id: record ? record.id : null, save: async () => {
+    openSheet((record ? "Редагувати: " : "Новий запис: ") + (record ? s.name : settings.services_name), { resource:"services", id: record ? record.id : null, save: async (here) => { // here() — ця форма ще відкрита: доки зберігалось, її могли закрити й відкрити іншу
       const now = read();
       if (!now.name) throw new Error("Вкажіть назву");
       if (now.contact_id === "new" && !(now.contact_id = Number(await createClient("Взяти для запису цей контакт?")) || null)) return;
@@ -318,6 +318,7 @@ svc = (() => {
       const saved = await api("/services" + (record ? "/" + record.id : ""), {method: record ? "PUT" : "POST", body: JSON.stringify(body)});
       await refresh();
       loadReport();
+      if (!here()) return toast("Збережено «" + now.name + "»");
       if (byId(saved.id)) open(saved.id); else closeForm(); // список не оновився, а форму лишати не можна: збережуть удруге
       toast("Збережено");
     } },

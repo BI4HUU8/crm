@@ -1,8 +1,9 @@
 /*
- * «Послуги» в інтерфейсі: вимикач у налаштуваннях, набір, новий запис із новим клієнтом, запуск, оплата, чекліст, роботи, заявка з сайту, вікно контакта.
+ * «Послуги» в інтерфейсі: вимикач у налаштуваннях, набір, новий запис із новим клієнтом, запуск, оплата, чекліст, роботи, заявка з сайту, вікно контакта;
+ * повільне збереження не чіпає форми, відкритої після нього.
  *   node tests/services-page.mjs
  */
-import { site, page, br, ok, result } from "./crm-page.mjs";
+import { site, page, tools, br, ok, result } from "./crm-page.mjs";
 import { localDay } from "../shared.js";
 
 const s = await site("later");
@@ -142,6 +143,14 @@ try {
 	ok("заявка з сайту → запис із клієнтом і текстом", await p.run('[document.querySelector("#svcName").value, document.querySelector("#svcNotes").value, Number(document.querySelector("#f_contact_id").value)].join("|")') === "Оля Коваль|Хочу сайт|" + s.deal.contact_id,
 		await p.run('document.querySelector("#fields").innerText'));
 	await p.run("closeForm()");
+
+	const js = await tools(p);
+	const other = await js(`lag = 150; svc.openForm(state.data.services[0]); put("#svcNotes", "Після закриття"); one("#saveBtn").click(); await rest(20); one("#closeX").click();
+		svc.openForm(null); put("#svcName", "Набране"); await till(() => toasts().some((t) => t.startsWith("Збережено"))); await rest(500); return [one("#modal").open, one("#svcName")?.value ?? null, text("#formErr")]`);
+	ok("закрили запис, доки він зберігався: збережено, а нова форма лишилася з набраним", other[0] && other[1] === "Набране" && !other[2] && (await one()).notes === "Після закриття", [other, (await one()).notes]);
+	const lost = await js(`closeForm(); svc.open(state.data.services[0].id); await till(() => one("[data-svc-check]")); lose = "PUT /api/services/" + state.data.services[0].id + "/check"; one("[data-svc-check]").click(); await rest(20); one("#closeX").click();
+		svc.openForm(null); put("#svcName", "Набране"); await rest(500); lag = 5; const r = [one("#svcName")?.value ?? null, text("#formErr"), toasts().filter((t) => t.startsWith("Не збережено"))]; closeForm(); return r`);
+	ok("збій дії із закритої картки — окремим повідомленням, а не в чужій формі", lost[0] === "Набране" && lost[1] === "" && lost[2].length === 1 && lost[2][0].includes("Сайт <Квіти>"), lost);
 
 	const q = await page(s);
 	ok("нова вкладка: розділ одразу в меню, помилок немає", await q.run('document.querySelector(\'[data-tab="services"]\').innerText').then((t) => t.startsWith("Сайти")) && await q.run("state.data.services.length") === 1);
