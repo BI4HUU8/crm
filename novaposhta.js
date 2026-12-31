@@ -133,6 +133,8 @@ async function saveShipment(request, env, ctx, later) {
   const number = String(body.number).replace(carrier ? /\s/g : /[\s-]/g, "");
   if (carrier && !/^(?=.*\d)[\p{L}\d/-]{4,40}$/u.test(number)) return bad("Номер накладної — від 4 до 40 цифр і літер");
   if (!carrier && !/^\d{14}$/.test(number)) return bad("Номер ТТН Нової Пошти — 14 цифр" + (/^\d+$/.test(number) ? ", а тут " + number.length : ""));
+  const dealId = Number(body.deal_id) || null;
+  if (dealId && !await env.DB.prepare("SELECT 1 AS x FROM deals WHERE id = ?").bind(dealId).first()) return bad("Замовлення №" + dealId + " немає: його могли видалити", 404);
   const known = await env.DB.prepare("SELECT deal_id, status_code, carrier FROM shipments WHERE number = ?").bind(number).first();
   const old = body.replace ? await env.DB.prepare("SELECT id, number, carrier FROM shipments WHERE id = ? AND deal_id = ?").bind(Number(body.replace) || 0, Number(body.deal_id) || 0).first() : null;
   const fixed = old && old.number !== number;
@@ -140,7 +142,6 @@ async function saveShipment(request, env, ctx, later) {
     if (known) return bad("ТТН " + number + " уже внесено" + (known.deal_id ? " в замовлення №" + known.deal_id : ""), 409);
     await env.DB.prepare("UPDATE shipments SET number = ?, status = NULL, status_code = NULL WHERE id = ?").bind(number, old.id).run();
   }
-  const dealId = Number(body.deal_id) || null;
   const taken = known && known.deal_id && dealId && known.deal_id !== dealId ? known.deal_id : null;
   if (taken && !body.move) return json({ error: "ТТН " + number + " уже внесено в замовлення №" + taken, taken }, 409);
   const { tracked = null, error: trackError = null } = later && !carrier ? await later.trackSaved(env, ctx, number, dealId || (known && known.deal_id), known) : {};

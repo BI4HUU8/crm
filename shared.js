@@ -128,6 +128,9 @@ export async function saveSettings(env, values) {
   await env.DB.batch(entries.map(([k, v]) => settingStatement(env, k, v)));
 }
 
+/* Статуси контакту; ті самі — CONTACT_STATUS_LABELS в index.html */
+export const CONTACT_STATUS = { lead: "Лід", prospect: "Потенційний", customer: "Клієнт", churned: "Втрачений" };
+
 /* Останні 9 цифр телефону: 0671234567, +38 (067) 123–45–67 і «0671234567 (Олена, після 18)» → 671234567; не номер — null.
    Номер від примітки відділяють літери, а після українського номера зайвих цифр не беремо. Те саме в telHref (index.html).
    Кожен запис contacts.phone пише поруч і contacts.phone_key — за ним шукаємо клієнта */

@@ -645,6 +645,26 @@ test("сторінка адмінки виконує лише власні ск�
 	assert.match((await call("GET", "/admin/nema")).headers.get("content-security-policy"), /script-src https:\/\/crm\.test\/admin\/ ;/);
 });
 
+test("останню одиницю додали двічі водночас: друга — відмова, а не позиція, якої немає на складі", async () => {
+	await shop();
+	const { body: d } = await call("POST", "/api/deals", { title: "Списане", stage: "contacted", items: [{ slug: "1", quantity: 4 }] });
+	assert.equal(await stockOf("1"), 1);
+	const both = await Promise.all([1, 2].map(() => call("POST", "/api/deal_items", { deal_id: d.id, slug: "1", quantity: 1 })));
+	assert.deepEqual(both.map((r) => r.status).sort(), [201, 409]);
+	assert.match(both.find((r) => r.status === 409).body.error, /^Недостатньо товару на складі/);
+	assert.deepEqual([await stockOf("1"), await rows("SELECT quantity, taken FROM deal_items WHERE deal_id = " + d.id + " ORDER BY id")], [0, [{ quantity: 4, taken: 4 }, { quantity: 1, taken: 1 }]]);
+	assert.deepEqual(await rows("SELECT amount FROM deals WHERE id = " + d.id), await rows("SELECT SUM(quantity * unit_price_minor) / 100.0 AS amount FROM deal_items WHERE deal_id = " + d.id));
+	// Порожнє замовлення вже не «Новий»: перша позиція списується, друга — теж і лише раз; у «Новому» склад не чіпається
+	const before = await stockOf("01"), { body: e } = await call("POST", "/api/deals", { title: "Порожнє", stage: "contacted" });
+	for (const quantity of [1, 2]) assert.equal((await call("POST", "/api/deal_items", { deal_id: e.id, slug: "01", quantity })).status, 201);
+	assert.deepEqual([await stockOf("01"), (await rows("SELECT SUM(taken) AS n FROM deal_items WHERE deal_id = " + e.id))[0].n], [before - 3, 3]);
+	const { body: n } = await call("POST", "/api/deals", { title: "Нове" });
+	assert.equal((await call("POST", "/api/deal_items", { deal_id: n.id, slug: "01", quantity: 1 })).status, 201);
+	assert.deepEqual([await stockOf("01"), (await rows("SELECT stock_applied FROM deals WHERE id = " + n.id))[0].stock_applied], [before - 3, 0]);
+	await call("PUT", "/api/deals/" + e.id, { stage: "lost" });
+	assert.equal(await stockOf("01"), before);
+});
+
 /* ---------- перевірка полів ---------- */
 test("хибні числа й порожні обовʼязкові поля: 400 українською, у базі нічого не змінилося", async () => {
 	const { id } = (await call("POST", "/api/deals", { title: "Перевірка", amount: 10 })).body;
@@ -664,12 +684,22 @@ test("хибні числа й порожні обовʼязкові поля: 4
 		["POST", "deals", { amount: 1 }, "назву замовлення"], ["PUT", "deals/" + id, { title: "  " }, "назву замовлення"],
 		["POST", "contacts", { phone: "0990001122" }, "імʼя"], ["POST", "activities", { subject: "" }, "тему"], ["POST", "companies", { name: null }, "назву компанії"],
 		["PUT", "deals/" + id, { contact_id: 987654 }, "вже немає"], ["PUT", "deals/" + id, { stage: "" }, "обовʼязкові"],
+		["PUT", "deals/" + id, { close_date: "31 лютого" }, "Дата закриття"], ["PUT", "deals/" + id, { close_date: "2026-02-31" }, "Дата закриття"],
+		["POST", "contacts", { first_name: { a: 1 } }, "Некоректний запит"], ["PUT", "deals/" + id, { title: ["x"] }, "Некоректний запит"], ["POST", "contacts", { first_name: "x", status: "vip" }, "статусу контакту"],
 	]) {
 		const r = await call(method, "/api/" + path, body);
 		assert.deepEqual([r.status, r.body.error.includes(text), /[a-z]/i.test(r.body.error)], [400, true, false], method + " " + path + " " + JSON.stringify(body) + " → " + r.text);
 	}
 	assert.deepEqual(await state(), before);
-	for (const [method, path, status] of [["GET", "/api/nothing", 404], ["PUT", "/api/deals/987654", 404], ["PUT", "/api/deals", 400], ["DELETE", "/api/settings", 405]]) {
+	assert.equal((await call("GET", "/api/deals/" + id)).body.title, "Перевірка", "один запис, а не весь список");
+	const conv = (await rows("INSERT INTO conversations (channel, external_id) VALUES ('telegram', 'check') RETURNING id"))[0].id;
+	for (const [path, body, method = "POST"] of [["shipments", { number: "20450000000099", deal_id: 987654 }], ["conversations/" + conv, { contact_id: 987654 }, "PUT"]]) {
+		const r = await call(method, "/api/" + path, body);
+		assert.deepEqual([r.status, /немає/.test(r.body.error)], [404, true], path + " → " + r.text);
+	}
+	assert.deepEqual([await rows("SELECT id FROM shipments WHERE number = '20450000000099'"), await rows("SELECT contact_id FROM conversations WHERE id = " + conv)], [[], [{ contact_id: null }]]);
+	await run("DELETE FROM conversations WHERE id = " + conv);
+	for (const [method, path, status] of [["GET", "/api/deals/987654", 404], ["GET", "/api/deals/abc", 404], ["GET", "/api/nothing", 404], ["PUT", "/api/deals/987654", 404], ["PUT", "/api/deals", 400], ["DELETE", "/api/settings", 405]]) {
 		const r = await call(method, path, method === "PUT" ? { title: "x" } : undefined);
 		assert.deepEqual([r.status, /[a-z]/i.test(r.body.error)], [status, false], r.text);
 	}

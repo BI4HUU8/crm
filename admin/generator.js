@@ -632,6 +632,7 @@ export const SITE_CSS = `
   .product-sizes table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm, 14px); }
   .product-sizes th, .product-sizes td { padding: 8px 12px; border: 1px solid var(--color-border); text-align: start; white-space: nowrap; }
   .product-sizes thead th { background: var(--color-sunken); }
+  .map-frame { width: 100%; }
   .ratio-auto { aspect-ratio: auto; }
   .ratio-auto img, .ratio-auto .media-img { width: 100%; height: auto; }
   .product-main.ratio-auto { width: fit-content; max-width: 100%; margin-inline: auto; }
@@ -893,6 +894,9 @@ const RUNTIME = [
 		S.render?.();
 	};
 	S.update();
+	// кошик змінили в іншій вкладці або повернулися «Назад» на збережену сторінку: інакше на екрані лишилися б старі товари й сума
+	addEventListener("storage", (e) => { if (!e.key || e.key === "site-cart") S.update(); });
+	addEventListener("pageshow", (e) => { if (e.persisted) S.update(); });
 	} },
 	/* Події для лічильників (consentRuntime); без лічильників цієї частини на сайті немає. Стоїть перед рештою кошика: та бере вже цей S.save.
 	 * Що додали й прибрали, видно з різниці кошика до й після, хоч би яка кнопка його змінила. */
@@ -1062,6 +1066,7 @@ const RUNTIME = [
 		const row = document.createElement("div");
 		row.className = "cart__line";
 		row.dataset.i = i;
+		row.item = x;
 		row.innerHTML = '<div class="cart__item"><div><a class="cart__title"></a><div class="cart__unit-price"></div></div></div><div class="cart__qty"><button type="button" data-q="-1" aria-label="@@html:cartLess@@">−</button><span class="cart__count"></span><button type="button" data-q="1" aria-label="@@html:cartMore@@">+</button></div><b class="cart__line-total"></b><button type="button" class="cart__remove"></button>';
 		const a = row.querySelector("a");
 		a.textContent = x.title;
@@ -1090,8 +1095,9 @@ const RUNTIME = [
 	S.steps = (box) => box.addEventListener("click", (e) => {
 		const row = e.target.closest(".cart__line");
 		if (!row) return;
-		const i = +row.dataset.i, c = S.load(), x = c[i];
-		if (!x) return;
+		// за товаром, а не за номером рядка: кошик могла змінити інша вкладка
+		const c = S.load(), i = c.findIndex((x) => S.same(x, row.item)), x = c[i];
+		if (!x) return S.update();
 		const qb = e.target.closest("[data-q]");
 		if (qb) {
 			x.qty = Math.max(1, Math.min(S.max, x.qty + +qb.dataset.q));
@@ -1155,13 +1161,12 @@ const RUNTIME = [
 		const o = S.option ? S.option(b) : {};
 		if (!o) return; // розмір ще не обрано
 		const d = { ...b.dataset, ...o }, c = S.load(), qty = amount(b), n = qty ? whole(qty) : 1, now = "buyNow" in b.dataset;
-		let it = c.find((x) => S.same(x, { slug: d.productSlug, variant: d.productVariant }));
-		if (it) it.qty = now ? Math.max(it.qty, n) : Math.min(S.max, it.qty + n); // «Купити зараз» двічі — не подвійне замовлення
-		else {
-			const card = b.closest("article");
-			c.push(it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: n, ...(d.productFeed ? { feed: d.productFeed } : {}), ...(d.productImage ? { img: new URL(d.productImage, location.href).href } : {}), url: d.productUrl || (card ? (card.querySelector("a[href]") || {}).href : location.href), ...(d.productVariant ? { variant: d.productVariant } : {}) });
-		}
-		it.big = "productBig" in d; // не вміщується в поштомат
+		const card = b.closest("article");
+		const it = { slug: d.productSlug, id: d.productId, crmId: d.productCrmId || "", sku: d.productSku || "", title: d.productTitle, price: +d.productPriceMinor || 0, currency: d.productCurrency || "UAH", qty: n, ...(d.productFeed ? { feed: d.productFeed } : {}), ...(d.productImage ? { img: new URL(d.productImage, location.href).href } : {}), url: d.productUrl || (card ? (card.querySelector("a[href]") || {}).href : location.href), ...(d.productVariant ? { variant: d.productVariant } : {}), big: "productBig" in d }; // big — не вміщується в поштомат
+		const was = c.find((x) => S.same(x, it));
+		// уже в кошику: ціна, назва й фото — нинішні, а «Купити зараз» двічі — не подвійне замовлення
+		if (was) Object.assign(was, it, { qty: now ? Math.max(was.qty, n) : Math.min(S.max, was.qty + n) });
+		else c.push(it);
 		S.save(c);
 		if (now) { location.href = S.shop.cartUrl; return; }
 		if (S.open?.cart) S.open.cart();
@@ -1842,6 +1847,8 @@ const RUNTIME = [
 			$$("[data-gallery-zoom]", src).forEach((a) => { a.removeAttribute("data-gallery-zoom"); a.href = url; });
 			$$("[data-add-to-cart]", src).forEach((x) => { x.dataset.productUrl = url; });
 			$$("[data-share]", src).forEach((x) => x.remove());
+			// з іменем, як на сторінці товару, вибір у вікні скидав би розмір, обраний на ній
+			$$('input[name="option"]', src).forEach((i) => { i.name = "quick-option"; });
 			box.className = "product-detail";
 			more.className = "link";
 			more.href = url;
@@ -1916,14 +1923,15 @@ const RUNTIME = [
 	} },
 	...MORE_RUNTIME,
 ];
-/** JS сторінки: лише потрібні їй частини, одним скриптом для <head> (чекає готового DOM). */
+/** JS сторінки: лише потрібні їй частини, одним скриптом для <head> (чекає готового DOM).
+ * Помилка в одній частині не зупиняє решту: спливне вікно не має забрати з собою кошик. У консолі вона є. */
 const slimJS = (s) => s.replace(/^\s*\/\*[\s\S]*?\*\/\s*$/gm, "").replace(/^\s*\/\/.*$/gm, "").replace(/^\s+/gm, "");
 function siteJS(html, fill) {
 	const parts = RUNTIME.filter((r) => r.when.test(html)).map((r) => fill(slimJS(r.run.toString())));
 	if (!parts.length) return "";
 	return `document.addEventListener("DOMContentLoaded", () => {
 const S = { $$: (s, r = document) => [...r.querySelectorAll(s)], root: document.documentElement };
-${parts.map((p) => `(${p})(S);`).join("\n")}
+[${parts.join(",\n")}].forEach((part) => { try { part(S); } catch (e) { setTimeout(() => { throw e; }); } });
 });`.replace(/<\/(script)/gi, "<\\/$1");
 }
 

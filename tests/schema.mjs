@@ -27,7 +27,7 @@ async function ready() {
 	return db;
 }
 /* База версії 12: бракує полів, артикул старий, а нове замовлення вже списало 3 фари з 13 */
-const LATER = [["deal_items", "client_name"], ["deal_items", "client_price_minor"], ["shipments", "cod_amount"], ["shipments", "carrier"], ["deals", "consent_at"], ["deals", "consent_text"], ["deals", "notified"], ["deal_items", "taken"], ["media", "conversation_id"]];
+const LATER = [["deal_items", "client_name"], ["deal_items", "client_price_minor"], ["shipments", "cod_amount"], ["shipments", "carrier"], ["deals", "consent_at"], ["deals", "consent_text"], ["deals", "notified"], ["deal_items", "taken"], ["service_entries", "undo"], ["media", "conversation_id"]];
 async function old() {
 	const db = await ready();
 	for (const [table, col] of LATER) await db.prepare("ALTER TABLE " + table + " DROP COLUMN " + col).run();

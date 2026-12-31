@@ -662,6 +662,7 @@ export async function handleMessengersApi(request, env, url, parts) {
     if (!sub && (method === "PUT" || method === "PATCH")) {
       const body = await readBody(request);
       const contactId = Number(body.contact_id) || null;
+      if (contactId && !await env.DB.prepare("SELECT 1 AS x FROM contacts WHERE id = ?").bind(contactId).first()) return bad("Контакту №" + contactId + " немає: його могли видалити", 404);
       note(env, { changes: { contact_id: [conv.contact_id, contactId] }, skip: contactId === conv.contact_id });
       return json(await env.DB.prepare("UPDATE conversations SET contact_id=? WHERE id=? RETURNING *").bind(contactId, id).first());
     }

@@ -1,6 +1,6 @@
 /* Звіти та експорт у CSV. Усе рахується SQL-агрегатами на запит; результат не кешується. */
-import { json, bad, getSettings, stageList, closedStages, doneStages, timeZone, localStamp, localDay, addDays, dayStartUtc } from "./shared.js";
-import { note } from "./audit.js";
+import { json, bad, CONTACT_STATUS, getSettings, stageList, closedStages, doneStages, timeZone, localStamp, localDay, addDays, dayStartUtc } from "./shared.js";
+import { note, AUDIT_ACTIONS, AUDIT_ENTITIES } from "./audit.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -292,6 +292,11 @@ export async function exportCsv(env, url, ids = null) {
     }
   }
   if (resource === "shipments") results.forEach(fillShipment);
+  if (resource === "contacts") for (const r of results) r.status = CONTACT_STATUS[r.status] || r.status;
+  if (resource === "audit_log") for (const r of results) {
+    r.action = AUDIT_ACTIONS[r.action] || r.action;
+    r.entity = r.entity === "session" ? "" : AUDIT_ENTITIES[r.entity] || r.entity; // вхід — не розділ
+  }
   for (const r of results) {
     if (r.phone) r.phone = csvPhone(r.phone);
     for (const k of ["created_at", "updated_at"]) {

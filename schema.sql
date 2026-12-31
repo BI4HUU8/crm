@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS service_entries (
   done          INTEGER NOT NULL DEFAULT 0,
   period_from   TEXT,                            -- за який час заплачено: services.next_pay до оплати …
   period_to     TEXT,                            -- … і після неї
+  undo          TEXT,                            -- JSON [next_pay, pay_day] послуги до цієї оплати: повертає видалення; порожньо — оплата, записана до v22
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

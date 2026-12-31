@@ -16,21 +16,16 @@ const TAKEN = "COALESCE(di.taken, di.quantity)";
 const TRACKED = "slug IN (SELECT slug FROM products WHERE track = 1)";
 
 /* Запити «списати залишки за позиціями замовлення, запамʼятати списане в deal_items.taken, stock_applied = 1» для одного env.DB.batch
-   зі зміною статусу: або все, або нічого. Умова на stock_applied не дає списати двічі. */
-const applySql = (id) => [
+   зі зміною статусу: або все, або нічого. Умова на stock_applied не дає списати двічі. when — ще одна умова на замовлення */
+const applySql = (id, when = "") => [
   "UPDATE products SET stock = stock - (SELECT COALESCE(SUM(di.quantity),0) FROM deal_items di WHERE di.deal_id = " + id + " AND di.slug = products.slug) " +
     "WHERE track = 1 AND slug IN (SELECT slug FROM deal_items WHERE deal_id = " + id + " AND slug IS NOT NULL) " +
-    "AND EXISTS (SELECT 1 FROM deals WHERE id = " + id + " AND stock_applied = 0)",
+    "AND EXISTS (SELECT 1 FROM deals WHERE id = " + id + " AND stock_applied = 0" + when + ")",
   "UPDATE deal_items SET taken = CASE WHEN " + TRACKED + " THEN quantity ELSE 0 END WHERE deal_id = " + id +
-    " AND EXISTS (SELECT 1 FROM deals WHERE id = " + id + " AND stock_applied = 0)",
-  "UPDATE deals SET stock_applied = 1 WHERE id = " + id,
+    " AND EXISTS (SELECT 1 FROM deals WHERE id = " + id + " AND stock_applied = 0" + when + ")",
+  "UPDATE deals SET stock_applied = 1 WHERE id = " + id + when,
 ];
 export const applyStockStatements = (env, dealId) => applySql("?1").map((sql) => env.DB.prepare(sql).bind(dealId));
-
-/* Списати залишки за всіма позиціями замовлення і позначити замовлення як «списано» */
-export async function applyDealStock(env, dealId) {
-  await env.DB.batch(applyStockStatements(env, dealId));
-}
 
 /* Повернути залишки за всіма позиціями замовлення — рівно стільки, скільки списали: «Облік» могли ввімкнути пізніше */
 function restoreStockStatements(env, dealId) {
@@ -143,12 +138,6 @@ export async function checkDealUpdate(env, pre, data) {
   return verdict(env, await dealNeed(env, pre.id));
 }
 
-/* Списати нову позицію row у вже списаному замовленні */
-const take = (env, row) => [
-  env.DB.prepare("UPDATE products SET stock = stock - ? WHERE slug = ? AND track = 1").bind(Number(row.quantity) || 0, row.slug),
-  env.DB.prepare("UPDATE deal_items SET taken = CASE WHEN " + TRACKED + " THEN ?2 ELSE 0 END WHERE id = ?1").bind(row.id, Number(row.quantity) || 0),
-];
-
 /* Товари із залишком нижче мінімуму (для сповіщення) */
 export async function lowStockFor(env, slugs) {
   const list = [...new Set((slugs || []).filter(Boolean))];
@@ -178,31 +167,39 @@ export async function notifyLowStock(env, ctx, slugs) {
 const NEW_SLUG = "(CASE WHEN ?2 THEN ?3 ELSE di.slug END)", NEW_QTY = "COALESCE(?4, di.quantity)";
 const NEW_TAKEN = "CASE WHEN " + NEW_SLUG + " IS di.slug THEN MAX(" + TAKEN + " + " + NEW_QTY + " - di.quantity, 0) ELSE " + NEW_QTY + " END";
 const APPLIED_ITEM = " FROM deal_items di JOIN deals d ON d.id = di.deal_id WHERE di.id = ?1 AND d.stock_applied = 1";
-export const updateItem = (env, { id, deal_id }, data, change) => changeItem(env, deal_id, change, ...[
+export const updateItem = (env, { id, deal_id }, data, change) => changeItem(env, deal_id, change, [
   "UPDATE products SET stock = stock - j.n FROM (SELECT slug, SUM(n) AS n FROM (SELECT di.slug AS slug, -" + TAKEN + " AS n" + APPLIED_ITEM +
     " UNION ALL SELECT " + NEW_SLUG + ", " + NEW_TAKEN + APPLIED_ITEM + ") GROUP BY slug) AS j WHERE products.slug = j.slug AND products.track = 1 AND j.n <> 0",
   "UPDATE deal_items AS di SET taken = CASE WHEN " + NEW_SLUG + " IN (SELECT slug FROM products WHERE track = 1) THEN " + NEW_TAKEN +
     " WHEN " + NEW_SLUG + " IS di.slug THEN MIN(" + TAKEN + ", " + NEW_QTY + ") ELSE 0 END WHERE di.id = ?1 AND EXISTS (SELECT 1 FROM deals WHERE id = di.deal_id AND stock_applied = 1)",
 ].map((sql) => env.DB.prepare(sql).bind(id, "slug" in data ? 1 : 0, data.slug ?? null, data.quantity ?? null)));
 
-/* Нова позиція (POST /api/deal_items) */
+/* Нова позиція (POST /api/deal_items): вставка й склад — одним пакетом. Забракло товару, бо його щойно забрав інший запит, — база
+   відхиляє все (isStockError), і позиції, якої немає на складі, у замовленні не буде.
+   Списане замовлення бере лише цю позицію; ще не списане, але вже не «Новий», — усі разом; нове склад не чіпає */
+export function createItem(env, data) {
+  const keys = Object.keys(data), qty = data.quantity, slug = data.slug ?? null, id = data.deal_id;
+  const insert = env.DB.prepare("INSERT INTO deal_items (" + keys.join(",") + ", taken) VALUES (" + keys.map(() => "?").join(",") +
+    ", COALESCE((SELECT ? FROM deals d JOIN products p ON p.slug = ? AND p.track = 1 WHERE d.id = ? AND d.stock_applied = 1), 0)) RETURNING *").bind(...keys.map((k) => data[k]), qty, slug, id);
+  return changeItem(env, id, insert,
+    [env.DB.prepare("UPDATE products SET stock = stock - ? WHERE slug = ? AND track = 1 AND EXISTS (SELECT 1 FROM deals WHERE id = ? AND stock_applied = 1)").bind(qty, slug, id)],
+    applySql("?1", " AND stage NOT IN ('new', 'lost')").map((sql) => env.DB.prepare(sql).bind(id)));
+}
+
+/* Нову позицію щойно списано — сповістити, якщо товар закінчується */
 export async function onItemCreated(env, ctx, row) {
-  const deal = await env.DB.prepare("SELECT id, stage, stock_applied FROM deals WHERE id = ?").bind(row.deal_id).first();
-  if (!deal) return;
-  if (deal.stock_applied) await env.DB.batch(take(env, row));
-  else if (holdsStock(deal.stage)) await applyDealStock(env, deal.id);
-  else return; // нове замовлення склад не чіпає
-  await notifyLowStock(env, ctx, [row.slug]);
+  const deal = await env.DB.prepare("SELECT stock_applied FROM deals WHERE id = ?").bind(row.deal_id).first();
+  if (deal && deal.stock_applied) await notifyLowStock(env, ctx, [row.slug]);
 }
 
 /* Видалити позицію (DELETE /api/deal_items/:id). Товар повертається тим самим пакетом і лише за рядком, який ще є в базі:
    видалили двоє водночас — повернеться один раз. undefined — рядка вже не було */
 export const deleteItem = (env, { id, deal_id }) => changeItem(env, deal_id,
   env.DB.prepare("DELETE FROM deal_items WHERE id = ? RETURNING id").bind(id),
-  env.DB.prepare(
+  [env.DB.prepare(
     "UPDATE products SET stock = stock + j.qty FROM (SELECT di.slug AS slug, " + TAKEN + " AS qty FROM deal_items di JOIN deals d ON d.id = di.deal_id " +
     "WHERE di.id = ? AND d.stock_applied = 1) AS j WHERE products.slug = j.slug AND products.track = 1"
-  ).bind(id));
+  ).bind(id)]);
 
 /* Товари замовлення щойно списано — сповістити, якщо якийсь закінчується */
 export async function notifyDealLowStock(env, ctx, deal) {
@@ -223,15 +220,16 @@ export async function beforeDealDelete(env, dealId) {
   if (deal && deal.stock_applied && !(await isSold(env, deal.stage))) await restoreDealStock(env, dealId);
 }
 
-/* Зміна позиції change (запит до бази) разом із сумою замовлення, одним пакетом; повертає змінений рядок. before — що зробити в тому ж пакеті до неї.
+/* Зміна позиції change (запит до бази) разом із сумою замовлення, одним пакетом; повертає змінений рядок. before і after — що зробити в тому ж пакеті до неї й після.
    Сума = сума позицій. Вписана руками відрізняється від неї на знижку чи доплату: ця різниця лишається й після зміни позицій.
    Доки позицій не було, сума — лише попередня, тож перший товар її замінює */
-export async function changeItem(env, dealId, change, ...before) {
+export async function changeItem(env, dealId, change, before = [], after = []) {
   const items = "(SELECT SUM(quantity * unit_price_minor) / 100.0 FROM deal_items WHERE deal_id = ?1)"; // NULL — позицій немає
   const out = await env.DB.batch([
     env.DB.prepare("UPDATE deals SET amount = COALESCE(amount - " + items + ", 0) WHERE id = ?1").bind(dealId),
     ...before,
     change,
+    ...after,
     env.DB.prepare("UPDATE deals SET amount = MAX(0, ROUND(COALESCE(amount + " + items + ", 0), 2)) WHERE id = ?1").bind(dealId),
   ]);
   return out[1 + before.length].results[0];

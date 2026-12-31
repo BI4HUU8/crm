@@ -6,10 +6,13 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { d1, context } from "./worker-env.mjs";
 
 const { Orders } = await import("../worker.js");
 const { exportCsv, report } = await import("../reports.js");
+const { AUDIT_ACTIONS, AUDIT_ENTITIES } = await import("../audit.js");
+const { CONTACT_STATUS } = await import("../shared.js");
 const DB = d1();
 await new Orders(context(), { DB }).catalog("GET", "", ""); // перший виклик мігрує базу
 
@@ -49,6 +52,16 @@ test("замовлення, створене в CRM, — дані контакт
 test("захист від формул лишився для всього, крім українських номерів", async () => {
 	assert.deepEqual([buyer("5")[0], buyer("5")[1], deals.get("5")["Нотатки"]], ["'=1+1", "'+48123456789", "'+1+1"]);
 	assert.equal((await table("contacts")).get("1")["Телефон"], "+380 67 123 45 67");
+});
+
+test("CSV контактів і журналу — українською, тими самими словами, що й на екрані", async () => {
+	await run("UPDATE contacts SET status = 'customer' WHERE id = 1");
+	await run("INSERT INTO audit_log (actor, action, entity, entity_id) VALUES ('t', 'export', 'contacts', NULL), ('t', 'create', 'deals', '7'), ('t', 'login', 'session', '1')");
+	assert.equal((await table("contacts")).get("1")["Статус"], "Клієнт");
+	const log = [...(await table("audit_log")).values()].slice(0, 3).map((r) => [r["Дія"], r["Розділ"]]);
+	assert.deepEqual(log, [["Вхід у CRM", ""], ["Створено", "замовлення"], ["Вивантажено CSV", "контакт"]]);
+	const page = readFileSync(new URL("../index.html", import.meta.url), "utf8"), shown = (name) => new Function("return " + new RegExp("const " + name + " = (\\{[^}]*\\})").exec(page)[1])();
+	assert.deepEqual([shown("AUDIT_ACTIONS"), shown("AUDIT_ENTITIES"), shown("CONTACT_STATUS_LABELS")], [AUDIT_ACTIONS, AUDIT_ENTITIES, CONTACT_STATUS]);
 });
 
 test("понад 5000 рядків — частинами: шапка одна, нічого не загублено й не повторено", async () => {

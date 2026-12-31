@@ -105,6 +105,9 @@ try {
 	/* ---------- «Готово до запуску» ---------- */
 	const list = (await admin.run(`READY.loadLaunch().then((x) => x.launchCheck())`)).filter((x) => x.level === "warn").map((x) => x.msg), warned = (re) => list.some((x) => re.test(x));
 	ok("«Готово до запуску»: одне фото, склад, догляд, таблиця розмірів, GitHub Pages", [/одним фото/, /«Склад»/, /«Догляд»/, /без таблиці розмірів/, /GitHub Pages/].every(warned) && !warned(/накладений платіж/), list);
+	const map = (address) => admin.run(`READY.loadLaunch().then((x) => { READY.D.pages.find((p) => p.slug === "pro-nas").blocks.push({ _type: "marketing_map", _key: "m", values: { address: ${JSON.stringify(address)} } }); const l = x.launchCheck().filter((y) => /^map:/.test(y.key) && /«Про нас»/.test(y.msg)).map((y) => y.level + ": " + y.msg); READY.D.pages.find((p) => p.slug === "pro-nas").blocks.pop(); return l; })`);
+	const [none, full] = [await map(""), await map("Черкаси, бульвар Шевченка, 1")];
+	ok("«Готово до запуску»: карта без адреси — помилка, з адресою — ні", none.length === 1 && /^error: .*немає адреси/.test(none[0]) && !full.length, [none, full]);
 	ok("адмінка: помилок немає", !admin.errors.length, admin.errors);
 } finally {
 	await br.close();

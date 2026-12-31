@@ -216,6 +216,10 @@ export default async function initLaunch(ctx) {
 		check("contact", "Покупцю є куди написати", write ? [] : [{ level: "warn", href: "#/content/pages", msg: "Написати вам нікуди: немає ні пошти, ні Telegram, ні блока «Форма зв'язку»" }]);
 		if (hasForm && has(D.site.orderApiUrl)) check("contact", "Форму зв'язку захищено перевіркою «я не робот»", /cf-turnstile/.test(renderBlocks([{ _type: "marketing_form", values: {} }], { prefix: "", scripts: new Set() })) ? [] : [{ level: "warn", key: "form-captcha", href: "#/settings/crm", msg: has(D.site.turnstileSiteKey) ? "Форма зв'язку працює без перевірки «я не робот»: ключ Turnstile є, але в коді її тимчасово вимкнено" : "Форма зв'язку працює без перевірки «я не робот»: немає ключа Turnstile" }]);
 
+		// без адреси блок показує лише години: карти покупець не побачить
+		const maps = pub(D.pages).filter((p) => p.blocks?.some((x) => x._type === "marketing_map")), blank = maps.filter((p) => p.blocks.some((x) => x._type === "marketing_map" && !has(x.values?.address) && !/<iframe[^>]+src=/i.test(x.values?.embed_code || "")));
+		check("contact", maps.length ? "На карті є адреса" : "", blank.map((p) => ({ level: "error", key: "map:" + p.id, href: pageHref("pages", p), msg: `Сторінка «${p.title || p.slug}» — у блоці «Карта Google» немає адреси, тож карти на сайті немає` })));
+
 		/* Магазин */
 		const goods = shopProducts(), names = (list) => some(list.map((p) => `«${p.title || p.slug}»`));
 		const first = (list) => (list.length === 1 ? pageHref("products", list[0]) : "#/content/products");

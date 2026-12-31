@@ -108,6 +108,27 @@ test("помилкову оплату видаляють з кінця, дата
 	assert.equal((await call("DELETE", `/api/services/${s.id}/entries/${a.id}`)).status, 200, "уже видалено");
 });
 
+test("помилкова оплата після перерви: повертаються й дата, і число місяця, які були; давні оплати — без undo", async () => {
+	await must(false);
+	const drop = (id, entry) => call("DELETE", `/api/services/${id}/entries/${entry}`), now = async (id) => { const s = await listed(id); return [s.next_pay, s.pay_day]; };
+	const s = await make({ next_pay: "2026-01-31" }), was = await now(s.id);
+	const { entry } = (await pay(s.id)).body, next = (await pay(s.id)).body.entry;
+	assert.equal(entry.period_from, today, "після перерви — від дня оплати");
+	await drop(s.id, next.id);
+	assert.deepEqual(await now(s.id), [entry.period_to, Number(today.slice(8))]);
+	const gone = (await drop(s.id, entry.id)).body;
+	assert.deepEqual([gone.back, gone.undone, await now(s.id), was], ["2026-01-31", true, was, ["2026-01-31", 31]]);
+	// дати до оплати не було: порожня й повертається, і це не «міняли руками»
+	const p = await make({ state: "prep" }), first = (await pay(p.id)).body.entry;
+	assert.deepEqual([(await drop(p.id, first.id)).body, await now(p.id)], [{ ok: true, back: null, undone: true }, [null, null]]);
+	// записана до оновлення бази
+	const old = await make({ next_pay: addDays(today, 5) }), e = (await pay(old.id)).body.entry, day = (await now(old.id))[1];
+	await DB.prepare("UPDATE service_entries SET undo = NULL WHERE id = ?").bind(e.id).run();
+	assert.equal((await drop(old.id, e.id)).body.back, addDays(today, 5));
+	assert.deepEqual(await now(old.id), [addDays(today, 5), day]);
+	await must(true);
+});
+
 test("пауза: її дні не оплачуються; завершена — без боргу", async () => {
 	const s = await make({ next_pay: addDays(today, 10) });
 	assert.equal((await put(s.id, { state: "paused" })).body.stopped_at, today);

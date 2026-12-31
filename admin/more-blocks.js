@@ -441,7 +441,12 @@ export const MORE_RUNTIME = [
 	$$("dialog[data-popup]").forEach((d) => {
 		const L = d.dataset, key = "site-popup:" + new URL(L.root, location.href).pathname + L.popup;
 		const show = () => { if (!d.open) d.showModal(); };
-		const mine = (url) => d.id && decodeURIComponent(url.hash.slice(1)) === d.id && url.pathname === location.pathname;
+		const mine = (url) => {
+			let at = url.hash.slice(1);
+			// «#%E0» — не адреса, але й не помилка
+			try { at = decodeURIComponent(at); } catch (e) {}
+			return d.id && at === d.id && url.pathname === location.pathname;
+		};
 		d.addEventListener("click", (e) => { if (e.target === d || e.target.closest("[data-popup-close], a[href]")) d.close(); });
 		document.addEventListener("click", (e) => {
 			const a = e.target.closest("a[href]");

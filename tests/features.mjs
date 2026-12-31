@@ -27,6 +27,9 @@ base.products = [
 	row(7, "Лампа", 700, { category: "TC2" }),
 ];
 base.pages = base.pages.filter((p) => !["shop", "cart"].includes(p.slug)); // каталог і кошик — автоматичні
+const contact = base.pages.find((p) => p.slug === "contact");
+contact.status = "published";
+contact.blocks = [{ _type: "marketing_map", _key: "map", values: { headline: "Де нас знайти", address: "Черкаси, бульвар Шевченка, 1" } }];
 const off = structuredClone(base);
 
 const br = await chrome();
@@ -140,7 +143,18 @@ try {
 	await click('#sheet-cart [data-q="1"]');
 	ok("кількість у бічному кошику: сума й безкоштовна доставка", (await cart()) === "t2/92×3" && (await text("#sheet-cart .freebar p")) === "Доставка безкоштовна" && /2 700/.test((await text("#sheet-cart .mini__total b")).replace(/\s/g, " ")), [await cart(), await text("#sheet-cart .freebar p"), await text("#sheet-cart .mini__total b")]);
 
+	/* ---------- швидкий перегляд на сторінці товару: розмір, обраний на ній, лишається ---------- */
+	await go("shop/t2/index.html");
+	const picked = () => s.run(`document.querySelector("main .product-detail [data-options] input:checked")?.value || ""`);
+	await click("main .product-detail [data-options] input:not([disabled])");
+	await s.run(`(() => { const b = document.querySelector("main [data-quick]"); b.closest("article").querySelector("a[href]").href = location.pathname; b.click(); return 1; })()`); // товар із розмірами тут один: дивимось його ж
+	await wait(`document.querySelector("#sheet-quick [data-options]")`);
+	const opened = await picked();
+	await s.run(`([...document.querySelectorAll("#sheet-quick [data-options] input")].at(-1).click(), 1)`);
+	ok("розмір у вікні й розмір на сторінці — окремо", opened === "92" && (await picked()) === "92" && (await s.run(`document.querySelector("#sheet-quick [data-options] input:checked").value`)) === "104", [opened, await picked()]);
+
 	/* ---------- сторінка товару ---------- */
+	await s.run(`(localStorage.removeItem("site-seen:/nazva/"), 1)`); // щойно відкритий товар не має лічитися переглянутим
 	await go("shop/t6/index.html");
 	ok("перший відкритий товар: «Ви переглядали» ще немає", (await seen("[data-recent]")) === 0);
 	await go("shop/t1/index.html");
@@ -169,6 +183,33 @@ try {
 	await click("[data-to-top]");
 	await wait(`scrollY < 5 && document.querySelector("[data-buybar]").hidden`);
 
+	/* ---------- товар подорожчав, відколи його поклали в кошик ---------- */
+	await s.run(`(() => { const c = JSON.parse(localStorage["site-cart"]), x = c.find((y) => y.slug === "t1"); Object.assign(x, { price: 100, title: "Стара назва", qty: 3 }); localStorage["site-cart"] = JSON.stringify(c); return 1; })()`);
+	await click(".product-buy [data-add-to-cart]:not([data-buy-now])");
+	ok("ще раз «У кошик»: ціна й назва нинішні, кількість додається", (await s.run(`JSON.parse(localStorage["site-cart"]).filter((x) => x.slug === "t1").map((x) => [x.price, x.title, x.qty].join()).join("|")`)) === "150000,Куртка тепла,4", await s.run(`localStorage["site-cart"]`));
+
+	/* ---------- кошик змінили в іншій вкладці ---------- */
+	await go("cart/index.html");
+	const mine = await s.run(`localStorage["site-cart"]`), lines = () => s.run(`[...document.querySelectorAll("[data-cart-lines] .cart__line")].map((r) => r.querySelector(".cart__title").textContent + "×" + r.querySelector(".cart__count").textContent).join("|")`);
+	const other = (js) => s.run(`(() => { const f = document.createElement("iframe"); document.body.append(f); const L = f.contentWindow.localStorage, c = JSON.parse(L["site-cart"]); ${js}; L["site-cart"] = JSON.stringify(c); return 1; })()`);
+	await other(`c.shift(); c.push({ slug: "t6", id: "T6", title: "Черевики", price: 135000, currency: "UAH", qty: 2 })`);
+	await wait(`/Черевики/.test(document.querySelector("[data-cart-lines]").textContent)`);
+	ok("кошик у другій вкладці: рядки, сума й лічильник свіжі", (await lines()) === "Куртка тепла×4|Черевики×2" && /8 700/.test((await text("[data-cart-total]")).replace(/\s/g, " ")) && (await s.run(`document.querySelector("[data-cart-count]").textContent`)) === "6", [await lines(), await text("[data-cart-total]")]);
+	// та сама мить: кошик уже інший, а сторінка ще про це не знає
+	await s.run(`(() => { const c = JSON.parse(localStorage["site-cart"]); c.unshift({ slug: "t7", id: "T7", title: "Лампа", price: 70000, currency: "UAH", qty: 1 }); localStorage["site-cart"] = JSON.stringify(c); return 1; })()`);
+	await click("[data-cart-lines] .cart__line:nth-child(1) .cart__remove");
+	ok("«×» прибирає той товар, біля якого стоїть", (await cart()) === "t7×1,t6×2", await cart());
+	await s.run(`(localStorage["site-cart"] = ${JSON.stringify(mine)}, 1)`);
+
+	/* ---------- помилка в одній частині скрипту ---------- */
+	files.set("broken/index.html", files.get("shop/t6/index.html").replace("const applyTheme =", 'throw new Error("навмисна"); const applyTheme ='));
+	await s.run(`(localStorage.setItem("site-cart", "[]"), 1)`);
+	await go("broken/index.html");
+	await click(".product-buy [data-add-to-cart]:not([data-buy-now])");
+	const only = s.errors.splice(0);
+	ok("збій однієї частини не зупиняє кошика, а в консолі його видно", (await cart()) === "t6×1" && only.length === 1 && /навмисна/.test(only[0]), [await cart(), only]);
+	await s.run(`(localStorage["site-cart"] = ${JSON.stringify(mine)}, 1)`);
+
 	/* ---------- кошик і замовлення ---------- */
 	await go("cart/index.html");
 	ok("сторінка кошика: рядки, сума, безкоштовна доставка", (await s.run(`document.querySelectorAll("[data-cart-lines] .cart__line").length`)) === 2 && (await text("[data-freebar] p")) === "Доставка безкоштовна");
@@ -182,9 +223,9 @@ try {
 	const wide = [];
 	for (const w of [360, 390, 768]) {
 		await size(w);
-		for (const f of ["index.html", "shop/index.html", "shop/t1/index.html", "cart/index.html"]) { await go(f); const over = await s.run("document.documentElement.scrollWidth - innerWidth"); if (over > 0) wide.push(`${f} ${w}: +${over}`); }
+		for (const f of ["index.html", "shop/index.html", "shop/t1/index.html", "cart/index.html", "contact/index.html"]) { await go(f); const over = await s.run("document.documentElement.scrollWidth - innerWidth"); if (over > 0) wide.push(`${f} ${w}: +${over}`); }
 	}
-	ok("нічого не вилазить за екран", !wide.length, wide);
+	ok("нічого не вилазить за екран, карта теж", !wide.length && await s.run(`document.querySelector(".map-frame").getBoundingClientRect().height > 300`), wide);
 	await size(390, 780);
 	await go("shop/index.html");
 	await shot("shop-390");

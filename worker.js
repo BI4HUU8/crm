@@ -4,7 +4,7 @@ import REPORTS_UI from "./reports.ui.js";
 import SERVICES_UI from "./services.ui.js";
 import NP_LATER_UI from "./novaposhta-later.ui.js";
 import SCHEMA_SQL from "./schema.sql";
-import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, findContactByPhone, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
+import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, CONTACT_STATUS, findContactByPhone, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, tgConfig, sendTelegram, orderMessage, contactMessage, attackMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments } from "./novaposhta.js";
@@ -81,6 +81,7 @@ const NUMBERS = { // поле: [ціле, найменше, найбільше, 
   min_stock: [true, 0, 1e9, "Мінімальний залишок — ціле число від 0"],
 };
 function fieldError(resource, body, create) {
+  if (RESOURCES[resource].some((f) => f !== "delivery" && body[f] !== null && typeof body[f] === "object")) return "Некоректний запит"; // текст чи число, а не список
   const [field, message] = REQUIRED[resource] || [];
   if (field && (create || field in body) && isBlank(body[field])) return message;
   for (const f of RESOURCES[resource]) {
@@ -93,6 +94,8 @@ function fieldError(resource, body, create) {
     else if (v > max) return error.split(" — ")[0] + " — завелике число";
   }
   if (resource === "activities" && !isBlank(body.due_date) && !isDay(body.due_date)) return "Термін завдання — дата, наприклад 2026-12-31";
+  if (resource === "deals" && !isBlank(body.close_date) && !isDay(body.close_date)) return "Дата закриття — дата, наприклад 2026-12-31";
+  if (resource === "contacts" && !isBlank(body.status) && !Object.hasOwn(CONTACT_STATUS, body.status)) return "Такого статусу контакту немає. Оновіть сторінку";
   return null;
 }
 /* Статус замовлення — лише з наявних. pre — замовлення до зміни: його власний статус, навіть давно видалений, не заважає правити решту */
@@ -441,6 +444,10 @@ async function handleApi(request, env, url, ctx) {
   if (resource === "contacts" && parts[3] === "merge" && method === "POST") return mergeContacts(env, id, await request.json().catch(() => null));
   if (resource === "contacts" && parts[3] === "usage" && method === "GET") return contactUsage(env, id);
 
+  if (method === "GET" && parts[2]) {
+    const row = id && await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first();
+    return row ? json(row) : bad("Запису не знайдено: його могли видалити", 404);
+  }
   if (method === "GET") {
     const { limit, offset, fromDeal, before } = pageParams(url);
     const related = fromDeal && FROM_DEAL[resource];
@@ -472,7 +479,6 @@ async function handleApi(request, env, url, ctx) {
       if (same) return same;
     }
     if (resource === "deal_items") {
-      keys.push("taken"); data.taken = 0; // списане записує onItemCreated
       if (!data.deal_id) return bad("Не вказано замовлення");
       const err = await stock.checkItemCreate(env, data);
       if (err) return bad(err, 409);
@@ -500,12 +506,13 @@ async function handleApi(request, env, url, ctx) {
       await writeAudit(env, made.items.map((i) => ({ action: "create", entity: "deal_items", id: i.id, changes: diff("deal_items", RESOURCES.deal_items, {}, i) })));
       if (row.stock_applied) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
       await safely("order created", () => announceDeal(env, ctx, row.id));
+    } else if (resource === "deal_items") {
+      row = await stock.createItem(env, data).catch((e) => { if (stock.isStockError(e)) return null; throw e; });
+      if (!row) return bad(await stock.checkItemCreate(env, data) || stock.STOCK_ERROR, 409); // товар щойно забрав інший запит
     } else {
       const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
       const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]));
-      row = resource === "deal_items"
-        ? await stock.changeItem(env, data.deal_id, stmt)
-        : await stmt.first();
+      row = await stmt.first();
     }
 
     if (resource === "deal_items" && row) {

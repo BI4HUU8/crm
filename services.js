@@ -177,8 +177,8 @@ async function pay(env, id, body) {
   const lapsed = !s.next_pay || s.next_pay < paidAt && !await mustPay(env); // добровільна оплата після перерви: за минулі місяці не платять
   const from = lapsed ? paidAt : s.next_pay, payDay = !lapsed && s.pay_day || dayOf(from), to = addMonths(from, periods * s.period_months, payDay);
   const [added, moved] = await env.DB.batch([
-    env.DB.prepare("INSERT INTO service_entries (service_id, kind, amount_minor, paid_at, done, period_from, period_to) " +
-      "SELECT id, 'period', ?2, ?3, 1, ?4, ?5 FROM services WHERE id = ?1 AND next_pay IS ?6 RETURNING *").bind(id, Number(body.amount_minor), paidAt, from, to, s.next_pay),
+    env.DB.prepare("INSERT INTO service_entries (service_id, kind, amount_minor, paid_at, done, period_from, period_to, undo) " +
+      "SELECT id, 'period', ?2, ?3, 1, ?4, ?5, json_array(next_pay, pay_day) FROM services WHERE id = ?1 AND next_pay IS ?6 RETURNING *").bind(id, Number(body.amount_minor), paidAt, from, to, s.next_pay),
     env.DB.prepare("UPDATE services SET next_pay = ?2, pay_day = ?3 WHERE id = ?1 AND next_pay IS ?4 RETURNING *").bind(id, to, payDay, s.next_pay),
   ]);
   const entry = added.results[0];
@@ -227,13 +227,15 @@ async function dropEntry(env, id, entryId) {
   if (e.kind === "period" && await env.DB.prepare("SELECT 1 AS x FROM service_entries WHERE service_id = ? AND kind = 'period' AND id > ? LIMIT 1").bind(id, entryId).first()) {
     return bad("Спершу видаліть оплати, записані після цієї", 409);
   }
+  // Після перерви період іде від дня оплати, тож дата до неї — не period_from, а записана в undo; у давніх оплат її немає
   const [back] = await env.DB.batch([
-    env.DB.prepare("UPDATE services SET next_pay = ?2 WHERE id = ?1 AND next_pay IS ?3 AND ?4 = 'period' RETURNING next_pay").bind(id, e.period_from, e.period_to, e.kind),
+    env.DB.prepare("UPDATE services SET next_pay = CASE WHEN ?5 IS NULL THEN ?2 ELSE ?5 ->> '$[0]' END, pay_day = CASE WHEN ?5 IS NULL THEN pay_day ELSE ?5 ->> '$[1]' END " +
+      "WHERE id = ?1 AND next_pay IS ?3 AND ?4 = 'period' RETURNING next_pay").bind(id, e.period_from, e.period_to, e.kind, e.undo),
     env.DB.prepare("DELETE FROM service_entries WHERE id = ?").bind(entryId),
   ]);
-  const next = back.results.length ? back.results[0].next_pay : null;
-  note(env, { action: "delete", entity: "service_entries", id: entryId, changes: { ...diff("service_entries", ["service_id", ...WORK_FIELDS], e, {}), ...(next ? { next_pay: [e.period_to, next] } : {}) } });
-  return json({ ok: true, back: next });
+  const undone = back.results.length > 0, next = undone ? back.results[0].next_pay : null; // next порожній і тоді, коли дати до оплати не було
+  note(env, { action: "delete", entity: "service_entries", id: entryId, changes: { ...diff("service_entries", ["service_id", ...WORK_FIELDS], e, {}), ...(undone ? { next_pay: [e.period_to, next] } : {}) } });
+  return json({ ok: true, back: next, undone });
 }
 
 /* PUT /api/services/<id>/check { i, text, done } — галочка чекліста. Міняє один пункт, а не весь список: дві вкладки не затруть одна одну */

@@ -261,7 +261,7 @@ svc = (() => {
       const e = entries.find(r => r.id === Number(b.dataset.svcDrop)), pay = e.kind === "period";
       if (!await ask(pay ? "Видалити оплату " + uah(e.amount_minor) + " від " + fmtDate(e.paid_at) + "? «" + nextLabel() + "» повернеться на " + fmtDate(e.period_from) + "." : "Видалити роботу «" + e.title + "»" + (e.paid_at ? " разом з оплатою " + uah(e.amount_minor) : "") + "?")) return false;
       const r = await send("DELETE", "/entries/" + e.id);
-      if (pay && !r.back) toast("Оплату видалено. «Наступну оплату» після неї міняли руками, тож вона лишилася як була: перевірте її", true); else toast("Видалено");
+      if (pay && r.undone === false) toast("Оплату видалено. «Наступну оплату» після неї міняли руками, тож вона лишилася як була: перевірте її", true); else toast("Видалено");
     }));
     if ($("#svcPayBtn")) {
       const periods = $("#svcPeriods"), amount = $("#svcAmount");
