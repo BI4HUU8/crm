@@ -6535,7 +6535,7 @@ function loadTheme() {
 let ST = null, stLoading = null;
 function loadSettings() {
 	return stLoading ??= import("./settings.js").then((m) => (ST = m.default({
-		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
+		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, rerenderSoon, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		loadKinds, addKindFields, rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
 		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, priceOf, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
@@ -6590,7 +6590,7 @@ function loadSizes() {
 let cropLoading = null;
 function loadCrop() {
 	return cropLoading ??= import("./crop.js").then((m) => m.default({
-		D, C, S, Store, ic, uid, toast, modal, rerender, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon,
+		D, C, S, Store, ic, uid, toast, modal, rerender, rerenderSoon, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon,
 	})).catch((e) => { cropLoading = null; throw e; });
 }
 const withCrop = (fn) => loadCrop().then(fn).catch((e) => {

@@ -11,7 +11,7 @@ import { csvCols } from "./products-io.js";
 
 export default function initSettings(ctx) {
 	const {
-		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, imageField, settingsHead, viewNotFound,
+		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, rerenderSoon, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		loadKinds, addKindFields, rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
 		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, priceOf, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
@@ -175,7 +175,7 @@ export default function initSettings(ctx) {
 			<button class="btn btn-sm" data-act="run" ${pick(() => { if (!confirm("Повернути всі написи до типових? Ваші зміни в цьому розділі зникнуть.")) return CANCEL; Object.assign(X, typical); })}>${ic("undo", "i-sm")} Повернути всі типові</button>`; },
 
 		fields: () => {
-			if (!S.kinds) loadKinds().then((list) => { S.kinds = list; if (/^#\/settings\/fields/.test(location.hash)) rerender(); }, (e) => console.warn(e.message));
+			if (!S.kinds) loadKinds().then((list) => { S.kinds = list; if (/^#\/settings\/fields/.test(location.hash)) rerenderSoon(); }, (e) => console.warn(e.message));
 			/** Набори полів для виду магазину: лише ті, з яких тут чогось бракує. */
 			const kits = (S.kinds || []).map((k) => [k, Object.entries(k.fields || {}).flatMap(([slug, fs]) => fs.filter((f) => COL[slug] && !COL[slug].fields.some((x) => x.slug === f.slug)))]).filter(([, miss], i, all) => miss.length && all.findIndex(([, m]) => m.map((f) => f.slug).join() === miss.map((f) => f.slug).join()) === i); // види з тими самими полями — одна кнопка
 			const isSizes = (f) => f.type === "variants", hasSizes = COL.products.fields.some(isSizes);
@@ -368,7 +368,7 @@ export default function initSettings(ctx) {
 						<div class="hint">${D.site.logo && D.site.logo !== D.site.logoSource && D.site.logoSize ? `Зменшено до ${esc(D.site.logoSize.width)}×${esc(D.site.logoSize.height)} (з <span class="tag">${esc(D.site.logoSource)}</span>). ` : ""}Растровий логотип при виборі вписується в ${LOGO_BOX.join("×")} px (WebP). SVG лишається як є.</div></div>
 					<div class="field" data-drop="one"><label>Favicon</label><div class="btn-row"><div class="logo-box" style="width:56px;height:56px">${D.site.favicon || D.site.logo ? `<img src="${esc(D.site.favicon || D.site.logo)}" alt="">` : ""}</div><div style="display:grid;gap:6px"><button class="btn btn-sm" data-act="media-picker" ${pick((src) => setFavicon(src))}>Змінити favicon</button><button class="btn btn-sm btn-danger" data-act="run" ${pick(() => setFavicon(null))}>Видалити</button></div></div>
 						<div class="hint">${iconSet() ? `Іконки: ${ICON_SIZES.map((n) => `<a class="tag" href="${esc(D.site.icons[n])}" target="_blank" title="${esc(D.site.icons[n])}"><img src="${esc(D.site.icons[n])}" alt="" style="width:14px;height:14px;vertical-align:-2px;margin-inline-end:4px">${n}</a>`).join(" ")}` : iconSource() ? "Іконок ще немає." : ""}
-						${iconSource() && Store.canWrite ? `<button type="button" class="btn btn-ghost btn-sm" data-act="run" ${pick(() => { refreshIcons(true).then((done) => { rerender(); if (done) toast("Іконки оновлено"); }); })}>${iconSet() ? "Перестворити" : "Створити"} іконки</button>` : ""}
+						${iconSource() && Store.canWrite ? `<button type="button" class="btn btn-ghost btn-sm" data-act="run" ${pick(() => { refreshIcons(true).then((done) => { rerenderSoon(); if (done) toast("Іконки оновлено"); }); })}>${iconSet() ? "Перестворити" : "Створити"} іконки</button>` : ""}
 						<br>PNG 32 (вкладка), 180 (iPhone), 192 і 512 (manifest.json) створюються з favicon, а без нього — з логотипа.</div></div></div>
 				</div>
 				<div class="panel"><h3>Читання</h3>

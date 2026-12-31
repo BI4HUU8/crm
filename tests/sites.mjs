@@ -272,8 +272,17 @@ const TESTS = [
 		const b = await t.on(BKEY, src);
 		ok("картинки: у Б — з його репозиторію, а не однойменні з А", b.length && b.every((x) => x.startsWith("https://raw.githubusercontent.com/me/site-b/main/media/") || x.startsWith("blob:")), b);
 		await t.run(`(location.hash = "#/media", 1)`);
-		const bg = await t.run(`[...document.querySelectorAll('.img[style*="media/"]')].map((x) => x.style.backgroundImage)`, `document.querySelector(".img")`);
-		ok("картинки: медіатека Б — теж", bg.length && bg.every((x) => x.includes("/me/site-b/main/media/")), bg.slice(0, 3));
+		// фото на raw.githubusercontent.com тут немає, тож адмінка шукає заміну: однойменний файл сайту А, що лежить поруч з нею, брати не можна
+		const own = async (sel) => (await t.run(`new Promise((r) => setTimeout(() => r([...document.querySelectorAll("${sel}")].map((x) => x.src)), 700))`, `document.querySelector("${sel}")?.dataset.fb`));
+		const mine = (list) => list.length && list.every((x) => x.startsWith("https://raw.githubusercontent.com/me/site-b/main/media/") || x.startsWith("blob:"));
+		const grid = await own(".media-tile .img img");
+		ok("картинки: медіатека Б — теж", mine(grid), grid.slice(0, 3));
+		await t.run(`(document.querySelector('[data-act="media-view"][data-v="list"]').click(), 1)`);
+		const list = await own("#main img.thumb");
+		await t.run(`(document.querySelector('[data-act="media-open"]').click(), 1)`);
+		const one = await own(".media-detail img");
+		ok("картинки: медіатека Б списком і вікно файлу — теж", mine(list) && mine(one), [list.slice(0, 3), one]);
+		await t.run(`(document.querySelector('#overlay [data-act="close"]').click(), 1)`);
 		const pv = await t.run(`(() => { const p = READY.D.pages.find((x) => x.slug === "home"); READY.openPagePreview(p); const d = document.getElementById("pv-frame").contentDocument; return [...d.querySelectorAll("img")].map((x) => x.src); })()`);
 		ok("картинки: у перегляді сторінки Б — теж", pv.length && pv.every((x) => x.startsWith("https://raw.githubusercontent.com/me/site-b/main/media/") || x.startsWith("blob:")), pv);
 		await t.open(`index.html?site=${AKEY}#/content/products`);

@@ -28,7 +28,7 @@ const CSS = `
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
 export default function initCrop(ctx) {
-	const { D, C, S, Store, ic, uid, toast, modal, rerender, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon } = ctx;
+	const { D, C, S, Store, ic, uid, toast, modal, rerender, rerenderSoon, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon } = ctx;
 
 	/** Поставити рамку r у межі фото W×H цілими пікселями. */
 	const fix = (r, W, H) => {
@@ -105,8 +105,12 @@ export default function initCrop(ctx) {
 		if (favicon) await setFavicon(m.src);
 	}
 
-	/** Вікно ще те саме, з якого почали: доки фото записувалося, могли відкрити інше. */
-	const show = (m, box) => { const mine = box?.isConnected || !document.getElementById("overlay"); rerender(); if (mine) openMediaDetail(m.id); };
+	/** Показати результат у вікні файлу, якщо вікно досі те, з якого почали. Його закрили чи відкрили інше, доки фото записувалося, — не заважаємо: скаже повідомлення. */
+	const show = (m, box) => {
+		if (!box?.isConnected) return rerenderSoon();
+		rerender();
+		openMediaDetail(m.id);
+	};
 
 	async function restore(m, box) {
 		if (!m.before) return;
