@@ -292,10 +292,10 @@
   .code-in{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
   @media(max-width:860px){.msg-wrap{grid-template-columns:1fr}.msg-list{max-height:240px;border-right:0;border-bottom:1px solid var(--line)}
     /* Відкрита розмова — на весь екран під шапкою: листи гортаються, а поле відповіді видно */
-    .msg-thread{max-height:calc(100vh - var(--head,0px));max-height:calc(100dvh - var(--head,0px))}.msg-thread .th-msgs{min-height:120px}}
+    .msg-thread[data-thread]:not([data-thread=""]){height:calc(100vh - var(--head,0px));height:calc(100dvh - var(--head,0px))}.msg-thread .th-msgs{min-height:120px;max-height:none}}
   /* Списки у вузькому вікні: таблиця вміщується, доки відступи менші, а довге переноситься */
   @media(min-width:1001px) and (max-width:1220px){
-    .as-cards :is(th,td){padding-left:8px;padding-right:8px}
+    .as-cards :is(th,td){padding-left:6px;padding-right:6px}
     .as-cards .c-email{overflow-wrap:anywhere}
     .as-cards :is(.c-sum,.c-price,.c-cod,.c-no,.c-ttn){white-space:nowrap}
     .as-cards .col-status{min-width:0}.as-cards td select[data-stage]{min-width:130px}
@@ -624,6 +624,21 @@ function toast(msg, err) {
   setTimeout(() => el.remove(), err ? 7000 : 2800);
 }
 const fail = (what) => (e) => toast(what + ": " + e.message, true);
+
+/* У буфер обміну. Вбудовані браузери нового способу не дозволяють — тоді старим, через поле у відкритому вікні */
+async function copyText(text) {
+  try { return await navigator.clipboard.writeText(text); } catch (e) {}
+  const back = document.activeElement, ta = document.createElement("textarea");
+  ta.value = text;
+  ta.readOnly = true; // на телефоні не виїде клавіатура
+  ta.style.cssText = "position:fixed;top:0;opacity:0";
+  ($("#modal[open]") || document.body).append(ta);
+  ta.select();
+  const done = document.execCommand("copy");
+  ta.remove();
+  back?.focus({ preventScroll:true });
+  if (!done) throw new Error("браузер не дав доступу до буфера обміну");
+}
 
 /* Підтвердження замість системного confirm(): Promise<boolean>; Esc і «Скасувати» — false. photo — адреса фото, яке показати */
 function ask(text, okLabel, photo) {
@@ -3800,8 +3815,8 @@ function openDealCard(id) {
   $("#recipientBtn").onclick = () => openRecipient(id);
   if ($("#copyToBtn")) $("#copyToBtn").onclick = async () => {
     const none = [!to.recipient && "імені", !to.phone && "телефону", !to.city && !to.warehouse && "адреси"].filter(Boolean);
-    try { await navigator.clipboard.writeText([to.recipient, to.phone, to.city, to.warehouse].filter(Boolean).join("\n")); }
-    catch (e) { return toast("Не скопійовано: браузер не дав доступу до буфера обміну", true); }
+    try { await copyText([to.recipient, to.phone, to.city, to.warehouse].filter(Boolean).join("\n")); }
+    catch (e) { return fail("Не скопійовано")(e); }
     toast(none.length ? "Скопійовано, але без " + none.join(" і ") + ": у замовленні не вказано" : "Отримувача й адресу скопійовано");
   };
   bindItemAdd(async (item) => {

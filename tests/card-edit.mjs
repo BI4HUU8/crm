@@ -83,8 +83,9 @@ try {
 
 	/* Отримувач — у буфер */
 	const copied = await js(`const take = (v) => { navigator.clipboard.writeText = v; }; let got = ""; take(async (t) => { got = t; }); openDealCard(${id}); one("#copyToBtn").click(); await rest(50); const out = [got, say("Отримувача й адресу скопійовано")];
-		take(async () => { throw new Error("NotAllowed"); }); one("#copyToBtn").click(); await rest(50); out.push(say("Не скопійовано")); take(async (t) => { got = t; }); return out`);
-	ok("«Копіювати»: імʼя, телефон, місто й відділення — рядками; не вийшло — так і сказано", copied.join("|") === "Оля Коваль\n0501112233\nУмань, Черкаська обл.\nВідділення №3: вул. Тестова, 1|true|true", copied);
+		got = ""; take(async () => { throw new Error("NotAllowed"); }); document.execCommand = () => { got = document.activeElement.value; return true; }; one("#copyToBtn").focus(); one("#copyToBtn").click(); await rest(50); out.push(got === out[0], document.activeElement.id, !say("Не скопійовано"));
+		document.execCommand = () => false; one("#copyToBtn").click(); await rest(50); out.push(say("Не скопійовано"), one("#modal > textarea")); delete document.execCommand; return out`);
+	ok("«Копіювати»: імʼя, телефон, місто й відділення — рядками; буфер закрито — старим способом; не вийшло й так — про це сказано", copied.join("|") === "Оля Коваль\n0501112233\nУмань, Черкаська обл.\nВідділення №3: вул. Тестова, 1|true|true|copyToBtn|true|true|", copied);
 	const saved = (await make("contacts", { first_name: "Петро", phone: "0671112299", delivery_city: "Київ", delivery_warehouse: "Відділення №7" })).id;
 	const [own, half, nobody] = [(await make("deals", { title: "З CRM", amount: 1, contact_id: saved })).id, (await make("deals", { title: "Без адреси", amount: 1, delivery: { name: "Ян Ко" } })).id, (await make("deals", { title: "Порожнє", amount: 1 })).id];
 	const rest = await js(`await pollNewOrders(); let got = ""; navigator.clipboard.writeText = async (t) => { got = t; }; const out = []; for (const n of [${own}, ${half}]) { openDealCard(n); one("#copyToBtn").click(); await rest(50); out.push(got); } openDealCard(${nobody}); return [...out, say("без телефону і адреси"), !!one("#copyToBtn")]`);

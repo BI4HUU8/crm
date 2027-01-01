@@ -86,7 +86,7 @@ try {
 	for (const [width, height] of [[320, 568], [375, 667], [390, 844]]) {
 		await p.tab.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
 		const fit = await js(`scrollTo(0, 0); await rest(80); one('[data-conv="1"]').click(); await rest(250); const b = (q) => one(q).getBoundingClientRect(); return [Math.round(b("#convThread").top - one(".bar").getBoundingClientRect().bottom), Math.round(b("#convMsgs").height), Math.round(innerHeight - b("#convSend").bottom), document.documentElement.scrollWidth - innerWidth]`);
-		ok(`телефон ${width}×${height}: натиснули розмову — видно і листи, і поле відповіді`, Math.abs(fit[0]) <= 1 && fit[1] >= 100 && fit[2] >= 0 && fit[3] <= 0, fit);
+		ok(`телефон ${width}×${height}: натиснули розмову — видно і листи, і поле відповіді`, Math.abs(fit[0]) <= 1 && fit[1] >= 115 && fit[2] >= 0 && fit[3] <= 0, fit);
 	}
 	await p.tab.send("Emulation.clearDeviceMetricsOverride");
 	await js("scrollTo(0, 0)");
