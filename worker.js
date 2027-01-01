@@ -119,6 +119,9 @@ const DELIVERY_ERROR = "Некоректні дані отримувача";
 /* Остання зміна даних — з журналу дій: за нею CRM помічає зроблене в іншій вкладці, на телефоні чи сайтом */
 const LAST_CHANGE = "SELECT COALESCE((SELECT id FROM audit_log WHERE " + NOT_CHANGE + " ORDER BY id DESC LIMIT 1), 0) AS v";
 
+/* Останнє повідомлення від клієнта: дзвонимо лише на нього, а не на власну відповідь. Іде з кінця за номером, тож читає кілька рядків */
+const LAST_IN = "SELECT COALESCE((SELECT id FROM messages WHERE direction = 'in' ORDER BY id DESC LIMIT 1), 0) AS v";
+
 /* Лише для каркаса (відкриття сторінки): COUNT(*) читає всю таблицю. Після дій CRM бере зміни з /api/poll */
 const STATS_SQL =
   "SELECT " +
@@ -132,6 +135,7 @@ const STATS_SQL =
   "(SELECT COUNT(*) FROM conversations) AS conversations, " +
   "(SELECT COUNT(*) FROM conversations WHERE unread > 0) AS unread_msgs, " +
   "(SELECT COALESCE(MAX(id),0) FROM messages) AS last_msg_id, " +
+  "(" + LAST_IN + ") AS last_in_id, " +
   "(SELECT COALESCE(MAX(id),0) FROM deals) AS last_deal_id, " +
   "(" + LAST_CHANGE + ") AS last_change_id";
 
@@ -253,9 +257,10 @@ async function shell(env) {
 /* Поллінг: лише індексні читання (MAX(id) і часткові індекси непрочитаних розмов та повідомлень із сайту) — майже нуль рядків.
    Із ?since= — ще й самі зміни (changes.js) */
 async function poll(env, url) {
-  const [d, m, u, n, a, ...log] = await env.DB.batch([
+  const [d, m, i, u, n, a, ...log] = await env.DB.batch([
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM deals"),
     env.DB.prepare("SELECT COALESCE(MAX(id),0) AS v FROM messages"),
+    env.DB.prepare(LAST_IN),
     env.DB.prepare("SELECT COUNT(*) AS v FROM conversations WHERE unread > 0"),
     env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS v FROM activities WHERE type = 'note' AND done = 0"),
     env.DB.prepare(LAST_CHANGE),
@@ -264,6 +269,7 @@ async function poll(env, url) {
   return {
     last_deal_id: d.results[0].v,
     last_msg_id: m.results[0].v,
+    last_in_id: i.results[0].v,
     unread_msgs: u.results[0].v,
     open_notes: n.results[0].n,
     last_note_id: n.results[0].v,

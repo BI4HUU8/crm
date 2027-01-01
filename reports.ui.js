@@ -37,15 +37,15 @@ function resetReport() {
 }
 
 async function loadReport() {
-  const r = state.report, asked = ++r.asked;
+  const r = state.report, asked = ++r.asked, show = () => { if (state.tab === "reports") render(); }; // розділ уже інший — його не чіпаємо
   r.busy = true; r.err = "";
-  render();
+  show();
   let data = null, err = "";
   try { data = await api("/reports?from=" + r.from + "&to=" + r.to); }
   catch (e) { err = e.message; }
   if (asked !== r.asked) return; // тим часом обрали інший період
   Object.assign(r, { data, err, busy: false });
-  render();
+  show();
 }
 
 /* Довгий період — стовпчик на тиждень (з понеділка), місяць або рік: день був би тонший за піксель. Весь період видно завжди */
