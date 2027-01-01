@@ -536,7 +536,7 @@ const SCHEMA = {
   products: {
     singular:"Товар",
     fields:[
-      {k:"name", l:"Назва"},
+      {k:"name", l:"Назва", req:true},
       {k:"slug", l:"ID (як у замовленні з сайту; в адмінці сайту — «ID у CRM»)", ph:"Порожньо — призначиться автоматично (1, 2, 3…)"},
       {k:"price", l:"Ціна, ₴", type:"number"},
       {k:"stock", l:"Залишок", type:"number"},
@@ -1355,11 +1355,12 @@ const selecting = (box) => { const s = getSelection(); return !s.isCollapsed && 
 /* Відкрита картка показує те саме, що й список. Не чіпаємо її, коли в ній щось набирають або поверх неї інше вікно */
 function cardData(id) {
   const deal = state.data.deals.find(d => d.id === id), client = deal && state.data.contacts.find(c => c.id === deal.contact_id);
-  return JSON.stringify([ymd(Date.now()), stages, settings.card_headers, deal, client, client && clientHistory(client.id), ...["deal_items", "shipments", "activities"].map(r => (state.data[r] || []).filter(x => x.deal_id === id))]);
+  return JSON.stringify([ymd(Date.now()), stages, settings.card_headers, !state.data.products.length, deal, client, client && clientHistory(client.id), ...["deal_items", "shipments", "activities"].map(r => (state.data[r] || []).filter(x => x.deal_id === id))]);
 }
 let cardShown = "";
 function refreshCard() {
   const win = $("#modal"), id = currentDealId;
+  if (win.open) freshItemOptions();
   if (!win.open || !id || cardData(id) === cardShown || !state.data.deals.some(d => d.id === id)) return;
   if (dealChat.draft !== dealChat.kept || document.querySelectorAll("dialog[open]").length > 1 || [...typed].some(el => win.contains(el) && unsaved(el)) || selecting(win)) return;
   const errs = ["#formErr", "#itemErr"].map(q => [q, $(q).textContent]);
@@ -2014,12 +2015,14 @@ function taskText(notes) {
   const text = String(notes || "").trim();
   if (!text) return "";
   let head = text.split("\n")[0];
-  if (head.length > TASK_PREVIEW) head = head.slice(0, TASK_PREVIEW).replace(/\s+\S*$/, "");
+  const signs = [...head]; // за знаками, а не за їх половинами: розрізаний емодзі показався б «�»
+  if (signs.length > TASK_PREVIEW) head = signs.slice(0, TASK_PREVIEW).join("").replace(/\s+\S*$/, "");
   const rest = text.slice(head.length).trim();
   return rest ? '<details class="task-text"><summary>' + esc(head) + '</summary>' + esc(rest) + '</details>' : '<div class="task-text">' + esc(head) + '</div>';
 }
 
 /* Статуси: додати / редагувати / видалити */
+let stageDeleting = false; // доки CRM рахує замовлення, друге натискання не відкриє другого питання
 function bindStages() {
   document.querySelectorAll("[data-stage-add]").forEach(b => b.onclick = () => editStage("__new__"));
   document.querySelectorAll("[data-stage-edit]").forEach(b => b.onclick = () => {
@@ -2057,7 +2060,8 @@ function bindStages() {
   });
   document.querySelectorAll("[data-stage-del]").forEach(b => b.onclick = async () => {
     const key = b.dataset.stageDel;
-    if (REQUIRED_STAGES.includes(key)) return;
+    if (REQUIRED_STAGES.includes(key) || stageDeleting) return;
+    stageDeleting = true;
     const target = stages.find(s => s.key === key);
     const path = "/stages/" + encodeURIComponent(key);
     try {
@@ -2072,6 +2076,7 @@ function bindStages() {
       await refresh(loadAll);
       toast("Статус видалено" + (moved ? ", замовлень переведено: " + num(moved) : ""));
     } catch (e) { fail("Не вдалося видалити")(e); }
+    finally { stageDeleting = false; }
   });
 }
 
@@ -2196,14 +2201,15 @@ function bindView() {
   });
   document.querySelectorAll("[data-stage]").forEach(s => {
     s.onclick = (e) => e.stopPropagation();
+    let was = s.value; // що бачив менеджер: змінили деінде — CRM перепитає, як і в картці
     s.onchange = async (e) => {
       e.stopPropagation();
       const id = s.dataset.stage;
+      let row;
       try {
-        const saved = await saveLatest("stage:" + id, s.value, (stage) => api("/deals/" + id, {method:"PUT", body: JSON.stringify({stage})}));
+        const saved = await saveLatest("stage:" + id, s.value, async (stage) => { row = await putStage(id, stage, was); if (row) was = row.stage; });
         if (!saved) return;
-        seeOrder(Number(id));
-        toast("Статус: " + stageLabel(saved.value));
+        if (row) { seeOrder(Number(id)); toast("Статус: " + stageLabel(row.stage)); } // інакше менеджер залишив чуже: refresh покаже його
       }
       catch (e) { fail("Статус не змінено")(e); renderWhenFree(); } // у списку — те, що в базі, а не те, що обрали
       refresh();
@@ -2306,6 +2312,12 @@ function openNpModal(dealId, shipId) {
     $("#npNumber").placeholder = pick.value ? "Номер накладної" : "20450000000000";
     $("#npNumber").inputMode = pick.value ? "text" : "numeric";
   })();
+  // Номер у полі — першої посилки: для другої його треба вписати. Зняли галочку — повертаємо
+  if (existing) $("#npSecond").onchange = (e) => {
+    const number = $("#npNumber"), from = e.target.checked ? existing.number : "", to = e.target.checked ? "" : existing.number;
+    if (number.value.trim() === from) number.value = to;
+    number.focus();
+  };
   showWindow($("#npModal"));
   if (existing) renderNpResult({ ...existing, ...to });
   npLater?.openModal(deal, existing);
@@ -2334,6 +2346,7 @@ $("#npSaveBtn").onclick = async () => {
     phone: $("#npPhone").value.trim(),
     keep_contact: ["city", "warehouse", "recipient", "phone"].every(k => $("#np" + k[0].toUpperCase() + k.slice(1)).value.trim() === npCtx.to[k]) || undefined,
     replace: npCtx.shipment && !$("#npSecond").checked ? npCtx.shipment.id : undefined,
+    second: npCtx.shipment && $("#npSecond").checked || undefined,
   };
   // Доки посилка зберігається, вікно могли закрити й відкрити інше: його не чіпаємо
   const ctx = npCtx, here = () => npCtx === ctx && $("#npModal").open;
@@ -2790,6 +2803,9 @@ async function loadConversations() {
   } catch (e) { state.conv.old = true; throw e; }
   if (!takeTurn("conversations", turn)) return;
   Object.assign(state.conv, { err:"", list, full, loaded:true, msgsOld:true });
+  // Скільки їх усього, /api/poll не каже: рахувати їх щоразу базі дорого. Нові додаємо самі, видалення приходить як full — разом із числом
+  const fresh = list.filter(c => c.id > Number(state.stats.last_conv_id)).map(c => c.id);
+  if (fresh.length) Object.assign(state.stats, { conversations: (Number(state.stats.conversations) || 0) + fresh.length, last_conv_id: Math.max(...fresh) });
   countUnread();
 }
 function countUnread() {
@@ -3316,9 +3332,11 @@ function paintDealChat(deal, caret = chatCaret()) {
     } finally { savingNow.delete(e.target); }
     deal.conversation_id = row().conversation_id = v;
     if (!here()) return; // картку тим часом закрили чи відкрили іншу: її листування не чіпаємо
-    if (!v) stashDraft(); // відвʼязали: недописане лишається тій розмові
+    const left = c && dealChat.draft.trim();
+    stashDraft(); // недописане лишається розмові, у якій його набрали: в іншій воно пішло б не тому клієнту
     Object.assign(dealChat, { conv:null, top:null });
-    openDealChat(row());
+    await openDealChat(row());
+    if (left && here() && dealChat.conv?.id !== c.id) toast("Недописане лишилося чернеткою в розмові «" + convName(c) + "»");
   };
   if (!c) return;
   const ta = $("#dcText");
@@ -3359,7 +3377,9 @@ async function refreshDealChat() {
     const r = await api("/conversations/" + c.id);
     if (turn !== dealChat.turn) return;
     Object.assign(dealChat, { msgs: r.messages || [], err: "" });
-    paintDealMsgs();
+    const may = r.conversation && Number(r.conversation.subscribed);
+    if (deal && r.conversation && may !== Number(c.subscribed)) { c.subscribed = may; paintDealChat(deal); } // заблокував чи розблокував бота
+    else paintDealMsgs();
     await loadConversations();
     renderNav();
     // Розмову тим часом привʼязали до іншого клієнта: показуємо ту, що тепер належить замовленню. Набране не чіпаємо
@@ -3510,7 +3530,7 @@ function bindTelegram() {
 function viewMessengers() {
   const x = settings.x || {};
   const sel = (opts, cur) => opts.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + l + '</option>').join("");
-  const igInfo = x.ig_account_name ? "Підключено: " + esc(x.ig_account_name) + (x.ig_token_until ? " · токен діє до " + esc(x.ig_token_until) : "") : (x.ig_token_set ? "Токен збережено — натисніть «Перевірити»." : "Не підключено.");
+  const igInfo = x.ig_account_name ? "Підключено: " + esc(x.ig_account_name) + (x.ig_token_until ? " · токен діє до " + esc(fmtDate(x.ig_token_until)) : "") : (x.ig_token_set ? "Токен збережено — натисніть «Перевірити»." : "Не підключено.");
   const tgcInfo = x.tgc_username ? "Підключено: @" + esc(x.tgc_username) : (x.tgc_token_set ? "Токен збережено — натисніть «Встановити webhook»." : "Не підключено.");
   return '<div class="panel" style="margin-bottom:18px"><h2>Месенджери: Instagram і Telegram</h2><div class="settings">' +
     '<div class="setting" style="display:block"><div class="hint">Повідомлення клієнтів зʼявляються у вкладці «Повідомлення», відповідати можна прямо з CRM. ' +
@@ -3583,6 +3603,10 @@ function bindMessengers() {
     try { await fn(say); } catch (e) { say("Помилка: " + e.message, true); }
     finally { btn.disabled = false; }
   };
+  // Після перевірки чи підключення в базі вже нові імʼя бота й строк токена. Саму дію виконано: збій тут — не її помилка
+  const rereadX = async () => {
+    try { settings.x = await api("/settings"); renderNav(); } catch (e) { fail("Налаштування на екрані не оновлено")(e); }
+  };
   const needSaved = (changed) => { if (changed) throw new Error("спершу натисніть «Зберегти» — вписане ще не збережено"); }; // перевірка йде зі збереженим
   const igChanged = () => $("#igToken").value.trim() || $("#igSecret").value.trim() || $("#igApi").value !== ((settings.x || {}).ig_api || "instagram");
 
@@ -3599,13 +3623,14 @@ function bindMessengers() {
     say("Перевіряємо…");
     const r = await api("/messengers/instagram/check", {method:"POST", body: JSON.stringify({})});
     if (!r.ok) { say(r.error || "Не вдалося перевірити", true); return; }
-    settings.x = await api("/settings"); renderNav();
+    await rereadX();
     say("✅ Підключено: " + r.name + (r.secret ? "" : " · додайте App Secret, інакше вебхуки відхилятимуться") + (r.warning ? " · ⚠️ " + r.warning : ""));
   });
   $("#igRefresh").onclick = (e) => run(e.target, "#igMsg", async (say) => {
     needSaved(igChanged());
     const r = await api("/messengers/instagram/refresh", {method:"POST", body: JSON.stringify({})});
-    say(r.ok ? "✅ Токен продовжено до " + r.until : (r.error || "Не вдалося продовжити"), !r.ok);
+    if (r.ok) await rereadX();
+    say(r.ok ? "✅ Токен продовжено до " + fmtDate(r.until) : (r.error || "Не вдалося продовжити"), !r.ok);
   });
 
   $("#tplSave").onclick = (e) => run(e.target, "#tplMsg", async (say) => {
@@ -3642,7 +3667,7 @@ function bindMessengers() {
     needSaved($("#tgcToken").value.trim());
     say("Встановлюємо…");
     const r = await api("/messengers/telegram/webhook", {method:"POST", body: JSON.stringify({})});
-    if (r.ok) { settings.x = await api("/settings"); renderNav(); }
+    if (r.ok) await rereadX();
     say(r.ok ? "✅ Бот @" + r.username + " підключено, webhook: " + r.url + (r.warning ? " · ⚠️ " + r.warning : "") : (r.error || "Не вдалося встановити webhook"), !r.ok);
   });
   $("#tgcCheck").onclick = (e) => run(e.target, "#tgcMsg", async (say) => {
@@ -3650,6 +3675,7 @@ function bindMessengers() {
     say("Перевіряємо…");
     const r = await api("/messengers/telegram/check", {method:"POST", body: JSON.stringify({})});
     if (!r.ok) { say(r.error || "Не вдалося перевірити", true); return; }
+    await rereadX();
     say("✅ Бот @" + r.username + (r.webhook ? " · webhook: " + r.webhook : " · webhook ще не встановлено") + (r.error_hint ? " · ⚠️ остання помилка: " + r.error_hint : ""));
   });
 
@@ -3665,7 +3691,7 @@ const AUDIT_FIELDS = { first_name:"Імʼя", last_name:"Прізвище", amou
   close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", unit_price_minor:"Ціна", price_minor:"Ціна", min_stock:"Мінімум", track:"Облік", done:"Готово",
   number:"ТТН", carrier:"Перевізник", added:"Додано", updated:"Оновлено", moved:"Переведено замовлень", stages:"Статуси замовлень", np_token:"Токен Нової Пошти", np_sender:"Відправник Нової Пошти",
   tg_token:"Токен бота сповіщень", tg_chat_id:"Chat ID сповіщень", tgc_token:"Токен бота для клієнтів", ig_token:"Токен Instagram", ig_app_secret:"App Secret Instagram",
-  webhook:"webhook", check:"перевірка", refresh:"продовження токена", profile:"імʼя й опис бота",
+  subscribed:"Клієнт дозволяє писати", webhook:"webhook", check:"перевірка", refresh:"продовження токена", profile:"імʼя й опис бота",
   from:"Надіслано", fragment:"Фрагмент", country:"Країна", provider:"Провайдер", telegram:"сповіщення в Telegram" };
 
 const AUDIT_SERVICES = { state:"Стан", step:"Етап", period_months:"Період, міс", started_at:"Початок", next_pay:"Наступна оплата", amount_minor:"Сума", paid_at:"Оплачено", service_id:"Послуга",
@@ -3687,7 +3713,7 @@ function auditChange(entity, k, v, action) {
   const label = (entity === "settings" && AUDIT_SETTINGS[k]) || (/^service/.test(entity) && AUDIT_SERVICES[k]) || AUDIT_FIELDS[k] || (f && f.l) || k;
   if (!v) return label;
   const show = (x) => k === "stage" ? stageLabel(x) : k === "status" ? statusLabel(x) : k === "state" ? SERVICE_STATES[x] || x : k === "type" ? typeLabel(x) :
-    k === "done" || k === "track" ? (Number(x) ? "так" : "ні") : /_minor$/.test(k) ? num(x / 100) + " ₴" : /_id$/.test(k) ? "№" + x : k === "due_date" ? fmtDate(x) : String(x);
+    k === "done" || k === "track" || k === "subscribed" ? (Number(x) ? "так" : "ні") : /_minor$/.test(k) ? num(x / 100) + " ₴" : /_id$/.test(k) ? "№" + x : k === "due_date" ? fmtDate(x) : String(x);
   const [was, now] = v.map(x => x === null || x === "" ? "" : show(x));
   return label + ": " + (was && (now || action === "update") ? was + " → " + (now || "порожньо") : now || was || "—");
 }
@@ -3829,11 +3855,17 @@ function fillPayOpts() {
 /* Рядок товару в підказках картки замовлення; за ним же товар і знаходимо */
 const productOption = (p) => (p.name || "Товар") + " · ID " + p.slug;
 
+const itemOptions = () => state.data.products.map(p => '<option value="' + esc(productOption(p)) + '">' +
+  num((Number(p.price_minor) || 0) / 100) + ' ₴' + (Number(p.track) === 1 ? ' · залишок ' + (Number(p.stock) || 0) : '') + '</option>').join("");
+/* Ціну чи залишок змінили, доки відкрито картку або форму замовлення: підказки — з новими, набране не чіпаємо */
+function freshItemOptions() {
+  const list = $("#itemProducts"), html = list && itemOptions();
+  if (list && list.shown !== html) list.innerHTML = list.shown = html;
+}
 const itemAddHtml = () => (state.data.products.length
   ? '<div class="item-add">' +
       '<input type="text" id="itemProduct" list="itemProducts" autocomplete="off" placeholder="Додати товар: назва або ID" aria-label="Товар">' +
-      '<datalist id="itemProducts">' + state.data.products.map(p => '<option value="' + esc(productOption(p)) + '">' +
-        num((Number(p.price_minor) || 0) / 100) + ' ₴' + (Number(p.track) === 1 ? ' · залишок ' + (Number(p.stock) || 0) : '') + '</option>').join("") + '</datalist>' +
+      '<datalist id="itemProducts">' + itemOptions() + '</datalist>' +
       '<input type="number" id="itemQty" min="1" step="1" value="1" aria-label="Кількість" title="Кількість">' +
       '<input type="number" id="itemPrice" min="0" step="any" placeholder="Ціна, ₴" aria-label="Ціна, ₴" title="Ціна, ₴ (порожньо — зі складу)">' +
       '<button type="button" class="btn primary" id="itemAdd">Додати</button>' +
@@ -3889,6 +3921,7 @@ const putStage = (id, stage, was) => putDeal(id, { stage: was }, () => ({ stage 
 const QTY_ERROR = "Кількість — ціле число від 1";
 const isQty = (v) => Number.isSafeInteger(Number(v)) && Number(v) >= 1;
 
+let itemPriceOf = null; // ціна в полі, що належить обраному товару: оберуть інший — зміниться. Набрана ще до товару лишається
 const itemsGoing = new Set(); // товари, які саме додаються: Enter удруге не додасть того самого
 /* save(позиція) — що зробити з обраним товаром: записати в замовлення (картка) чи запамʼятати до збереження (форма нового).
    failed(помилка) — де про неї сказати. Повертає функцію «додати»: true — товар прийнято */
@@ -3903,7 +3936,11 @@ function bindItemAdd(save, failed = (e) => itemErr(e.message)) {
     const byName = all.filter(p => String(p.name || "").toLowerCase() === v);
     return all.find(p => productOption(p).toLowerCase() === v || String(p.slug).toLowerCase() === v) || (byName.length === 1 ? byName[0] : null);
   };
-  input.oninput = () => { const p = find(); if (p) price.value = (Number(p.price_minor) || 0) / 100; };
+  input.oninput = () => {
+    const p = find();
+    if (p && (price.value === "" || price.value === itemPriceOf)) itemPriceOf = price.value = String((Number(p.price_minor) || 0) / 100);
+  };
+  price.oninput = () => { itemPriceOf = find() ? price.value : null; };
   const add = async () => {
     const p = find();
     if (!p) { itemErr("Оберіть товар зі списку «Складу»."); input.focus(); return false; }
@@ -4062,7 +4099,8 @@ function openRecipient(id) {
    Поле, у якому саме пишуть, і ще не доданий товар лишаються з набраним: доки зберігалась кількість, уже вписували ціну */
 const cardField = (el) => el.id ? "#" + el.id : ["item", "item-price", "card-done"].filter(k => el.hasAttribute("data-" + k)).map(k => "[data-" + k + '="' + el.getAttribute("data-" + k) + '"]')[0] || "";
 const CARD_FIELDS = { cardSum:"amount", cardPay:"payment_method", cardNotes:"notes" };
-let cardWas = {}; // поля замовлення, якими їх бачить менеджер у відкритій картці (was для putDeal)
+let cardWas = {}; // поля замовлення, якими їх бачить менеджер у відкритій картці (was для putDeal), і його товарів: quantity:<id>, unit_price_minor:<id>
+const cardKey = (el) => CARD_FIELDS[el.id] || (el.dataset.item ? "quantity:" + el.dataset.item : el.dataset.itemPrice ? "unit_price_minor:" + el.dataset.itemPrice : "");
 /* Кількість, ціна, доданий чи прибраний товар самі міняють суму: це зміна менеджера, а не чужа, і перепитувати про неї не треба.
    Своя вона, доки різниця суми й товарів (знижка) та сама; сума, вписана тим часом, чекає на itemsSaved */
 const itemJobs = new Set();
@@ -4094,9 +4132,9 @@ function repaintCard(id) {
   if (at) at.onchange = null; // старе поле зникає: набране в ньому ще не закінчено
   openDealCard(id);
   for (const [q, value] of kept) {
-    const el = $("#fields " + q), key = el && CARD_FIELDS[el.id];
+    const el = $("#fields " + q), key = el && cardKey(el);
     if (el) { el.value = value; typed.add(el); }
-    if (key) cardWas[key] = was[key]; // набирали, дивлячись на попереднє: змінили деінде — збереження перепитає
+    if (key && key in was) cardWas[key] = was[key]; // набирали, дивлячись на попереднє: змінили деінде — збереження перепитає
     if (el?.id === "cardNotes") saveOnLeave(el);
   }
   const el = focus && $("#fields " + focus);
@@ -4292,17 +4330,26 @@ function openDealCard(id) {
       repaintCard(id);
     };
   };
+  // was — як вони виглядали в цій картці, далі — як їх записано
+  const was = cardWas = { stage: deal.stage, amount: deal.amount, payment_method: deal.payment_method, notes: deal.notes };
+  for (const i of items) Object.assign(was, { ["quantity:" + i.id]: i.quantity, ["unit_price_minor:" + i.id]: i.unit_price_minor });
+  const putItem = async (itemId, k, value, what, show) => {
+    const key = k + ":" + itemId, item = items.find(i => i.id === Number(itemId)) || {};
+    const row = await putRow("deal_items", itemId, { [k]: was[key] }, () => ({ [k]: value }),
+      (_, now) => meanwhile("Замовлення №" + id + ", «" + (item.name || item.slug || "товар") + "»: " + what, show(now)));
+    if (row) { was[key] = row[k]; if (currentDealId === id) cardWas[key] = row[k]; } // картку могли перемалювати
+    return row;
+  };
   document.querySelectorAll("#fields [data-item]").forEach(inp => saveField(inp, "кількість", (v) => {
     if (!isQty(v)) throw new Error(QTY_ERROR);
-    return api("/deal_items/" + inp.dataset.item, {method:"PUT", body: JSON.stringify({ quantity: Number(v) })});
+    return putItem(inp.dataset.item, "quantity", Number(v), "кількість", (now) => now + " шт.");
   }, "deal_items"));
   document.querySelectorAll("#fields [data-item-price]").forEach(inp => saveField(inp, "ціну", (v) => {
     if (v.trim() === "" || !(Number(v) >= 0)) throw new Error("Ціна — число від 0"); // порожнє поле — не безплатно
-    return api("/deal_items/" + inp.dataset.itemPrice, {method:"PUT", body: JSON.stringify({ unit_price_minor: Math.round(Number(v) * 100) })});
+    return putItem(inp.dataset.itemPrice, "unit_price_minor", Math.round(Number(v) * 100), "ціну", (now) => num(now / 100) + " ₴");
   }, "deal_items"));
 
-  // Поля самого замовлення. was — як вони виглядали в цій картці, далі — як їх записано
-  const was = cardWas = { stage: deal.stage, amount: deal.amount, payment_method: deal.payment_method, notes: deal.notes };
+  // Поля самого замовлення
   const put = async (keys, make, question) => {
     const row = await putDeal(id, Object.fromEntries(keys.map(k => [k, was[k]])), make, question);
     if (row) { for (const k of keys) was[k] = row[k]; toast("Збережено"); }

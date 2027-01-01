@@ -70,6 +70,7 @@ const REQUIRED = {
   contacts: ["first_name", "Вкажіть імʼя контакту"],
   deals: ["title", "Вкажіть назву замовлення"],
   activities: ["subject", "Вкажіть тему завдання"],
+  products: ["name", "Вкажіть назву товару"],
 };
 const isBlank = (v) => v === undefined || v === null || !String(v).trim();
 const NUMBERS = { // поле: [ціле, найменше, найбільше, що сказати]; більших SQLite не додасть: переповнення
@@ -133,6 +134,7 @@ const STATS_SQL =
   "(SELECT COALESCE(MAX(id),0) FROM activities WHERE type = 'note' AND done = 0) AS last_note_id, " +
   "(SELECT COUNT(*) FROM shipments) AS shipments, " +
   "(SELECT COUNT(*) FROM conversations) AS conversations, " +
+  "(SELECT COALESCE(MAX(id),0) FROM conversations) AS last_conv_id, " +
   "(SELECT COUNT(*) FROM conversations WHERE unread > 0) AS unread_msgs, " +
   "(SELECT COALESCE(MAX(id),0) FROM messages) AS last_msg_id, " +
   "(" + LAST_IN + ") AS last_in_id, " +

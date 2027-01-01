@@ -22,9 +22,9 @@ const DELIVERY = { name: "Оля Коваль", phone: "0501112233", method: "Н
 export async function site(mode) {
 	const DB = d1(), crm = (await fresh("worker.js")).default; // своя копія воркера: у спільній базу вже вважали б готовою
 	const env = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: "aud", PUBLIC_ORIGIN: "https://pub.test", NOVA_POSHTA: mode, DB, API_LIMIT: limiter(1e9) };
-	const call = async (method, path, body) => {
+	const call = async (method, path, body, headers = {}) => {
 		const ctx = context();
-		const res = await crm.fetch(new Request(HOST + path, { method, headers: { "cf-access-jwt-assertion": jwt, "cf-connecting-ip": "192.0.2.1" }, body: body || undefined }), env, ctx);
+		const res = await crm.fetch(new Request(HOST + path, { method, headers: { "cf-access-jwt-assertion": jwt, "cf-connecting-ip": "192.0.2.1", ...headers }, body: body || undefined }), env, ctx);
 		const text = await res.text();
 		await ctx.settle();
 		return { status: res.status, type: (res.headers.get("content-type") || "").split(";")[0], body: text, headers: res.headers.get("content-security-policy") ? { "content-security-policy": res.headers.get("content-security-policy") } : {} };

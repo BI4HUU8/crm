@@ -132,6 +132,7 @@ export async function persistShipment(env, data) {
 
 /* body.carrier — перевізник: порожньо — Нова Пошта (номер — 14 цифр), в інших номер у кожного свій.
    body.replace — id посилки цього замовлення, у якій виправляють номер: друга посилка не зʼявляється.
+   body.second — навпаки, ще одна посилка: номер уже внесеної в це замовлення — 409.
    ТТН уже в іншому замовленні — 409 з його номером (taken); перенести її можна лише з body.move */
 async function saveShipment(request, env, ctx, later) {
   const body = await request.json().catch(() => null);
@@ -150,6 +151,8 @@ async function saveShipment(request, env, ctx, later) {
     if (known) return bad("ТТН " + number + " уже внесено" + (known.deal_id ? " в замовлення №" + known.deal_id : ""), 409);
     await env.DB.prepare("UPDATE shipments SET number = ?, status = NULL, status_code = NULL WHERE id = ?").bind(number, old.id).run();
   }
+  // «Ще одна посилка» з номером уже внесеної затерла б її отримувача й адресу, а другої не було б
+  if (body.second && known && dealId && known.deal_id === dealId) return bad("ТТН " + number + " у цьому замовленні вже є. Впишіть номер другої посилки", 409);
   const taken = known && known.deal_id && dealId && known.deal_id !== dealId ? known.deal_id : null;
   if (taken && !body.move) return json({ error: "ТТН " + number + " уже внесено в замовлення №" + taken, taken }, 409);
   const { tracked = null, error: trackError = null } = later && !carrier ? await later.trackSaved(env, ctx, number, dealId || (known && known.deal_id), known) : {};

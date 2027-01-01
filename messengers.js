@@ -434,9 +434,11 @@ async function tgWebhook(request, env, s, ctx) {
   // Клієнт заблокував / розблокував бота
   const cm = upd.my_chat_member;
   if (cm && cm.chat && cm.chat.type === "private" && cm.new_chat_member) {
-    const st = cm.new_chat_member.status;
-    await env.DB.prepare("UPDATE conversations SET subscribed=? WHERE channel='telegram' AND external_id=?")
-      .bind(st === "kicked" || st === "left" ? 0 : 1, String(cm.chat.id)).run();
+    const st = cm.new_chat_member.status, may = st === "kicked" || st === "left" ? 0 : 1;
+    const conv = await env.DB.prepare("UPDATE conversations SET subscribed=?1 WHERE channel='telegram' AND external_id=?2 AND subscribed IS NOT ?1 RETURNING id")
+      .bind(may, String(cm.chat.id)).first();
+    // Повідомлення від цього немає: що розмова змінилась, відкрита CRM дізнається з журналу (changes.js)
+    if (conv) await writeAudit({ ...env, audit: { actor: "Система", ip: null } }, [{ action: "update", entity: "conversations", id: conv.id, changes: { subscribed: [1 - may, may] } }]);
     return new Response("OK");
   }
 
