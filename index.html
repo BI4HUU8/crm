@@ -1924,8 +1924,8 @@ function bindPicked() {
 }
 
 function viewTable(tab) {
-  const cfg = SCHEMA[tab];
-  const q = state.q.toLowerCase();
+  const cfg = SCHEMA[tab], tasks = tab === "activities";
+  const q = tasks ? bareNo(plainText(state.q)) : state.q.toLowerCase();
   let rows = state.data[tab] || [];
   if (tab === "contacts") {
     const k = state.f.contacts.kind;
@@ -1933,7 +1933,6 @@ function viewTable(tab) {
     else if (k === "refused") rows = rows.filter(r => contactStats(r.id).refused > 0);
     else if (k === "none") { const buyers = new Set(state.data.deals.map(d => d.contact_id)); rows = rows.filter(r => !buyers.has(r.id)); }
   }
-  const tasks = tab === "activities";
   if (tasks) {
     const k = state.f.tasks.kind, today = ymd(Date.now()), due = (r) => !Number(r.done) && String(r.due_date || "").slice(0, 10);
     if (k === "today") rows = rows.filter(r => due(r) === today);
@@ -1942,7 +1941,7 @@ function viewTable(tab) {
   }
   const [, no] = tasks && /^[№#]\s*(\d+)$/.exec(q.trim()) || []; // «№63» — завдання лише цього замовлення, а не №630
   if (no) {
-    const named = new RegExp("№\\s*" + no + "(?!\\d)");
+    const named = new RegExp("[№#]\\s*" + no + "(?!\\d)");
     rows = rows.filter(r => r.deal_id === Number(no) || named.test(r.subject + " " + r.notes));
   } else if (q && tasks) { // завдання шукаємо й за клієнтом та замовленням: у ньому самому лише їхні номери
     const people = new Map(state.data.contacts.map(c => [c.id, c])), deals = new Map(state.data.deals.map(d => [d.id, d])), date = dateIn(plainText(q).trim()); // термін
@@ -2438,6 +2437,9 @@ function matchQ(text, digitsText, q) {
   return every(q) || every(q.replace(/\+?\(?\d[\d ()-]{7,}\d/g, v => onlyDigits(v).length > 8 ? onlyDigits(v) : v));
 }
 
+/* «Замовлення №63», «🛒 Нове замовлення #63» (Telegram), «ТТН: 2045…» — так номер пишуть клієнти й сама CRM, а в записі цих слів немає: шукаємо сам номер */
+const bareNo = (q) => q.replace(/(^| )(?:🛒 ?)?(?:нове )?замовлення ?(?=[№#]? ?\d)/g, "$1").replace(/(^| )ттн[:№ ]*(?=\d)/g, "$1");
+
 /* «31.12», «1.1.27», «31.12.2026» у пошуку — день, а не частина телефону; поруч можна й інші слова (rest). Дати немає — null */
 function dateIn(q) {
   const [date, dd, mm, yy] = /(?:^| )(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])(?:\.(\d{4}|\d\d))?(?= |$)/.exec(q) || [];
@@ -2552,7 +2554,7 @@ function pickDeals(tab) {
   const shipBy = groupBy(state.data.shipments || [], s => s.deal_id);
 
   // Пошук у «Замовленнях» іде по всіх статусах. Вкладка статусу шукає у своєму, а про решту каже рядком над списком
-  const q = plainText(state.q).trim(), own = (d) => tab === "deals" ? !menuKeys.includes(d.stage) : d.stage === tab.slice(6), fits = inPeriod(f.period);
+  const asked = plainText(state.q).trim(), q = bareNo(asked), own = (d) => tab === "deals" ? !menuKeys.includes(d.stage) : d.stage === tab.slice(6), fits = inPeriod(f.period);
   let deals = state.data.deals.filter(d => {
     if (!q && !own(d)) return false;
     if (!fits(d.created_at)) return false;
@@ -2568,10 +2570,11 @@ function pickDeals(tab) {
   deals.sort((a,b) => stageIndex(a.stage) - stageIndex(b.stage) || b.id - a.id);
 
   const [, hash, no] = /^([№#]?)\s*(\d+)$/.exec(q) || []; // «№63» — лише це замовлення, «63» — воно перше, а далі телефони, ТТН і товари
-  if (hash) deals = deals.filter(d => d.id === Number(no));
+  const named = hash && q !== asked && new RegExp("замовлення [№#] ?" + no + "(?!\\d)"); // «замовлення №63» — ще й ті, де його згадано в нотатці: «обмін до замовлення №63»
+  if (hash) deals = deals.filter(d => d.id === Number(no) || named && named.test(plainText(d.notes || "")));
   const firms = new Map(settings.companies && q ? state.data.companies.map(c => [c.id, c.name]) : []);
   // «виконані» — статус; від чотирьох літер, інакше «від» чи «нов» показували б цілий статус
-  const words = q.split(" ").filter(w => w.length > 3), named = new Map(stages.filter(s => words.some(w => plainText(s.label).includes(w))).map(s => [s.key, s.label]));
+  const words = q.split(" ").filter(w => w.length > 3), labels = new Map(stages.filter(s => words.some(w => plainText(s.label).includes(w))).map(s => [s.key, s.label]));
   const date = dateIn(q); // день створення
   // «№1 · Фара» — назва, скопійована з картки; «Відділення №12» — теж пошук, тож це не замість звичайного, а ще й
   const [mark, markNo] = !hash && /(?:^| )[№#]\s?(\d+)(?=[ ,;]|$)/.exec(q) || [];
@@ -2581,7 +2584,7 @@ function pickDeals(tab) {
     const ships = shipBy.get(d.id) || [];
     const b = dealBuyer(d, c);
     if (d.id === Number(no)) return true;
-    const text = [d.title, d.notes, d.amount, num(d.amount), d.payment_method, named.get(d.stage), firms.get(d.company_id)].concat([c.first_name, c.last_name, c.email, c.phone, b.name, b.phone, b.email, b.method, b.city, b.region, b.branch, b.address],
+    const text = [d.title, d.notes, d.amount, num(d.amount), d.payment_method, labels.get(d.stage), firms.get(d.company_id)].concat([c.first_name, c.last_name, c.email, c.phone, b.name, b.phone, b.email, b.method, b.city, b.region, b.branch, b.address],
       its.map(i => (i.name || "") + " " + (i.slug || "")), ships.map(s => s.number + " " + carrierOf(s) + " " + (s.recipient || ""))).join(" ");
     const digits = onlyDigits(b.phone) + " " + onlyDigits(c.phone) + " " + onlyDigits(c.delivery_phone) + " " + ships.map(s => s.number).join(" ");
     if (d.id === Number(markNo) && matchQ(text, digits, q.replace(mark, " "))) return true;
@@ -2679,7 +2682,7 @@ function viewShipments() {
   }
   const known = npLater || all.some(s => s.status_code || Number(s.cod_amount) > 0); // без токена Нової Пошти статусів і сум немає: відбирати нема за чим
   const g = known ? state.f.ship.group : "all";
-  const q = state.q.trim().toLowerCase();
+  const q = bareNo(plainText(state.q).trim());
   let rows = all.filter(s => {
     const code = String(s.status_code || "");
     if (g === "active") return !SHIP_FINAL.includes(code);
@@ -3252,9 +3255,9 @@ const DEFAULT_TEMPLATES = "Підтверджено\nДобрий день, {nam
   "ТТН\nЗамовлення №{order} оформлено до відправки Новою Поштою.\nТТН: {ttn}\nВідстежити: https://novaposhta.ua/tracking/?cargo_number={ttn}\n\n" +
   "Уточнити доставку\nДобрий день, {name}! Уточніть, будь ласка, місто й відділення Нової Пошти для замовлення №{order}.\n\n" +
   "Немає в наявності\nДобрий день, {name}! На жаль, товару із замовлення №{order} зараз немає в наявності. Підібрати заміну?";
-const msgTemplates = () => String((settings.x || {}).msg_templates || DEFAULT_TEMPLATES).replace(/\r/g, "").split(/\n\s*\n/)
-  .map(b => { const [name, ...rest] = b.trim().split("\n"); return { name: name.trim(), text: rest.join("\n").trim() }; })
-  .filter(t => t.name && t.text);
+const readTemplates = (raw) => String(raw).replace(/\r/g, "").split(/\n\s*\n/)
+  .map(b => { const [name, ...rest] = b.trim().split("\n"); return { name: name.trim(), text: rest.join("\n").trim() }; });
+const msgTemplates = () => readTemplates((settings.x || {}).msg_templates || DEFAULT_TEMPLATES).filter(t => t.name && t.text);
 const tplButtons = () => msgTemplates().map((t, i) => '<button type="button" class="btn sm" data-tpl="' + i + '">' + esc(t.name) + '</button>').join("");
 
 /* Імені в замовленні немає: «Добрий день, {name}!» → «Добрий день!», а речення, яке з нього починалося, — одразу з наступного слова: «{name}, дякуємо» → «Дякуємо» */
@@ -3649,6 +3652,9 @@ function bindMessengers() {
   $("#tplSave").onclick = (e) => run(e.target, "#tplMsg", async (say) => {
     const tpl = $("#tplText"), t = tpl.value.trim(), ttn = $("#tplTtn").value.trim();
     if (ttn && !ttn.includes("{ttn}")) throw new Error("у тексті про ТТН має бути {ttn}");
+    // Один рядок сам по собі кнопкою не стане: найчастіше це абзац, відділений від свого тексту порожнім рядком
+    const lone = t && readTemplates(t).find(b => !b.text);
+    if (lone) throw new Error("«" + [...lone.name].slice(0, 60).join("") + "» — назва кнопки без тексту. Впишіть текст наступним рядком, а якщо це продовження попереднього, приберіть порожній рядок перед ним");
     if (!await putSettings({ msg_templates: t === DEFAULT_TEMPLATES ? "" : t, client_ttn_text: ttn })) return say(NOT_SAVED, true);
     if (!t && !tpl.value.trim()) tpl.value = tpl.defaultValue = DEFAULT_TEMPLATES;
     say("Збережено. Кнопок: " + msgTemplates().length);
@@ -3954,11 +3960,11 @@ function bindItemAdd(save, failed = (e) => itemErr(e.message)) {
   if (!btn) return async () => true;
   const input = $("#itemProduct"), qty = $("#itemQty"), price = $("#itemPrice");
   const find = () => {
-    const v = input.value.trim().toLowerCase();
+    const flat = (s) => plainText(s ?? "").trim(), v = flat(input.value); // у назві бувають зайві пробіли, зокрема перед нею
     if (!v) return null;
     const all = state.data.products;
-    const byName = all.filter(p => String(p.name || "").toLowerCase() === v);
-    return all.find(p => productOption(p).toLowerCase() === v || String(p.slug).toLowerCase() === v) || (byName.length === 1 ? byName[0] : null);
+    const byName = all.filter(p => flat(p.name) === v);
+    return all.find(p => flat(productOption(p)) === v || flat(p.slug) === v) || (byName.length === 1 ? byName[0] : null);
   };
   input.oninput = () => {
     const p = find();

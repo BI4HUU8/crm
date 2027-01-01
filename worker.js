@@ -56,7 +56,7 @@ function pick(resource, body) {
     if (f === "min_stock") v = Math.max(0, Math.trunc(Number(v)) || 0);
     if (f === "track") v = v === "0" || v === 0 || v === false || v === "false" ? 0 : 1;
     if (f === "done") v = v ? 1 : 0;
-    if (f === "slug" && resource === "products") v = String(v).trim();
+    if ((f === "slug" || f === "name") && resource === "products") v = String(v).trim(); // так само в catalog.js
     if (f === "delivery") v = cleanDelivery(v) ?? null;
     out[f] = v;
   }
@@ -567,7 +567,9 @@ async function handleApi(request, env, url, ctx) {
     if (err) return bad(err, 409);
     // stock_was — залишок, який бачив менеджер: доки він вписував новий, товар могли продати
     const was = resource === "products" && "stock" in data && body.stock_was !== undefined ? [Number(body.stock_was) || 0] : [];
-    const values = resource === "contacts" && "phone" in data ? { ...data, phone_key: phoneKey(data.phone) } : data;
+    // Ціну сайту CRM звіряє з ціною «Складу»: менеджер вписав свою — звіряти вже нема з чим, і «ціна на сайті інша» було б неправдою
+    const priced = resource === "deal_items" && "unit_price_minor" in data && data.unit_price_minor !== pre.unit_price_minor;
+    const values = resource === "contacts" && "phone" in data ? { ...data, phone_key: phoneKey(data.phone) } : priced ? { ...data, client_price_minor: null } : data;
     const sql = "UPDATE " + resource + " SET " + Object.keys(values).map((k) => k + " = ?").join(", ") + " WHERE id = ?" + (was.length ? " AND stock = ?" : "") + " RETURNING *";
     const stmt = env.DB.prepare(sql).bind(...Object.values(values), id, ...was);
     const renamed = resource === "products" && "slug" in data && data.slug !== pre.slug;
