@@ -1363,7 +1363,7 @@ const selecting = (box) => { const s = getSelection(); return !s.isCollapsed && 
 /* Відкрита картка показує те саме, що й список. Не чіпаємо її, коли в ній щось набирають або поверх неї інше вікно */
 function cardData(id) {
   const deal = state.data.deals.find(d => d.id === id), client = deal && state.data.contacts.find(c => c.id === deal.contact_id);
-  return JSON.stringify([ymd(Date.now()), stages, settings.card_headers, !state.data.products.length, deal, client, client && clientHistory(client.id), ...["deal_items", "shipments", "activities"].map(r => (state.data[r] || []).filter(x => x.deal_id === id))]);
+  return JSON.stringify([ymd(Date.now()), stages, settings.card_headers, (settings.x || {}).msg_templates, !state.data.products.length, deal, client, client && clientHistory(client.id), ...["deal_items", "shipments", "activities"].map(r => (state.data[r] || []).filter(x => x.deal_id === id))]);
 }
 let cardShown = "";
 function refreshCard() {
@@ -2106,7 +2106,8 @@ function bindSwitches(box) {
   });
 }
 
-const recordName = (r) => r.title || r.name || r.subject || [r.first_name, r.last_name].filter(Boolean).join(" ") || (r.slug ? "ID " + r.slug : "");
+/* Спершу імʼя: у контакта title — це посада, а не назва */
+const recordName = (r) => [r.first_name, r.last_name].filter(Boolean).join(" ") || r.title || r.name || r.subject || (r.slug ? "ID " + r.slug : "");
 /* Щойно створеного немає серед рядків, хоч показано все, що підійшло: його відсіяв пошук чи фільтр */
 const rowHidden = (resource, id) => state.tab === resource && !state.stale && !$('[data-row="' + resource + ":" + id + '"]') && !$("[data-more-rows]");
 
@@ -2737,10 +2738,11 @@ function viewProducts() {
   const kind = state.f.prod.kind;
   const q = state.q.trim().toLowerCase();
   let rows = all.filter(p => kind === "low" ? isLow(p) : kind === "off" ? Number(p.track) !== 1 : true);
-  // «ID 5» і «Фара · ID 5», як у підказках: товар саме з цим ID, а доки його дописують — з ID, що так починається. Саме «5» є чи не в кожній назві
-  const [, name, slug] = /^(|.*[\s·])id[\s:№]*(\S.*)$/.exec(plainText(q)) || [], slugOf = (p) => String(p.slug).toLowerCase();
+  // «ID 5» і «Фара · ID 5», як у підказках: товар саме з цим ID, а доки його дописують — з ID, що так починається. Саме «5» є чи не в кожній назві.
+  // «ID» без номера ще дописують — його не рахуємо; написане разом («ID-100») буває й самим ID
+  const said = plainText(q).replace(/(^|[\s·])id[\s:№]*$/, "$1"), [, name, gap, slug] = /^(|.*[\s·])id([\s:№]*)(\S.*)$/.exec(said) || [], slugOf = (p) => String(p.slug).toLowerCase();
   const exact = slug && all.some(p => slugOf(p) === slug), byId = (p) => !!slug && (exact ? slugOf(p) === slug : slugOf(p).startsWith(slug)) && matchQ(p.name, "", name.replace(/·/g, " "));
-  if (q) rows = rows.filter(p => byId(p) || matchQ(slug ? p.name : [p.name, p.slug].join(" "), "", q));
+  if (q) rows = rows.filter(p => byId(p) || matchQ(gap ? p.name : [p.name, p.slug].join(" "), "", said));
 
   const body = firstRows(rows).map(p => '<tr class="' + (isLow(p) ? "low" : "") + '" data-row="products:' + p.id + '" data-prod-row="' + p.id + '">' +
     '<td class="c-name"><b>' + (esc(p.name) || '<span class="muted">—</span>') + '</b></td>' +
@@ -3269,11 +3271,13 @@ function fillTemplate(text, deal) {
     k === "name" ? name : k === "order" ? deal.id : k === "sum" ? num(deal.amount) : k === "carrier" ? carrierOf(ship) : ship.number);
 }
 
-/* deal() — замовлення на мить натискання: доки листа пишуть, суму могли змінити деінде. use(text) отримує заповнений текст; помилка підстановки — у errEl */
+/* deal() — замовлення на мить натискання: доки листа пишуть, суму могли змінити деінде. use(text) отримує заповнений текст; помилка підстановки — у errEl.
+   А тексти — ті, з якими намальовано кнопки (викликати одразу після tplButtons): список могли змінити деінде, і за номером узявся б чужий */
 function bindTemplates(root, deal, errEl, use) {
+  const shown = msgTemplates();
   root.querySelectorAll("[data-tpl]").forEach(b => b.onclick = async () => {
     errEl.textContent = "";
-    try { await use(fillTemplate(msgTemplates()[Number(b.dataset.tpl)].text, deal())); } catch (e) { errEl.textContent = e.message; }
+    try { await use(fillTemplate(shown[Number(b.dataset.tpl)].text, deal())); } catch (e) { errEl.textContent = e.message; }
   });
 }
 function insertText(ta, text) {
