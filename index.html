@@ -2737,7 +2737,10 @@ function viewProducts() {
   const kind = state.f.prod.kind;
   const q = state.q.trim().toLowerCase();
   let rows = all.filter(p => kind === "low" ? isLow(p) : kind === "off" ? Number(p.track) !== 1 : true);
-  if (q) rows = rows.filter(p => matchQ([p.name, p.slug, "ID " + p.slug].join(" "), "", q));
+  // «ID 5» і «Фара · ID 5», як у підказках: товар саме з цим ID, а доки його дописують — з ID, що так починається. Саме «5» є чи не в кожній назві
+  const [, name, slug] = /^(|.*[\s·])id[\s:№]*(\S.*)$/.exec(plainText(q)) || [], slugOf = (p) => String(p.slug).toLowerCase();
+  const exact = slug && all.some(p => slugOf(p) === slug), byId = (p) => !!slug && (exact ? slugOf(p) === slug : slugOf(p).startsWith(slug)) && matchQ(p.name, "", name.replace(/·/g, " "));
+  if (q) rows = rows.filter(p => byId(p) || matchQ(slug ? p.name : [p.name, p.slug].join(" "), "", q));
 
   const body = firstRows(rows).map(p => '<tr class="' + (isLow(p) ? "low" : "") + '" data-row="products:' + p.id + '" data-prod-row="' + p.id + '">' +
     '<td class="c-name"><b>' + (esc(p.name) || '<span class="muted">—</span>') + '</b></td>' +

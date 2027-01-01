@@ -65,7 +65,11 @@ try {
 	same("… «Замінити» записує своє", [await js(`pick(${field}, "4"); await asked(); await answer(true); return ${field}.value`), await min()], ["4", 4]);
 	const own = await js(`lag = 80; for (const v of ["5", "6", "7"]) { pick(${field}, v); await rest(30); } await rest(500); pick(${field}, "8"); pick(one("#p-track-${lamp.id}"), ""); one("#p-track-${lamp.id}").click(); await rest(500); lag = 5; return document.querySelectorAll("dialog.ask").length`);
 	same("… власні зміни поспіль — без запитань", [own, await min()], [0, 8]);
-	same("пошук «ID 1», «1» і «Фара · ID 1» знаходить товар", await js(`const out = []; for (const q of ["ID 1", "1", "Фара · ID 1", "ID 7"]) { put("#q", q); await rest(300); out.push(document.querySelectorAll("#view [data-prod-row]").length); } put("#q", ""); await rest(300); return out`), [1, 1, 1, 0]);
+	await make("products", { name: "Лампа 12 В, 1 шт.", slug: "31", price_minor: 100, stock: 5 });
+	await make("products", { name: "Фара VW ID 4", slug: "12", price_minor: 100, stock: 5 });
+	same("пошук «ID 1» — лише товар із цим ID, хоч «1» є й в інших; «ID 3» — ще не дописаний; «ID 4» — і в назві", await js(`await pollNewOrders(); const out = [];
+		for (const q of ["ID 1", "id1", "Фара · ID 1", "Лампа ID 1", "ID 3", "ID 7", "ID 4", "1"]) { put("#q", q); await rest(300); out.push([...document.querySelectorAll("#view [data-prod-row] .c-name")].map((x) => x.innerText[0] + x.innerText.length).join()); } put("#q", ""); await rest(300); return out`),
+	["Ф4", "Ф4", "Ф4", "", "Л17", "", "Ф12", "Л17,Ф4,Ф12"]);
 
 	/* ---------- сума, доки зберігається інше замовлення ---------- */
 	const ia = (await make("deal_items", { deal_id: a, slug: "1", quantity: 1 })).id, ib = (await make("deal_items", { deal_id: b, slug: "2", quantity: 1 })).id;
