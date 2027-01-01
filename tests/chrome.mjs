@@ -1,5 +1,5 @@
 /*
- * Спільне для тестів: код із робочої теки або з коміту й справжня сторінка в Google Chrome (CHROME=шлях, якщо не google-chrome).
+ * Спільне для тестів: код із робочої теки або з коміту й справжня сторінка в Google Chrome (CHROME=шлях, якщо не google-chrome; CHROME_FLAGS — додаткові прапорці).
  * Сервера немає — файли підставляє протокол налагодження, у мережу сторінка не виходить. Годинник і Math.random зафіксовано.
  */
 import { spawn, execFileSync } from "node:child_process";
@@ -23,7 +23,7 @@ export const commit = (ref) => (f) => {
 /* ---------- Chrome ---------- */
 export async function chrome() {
 	const dir = mkdtempSync(join(tmpdir(), "generator-"));
-	const p = spawn(process.env.CHROME || "google-chrome", ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "about:blank"], { detached: true, stdio: ["ignore", "ignore", "pipe"] }); // своя група: вбиваємо разом із дочірніми процесами
+	const p = spawn(process.env.CHROME || "google-chrome", ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", ...(process.env.CHROME_FLAGS || "").split(" ").filter(Boolean), "about:blank"], { detached: true, stdio: ["ignore", "ignore", "pipe"] }); // своя група: вбиваємо разом із дочірніми процесами
 	const url = await new Promise((ok, no) => {
 		let s = "";
 		p.stderr.on("data", (b) => { const m = /ws:\/\/\S+/.exec((s += b)); if (m) ok(m[0]); });

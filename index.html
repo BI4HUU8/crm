@@ -248,6 +248,7 @@
   input[type=number].price-input{width:92px}
   .linky{background:none;border:0;padding:0;font:inherit;color:var(--accent-text);cursor:pointer;text-align:left}
   .linky:hover{text-decoration:underline}
+  .linky[data-card-task]{overflow-wrap:anywhere} /* довге посилання в темі завдання */
   .row-no{color:inherit}
   .client{font-size:14px}
   .client .ok-num,.client .bad-num{white-space:nowrap}
@@ -698,6 +699,7 @@ const savingNow = new Set(); // поля й галочки картки замо
 function bindWindow(win) {
   let pressed = null;
   const leave = async () => {
+    if (win.id === "modal" && editing.busy) return; // форма саме зберігається: закриється сама, а не вийде — набране лишиться в ній
     const at = document.activeElement;
     if (at?.onchange && at.closest("#form.detail")) at.blur(); // поле картки зберігається, щойно з нього вийшли
     if (dirty(win, savingNow)) {
@@ -722,6 +724,15 @@ function bindWindow(win) {
 }
 /* Список під вікном могли перемалювати — тоді сам браузер фокус на те, з чого вікно відкрили, не поверне */
 const showWindow = (win) => { if (!win.open) { win.refocus = rememberFocus($("#view")); win.showModal(); } };
+
+/* Перший клік подвійного міг відкрити чи закрити вікно. Другий тоді влучає в те, що опинилося під курсором, —
+   тло нового вікна, чужий рядок, кнопку питання «Видалити?» — і нічого не має робити */
+let pressedIn = null;
+for (const type of ["mousedown", "click"]) document.addEventListener(type, (e) => {
+  const win = e.target.closest("dialog");
+  if (e.detail === 1) pressedIn = win;
+  else if (e.detail > 1 && win !== pressedIn) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
 
 /* Браузер відкриває список, щойно кнопку миші натиснули. Довгий список (контакти, замовлення) лягає просто під курсор,
    і відпускання кнопки одразу вибирає випадковий рядок. Тож відкриваємо самі — після повного кліку */
@@ -762,7 +773,7 @@ document.addEventListener("beforetoggle", (e) => {
 /* Клік повз відкрите меню лише закриває його, а не відкриває рядок, на який припав. detail — 0, коли натиснули з клавіатури */
 let menuShown = false;
 document.addEventListener("pointerdown", () => { menuShown = !!$(".menu:popover-open"); }, true);
-const rowClicked = (e) => !(menuShown && e.detail) && !String(getSelection()); // виділення тексту рядка теж не відкриває
+const rowClicked = (e) => !(menuShown && e.detail) && (!!e.target.closest("button") || !String(getSelection())); // виділення тексту рядка теж не відкриває; кнопка «№» — відкриває завжди
 const closeMenus = () => document.querySelectorAll(".menu:popover-open").forEach(m => m.hidePopover());
 /* Прокрутили те, в чому стоїть кнопка меню, — меню відірвалося б від неї. Ряд вкладок угорі, який ставить на місце renderNav, його не зачіпає */
 document.addEventListener("scroll", (e) => { const m = $(".menu:popover-open"); if (m && e.target.contains($('[popovertarget="' + m.id + '"]'))) closeMenus(); }, true);
@@ -2381,7 +2392,10 @@ function matchQ(text, digitsText, q) {
     return d.length >= 4 && numbers.includes(d.length >= 9 ? d.slice(-9) : d) || !!local && new RegExp("(?:^| )(?:(?:00)?380|0)" + local).test(numbers);
   };
   if (hay.includes(q) || !/\p{L}/u.test(q) && digits(q)) return true; // «Петренко 0931» — не всі з 0931 у телефоні, а Петренко
-  return /\p{L}/u.test(q) && q.split(/\s+/).every(w => hay.includes(w) || !/\p{L}/u.test(w) && digits(w));
+  if (!/\p{L}/u.test(q)) return false;
+  // Ім'я з номером копіюють разом: «Оля Коваль, +38 (050) 111-22-33». Коми між словами не рахуємо («1,5» — одне слово), а номер із пробілами пробуємо й цілим
+  const every = (v) => v.split(/[\s;·]+|,(?!\d)|(?<!\d),/).every(w => hay.includes(w) || !/\p{L}/u.test(w) && digits(w));
+  return every(q) || every(q.replace(/\+?\(?\d[\d ()-]{7,}\d/g, v => onlyDigits(v).length > 8 ? onlyDigits(v) : v));
 }
 
 function tsOf(v) {
@@ -2513,6 +2527,8 @@ function pickDeals(tab) {
   // «31.12», «1.1.27», «31.12.2026» — день створення; поруч можна й інші слова
   const [date, dd, mm, yy] = /(?:^| )(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])(?:\.(\d{4}|\d\d))?(?= |$)/.exec(q) || [];
   const other = date && q.replace(date, " ").trim(), day = date && dd.padStart(2, "0") + "." + mm.padStart(2, "0");
+  // «№1 · Фара» — назва, скопійована з картки; «Відділення №12» — теж пошук, тож це не замість звичайного, а ще й
+  const [mark, markNo] = !hash && /(?:^| )[№#]\s?(\d+)(?=[ ,;]|$)/.exec(q) || [];
   const onDay = (d) => { const made = fmtDate(d.created_at); return made.startsWith(day) && (!yy || made.endsWith(yy)); };
   if (!hash && q) deals = deals.filter(d => {
     const c = contactsBy.get(d.contact_id) || {};
@@ -2523,6 +2539,7 @@ function pickDeals(tab) {
     const text = [d.title, d.notes, d.amount, num(d.amount), d.payment_method, named.get(d.stage), firms.get(d.company_id)].concat([c.first_name, c.last_name, c.email, c.phone, b.name, b.phone, b.email, b.city, b.region, b.branch, b.address],
       its.map(i => (i.name || "") + " " + (i.slug || "")), ships.map(s => s.number + " " + (s.recipient || ""))).join(" ");
     const digits = onlyDigits(b.phone) + " " + onlyDigits(c.phone) + " " + onlyDigits(c.delivery_phone) + " " + ships.map(s => s.number).join(" ");
+    if (d.id === Number(markNo) && matchQ(text, digits, q.replace(mark, " "))) return true;
     return date ? onDay(d) && matchQ(text, digits, other) || matchQ(text, "", q) : matchQ(text, digits, q); // 31.12 — не частина телефону
   });
   let elsewhere = 0;
@@ -4548,9 +4565,9 @@ $("#form").onsubmit = async (e) => {
   } finally { form.busy = false; if (editing === form) btn.disabled = false; }
 };
 
-$("#nextStageBtn").onclick = async () => {
+$("#nextStageBtn").onclick = async (e) => {
   const btn = $("#nextStageBtn"), { nextStage: key, was } = btn.dataset, id = currentDealId;
-  if (!key || !id) return;
+  if (!key || !id || e.detail > 1) return; // другий клік подвійного: кнопка вже веде в наступний статус, а товар списано
   btn.disabled = true;
   try {
     await putStage(id, key, was);
@@ -4579,6 +4596,13 @@ $("#newBtn").onclick = () => {
   if (!SCHEMA[state.tab]) return;
   openForm(state.tab, null);
 };
+
+/* «Назад» чи відновлена вкладка: текст пошуку браузер повертає в поле сам, без події input */
+addEventListener("pageshow", () => {
+  const q = $("#q");
+  if (q.value === state.q) return;
+  if (state.ready) q.oninput({ target: q }); else state.q = q.value; // список ще вантажиться — намалюється вже відібраним
+});
 
 readAddress();
 load().catch(err => { $("#view").innerHTML = '<div class="panel"><div class="empty">Не вдалося завантажити дані: ' + esc(err.message) + '</div></div>'; });
