@@ -538,7 +538,7 @@ const telHref = (s) => "tel:" + String(s).replace(/[^\d+]/g, "");
 /* Що не так із самим записом адреси, хоч би які сторінки мав сайт; "" — записано правильно. */
 const LOCAL_HOST = /^(localhost|0\.0\.0\.0|\[::1?\]|127\.[\d.]+|10\.[\d.]+|192\.168\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+)$|\.(localhost|local|internal|test)$/i;
 const SAMPLE_HOST = /(^|\.)(example|invalid|example\.(com|net|org))$/i;
-const APP_LINK = /^(viber|tg|whatsapp|skype|signal|fb-messenger|geo|maps|waze|webcal)$/i;
+export const APP_LINK = /^(viber|tg|whatsapp|skype|signal|fb-messenger|geo|maps|waze|webcal)$/i;
 const FILE_EXT = /\.(html?|php|pdf|jpe?g|png|webp|gif|svg|zip|docx?|xlsx?)$/i;
 /** Адреса в довільному тексті, якої покупець не відкриє: компʼютер розробника або example.com. "" — такої немає. */
 export const badHost = (text) => (String(text ?? "").match(/[\w.-]+\.[a-z\d]+|localhost/gi) || []).map((x) => x.replace(/^[.-]+/, ""))
