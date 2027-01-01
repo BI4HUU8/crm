@@ -1,6 +1,6 @@
 /*
  * Форми, списки й адреса CRM: незбережене не видають за збережене, повільне збереження не чіпає іншої форми, пошук бачить усі статуси,
- * довгий список іде частинами, а після оновлення сторінки відкривається те саме місце.
+ * довгий список іде частинами, а після оновлення сторінки відкривається те саме місце. Набране не зникає мовчки, а чужу зміну не затирають.
  *   node tests/forms.mjs
  */
 import { site, page, tools, br, ok, result } from "./crm-page.mjs";
@@ -51,7 +51,47 @@ try {
 		await till(() => one("dialog.ask")); one("dialog.ask .primary").click(); await rest(50); openDealCard(${id}); await till(() => one("#dcText")); const v = one("#dcText").value; closeForm(); return v`);
 	ok("«Введене зникне» — чернетки листа в картці більше немає", draft === "", draft);
 
+	const ready = await js(`openDealCard(${id}); await till(() => one("#dcTpl [data-tpl]")); one("#dcTpl [data-tpl]").click(); one("#modal").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); const asked = await till(() => one("dialog.ask"));
+		one('dialog.ask button[value=""]')?.click(); await rest(30); const r = [asked, one("#modal").open, one("#dcText")?.value.startsWith("Добрий день")]; put("#dcText", ""); closeForm(); return r`);
+	ok("готовий текст у картці — теж набране: Esc перепитує", ready.join() === "true,true,true", ready);
+
+	/* Нотатку змінили деінде, доки відкрито «Отримувача» */
+	await s.api("PUT", "/api/deals/" + id, { notes: "Доставка: стара\nстара нотатка" });
+	await js(`await pollNewOrders(); openRecipient(${id})`);
+	await s.api("PUT", "/api/deals/" + id, { notes: "Доставка: стара\nНОВА нотатка" });
+	await js(`put("#rc_lastName", "Коваленко"); one("#saveBtn").click(); await till(() => toasts().includes("Отримувача збережено")); closeForm()`);
+	const note = (await s.rows("SELECT notes, delivery FROM deals WHERE id = " + id))[0];
+	ok("«Отримувач»: адресу в нотатці виправлено, а змінене деінде лишилося", /^Доставка: Нова Пошта[^\n]*\nНОВА нотатка$/.test(note.notes) && note.delivery.includes("Коваленко"), note);
+
+	/* Перемикач двічі поспіль, перший запит повільніший */
+	await p.go("settings");
+	const inDb = async () => (await s.rows("SELECT value FROM settings WHERE key = 'companies'"))[0].value;
+	const twice = await js(`const now = window.fetch; let n = 0; window.fetch = async (u, o) => { if (o?.method === "PUT" && String(u).endsWith("/settings") && ++n === 1) await rest(150); return now(u, o); };
+		const c = one('[data-setting="companies"]'); c.click(); await rest(20); c.click(); await rest(400); window.fetch = now; return [c.checked, settings.companies, n]`), off = await inDb();
+	ok("перемикач двічі поспіль: у базі те саме, що на екрані", twice.join() === "false,false,2" && off === "0", [twice, off]);
+	const failed = await js(`const c = one('[data-setting="companies"]'); c.click(); await rest(100); lose = "PUT /api/settings"; c.click(); await rest(100); return [c.checked, settings.companies]`), on = await inDb();
+	ok("… а збій повертає на екран збережене", failed.join() === "true,true" && on === "1", [failed, on]);
+	await js(`one('[data-setting="companies"]').click(); await rest(60)`);
+
+	/* Закриття вкладки */
+	const leaving = await js(`const asks = () => !dispatchEvent(new Event("beforeunload", { cancelable: true })), out = [asks()]; put("#tgChatInput", "999"); out.push(asks()); put("#tgChatInput", settings.tg_chat_id); out.push(asks());
+		one('#nav [data-tab="deals"]').click(); openForm("deals", null); out.push(asks()); put("#f_title", "Набране"); out.push(asks());
+		const call = document.createElement("a"); call.href = "tel:0671234567"; call.onclick = (e) => e.preventDefault(); one("#fields").append(call); call.click(); out.push(asks()); await rest(1050); closeForm(); await rest(30); out.push(asks()); state.conv.draft = "лист"; out.push(asks()); state.conv.draft = ""; return out`);
+	ok("закрити вкладку: перепитує лише тоді, коли є незбережене, а дзвінок за номером — ні", leaving.join() === "false,true,false,false,true,false,false,true", leaving);
+
+	/* Рядок ще на екрані, а запис уже видалено */
+	const temp = (await s.api("POST", "/api/contacts", { first_name: "Тимчасовий" })).body;
+	await js("await pollNewOrders()");
+	await p.go("contacts");
+	await s.api("DELETE", "/api/contacts/" + temp.id);
+	const ghost = await js(`await sync(); one('[data-edit="contacts:${temp.id}"]').click(); await rest(30); return [one("#modal").open, toasts().includes("Цей запис уже видалено"), !!one('[data-edit="contacts:${temp.id}"]')]`);
+	ok("«Редагувати» запис, видалений деінде: не форма нового, а пояснення", ghost.join() === "false,true,false", ghost);
+	await p.go("deals");
+
 	/* Пошук і довгі списки */
+	const words = await js(`const f = (t, d, q) => matchQ(t, d, q); return [["’", "ʼ", "'"].every((a) => ["’", "ʼ", "'"].every((b) => f("Лук" + a + "яненко Оля", "", "лук" + b + "яненко"))), f("", "0671234567", "+38067"), f("", "0671234567", "+38 067 12"), f("", "+380671234567".slice(1), "+380671"), f("", "0671234567", "+380671234567"),
+		f("", "0501234567", "+38067"), f("", "0501067111", "+38067"), f("Іван", "0671234567", "067123"), f("Іван", "0671234567", "іван 0671")]`);
+	ok("пошук: апостроф будь-який, номер із +380 — за його початком", words.join() === "true,true,true,true,true,false,false,true,true", words);
 	await s.api("PUT", "/api/deals/" + id, { stage: "won" });
 	await s.api("POST", "/api/deals", { title: "Фара друга", amount: 5 });
 	const find = await js(`await pollNewOrders(); const ids = () => [...document.querySelectorAll("tr[data-open]")].map((t) => t.dataset.open).join(), tab = (k) => one('#nav [data-tab="' + k + '"]').click(), out = [];

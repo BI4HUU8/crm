@@ -166,7 +166,12 @@ svc = (() => {
       sel.blur(); // інакше список вважався б таким, у якому ще набирають
       after();
     });
-    document.querySelectorAll("[data-svc-edit]").forEach(b => b.onclick = () => openForm(byId(Number(b.dataset.svcEdit))));
+    document.querySelectorAll("[data-svc-edit]").forEach(b => b.onclick = () => {
+      const s = byId(Number(b.dataset.svcEdit));
+      if (s) return openForm(s);
+      toast("Запису вже немає: його могли видалити", true); // рядок ще на екрані; без запису відкрилася б форма нового
+      render();
+    });
     document.querySelectorAll("[data-svc-del]").forEach(b => b.onclick = () => remove(Number(b.dataset.svcDel)));
   }
 

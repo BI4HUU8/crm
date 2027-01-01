@@ -1,6 +1,6 @@
 /*
  * «Повідомлення» й листування в картці: нова розмова видна всюди, лічильник не бреше, збій і видалення деінде не спиняють списку,
- * контакт і фото не подвоюються, листування не гортається саме.
+ * контакт і фото не подвоюються, листування не гортається саме, недописане лишається у своїй розмові, фото спершу показують.
  *   node tests/inbox.mjs
  */
 import { site, page, tools, br, ok, result } from "./crm-page.mjs";
@@ -57,8 +57,35 @@ try {
 	ok("розмови не завантажились: причина замість вічного «Завантаження…», далі CRM пробує сама", first[0].includes("збій бази") && first[1], first);
 
 	const photo = await js(`await openConversation(1); lag = 250; const cv = document.createElement("canvas"); cv.width = cv.height = 20; const file = await new Promise((r) => cv.toBlob(r));
-		posts = 0; sendPhoto(file); await rest(80); paintThread(); const off = one("#convPhoto").disabled; sendPhoto(file); await rest(120); const n = posts; lag = 5; await rest(400); return [off, n, one("#convPhoto").disabled]`);
-	ok("фото йде один раз, хоч листування й перемалювали посеред надсилання", photo[0] && photo[1] === 1 && !photo[2], photo);
+		posts = 0; sendPhoto(file); await till(() => one("dialog.ask img")); const seen = [text("dialog.ask p"), one("dialog.ask img").src.slice(0, 22), posts]; one('dialog.ask button[value=""]').click(); await rest(60); seen.push(posts, one("#convPhoto").disabled);
+		sendPhoto(file); await till(() => one("dialog.ask .primary")); one("dialog.ask .primary").click(); await rest(80); paintThread(); const off = one("#convPhoto").disabled; sendPhoto(file); await rest(120); const n = posts, again = !!one("dialog.ask"); lag = 5; await rest(400); return [off, n, one("#convPhoto").disabled, again, seen]`);
+	ok("фото йде один раз, хоч листування й перемалювали посеред надсилання", photo[0] && photo[1] === 1 && !photo[2] && !photo[3], photo);
+	ok("фото спершу показують і кажуть, кому воно; «Скасувати» — нічого не йде", photo[4].join("|") === "Надіслати це фото? Отримувач: Стара.|data:image/jpeg;base64|0|0|false", photo[4]);
+
+	/* Недописане лишається у своїй розмові */
+	const drafts = await js(`await openConversation(1); put("#convText", "довга відповідь"); await openConversation(3); const there = one("#convText").value, row = text('[data-conv="1"]'); await openConversation(1); return [there, row.includes("Чернетка: довга відповідь"), one("#convText").value, text('[data-conv="1"]').includes("Чернетка")]`);
+	ok("перейшли в іншу розмову й повернулись: набране на місці, у списку видно чернетку", drafts.join("|") === "|true|довга відповідь|false", drafts);
+	const sent = await js(`const now = window.fetch; window.fetch = async (u, o) => o.method === "POST" && String(u).endsWith("/messages") ? (await rest(150), Response.json({ ok: true })) : now(u, o);
+		one("#convSend").click(); await openConversation(3); const kept = convDrafts.has(1); await rest(250); window.fetch = now; await openConversation(1); return [kept, one("#convText").value]`);
+	ok("… а надіслане, доки були в іншій розмові, чернеткою не лишається", sent.join("|") === "true|", sent);
+
+	/* Розмова не завантажилась */
+	const stuck = await js(`await openConversation(3); broken = "GET /api/conversations/1"; await openConversation(1); const why = text("#convMsgs"); one('[data-tab="deals"]').click(); one('[data-tab="messages"]').click(); await rest(60); const back = text("#convMsgs");
+		one("#convMsgsRetry")?.click(); await rest(60); const again = text("#convMsgs"); broken = ""; await pollNewOrders(); return [why, back, again, text("#convMsgs").includes("рядок 60")]`);
+	ok("розмова не завантажилась: причина й «Повторити» лишаються після повернення в розділ, далі CRM пробує сама", stuck.slice(0, 3).every((t) => t.includes("збій бази") && t.includes("Повторити")) && stuck[3], stuck);
+
+	/* Видалили розмову з найновішим повідомленням: перечитуємо один раз, а не щоразу */
+	await write(7, "НАЙНОВІША");
+	await js("await pollNewOrders()");
+	await s.api("DELETE", "/api/conversations/7");
+	const calm = await js(`await pollNewOrders(); const now = window.fetch, asked = []; window.fetch = (u, o) => { asked.push(String(u).split("?")[0]); return now(u, o); }; await pollNewOrders(); await pollNewOrders(); window.fetch = now; return [text("#convList").includes("НАЙНОВІША"), asked.join()]`);
+	ok("найновішу розмову видалено: далі перевірки питають лише про зміни", !calm[0] && calm[1] === "/api/poll,/api/poll", calm);
+	await write(8, "ВОСЬМИЙ");
+	ok("… а нове повідомлення після цього помічено", await js(`await pollNewOrders(); return till(() => text("#convList").includes("ВОСЬМИЙ"))`));
+
+	/* Чия розмова в картці */
+	const mine = await js(`openDealCard(${id}); await till(() => one("#dcLink")); const el = () => one("#dcLink"), now = () => el().value + "/" + el().selectedOptions[0].text, out = [now()]; pick(el(), "3"); await till(() => el().value === "3"); await till(() => one("#dcText")); out.push(now()); pick(el(), ""); await till(() => el().value === ""); await till(() => one("#dcText")); out.push(now()); closeForm(); return out`);
+	ok("картка каже, що розмова — за контактом, і повертається до неї після відвʼязування", mine.join("|") === "/— за контактом: TG · НОВИЙ —|3/TG · ТРЕТІЙ|/— за контактом: TG · НОВИЙ —", mine);
 	ok("помилок на сторінці немає", !p.tab.errors.length, p.tab.errors);
 } catch (e) { ok("тест дійшов до кінця", false, String(e.message).slice(0, 400)); } finally { await br.close(); }
 process.exit(result.bad ? 1 : 0);

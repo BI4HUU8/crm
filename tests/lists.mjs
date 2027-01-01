@@ -1,6 +1,6 @@
 /*
  * Списки CRM після змін: з бази береться лише змінене (changes.js), а на екрані — те саме, що й після повного перечитування.
- * Там само: «Звіти» завжди свіжі, Enter у картці замовлення, фільтр за видаленим статусом, хибні числа в полях.
+ * Там само: «Звіти» завжди свіжі, Enter у картці замовлення, фільтр за видаленим статусом, хибні числа в полях, одне завантаження на відкриття, меню на вузькому екрані, фокус клавіатури.
  *
  *   node tests/lists.mjs
  */
@@ -23,6 +23,29 @@ try {
 	/* ---------- Меню: два ряди ---------- */
 	const menu = await p.run('(() => { const was = [settings.companies, settings.x]; settings.companies = true; settings.x = { ...was[1], tgc_token_set: "1" }; renderNav(); const r = [...document.querySelectorAll("#nav .nav-row")].map((x) => [...x.querySelectorAll("button")].map((b) => b.firstChild.data).join()); [settings.companies, settings.x] = was; renderNav(); return r.join("|"); })()');
 	ok("меню: розділи — перший ряд, замовлення за статусами — другий", menu === "Повідомлення,Контакти,Компанії,Завдання,Склад,Звіти,Налаштування|Замовлення,Відправлені,Посилки,Виконані,Відмовлено", menu);
+
+	/* ---------- Відкриття: вкладку показали посеред завантаження ---------- */
+	const opened = await js("state.ready = false; asked.length = 0; const a = load(); await pollNewOrders(); await a; return [asked.filter((u) => u === '/api/shell').length, asked.filter((u) => u.startsWith('/api/deals?')).length, state.ready];");
+	ok("відкриття: перевірка чекає на завантаження, що вже йде, а не починає друге", opened.join() === "1,1,true", opened);
+
+	/* ---------- Вузький екран: меню не відгортається на початок ---------- */
+	const size = (width) => p.tab.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+	await size(645);
+	const narrow = await js(`const was = [settings.companies, settings.x]; settings.companies = true; settings.x = { ...was[1], tgc_token_set: "1" }; renderNav(); const r = () => document.querySelector("#nav .nav-row"), wide = r().scrollWidth > r().clientWidth;
+		document.querySelector('#nav [data-tab="settings"]').click(); await rest(50); const b = document.querySelector('#nav [data-tab="settings"]').getBoundingClientRect(), seen = b.right <= r().getBoundingClientRect().right + 1, at = r().scrollLeft; renderNav(); const kept = r().scrollLeft === at;
+		[settings.companies, settings.x] = was; document.querySelector('#nav [data-tab="deals"]').click(); return [wide, seen, at > 0, kept];`);
+	await p.tab.send("Emulation.clearDeviceMetricsOverride");
+	ok("вузький екран: вибрана вкладка видна цілою, ряд лишається, де був", narrow.join() === "true,true,true,true", narrow);
+
+	/* ---------- Клавіатура й фільтр у фокусі ---------- */
+	const focus = await js(`const at = () => { const e = document.activeElement; return e.dataset.tab || e.dataset.filter || e.dataset.done || e.tagName; }; const out = []; document.querySelector('#nav [data-tab="contacts"]').focus(); document.activeElement.click(); await rest(30); out.push(at());
+		document.querySelector('#nav [data-tab="deals"]').focus(); document.activeElement.click(); await rest(30); const f = document.querySelector('[data-filter="deals.period"]'); f.focus(); f.value = "7d"; f.onchange(); out.push(at()); state.f.deals.period = "all"; render(); return out;`);
+	ok("клавіатура: після вкладки меню й фільтра фокус лишається на них", focus.join() === "contacts,deals.period", focus);
+	const extra = await one("POST", "/api/deals", { title: "ПОМІТНЕ", amount: 5 });
+	const noticed = await js(`document.querySelector('[data-filter="deals.period"]').focus(); await pollNewOrders(); return document.querySelector("#view").innerText.includes("ПОМІТНЕ");`);
+	await s.api("DELETE", "/api/deals/" + extra.id);
+	await js("await pollNewOrders(); document.activeElement.blur(); return 1;");
+	ok("курсор лишився у фільтрі, а нове замовлення видно", noticed);
 
 	/* ---------- Лише змінене, а видно те саме, що й після load() ---------- */
 	// lists — які списки дозволено перечитати цілком; без нього — жодного

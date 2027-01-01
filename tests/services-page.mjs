@@ -153,6 +153,16 @@ try {
 		svc.openForm(null); put("#svcName", "Набране"); await rest(500); lag = 5; const r = [one("#svcName")?.value ?? null, text("#formErr"), toasts().filter((t) => t.startsWith("Не збережено"))]; closeForm(); return r`);
 	ok("збій дії із закритої картки — окремим повідомленням, а не в чужій формі", lost[0] === "Набране" && lost[1] === "" && lost[2].length === 1 && lost[2][0].includes("Сайт <Квіти>"), lost);
 
+	/* Рядок ще на екрані, а запис видалили деінде */
+	const extra = (await s.api("POST", "/api/services", { name: "Тимчасовий", state: "prep" })).body;
+	await js("await pollNewOrders()");
+	await p.go("services");
+	await js("await till(() => !listsLoading.size); await rest(50)"); // вхід у розділ сам перечитує список
+	await s.api("DELETE", "/api/services/" + extra.id);
+	const ghost = await js(`const sel = '[data-svc-edit="${extra.id}"]', was = !!one(sel); await sync(); one(sel).click(); await rest(30); const r = [was, one("#modal").open, toasts().some((t) => t.startsWith("Запису вже немає")), !!one(sel)]; closeForm();
+		one("[data-svc-edit]").click(); await rest(30); r.push(one("#modal").open, one("#svcName").value); closeForm(); return r`);
+	ok("«Редагувати» запис, видалений деінде: не форма нового, а пояснення; наявний відкривається", ghost.join("|") === "true|false|true|false|true|Сайт <Квіти>", ghost);
+
 	const q = await page(s);
 	ok("нова вкладка: розділ одразу в меню, помилок немає", await q.run('document.querySelector(\'[data-tab="services"]\').innerText').then((t) => t.startsWith("Сайти")) && await q.run("state.data.services.length") === 1);
 	await p.go("settings");

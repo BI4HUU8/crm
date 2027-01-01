@@ -719,6 +719,13 @@ details.st > .body { padding: 0 10px 10px; }
 	.cx-nav { max-height: 34vh; overflow: auto; }
 	.cx-stage { height: 70vh; }
 }
+/* Тінь під світлим текстом — щоб краще читався. Під темним текстом у світлій темі — слабша */
+:root { --text-shadow: 0 0 6px rgba(0, 0, 0, 0.5), 0 0 2px rgba(0, 0, 0, 0.5); }
+body { text-shadow: 0 0 6px rgba(0, 0, 0, 0.25), 0 0 2px rgba(0, 0, 0, 0.25); }
+button, input, select, textarea { text-shadow: inherit; }
+:root.dark body { text-shadow: var(--text-shadow); }
+.btn-primary, .avatar, .spot, .toast.err { text-shadow: var(--text-shadow); }
+:root.dark .toast:not(.err) { text-shadow: none; }
 </style>
 </head>
 <body>

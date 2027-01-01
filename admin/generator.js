@@ -3356,7 +3356,9 @@ ${footerMenus().map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2
 				font += `<link rel="preconnect" href="${esc(o)}">\n`;
 				if (/googleapis\.com$/.test(new URL(o).hostname)) font += `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n`;
 			} catch {}
-			font += `<link rel="stylesheet" href="${esc(t.fontStylesheetUrl)}">\n`;
+			// шрифти вантажаться у фоні й не затримують показу сторінки; без JS — звичайним підключенням
+			const css = `<link rel="stylesheet" href="${esc(t.fontStylesheetUrl)}"`;
+			font += `${css} media="print" onload="this.onload=null;this.media='all'">\n<noscript>${css}></noscript>\n`;
 		}
 		const robots = noindex ? "noindex" : seo && S.advancedRobots !== false ? "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" : "";
 		const verify = [["google-site-verification", S.google], ["msvalidate.01", S.bing], ["facebook-domain-verification", S.metaDomain], ["p:domain_verify", S.pinterest], ["theme-color", S.themeColor]].filter(([, v]) => has(v)).map(([k, v]) => `<meta name="${k}" content="${esc(v)}">\n`).join("");
