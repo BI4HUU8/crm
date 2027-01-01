@@ -14,7 +14,7 @@ import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
 import { handleCatalog } from "./catalog.js";
 import { sendIndexNow } from "./indexnow.js";
-import { placeOrder, saveMessage } from "./weborders.js";
+import { placeOrder, saveMessage, orderTitle } from "./weborders.js";
 import { guard } from "./access.js";
 import { overLimit } from "./limits.js";
 import { actorEnv, note, diff, writeAudit, writeAttack, ATTACKS_HOUR, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
@@ -194,6 +194,7 @@ async function saveStage(env, key, body) {
   if (move && move !== 1 && move !== -1) return bad("Некоректний запит");
   const label = String((body && body.label) || "").trim();
   if (!label && !move) return bad("Введіть назву статусу");
+  if (key === "new" && body.closed) return bad("«Новий» не може бути завершальним: нові замовлення стали б продажами у звітах");
   for (let attempt = 0; attempt < 5; attempt++) {
     const { stages: raw = null } = await getSettings(env), list = stageList({ stages: raw });
     const old = list.find((s) => s.key === key);
@@ -325,6 +326,7 @@ async function createDeal(env, data, list) {
     i.quantity = i.quantity || 1;
     i.unit_price_minor = i.unit_price_minor || 0;
   }
+  if (isBlank(data.title)) data.title = orderTitle(items); // без товарів порожню назву вже відхилив fieldError
   // Порожня сума — сума товарів; вписана руками (знижка) лишається
   if (items.length && !data.amount) data.amount = items.reduce((sum, i) => sum + i.quantity * i.unit_price_minor, 0) / 100;
   data.notified = 0;
@@ -464,9 +466,11 @@ async function handleApi(request, env, url, ctx) {
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") return bad("Некоректний запит");
     if (resource === "deals" && body.delivery && cleanDelivery(body.delivery) === undefined) return bad(DELIVERY_ERROR);
-    const wrong = fieldError(resource, body, true) || (resource === "deals" && await stageError(env, body.stage));
+    const untitled = resource === "deals" && isBlank(body.title) && Array.isArray(body.items) && body.items.length > 0; // назву складе createDeal з товарів
+    const wrong = fieldError(resource, untitled ? { ...body, title: "—" } : body, true) || (resource === "deals" && await stageError(env, body.stage));
     if (wrong) return bad(wrong);
     const data = pick(resource, body);
+    if (untitled) data.title = null;
     if (resource === "deal_items") {
       await stock.fillItems(env, [data]);
       data.quantity ??= 1;

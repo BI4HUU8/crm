@@ -70,7 +70,8 @@ const DEFAULT_STAGES = [
 export function stageList(settings) {
   let list = null;
   try { list = JSON.parse(settings.stages || "[]"); } catch (e) { /* стандартні */ }
-  list = Array.isArray(list) ? list.filter((s) => s && s.key) : [];
+  // «Новий» завершальним не буває, хай би що записали раніше: нові замовлення ставали б продажами
+  list = Array.isArray(list) ? list.filter((s) => s && s.key).map((s) => s.key === "new" && s.closed ? { ...s, closed: false } : s) : [];
   return list.length ? list : DEFAULT_STAGES;
 }
 
