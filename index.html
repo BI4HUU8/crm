@@ -566,6 +566,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const numFormat = new Intl.NumberFormat("uk-UA",{maximumFractionDigits:2}); // один на всі: toLocaleString щоразу збирав би його заново, а в списках тисячі чисел
 const num = (n) => numFormat.format(Number(n||0));
+const toKop = (v) => Math.round(Number(v) * 100) / 100; // гривні з копійками, без зайвих знаків
 const companyName = (id) => (state.data.companies.find(c => c.id === id) || {}).name || "";
 const contactName = (id) => { const c = state.data.contacts.find(x => x.id === id); return c ? [c.first_name, c.last_name].filter(Boolean).join(" ") : ""; };
 const contactTel = (id) => {
@@ -1023,8 +1024,9 @@ async function loadShell() {
   takeTurn("changes", turn);
   applyStats(d.stats);
   markShown(state.stats);
-  applySettings(d.settings || {});
-  if (settings.services && !svc) await loadServicesUi();
+  // Налаштування тим часом зберегли: у відповіді їх могло ще не бути
+  for (let mine = turn; isStale("settings", mine);) { mine = nextTurn(); d.settings = await api("/settings"); }
+  await takeSettings(d.settings || {});
   state.schemaError = d.schema_error || "";
   state.user = d.user || "";
 }
@@ -1150,13 +1152,9 @@ async function syncNow() {
   if (ch.chats || ch.full) behind.msgs = state.conv.old = true; // розмову привʼязали до іншого контакта чи видалили: нових повідомлень від цього немає
   if (fresh) {
     const had = settings.services;
-    applySettings(fresh);
-    freshFields();
-    if (settings.services && !svc) await loadServicesUi(); // розділ увімкнули в іншій вкладці
-    if (settings.services && !had && !ch.full) await loadLists(["services"]);
-    if (settings.services !== had && ![...typed].some(el => $("#svcSettings")?.contains(el) && !el.matches("[data-setting]") && unsaved(el))) paintServicesPanel(); // набране в ній важливіше
+    await takeSettings(fresh);
+    if (settings.services && !had && !ch.full) await loadLists(["services"]); // розділ увімкнули в іншій вкладці
   }
-  if (fresh && !state.editingStage) editStage(null); // відкриті «Налаштування» не перемальовуються, крім списку статусів
   if (total) applyStats(total);
   if (ch.full || npLater) await loadLists(); // з токеном статуси посилок міняються й без запису в журналі
   else if (ch.lists.length) await loadLists(ch.lists);
@@ -1462,6 +1460,15 @@ function freshFields() {
     sel.innerHTML = SETTING_LISTS[k].options();
     if (k === "timezone") paintTzNow();
   });
+}
+/* Налаштування прийшли з бази. Відкритий розділ render не перемальовує, тож нове показуємо в ньому самому: поля, панель «Послуг», список статусів */
+async function takeSettings(raw) {
+  const had = settings.services;
+  applySettings(raw);
+  freshFields();
+  if (settings.services && !svc) await loadServicesUi();
+  if (settings.services !== had && ![...typed].some(el => $("#svcSettings")?.contains(el) && !el.matches("[data-setting]") && unsaved(el))) paintServicesPanel(); // набране в ній важливіше
+  if (!state.editingStage) editStage(null);
 }
 /* Група полів: у базу йдуть лише змінені — решту тим часом могли змінити деінде, і старе з екрана стерло б чуже.
    Деінде змінили й те саме поле — перепитуємо. false — менеджер залишив чуже */
@@ -1929,10 +1936,11 @@ function viewTable(tab) {
     const named = new RegExp("№\\s*" + no + "(?!\\d)");
     rows = rows.filter(r => r.deal_id === Number(no) || named.test(r.subject + " " + r.notes));
   } else if (q && tasks) { // завдання шукаємо й за клієнтом та замовленням: у ньому самому лише їхні номери
-    const people = new Map(state.data.contacts.map(c => [c.id, c])), deals = new Map(state.data.deals.map(d => [d.id, d]));
+    const people = new Map(state.data.contacts.map(c => [c.id, c])), deals = new Map(state.data.deals.map(d => [d.id, d])), date = dateIn(plainText(q).trim()); // термін
     rows = rows.filter(r => {
       const c = people.get(r.contact_id) || {}, d = deals.get(r.deal_id);
-      return matchQ([r.subject, r.notes, typeLabel(r.type), r.due_date, fmtDate(r.due_date), c.first_name, c.last_name, c.phone, c.email, d ? dealName(d) : r.deal_id ? "№" + r.deal_id : ""].join(" "), onlyDigits(c.phone), q);
+      const text = [r.subject, r.notes, typeLabel(r.type), ...(date ? [] : [r.due_date, fmtDate(r.due_date)]), c.first_name, c.last_name, c.phone, c.email, d ? dealName(d) : r.deal_id ? "№" + r.deal_id : ""].join(" ");
+      return date ? date.on(r.due_date) && matchQ(text, onlyDigits(c.phone), date.rest) || matchQ(text, "", q) : matchQ(text, onlyDigits(c.phone), q);
     });
   } else if (q) { // лише за тим, що видно: службові поля (дата запису, «lead» замість «Лід») давали зайве, а напис зі сторінки не знаходився
     const keys = cfg.fields.filter(f => !f.opts && !f.src).map(f => f.k), firms = new Map(settings.companies ? state.data.companies.map(c => [c.id, c.name]) : []);
@@ -2236,7 +2244,9 @@ function buyerCarrier(b) {
   if (b.type === "ukrposhta") return "Укрпошта";
   if (b.type !== "carrier") return "";
   const method = String(b.method || ""), own = method.split(/\s+[—–-]\s+/)[0].trim().slice(0, 40);
-  return CARRIERS.find(c => method.toLowerCase().includes(c.toLowerCase())) || (/^(інший перевізник.*)?$/i.test(own) ? "*" : own);
+  const known = [...CARRIERS, NP_NAME].find(c => method.toLowerCase().includes(c.toLowerCase()));
+  if (known) return known === NP_NAME ? "" : known; // Нова Пошта у списку — порожнє значення
+  return (/^(інший перевізник.*)?$/i.test(own) ? "*" : own);
 }
 
 function renderNpResult(s) {
@@ -2398,6 +2408,14 @@ function matchQ(text, digitsText, q) {
   return every(q) || every(q.replace(/\+?\(?\d[\d ()-]{7,}\d/g, v => onlyDigits(v).length > 8 ? onlyDigits(v) : v));
 }
 
+/* «31.12», «1.1.27», «31.12.2026» у пошуку — день, а не частина телефону; поруч можна й інші слова (rest). Дати немає — null */
+function dateIn(q) {
+  const [date, dd, mm, yy] = /(?:^| )(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])(?:\.(\d{4}|\d\d))?(?= |$)/.exec(q) || [];
+  if (!date) return null;
+  const day = dd.padStart(2, "0") + "." + mm.padStart(2, "0");
+  return { rest: q.replace(date, " ").trim(), on: (v) => { const at = fmtDate(v); return at.startsWith(day) && (!yy || at.endsWith(yy)); } };
+}
+
 function tsOf(v) {
   if (!v) return NaN;
   let s = String(v).trim().replace(" ", "T");
@@ -2524,23 +2542,20 @@ function pickDeals(tab) {
   const firms = new Map(settings.companies && q ? state.data.companies.map(c => [c.id, c.name]) : []);
   // «виконані» — статус; від чотирьох літер, інакше «від» чи «нов» показували б цілий статус
   const words = q.split(" ").filter(w => w.length > 3), named = new Map(stages.filter(s => words.some(w => plainText(s.label).includes(w))).map(s => [s.key, s.label]));
-  // «31.12», «1.1.27», «31.12.2026» — день створення; поруч можна й інші слова
-  const [date, dd, mm, yy] = /(?:^| )(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])(?:\.(\d{4}|\d\d))?(?= |$)/.exec(q) || [];
-  const other = date && q.replace(date, " ").trim(), day = date && dd.padStart(2, "0") + "." + mm.padStart(2, "0");
+  const date = dateIn(q); // день створення
   // «№1 · Фара» — назва, скопійована з картки; «Відділення №12» — теж пошук, тож це не замість звичайного, а ще й
   const [mark, markNo] = !hash && /(?:^| )[№#]\s?(\d+)(?=[ ,;]|$)/.exec(q) || [];
-  const onDay = (d) => { const made = fmtDate(d.created_at); return made.startsWith(day) && (!yy || made.endsWith(yy)); };
   if (!hash && q) deals = deals.filter(d => {
     const c = contactsBy.get(d.contact_id) || {};
     const its = itemsBy.get(d.id) || [];
     const ships = shipBy.get(d.id) || [];
     const b = dealBuyer(d, c);
     if (d.id === Number(no)) return true;
-    const text = [d.title, d.notes, d.amount, num(d.amount), d.payment_method, named.get(d.stage), firms.get(d.company_id)].concat([c.first_name, c.last_name, c.email, c.phone, b.name, b.phone, b.email, b.city, b.region, b.branch, b.address],
-      its.map(i => (i.name || "") + " " + (i.slug || "")), ships.map(s => s.number + " " + (s.recipient || ""))).join(" ");
+    const text = [d.title, d.notes, d.amount, num(d.amount), d.payment_method, named.get(d.stage), firms.get(d.company_id)].concat([c.first_name, c.last_name, c.email, c.phone, b.name, b.phone, b.email, b.method, b.city, b.region, b.branch, b.address],
+      its.map(i => (i.name || "") + " " + (i.slug || "")), ships.map(s => s.number + " " + carrierOf(s) + " " + (s.recipient || ""))).join(" ");
     const digits = onlyDigits(b.phone) + " " + onlyDigits(c.phone) + " " + onlyDigits(c.delivery_phone) + " " + ships.map(s => s.number).join(" ");
     if (d.id === Number(markNo) && matchQ(text, digits, q.replace(mark, " "))) return true;
-    return date ? onDay(d) && matchQ(text, digits, other) || matchQ(text, "", q) : matchQ(text, digits, q); // 31.12 — не частина телефону
+    return date ? date.on(d.created_at) && matchQ(text, digits, date.rest) || matchQ(text, "", q) : matchQ(text, digits, q);
   });
   let elsewhere = 0;
   if (q && tab !== "deals") { const all = deals.length; deals = deals.filter(own); elsewhere = all - deals.length; }
@@ -3618,7 +3633,8 @@ function bindMessengers() {
     if (tok) obj.tgc_token = tok;
     if (!await putSettings(obj)) return say(NOT_SAVED, true);
     token.value = "";
-    if (tok || !(settings.x || {}).tgc_token_set) { say("Збережено. Натисніть «Встановити webhook»."); return; }
+    if (!(settings.x || {}).tgc_token_set) return say("Збережено. Бот запрацює, коли впишете його токен.");
+    if (tok) return say("Збережено. Натисніть «Встановити webhook».");
     const r = await api("/messengers/telegram/profile", {method:"POST", body: JSON.stringify({})});
     say("Збережено. " + (r.ok ? "Кнопок: " + names.length + ". Клієнт побачить їх після команди /start." : "⚠️ Імʼя чи опис не змінено: " + r.error), !r.ok);
   });
@@ -3665,14 +3681,15 @@ const AUDIT_SETTINGS = { companies:"Компанії", services:"Послуги 
   tgc_welcome:"Привітання бота", tgc_buttons:"Кнопки бота", tgc_title:"Імʼя бота", tgc_about:"Опис бота", tgc_username:"Адреса бота", tgc_name:"Назва бота",
   ig_api:"Тип токена Instagram", ig_token_until:"Строк дії токена Instagram", ig_refresh_at:"Продовження токена Instagram" };
 
-function auditChange(entity, k, v) {
+/* action: стерте у зміненому записі — «було → порожньо», інакше воно виглядало б як вписане. У видаленого порожнє все, тож там лише те, що було */
+function auditChange(entity, k, v, action) {
   const f = ((SCHEMA[entity] || {}).fields || []).find(x => x.k === k);
   const label = (entity === "settings" && AUDIT_SETTINGS[k]) || (/^service/.test(entity) && AUDIT_SERVICES[k]) || AUDIT_FIELDS[k] || (f && f.l) || k;
   if (!v) return label;
   const show = (x) => k === "stage" ? stageLabel(x) : k === "status" ? statusLabel(x) : k === "state" ? SERVICE_STATES[x] || x : k === "type" ? typeLabel(x) :
     k === "done" || k === "track" ? (Number(x) ? "так" : "ні") : /_minor$/.test(k) ? num(x / 100) + " ₴" : /_id$/.test(k) ? "№" + x : k === "due_date" ? fmtDate(x) : String(x);
   const [was, now] = v.map(x => x === null || x === "" ? "" : show(x));
-  return label + ": " + (was && now ? was + " → " + now : now || was || "—");
+  return label + ": " + (was && (now || action === "update") ? was + " → " + (now || "порожньо") : now || was || "—");
 }
 
 function auditRow(r) {
@@ -3681,7 +3698,7 @@ function auditRow(r) {
   const id = r.entity_id && r.entity !== "session" ? " " + (/^\d+$/.test(r.entity_id) ? "№" : "") + r.entity_id : "";
   return '<tr><td>' + esc(fmtDateTime(r.created_at)) + '</td><td>' + esc(r.actor) + (r.ip ? '<div class="muted" style="font-size:12px">' + esc(r.ip) + '</div>' : '') + '</td>' +
     '<td>' + esc(AUDIT_ACTIONS[r.action] || r.action) + (AUDIT_ENTITIES[r.entity] ? ": " + esc(AUDIT_ENTITIES[r.entity] + id) : "") + '</td>' +
-    '<td class="audit-ch">' + (esc(Object.entries(ch).map(([k, v]) => auditChange(r.entity, k, v)).join("; ")) || '<span class="muted">—</span>') + '</td></tr>';
+    '<td class="audit-ch">' + (esc(Object.entries(ch).map(([k, v]) => auditChange(r.entity, k, v, r.action)).join("; ")) || '<span class="muted">—</span>') + '</td></tr>';
 }
 
 function viewAudit() {
@@ -3973,7 +3990,8 @@ function openRecipient(id) {
     buyer = { ...buyer, phone: to.phone, city: to.city, branch: to.warehouse, ...(to.recipient === buyer.name ? {} : { firstName, lastName: rest.join(" ") }) };
   }
   const ship = state.data.shipments.find(s => s.deal_id === id);
-  const type = buyer.type || (buyer.address ? "address" : buyer.city || buyer.branch ? "np_branch" : "");
+  // Є лише назва способу, без типу й адреси (давні замовлення): це окремий пункт "own", а не «Не вказано», — інакше збереження стерло б і назву, і рядок «Доставка: …»
+  const type = buyer.type || (buyer.address ? "address" : buyer.city || buyer.branch ? "np_branch" : buyer.method ? "own" : "");
   // Назву способу доставки власник сайту пише сам: доки спосіб не змінили, лишаємо її.
   // Записане в замовленні, для чого в цього способу поля немає (адреса курʼєра одним рядком, без вулиці), — теж у полях: інакше зникло б, хоч міняли лише телефон
   const extra = (f) => ["city", "branch", "address"].filter(k => own[k] && !f.includes(k) && !(k === "address" && f.includes("street") && own.street));
@@ -3990,7 +4008,7 @@ function openRecipient(id) {
     if (!v("firstName")) throw new Error("Вкажіть ім'я отримувача");
     if (v("phone") && onlyDigits(v("phone")).length < 10) throw new Error("У номері телефону має бути щонайменше 10 цифр");
     const [key, method, fields] = types.find(t => t[0] === $("#rc_type").value);
-    const d = { name: [v("firstName"), v("lastName")].filter(Boolean).join(" "), firstName: v("firstName"), lastName: v("lastName"), phone: v("phone"), email: v("email"), type: key, method: key && method };
+    const d = { name: [v("firstName"), v("lastName")].filter(Boolean).join(" "), firstName: v("firstName"), lastName: v("lastName"), phone: v("phone"), email: v("email"), type: key === "own" ? "" : key, method: key && method };
     for (const k of fields) d[k] = v(k);
     if (d.city && d.city === cityText) Object.assign(d, { city: buyer.city, region: buyer.region });
     if (key.startsWith("np_")) for (const k of ["city", "branch", "street"]) if (d[k]) d[k + "Ref"] = refs[k];
@@ -4299,7 +4317,7 @@ function openDealCard(id) {
   saveField($("#cardSum"), "суму", async (v) => {
     if (v.trim() === "" || !(Number(v) >= 0)) throw new Error("Сума — число від 0"); // порожнє поле — не нуль
     await itemsSaved();
-    return put(["amount"], () => ({ amount: Math.round(Number(v) * 100) / 100 }), (_, now) => changed("суму", num(now) + " ₴"));
+    return put(["amount"], () => ({ amount: toKop(v) }), (_, now) => changed("суму", num(now) + " ₴"));
   }, "deals");
   saveField($("#cardPay"), "оплату", (v) => {
     const pay = v.trim();
@@ -4525,6 +4543,7 @@ $("#form").onsubmit = async (e) => {
     delete body.price;
   }
   if (form.resource === "deals" && form.id && body.amount !== undefined && !body.amount.trim()) { $("#formErr").textContent = "Вкажіть суму: порожнє поле — не нуль"; return; }
+  if (form.resource === "deals" && body.amount) body.amount = String(toKop(body.amount));
   if (form.resource === "deals" && body.payment_method !== undefined) body.payment_method = body.payment_method.trim(); // як і в картці та нотатці
   if (form.consent && body.notes !== undefined) body.notes += "\n" + form.consent.trim(); // прихований рядок згоди не губимо
   const btn = $("#saveBtn");
