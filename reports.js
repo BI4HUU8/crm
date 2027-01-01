@@ -153,7 +153,7 @@ const EXPORTS = {
       "FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id " +
       "WHERE " + (where || "d.created_at >= ?1 AND d.created_at < ?2 AND d.id < ?3") + " ORDER BY d.id DESC LIMIT " + (LIMIT + 1),
     ranged: true,
-    chosen: "d.id IN (SELECT value FROM json_each(?1))",
+    chosen: "d.id",
   },
   contacts: {
     file: "contacts",
@@ -162,13 +162,14 @@ const EXPORTS = {
       ["status", "Статус"], ["delivery_city", "Місто"], ["delivery_warehouse", "Відділення"],
       ["orders", "Замовлень"], ["won", "Виконано"], ["lost", "Відмов"], ["created_at", "Створено"],
     ],
-    sql: () =>
+    sql: (where) =>
       "SELECT c.id, c.first_name, c.last_name, c.phone, c.email, c.status, c.delivery_city, c.delivery_warehouse, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id) AS orders, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id AND stage IN (SELECT value FROM json_each(?2))) AS won, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id AND stage = 'lost') AS lost, c.created_at " +
-      "FROM contacts c WHERE c.id < ?1 ORDER BY c.id DESC LIMIT " + (LIMIT + 1),
+      "FROM contacts c WHERE " + (where || "c.id < ?1") + " ORDER BY c.id DESC LIMIT " + (LIMIT + 1),
     params: (settings) => [JSON.stringify(doneStages(settings))],
+    chosen: "c.id",
   },
   shipments: {
     file: "shipments",
@@ -177,19 +178,21 @@ const EXPORTS = {
       ["city", "Місто"], ["warehouse", "Відділення / адреса"], ["status", "Статус"], ["cod_amount", "Накладений платіж"], ["carrier", "Перевізник"],
       ["created_at", "Створено"], ["updated_at", "Оновлено"],
     ],
-    sql: () =>
+    sql: (where) =>
       "SELECT s.id, s.number, s.deal_id, s.recipient, s.phone, s.city, s.warehouse, s.status, s.cod_amount, COALESCE(s.carrier, 'Нова Пошта') AS carrier, s.created_at, s.updated_at, d.delivery, " +
       "TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, c.phone AS client_phone, " +
       "c.delivery_city, c.delivery_warehouse, c.delivery_recipient, c.delivery_phone " +
-      "FROM shipments s LEFT JOIN deals d ON d.id = s.deal_id LEFT JOIN contacts c ON c.id = d.contact_id WHERE s.id < ?1 ORDER BY s.id DESC LIMIT " + (LIMIT + 1),
+      "FROM shipments s LEFT JOIN deals d ON d.id = s.deal_id LEFT JOIN contacts c ON c.id = d.contact_id WHERE " + (where || "s.id < ?1") + " ORDER BY s.id DESC LIMIT " + (LIMIT + 1),
+    chosen: "s.id",
   },
   products: {
     file: "products",
     cols: [
       ["slug", "ID"], ["name", "Назва"], ["price", "Ціна"], ["stock", "Залишок"], ["min_stock", "Мінімум"], ["track", "Облік (1/0)"],
     ],
-    sql: () => "SELECT slug, name, price_minor / 100.0 AS price, stock, min_stock, track FROM products ORDER BY name, id LIMIT " + (LIMIT + 1) + " OFFSET ?1",
+    sql: (where) => "SELECT slug, name, price_minor / 100.0 AS price, stock, min_stock, track FROM products " + (where ? "WHERE " + where : "") + " ORDER BY name, id LIMIT " + (LIMIT + 1) + (where ? "" : " OFFSET ?1"),
     offset: true,
+    chosen: "id",
   },
   deal_items: {
     file: "order-items",
@@ -262,7 +265,7 @@ function fillShipment(r) {
 
 const stageLabels = (settings) => Object.fromEntries([...stageList({}), ...stageList(settings)].map((s) => [s.key, s.label || s.key]));
 
-/* ids — лише ці замовлення (POST: у списку ввімкнено пошук чи фільтри); інтерфейс ділить їх по LIMIT сам, after > 0 — не перша частина */
+/* ids — лише ці записи, де в розділу є chosen (POST: у списку ввімкнено пошук чи фільтри); інтерфейс ділить їх по LIMIT сам, after > 0 — не перша частина */
 export async function exportCsv(env, url, ids = null) {
   const resource = url.searchParams.get("resource") || "";
   const cfg = EXPORTS[resource];
@@ -275,8 +278,9 @@ export async function exportCsv(env, url, ids = null) {
   const after = Math.max(0, Math.floor(Number(url.searchParams.get("after"))) || 0);
   const all = url.searchParams.get("all") === "1";
   const range = cfg.ranged ? utcRange(all ? { from: "2000-01-01", to: today } : periodFrom(url, tz), tz) : [];
-  const { results } = await (ids ? env.DB.prepare(cfg.sql(cfg.chosen)).bind(JSON.stringify(ids))
-    : env.DB.prepare(cfg.sql()).bind(...range, after || (cfg.offset ? 0 : Number.MAX_SAFE_INTEGER), ...(cfg.params ? cfg.params(settings) : []))).all();
+  const params = cfg.params ? cfg.params(settings) : [];
+  const { results } = await (ids ? env.DB.prepare(cfg.sql(cfg.chosen + " IN (SELECT value FROM json_each(?1))")).bind(JSON.stringify(ids), ...params)
+    : env.DB.prepare(cfg.sql()).bind(...range, after || (cfg.offset ? 0 : Number.MAX_SAFE_INTEGER), ...params)).all();
   let next = 0;
   if (results.length > LIMIT) {
     results.length = LIMIT;

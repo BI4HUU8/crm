@@ -104,6 +104,25 @@ try {
 	ok("CSV з пошуком — лише те, що на екрані", JSON.parse(asked[1]).ids.join() === String(id) && csv.includes("Коваль") && !csv.includes("Інше") && csv.trim().split("\r\n").length === 2, [asked, csv]);
 	await find("");
 	ok("CSV без фільтрів — усі, як і було", await p.run('document.querySelector("[data-csv]").dataset.csv') === "resource=deals&all=1");
+	await one("PUT", "/api/deals/" + id, { amount: 1500 });
+	await js("await pollNewOrders(); return 1;");
+	const sums = [(await find("1 500")).length, (await find("1500")).length, (await find("1 501")).filter((t) => !t.includes("Немає")).length];
+	ok("пошук за сумою — і так, як її видно: «1 500»", sums.join() === "1,1,0", sums);
+	await find("");
+	await one("POST", "/api/contacts", { first_name: "Зайвий", last_name: "Контакт" });
+	await one("POST", "/api/products", { name: "Шукане", slug: "csv-1", price_minor: 100 });
+	await one("POST", "/api/products", { name: "Зайве", slug: "csv-2", price_minor: 100 });
+	await js("await pollNewOrders(); return 1;");
+	const lists = {};
+	for (const [tab, q, has, none] of [["contacts", "Коваль", "Коваль", "Зайвий"], ["products", "Шукане", "Шукане", "Зайве"], ["shipments", "немає такої", "", ""]]) {
+		await p.go(tab);
+		await js(`const el = document.querySelector("#q"); el.value = ${JSON.stringify(q)}; el.dispatchEvent(new Event("input", { bubbles: true })); await rest(250); sent.length = 0; window.file = null; document.querySelector("#view [data-csv]")?.click(); await rest(300); return 1;`);
+		const text = await p.run("file ? file.text() : null"), body = await p.run('sent.find(([u]) => u.includes("export"))?.[1]');
+		lists[tab] = has ? text.includes(has) && !text.includes(none) && JSON.parse(body).ids.length === 1 : text === null;
+	}
+	await find("");
+	ok("CSV з пошуком у «Контактах», «Складі» й «Посилках» — теж лише показане; нічого не знайшлось — кнопки немає", Object.values(lists).every(Boolean), lists);
+	await p.go("deals");
 
 	/* ---------- Контакти: за скількома замовленнями пораховано ---------- */
 	await p.go("contacts");
@@ -132,7 +151,7 @@ try {
 	await p.until('!!document.querySelector("dialog.ask")');
 	const warn = await text("dialog.ask");
 	await click('dialog.ask [value=""]');
-	ok("видалення контакта каже, які замовлення лишаться без імені й телефону", warn.includes("№" + bare.id) && warn.includes("№" + far.id) && !warn.includes("№" + id + ",") && (await s.rows("SELECT COUNT(*) AS n FROM contacts"))[0].n === 1, warn);
+	ok("видалення контакта каже, які замовлення лишаться без імені й телефону", warn.includes("№" + bare.id) && warn.includes("№" + far.id) && !warn.includes("№" + id + ",") && (await s.rows("SELECT COUNT(*) AS n FROM contacts WHERE first_name <> 'Зайвий'"))[0].n === 1, warn);
 
 	/* ---------- Звіти: довгий період ---------- */
 	await p.go("reports");

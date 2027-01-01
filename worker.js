@@ -540,8 +540,8 @@ async function handleApi(request, env, url, ctx) {
     if (!pre) return bad("Запису не знайдено: його могли видалити", 404);
     const wrongStage = resource === "deals" && await stageError(env, data.stage, pre);
     if (wrongStage) return bad(wrongStage);
-    // was — поля замовлення, як їх бачив менеджер: доки він міняв, їх могли змінити деінде. Браузер покаже нинішнє (now) і перепитає
-    const other = resource === "deals" && keys.find((k) => Object.hasOwn(Object(body.was), k) && body.was[k] !== pre[k] && data[k] !== pre[k]);
+    // was — поля запису, як їх бачив менеджер: доки він міняв, їх могли змінити деінде. Браузер покаже нинішнє (now) і перепитає
+    const other = keys.find((k) => Object.hasOwn(Object(body.was), k) && body.was[k] !== pre[k] && data[k] !== pre[k]);
     if (other) return json({ error: "Це поле тим часом змінили деінде. Оновіть сторінку", changed: other, now: pre[other] }, 409);
     if (resource === "contacts" && !body.allow_duplicate) {
       const same = await duplicatePhone(env, data.phone, pre);

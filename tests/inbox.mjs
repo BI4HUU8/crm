@@ -74,6 +74,23 @@ try {
 		one("#convMsgsRetry")?.click(); await rest(60); const again = text("#convMsgs"); broken = ""; await pollNewOrders(); return [why, back, again, text("#convMsgs").includes("рядок 60")]`);
 	ok("розмова не завантажилась: причина й «Повторити» лишаються після повернення в розділ, далі CRM пробує сама", stuck.slice(0, 3).every((t) => t.includes("збій бази") && t.includes("Повторити")) && stuck[3], stuck);
 
+	/* Пізня відповідь: перевірка почалась до надсилання, а відповіла після */
+	const late = await js(`await openConversation(3); const now = window.fetch, n = () => document.querySelectorAll("#convMsgs .bub").length, was = n(); let go; const gate = new Promise((r) => { go = r; }); let held = false;
+		window.fetch = async (u, o) => { const r = await now(u, o); if (String(u) === "/api/conversations/3" && !held) { held = true; await gate; } return r; };
+		const slow = refreshMessages(); await rest(40); window.finish = async () => { go(); await slow; window.fetch = now; return n(); }; return [was]`);
+	await s.rows("INSERT INTO messages (conversation_id, direction, text) VALUES (3, 'out', 'ЩОЙНО НАДІСЛАНЕ') RETURNING id");
+	const shown = await js(`await refreshMessages(); const a = text("#convMsgs").includes("ЩОЙНО НАДІСЛАНЕ"); const n = await finish(); return [a, text("#convMsgs").includes("ЩОЙНО НАДІСЛАНЕ"), n]`);
+	ok("пізня відповідь перевірки не стирає новішого повідомлення", shown[0] && shown[1] && shown[2] === late[0] + 1, [late, shown]);
+
+	/* Телефон: розмова відкривається на екран, а не десь під списком */
+	for (const [width, height] of [[320, 568], [375, 667], [390, 844]]) {
+		await p.tab.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+		const fit = await js(`scrollTo(0, 0); await rest(80); one('[data-conv="1"]').click(); await rest(250); const b = (q) => one(q).getBoundingClientRect(); return [Math.round(b("#convThread").top - one(".bar").getBoundingClientRect().bottom), Math.round(b("#convMsgs").height), Math.round(innerHeight - b("#convSend").bottom), document.documentElement.scrollWidth - innerWidth]`);
+		ok(`телефон ${width}×${height}: натиснули розмову — видно і листи, і поле відповіді`, Math.abs(fit[0]) <= 1 && fit[1] >= 100 && fit[2] >= 0 && fit[3] <= 0, fit);
+	}
+	await p.tab.send("Emulation.clearDeviceMetricsOverride");
+	await js("scrollTo(0, 0)");
+
 	/* Видалили розмову з найновішим повідомленням: перечитуємо один раз, а не щоразу */
 	await write(7, "НАЙНОВІША");
 	await js("await pollNewOrders()");

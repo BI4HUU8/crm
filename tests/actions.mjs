@@ -144,6 +144,8 @@ try {
 
 	/* ---------- Шапка таблиці ---------- */
 	for (let i = 0; i < 60; i++) await s.DB.prepare("INSERT INTO contacts (first_name, last_name, phone, email) VALUES ('Імʼя', 'Довге-Прізвище " + i + "', '05011100" + String(i).padStart(2, "0") + "', 'duzhe.dovha.adresa." + i + "@example.com')").run();
+	await s.DB.prepare("INSERT INTO contacts (first_name, last_name) VALUES ('Імʼя', '" + "нерозривне".repeat(8) + "')").run(); // і таке, що в таблицю не вміщується
+	await p.tab.send("Emulation.setDeviceMetricsOverride", { width: 1050, height: 800, deviceScaleFactor: 1, mobile: false }); // вужче 1000 px списки — картками, без шапки
 	await js("await load(); return 1;");
 	const head = () => js(`await rest(150); const box = (el) => el.getBoundingClientRect(), wrap = document.querySelector("#view .table-wrap"), copy = document.querySelector("#view .head-copy");
 		const real = [...wrap.querySelectorAll("th")], shown = [...copy.querySelectorAll("th")];
@@ -159,7 +161,7 @@ try {
 		ok("contacts: список гортають — шапка стоїть під шапкою CRM", h.y > 800 && Math.abs(h.top - h.header) < 1 && h.realTop < 0, h);
 		await js('document.querySelector("#view .table-wrap").scrollLeft = 80; return 1;');
 		h = await head();
-		ok("contacts: гортають убік — колонки не розходяться", (!h.wide || h.left > 0) && h.off < 1, h);
+		ok("contacts: гортають убік — колонки не розходяться", h.wide && h.left > 0 && h.off < 1, h);
 		await js("render(); return 1;");
 		h = await head();
 		ok("contacts: після оновлення списку все на місці", h.copies === 1 && h.y > 800 && h.off < 1 && Math.abs(h.top - h.header) < 1, h);

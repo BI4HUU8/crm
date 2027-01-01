@@ -70,7 +70,34 @@ test("CSV лише вибраних замовлень: ті самі колон
 	assert.deepEqual((await rows("SELECT action, entity, entity_id FROM audit_log WHERE action = 'export' ORDER BY id LIMIT 1 OFFSET 1")), [{ action: "export", entity: "deals", entity_id: null }]);
 	const bad = [{ ids: "1" }, { ids: ["1; DROP"] }, { ids: Array(5001).fill(1) }];
 	for (const b of bad) assert.equal((await call("POST", "/api/export?resource=deals", b)).status, 400);
-	assert.equal((await call("POST", "/api/export?resource=contacts", { ids: [1] })).status, 404);
+	assert.equal((await call("POST", "/api/export?resource=audit_log", { ids: [1] })).status, 404);
+});
+
+test("CSV вибраного — і для контактів, посилок і товарів", async () => {
+	const d = await made("/api/deals", { title: "Для посилок", amount: 1 });
+	for (const n of ["31", "32", "33"]) {
+		await made("/api/contacts", { first_name: "Вибір" + n });
+		await made("/api/shipments", { deal_id: d.id, number: "204500000000" + n });
+		await made("/api/products", { name: "Вибір" + n, slug: "v" + n, price_minor: 100 });
+	}
+	for (const [resource, where, name] of [["contacts", "first_name LIKE 'Вибір%'", "Вибір"], ["shipments", "number LIKE '2045000000003%'", "2045000000003"], ["products", "slug LIKE 'v3%'", "Вибір3"]]) {
+		const ids = (await rows(`SELECT id FROM ${resource} WHERE ${where} ORDER BY id`)).map((r) => r.id).slice(1);
+		const csv = (await call("POST", "/api/export?resource=" + resource, { ids })).text.trim().split("\r\n"), all = (await call("GET", "/api/export?resource=" + resource)).text.split("\r\n");
+		assert.equal(ids.length, 2);
+		assert.equal(csv.length, 3, resource);
+		assert.equal(csv[0], all[0]);
+		assert.ok(csv.slice(1).every((l) => l.includes(name) && all.includes(l)), csv.join("|"));
+	}
+});
+
+test("запис змінили деінде: was не збігся — 409 із нинішнім, і так у кожному розділі", async () => {
+	const c = await made("/api/contacts", { first_name: "Анна", notes: "перша" }), t = await made("/api/activities", { subject: "Т", due_date: "2026-12-24" }), p = await made("/api/products", { name: "П", slug: "w1", price_minor: 100, stock: 3 });
+	for (const [path, k, was, now, mine] of [["contacts/" + c.id, "notes", "перша", "чужа", "моя"], ["activities/" + t.id, "due_date", "2026-12-24", "2026-12-25", "2026-12-26"], ["products/" + p.id, "price_minor", 100, 200, 300]]) {
+		assert.equal((await call("PUT", "/api/" + path, { [k]: now })).status, 200);
+		const no = await call("PUT", "/api/" + path, { [k]: mine, was: { [k]: was } });
+		assert.deepEqual([no.status, no.body.changed, no.body.now], [409, k, now]);
+		assert.equal((await call("PUT", "/api/" + path, { [k]: mine, was: { [k]: now } })).body[k], mine);
+	}
 });
 
 test("дві посилки замовлення — обидва номери в CSV, а отримувач посилки без даних — із замовлення", async () => {

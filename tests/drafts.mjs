@@ -33,6 +33,11 @@ try {
 	const sent = await js(`await card(${id}); lag = 150; one("#dcSend").click(); await rest(20); closeForm(); await rest(400); lag = 5; const out = [letters.length, letters[0]?.text, await talk(1), unsavedWork()]; openTab("deals"); out.push(await card(${id})); closeForm(); return out`);
 	ok("надіслане вже не чернетка, навіть коли картку закрили посеред надсилання", sent.join("|") === "1|довгий лист і ще||false|", sent);
 
+	/* Картку закрили, доки листування ще вантажилось */
+	const quick = await js(`await talk(2); openTab("deals"); putDraft(1, "недописане"); lag = 120; openDealCard(${id}); await rest(20); closeForm(); await rest(500); lag = 5;
+		const out = [dealChat.draft, unsavedWork(), await talk(1)]; openTab("deals"); out.push(await card(${id})); put("#dcText", ""); closeForm(); await rest(30); return out`);
+	ok("картку закрили, доки листування вантажилось: чернетка лишилась у розмові", quick.join("|") === "|true|недописане|недописане", quick);
+
 	/* Фото: доки його стискають і показують, картку змінила форма */
 	const photo = (then) => js(`letters.length = 0; await card(${id}); const cv = document.createElement("canvas"); cv.width = cv.height = 20; const blob = await new Promise((r) => cv.toBlob(r)), files = new DataTransfer();
 		files.items.add(new File([blob], "a.png", { type: "image/png" })); const el = one("#dcFile"); el.files = files.files; el.onchange({ target: el }); openRecipient(${id}); ${then}

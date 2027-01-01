@@ -73,6 +73,41 @@ try {
 	const note = (await s.rows("SELECT notes, delivery FROM deals WHERE id = " + id))[0];
 	ok("«Отримувач»: адресу в нотатці виправлено, а змінене деінде лишилося", /^Доставка: Нова Пошта[^\n]*\nНОВА нотатка$/.test(note.notes) && note.delivery.includes("Коваленко"), note);
 
+	/* Ті самі поля змінили деінде, доки відкрита форма */
+	const answer = `const answer = async (yes) => { if (!await till(() => one("dialog.ask"))) return "не питає"; const t = text("dialog.ask p"); one('dialog.ask button[value="' + (yes ? 1 : "") + '"]').click(); await rest(150); return t; };`;
+	await s.api("PUT", "/api/deals/" + id, { notes: "Своя", payment_method: "Накладений платіж", amount: 900 });
+	await js(`await pollNewOrders(); openForm("deals", state.data.deals.find((d) => d.id === ${id}))`);
+	await s.api("PUT", "/api/deals/" + id, { notes: "ЧУЖА ВАЖЛИВА" });
+	const alien = await js(`${answer} put("#f_notes", "Моя"); one("#saveBtn").click(); const out = [await answer(false), one("#modal").open, one("#f_notes").value, text("#formErr")]; one("#saveBtn").click(); out.push(await answer(true), one("#modal").open); return out`);
+	ok("форма замовлення: чужу нотатку показано в питанні; «Скасувати» лишає її й набране, «Замінити» — записує", alien[0].includes("Поле «Нотатки»") && alien[0].includes("«ЧУЖА ВАЖЛИВА»") && alien[1] && alien[2] === "Моя" && alien[3].startsWith("Не збережено") && alien[4] === alien[0] && !alien[5] && (await s.rows("SELECT notes FROM deals WHERE id = " + id))[0].notes === "Моя", alien);
+	await js(`await pollNewOrders(); openForm("contacts", state.data.contacts.find((c) => c.id === ${client}))`);
+	await s.api("PUT", "/api/contacts/" + client, { email: "new@example.com", title: "Чужа посада" });
+	const person = await js(`${answer} put("#f_email", "mine@example.com"); one("#saveBtn").click(); const out = [await answer(true)]; await till(() => !one("#modal").open); return [...out, one("#modal").open]`), who = (await s.rows("SELECT email, title FROM contacts WHERE id = " + client))[0];
+	ok("… контакт — так само, а поля, якого не чіпали, не стосується", person[0].includes("Поле «Email»") && person[0].includes("«new@example.com»") && !person[1] && who.email === "mine@example.com" && who.title === "Чужа посада", [person, who]);
+	const job = (await s.api("POST", "/api/activities", { subject: "Лист", type: "note", contact_id: client, due_date: "2026-12-24", notes: "Питання\nЗгода на обробку даних: так" })).body.id;
+	await js(`await pollNewOrders(); openForm("activities", state.data.activities.find((t) => t.id === ${job}))`);
+	await s.api("PUT", "/api/activities/" + job, { notes: "Інше питання\nЗгода на обробку даних: так", due_date: "2026-12-25" });
+	const task = await js(`${answer} put("#f_due_date", "2026-12-30"); put("#f_notes", "Відповів"); one("#saveBtn").click(); const out = [await answer(true), await answer(true)]; await till(() => !one("#modal").open); return out`), jobNow = (await s.rows("SELECT notes, due_date FROM activities WHERE id = " + job))[0];
+	ok("… завдання: термін — датою, службового рядка згоди в питанні немає, а в базі він лишається", task.some((t) => t.includes("«25.12.2026»")) && task.some((t) => t.includes("«Інше питання»")) && jobNow.notes === "Відповів\nЗгода на обробку даних: так" && jobNow.due_date === "2026-12-30", [task, jobNow]);
+
+	/* Оплата у формі й рядок «Оплата: …» у нотатці */
+	const PAY = (v) => `Доставка: місто\nОплата: ${v}\nПримітка`;
+	await s.api("PUT", "/api/deals/" + id, { notes: PAY("Накладений платіж"), payment_method: "Накладений платіж" });
+	const pays = [], payNow = async () => pays.push((await s.rows("SELECT payment_method || ' / ' || notes AS v FROM deals WHERE id = " + id))[0].v);
+	const edit = (code) => js(`await pollNewOrders(); openForm("deals", state.data.deals.find((d) => d.id === ${id})); ${code} one("#saveBtn").click(); await till(() => !one("#modal").open)`);
+	await edit(`put("#f_payment_method", "Готівка");`);
+	await payNow();
+	await edit(`put("#f_payment_method", "На карту"); put("#f_notes", one("#f_notes").value + " і ще");`);
+	await payNow();
+	ok("форма: змінили оплату — змінився й рядок у нотатці, хоч би її теж правили", pays.join("|") === `Готівка / ${PAY("Готівка")}|На карту / ${PAY("На карту")} і ще`, pays);
+
+	/* Нове замовлення: прибрали товар, а наступний уже вписано */
+	await s.api("POST", "/api/products", { slug: "51", name: "Ґрати", price_minor: 30000 });
+	await s.api("POST", "/api/products", { slug: "52", name: "Поріг", price_minor: 10000 });
+	const next = await js(`await pollNewOrders(); openForm("deals", null); put("#itemProduct", "Ґрати"); one("#itemAdd").click(); await rest(50); put("#itemProduct", "Поріг"); put("#itemQty", "3"); put("#itemPrice", "95"); one("[data-draft-del]").click();
+		const out = [draft.length, one("#itemProduct").value, one("#itemQty").value, one("#itemPrice").value]; one("#itemAdd").click(); await rest(50); out.push(draft.length, draft[0]?.unit_price_minor, one("#itemProduct").value); closeForm(); return out`);
+	ok("нове замовлення: прибрали товар — вписаний наступний лишився", next.join("|") === "0|Поріг|3|95|1|9500|", next);
+
 	/* Перемикач двічі поспіль, перший запит повільніший */
 	await p.go("settings");
 	const inDb = async () => (await s.rows("SELECT value FROM settings WHERE key = 'companies'"))[0].value;

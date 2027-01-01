@@ -130,18 +130,40 @@ try {
 	const mark = await js(`await pollNewOrders(); const now = () => document.title.slice(0, 4), out = [now()]; openDealCard(${id}); out.push(now()); openDealCard(${a}); out.push(now()); openDealCard(${b}); out.push(now().startsWith("("), document.body.classList.contains("new-orders")); closeForm(); return out`);
 	ok("позначка нових зникає, коли відкрили саме їхні картки", mark.join("|") === "(2) |(2) |(1) |false|false", mark);
 
+	/* Нове замовлення сховав фільтр чи пошук */
+	const quiet = (await make("deals", { title: "Сховане", amount: 5, payment_method: "Готівка" })).id;
+	const hidden = await js(`openTab("deals"); clearNewOrders(); state.f.deals.pay = "cod"; newDeals.add(${quiet}); await pollNewOrders(); render(); const now = () => document.title.slice(0, 4), line = () => text("#view").includes("Нових замовлень сховано фільтром чи пошуком: 1"), out = [now(), line()];
+		one('#nav [data-tab="deals"]').click(); out.push(now(), line()); one("#showNew").click(); out.push(now().startsWith("("), line(), state.f.deals.pay, !!one('tr[data-open="${quiet}"]'));
+		newDeals.add(${quiet}); put("#q", "немає такого"); one('#nav [data-tab="deals"]').click(); out.push(line()); one("#showNew").click(); out.push(one("#q").value, line()); return out`);
+	ok("нове замовлення сховав фільтр чи пошук: лічильник лишається, видно чому, «Показати» — показує", hidden.join("|") === "(1) |true|(1) |true|false|false|all|true|true||false", hidden);
+	const firm2 = await js(`await pollNewOrders(); return 1`) && await s.api("PUT", "/api/deals/" + quiet, { company_id: firm.id });
+	const byFirm = await js(`await pollNewOrders(); put("#q", "ромашка"); await rest(50); const out = [!!one('tr[data-open="${quiet}"]')]; put("#q", ""); return out`);
+	ok("пошук замовлень — і за компанією з колонки", firm2.status === 200 && byFirm[0] === true, byFirm);
+	await s.api("PUT", "/api/deals/" + quiet, { company_id: null });
+
+	/* Список оновився під рукою */
+	await p.go("activities");
+	await make("activities", { subject: "Із сусідньої вкладки" });
+	const held = await js(`const row = () => one('tr[data-task="${task.id}"]'); row().querySelector("details").open = true; await pollNewOrders(); const out = [text("#view").includes("Із сусідньої вкладки"), row().querySelector("details").open]; getSelection().selectAllChildren(row().querySelector("summary")); return out`);
+	await make("activities", { subject: "І ще одне" });
+	const sel = await js(`await pollNewOrders(); const out = [String(getSelection()).includes("Про фару"), text("#view").includes("І ще одне")]; getSelection().removeAllRanges(); await pollNewOrders(); out.push(text("#view").includes("І ще одне")); return out`);
+	ok("список оновився: «показати все» лишається розгорнутим, виділене — виділеним", [...held, ...sel].join("|") === "true|true|true|false|true", [held, sel]);
+
 	/* Телефон */
-	const want = { activities: [".c-pick", ".c-done", ".c-subject", ".c-type", ".c-due_date", ".c-contact_id a", ".c-deal_id button", ".dots"], contacts: [".c-full_name", ".c-phone a", ".c-status", ".c-email", ".c-company_id", ".c-success", ".c-refused", ".dots"],
+	await s.rows("UPDATE shipments SET status = 'Прибув у відділення', cod_amount = 900 RETURNING id");
+	await js("await load()");
+	const want = { shipments: [".c-no", ".c-deal button", ".c-to", ".c-city", ".c-place", ".c-cod", ".c-st", ".c-date", ".dots"],
+		deals: [".c-no", ".c-date", ".c-name", ".c-sum", ".c-items", ".col-status select", ".dots"], activities: [".c-pick", ".c-done", ".c-subject", ".c-type", ".c-due_date", ".c-contact_id a", ".c-deal_id button", ".dots"], contacts: [".c-full_name", ".c-phone a", ".c-status", ".c-email", ".c-company_id", ".c-success", ".c-refused", ".dots"],
 		products: [".c-name", ".c-slug", ".c-price", ".c-track", ".c-stock input", ".c-min input", ".dots"] };
-	for (const width of [320, 375]) for (const [tab, cells] of Object.entries(want)) {
+	for (const width of [320, 375, 641, 820, 1000, 1001, 1100, 1220]) for (const [tab, cells] of Object.entries(want)) {
 		await size(width);
 		await p.go(tab);
 		const r = await js(`await rest(200); const w = one("#view .table-wrap"), rows = [...w.querySelectorAll("tbody tr")], row = rows.find((r) => r.matches('[data-task="${task.id}"], [data-prod-row="${goods.id}"]') || r.innerText.includes("Коваль"));
 			const at = ${JSON.stringify(cells)}.map((q) => [q, row.querySelector(q).getBoundingClientRect()]), gone = at.filter(([, b]) => !(b.width > 0 && b.height > 0 && b.left >= 0 && b.right <= innerWidth)).map(([q]) => q);
 			const over = at.flatMap(([q, x], i) => at.slice(i + 1).filter(([, y]) => x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1).map(([k]) => q + " × " + k));
-			return { wide: w.scrollWidth - w.clientWidth, page: document.documentElement.scrollWidth, head: one("#view .head-copy")?.offsetHeight || 0, gone, over, rows: rows.length, high: Math.round(row.offsetHeight) }`);
-		ok(tab + " на телефоні, " + width + " px: усе видно без прокрутки вбік, ніщо ні на що не налазить", r.wide <= 0 && r.page <= width && !r.head && !r.gone.length && !r.over.length, r);
-		if (shots) writeFileSync(`${shots}/${tab}.png`, Buffer.from((await p.tab.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+			return { wide: w.scrollWidth - w.clientWidth, page: document.documentElement.scrollWidth, cards: getComputedStyle(row).display === "grid", head: one("#view .head-copy")?.offsetHeight || 0, gone, over, rows: rows.length, high: Math.round(row.offsetHeight) }`);
+		ok(tab + ", " + width + " px: усе видно без прокрутки вбік, ніщо ні на що не налазить", r.wide <= 0 && r.page <= width && r.cards === width <= 1000 && !!r.head !== r.cards && !r.gone.length && !r.over.length, r);
+		if (shots) writeFileSync(`${shots}/${tab}-${width}.png`, Buffer.from((await p.tab.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
 	}
 	await js(`put("#p-stock-${goods.id}", "12"); one("#p-stock-${goods.id}").dispatchEvent(new Event("change", { bubbles: true })); one("#p-track-${goods.id}").closest("label").querySelector("span").click(); await rest(400)`);
 	const db = (await s.rows("SELECT stock, track FROM products WHERE id = " + goods.id))[0];

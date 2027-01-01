@@ -81,6 +81,30 @@ try {
 	const enter = await js(`await rest(300); return [one("#modal").open, one("#cardSum").value, document.activeElement.id]`);
 	ok("Enter у сумі зберігає, картка лишається відкритою", enter.join() === "true,640,cardSum" && (await row()).amount === 640, [enter, await row()]);
 
+	/* Отримувач — у буфер */
+	const copied = await js(`const take = (v) => { navigator.clipboard.writeText = v; }; let got = ""; take(async (t) => { got = t; }); openDealCard(${id}); one("#copyToBtn").click(); await rest(50); const out = [got, say("Отримувача й адресу скопійовано")];
+		take(async () => { throw new Error("NotAllowed"); }); one("#copyToBtn").click(); await rest(50); out.push(say("Не скопійовано")); take(async (t) => { got = t; }); return out`);
+	ok("«Копіювати»: імʼя, телефон, місто й відділення — рядками; не вийшло — так і сказано", copied.join("|") === "Оля Коваль\n0501112233\nУмань, Черкаська обл.\nВідділення №3: вул. Тестова, 1|true|true", copied);
+	const saved = (await make("contacts", { first_name: "Петро", phone: "0671112299", delivery_city: "Київ", delivery_warehouse: "Відділення №7" })).id;
+	const [own, half, nobody] = [(await make("deals", { title: "З CRM", amount: 1, contact_id: saved })).id, (await make("deals", { title: "Без адреси", amount: 1, delivery: { name: "Ян Ко" } })).id, (await make("deals", { title: "Порожнє", amount: 1 })).id];
+	const rest = await js(`await pollNewOrders(); let got = ""; navigator.clipboard.writeText = async (t) => { got = t; }; const out = []; for (const n of [${own}, ${half}]) { openDealCard(n); one("#copyToBtn").click(); await rest(50); out.push(got); } openDealCard(${nobody}); return [...out, say("без телефону і адреси"), !!one("#copyToBtn")]`);
+	ok("… адреса — з контакта, якщо в замовленні її немає; бракує — каже чого; копіювати нічого — кнопки немає", rest.join("|") === "Петро\n0671112299\nКиїв\nВідділення №7|Ян Ко|true|false", rest);
+
+	/* Ціна, якої не розібрати, — не «зі складу» */
+	await make("products", { slug: "77", name: "Бампер", price_minor: 50000, stock: 5 });
+	await js(`await pollNewOrders(); openDealCard(${nobody}); put("#itemProduct", "Бампер"); one("#itemPrice").focus(); one("#itemPrice").select()`);
+	await p.tab.send("Input.insertText", { text: "100-" });
+	const odd = await js(`one("#itemAdd").click(); await rest(200); const out = [one("#itemPrice").validity.badInput, one("#formErr").textContent, state.data.deal_items.filter((i) => i.deal_id === ${nobody}).length]; put("#itemPrice", "300"); one("#itemAdd").click(); await rest(250); out.push(state.data.deal_items.find((i) => i.deal_id === ${nobody})?.unit_price_minor); return out`);
+	ok("ціна «100-» — помилка, а не ціна складу; виправили — додано", odd.join("|") === "true|Ціна — число від 0|0|30000", odd);
+
+	/* Картку оновлено у фоні */
+	await js(`openDealCard(${nobody}); one("#formErr").textContent = "Товару не вистачає"; getSelection().removeAllRanges()`);
+	await put({ amount: 77 }, nobody);
+	const bg = await js(`await pollNewOrders(); const out = [one("#cardSum").value, one("#formErr").textContent]; getSelection().selectAllChildren(one("#formTitle")); return out`);
+	await put({ amount: 78 }, nobody);
+	const hold = await js(`await pollNewOrders(); const out = [one("#cardSum").value, String(getSelection()).length > 3]; getSelection().removeAllRanges(); await pollNewOrders(); out.push(one("#cardSum").value); return out`);
+	ok("картка оновилася у фоні: помилка лишається, виділене не зникає, а знято виділення — оновлюється", [...bg, ...hold].join("|") === "77|Товару не вистачає|77|true|78", [bg, hold]);
+
 	/* Товару немає — статус лишається */
 	await make("products", { slug: "9", name: "Дзеркало", price_minor: 100, stock: 0, track: 1 });
 	const empty = (await make("deals", { title: "Без нічого", amount: 1 })).id;
@@ -96,7 +120,7 @@ try {
 	/* Телефон */
 	for (const width of [320, 375]) {
 		await p.tab.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
-		const fit = await js(`openDealCard(${id}); await rest(150); const out = ["#cardStage", "#cardSum", "#cardPay", "#cardNotes"].filter((q) => { const b = one(q).getBoundingClientRect(); return !(b.width > 60 && b.left >= 0 && b.right <= innerWidth); }); return [one("#modal").scrollWidth <= innerWidth, out]`);
+		const fit = await js(`openDealCard(${id}); await rest(150); const out = ["#cardStage", "#cardSum", "#cardPay", "#cardNotes", "#copyToBtn", "#recipientBtn"].filter((q) => { const b = one(q).getBoundingClientRect(); return !(b.width > 60 && b.left >= 0 && b.right <= innerWidth); }); return [one("#modal").scrollWidth <= innerWidth, out]`);
 		ok(`телефон, ${width} px: поля картки видно цілком`, fit[0] && !fit[1].length, fit);
 		if (shots) writeFileSync(`${shots}/card-${width}.png`, Buffer.from((await p.tab.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
 	}
