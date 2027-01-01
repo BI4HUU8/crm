@@ -39,6 +39,11 @@ export async function mergeContacts(env, id, body) {
   return json({ ok: true, orders: out[0].meta.changes });
 }
 
+/* GET /api/companies/<id>/usage — скільки контактів і замовлень лишаться без компанії, коли її видалять (ON DELETE SET NULL) */
+export async function companyUsage(env, id) {
+  return json(await env.DB.prepare("SELECT (SELECT COUNT(*) FROM contacts WHERE company_id = ?1) AS contacts, (SELECT COUNT(*) FROM deals WHERE company_id = ?1) AS orders").bind(id).first());
+}
+
 /* GET /api/contacts/<id>/usage — скільки замовлень у контакта і які з них (nameless) без нього лишаться без імені й телефону:
    створені в CRM своїх даних отримувача не мають. same — контакти з тим самим телефоном. Рахує база: у браузері завантажено не всі */
 export async function contactUsage(env, id) {

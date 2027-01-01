@@ -13,7 +13,7 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   .chart text{font-size:10px;fill:var(--muted)}
 </style>`);
 
-state.report = { from:"", to:"", data:null, err:"", busy:false, preset:"30d", asked:0 };
+state.report = { from:"", to:"", picked:null, data:null, err:"", busy:false, preset:"30d", asked:0 }; // picked — дати в полях, доки не натиснуто «Показати»
 
 /* ====================== Звіти ====================== */
 function setReportPreset(p) {
@@ -24,7 +24,7 @@ function setReportPreset(p) {
   else if (p === "90d") from = addDays(today, -89);
   else if (p === "month") from = today.slice(0, 8) + "01";
   else if (p === "year") from = today.slice(0, 5) + "01-01";
-  Object.assign(state.report, { preset: p, from, to: today, data: null, err: "" });
+  Object.assign(state.report, { preset: p, from, to: today, picked: null, data: null, err: "" });
 }
 
 /* Вхід у розділ: звіт рахуємо заново — за цей час могли додатися замовлення або настати новий день */
@@ -32,7 +32,7 @@ function resetReport() {
   const r = state.report;
   r.asked++; // відповідь на попередній запит уже не потрібна
   r.busy = false;
-  if (r.preset === "custom") Object.assign(r, { data: null, err: "" });
+  if (r.preset === "custom") Object.assign(r, { picked: null, data: null, err: "" });
   else setReportPreset(r.preset);
 }
 
@@ -96,11 +96,12 @@ function miniTable(heads, rows, empty) {
 function viewReports() {
   const r = state.report;
   if (!r.from) setReportPreset(r.preset || "30d");
+  const dates = r.picked || r; // розділ могло перемалювати нове замовлення
   const presets = [["today","Сьогодні"],["7d","7 днів"],["30d","30 днів"],["90d","90 днів"],["month","Цей місяць"],["year","Цей рік"]];
   const bar = '<div class="rep-bar">' +
     presets.map(([k, l]) => '<button class="btn sm' + (r.preset === k ? " on" : "") + '" data-rep-preset="' + k + '">' + l + '</button>').join("") +
-    '<label class="flt"><span>Від</span><input type="date" id="repFrom" value="' + esc(r.from) + '"></label>' +
-    '<label class="flt"><span>До</span><input type="date" id="repTo" value="' + esc(r.to) + '"></label>' +
+    '<label class="flt"><span>Від</span><input type="date" id="repFrom" value="' + esc(dates.from) + '"></label>' +
+    '<label class="flt"><span>До</span><input type="date" id="repTo" value="' + esc(dates.to) + '"></label>' +
     '<button class="btn sm primary" id="repApply">Показати</button>' +
     '<span class="grow-sp"></span>' +
     csvLink("deals", "&from=" + r.from + "&to=" + r.to, "CSV замовлень") + csvLink("deal_items", "&from=" + r.from + "&to=" + r.to, "CSV позицій") +
@@ -143,10 +144,11 @@ function viewReports() {
 function bindReports() {
   document.querySelectorAll("[data-rep-preset]").forEach(b => b.onclick = () => { setReportPreset(b.dataset.repPreset); loadReport(); });
   const repApply = $("#repApply");
+  for (const q of ["#repFrom", "#repTo"]) if ($(q)) $(q).oninput = () => { state.report.picked = { from: $("#repFrom").value, to: $("#repTo").value }; };
   if (repApply) repApply.onclick = () => {
     const from = $("#repFrom").value, to = $("#repTo").value;
     if (!from || !to || from > to) { toast("Вкажіть коректний період", true); return; }
-    Object.assign(state.report, { from, to, preset: "custom", data: null, err: "" });
+    Object.assign(state.report, { from, to, picked: null, preset: "custom", data: null, err: "" });
     loadReport();
   };
   if (!state.report.data && !state.report.busy && !state.report.err) loadReport();

@@ -19,7 +19,7 @@ import { guard } from "./access.js";
 import { overLimit } from "./limits.js";
 import { actorEnv, note, diff, writeAudit, writeAttack, ATTACKS_HOUR, logRequest, logSession, listAudit, purgeAudit } from "./audit.js";
 import { eraseContact } from "./privacy.js";
-import { mergeContacts, contactUsage } from "./contacts.js";
+import { mergeContacts, contactUsage, companyUsage } from "./contacts.js";
 import { remindTasks } from "./tasks.js";
 import { handleServices, remindServices, isDay } from "./services.js";
 import { NOT_CHANGE, changeQueries, collectChanges } from "./changes.js";
@@ -169,6 +169,7 @@ function pageParams(url) {
 const FROM_DEAL = {
   deal_items: "deal_id >= ?",
   contacts: "id IN (SELECT contact_id FROM deals WHERE id >= ?)",
+  activities: "deal_id >= ?",
 };
 
 /* Без цих статусів не працюють нові замовлення з сайту, склад і звіти */
@@ -453,6 +454,7 @@ async function handleApi(request, env, url, ctx) {
   }
   if (resource === "contacts" && parts[3] === "merge" && method === "POST") return mergeContacts(env, id, await request.json().catch(() => null));
   if (resource === "contacts" && parts[3] === "usage" && method === "GET") return contactUsage(env, id);
+  if (resource === "companies" && parts[3] === "usage" && method === "GET") return companyUsage(env, id);
 
   if (method === "GET" && parts[2]) {
     const row = id && await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first();

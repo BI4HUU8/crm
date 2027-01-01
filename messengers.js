@@ -5,7 +5,7 @@
    - /webhook/media/<id>.jpeg — фото, які CRM надсилає клієнтам
    - API для інтерфейсу: /api/conversations…, /api/messengers…
    ============================================================ */
-import { json, bad, getSettings, saveSettings, findContactByPhone, phoneKey } from "./shared.js";
+import { json, bad, getSettings, saveSettings, findContactByPhone, phoneKey, SQL_DIGITS } from "./shared.js";
 import { tgNotify, tgEsc, tgChatIds } from "./telegram.js";
 import { note, writeAudit } from "./audit.js";
 
@@ -13,12 +13,15 @@ const GRAPH_VERSION = "v23.0"; // версія Graph API; Meta підтриму�
 const TG_API = "https://api.telegram.org/bot";
 const CHANNEL_NAMES = { instagram: "Instagram", telegram: "Telegram" };
 
+/* Розмови клієнта (?2 — контакт): привʼязані до нього або з його номером, яким клієнт поділився сам. Так само шукає картка (dealConvFor в index.html) */
+const OF_CONTACT = "(contact_id = ?2 OR substr(" + SQL_DIGITS("phone") + ", -9) = (SELECT phone_key FROM contacts WHERE id = ?2))";
+
 /* ?limit= — скільки розмов показати (інтерфейс додає по 300); ?id=&contact= — лише розмови замовлення: вони бувають старіші за показані */
 export async function listConversations(env, url) {
   const q = (k) => Math.floor(Number(url.searchParams.get(k))) || 0;
   const one = q("id") || q("contact");
   const { results } = await env.DB.prepare(
-    "SELECT * FROM conversations " + (one ? "WHERE id = ?1 OR contact_id = ?2 " : "") + "ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT " + (one ? "20" : "?1")
+    "SELECT * FROM conversations " + (one ? "WHERE id = ?1 OR " + OF_CONTACT + " " : "") + "ORDER BY COALESCE(last_at, created_at) DESC, id DESC LIMIT " + (one ? "20" : "?1")
   ).bind(...(one ? [q("id"), q("contact")] : [Math.min(Math.max(q("limit") || 300, 1), 5000)])).all();
   return results;
 }
@@ -607,10 +610,10 @@ export async function sendTtnToClient(env, dealId, number, carrier = null) {
     if (!dealId || !number || !channels.length) return null;
     const deal = await env.DB.prepare("SELECT id, contact_id, conversation_id FROM deals WHERE id=?").bind(dealId).first();
     if (!deal) return null;
-    // Спершу розмова, привʼязана до замовлення, інакше — того самого контакту (Telegram перший: він без обмежень)
+    // Спершу розмова, привʼязана до замовлення, інакше — клієнта (Telegram перший: він без обмежень). Той самий вибір робить картка: dealConvFor в index.html
     const conv = await env.DB.prepare(
-      "SELECT * FROM conversations WHERE channel IN (SELECT value FROM json_each(?3)) AND subscribed<>0 AND (id=?1 OR contact_id=?2) " +
-      "ORDER BY (id=?1) DESC, (channel='telegram') DESC, id DESC LIMIT 1"
+      "SELECT * FROM conversations WHERE channel IN (SELECT value FROM json_each(?3)) AND subscribed<>0 AND (id=?1 OR " + OF_CONTACT + ") " +
+      "ORDER BY (id=?1) DESC, (contact_id IS ?2) DESC, (channel='telegram') DESC, COALESCE(last_at, created_at) DESC, id DESC LIMIT 1"
     ).bind(deal.conversation_id || 0, deal.contact_id || 0, JSON.stringify(channels)).first();
     if (!conv) return null;
     const dup = await env.DB.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND direction='out' AND instr(text, ?) > 0 LIMIT 1")
