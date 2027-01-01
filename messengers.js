@@ -682,6 +682,9 @@ export async function handleMessengersApi(request, env, url, parts) {
       return json({ ok: true }, 201);
     }
     if (sub === "contact" && method === "POST") {
+      // Контакт уже привʼязали в іншій вкладці: віддаємо його, а не створюємо другий
+      const linked = conv.contact_id && await env.DB.prepare("SELECT * FROM contacts WHERE id=?").bind(conv.contact_id).first();
+      if (linked) { note(env, { skip: true }); return json({ contact: linked, conversation: conv, linked: true }); }
       const contact = await contactFromConversation(env, conv);
       note(env, { action: "update", changes: { contact_id: [conv.contact_id, contact.id] } });
       return json({ contact, conversation: await getConversation(env, id) }, 201);

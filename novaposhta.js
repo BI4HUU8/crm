@@ -46,16 +46,23 @@ async function npCities(q) {
 }
 
 /* Відділення й поштомати міста за номером або адресою (у Києві їх тисячі, тож усі одразу не показуємо);
-   ref — одне, вже відоме: його обрав покупець на сайті. kind=postomat — лише поштомати: серед перших 50 точок міста їх може не бути */
-const NP_POSTOMAT = "f9316480-5f2d-425d-bc2c-ac7cd29decf0"; // тип «Поштомат» у довіднику НП
+   ref — одне, вже відоме: його обрав покупець на сайті. kind=postomat чи branch — лише поштомати чи лише відділення:
+   серед перших 50 точок міста потрібних може не бути. Те саме — у кошику (handleNp у crm-public) */
+const NP_TYPES = { // типи точок у довіднику НП
+  postomat: ["f9316480-5f2d-425d-bc2c-ac7cd29decf0"],
+  branch: ["841339c7-591a-42e2-8233-7a0a00f0ed6f", "9a68df70-0267-42a8-bb5c-37f427e36ee4"], // поштові разом із пунктами; вантажні
+};
 async function npWarehouses({ city, q, ref, kind }) {
-  const data = await npCall("", "Address", "getWarehouses",
-    ref ? { Ref: ref } : { CityRef: city, FindByString: q || "", Limit: 50, Page: 1, ...(kind === "postomat" ? { TypeOfWarehouseRef: NP_POSTOMAT } : {}) });
-  if (!data.success) throw new Error(npError(data));
-  return (data.data || []).filter((w) => !w.WarehouseStatus || w.WarehouseStatus === "Working").map((w) => ({
+  const lists = await Promise.all((!ref && NP_TYPES[kind] || [""]).map(async (type) => {
+    const data = await npCall("", "Address", "getWarehouses",
+      ref ? { Ref: ref } : { CityRef: city, FindByString: q || "", Limit: 50, Page: 1, ...(type ? { TypeOfWarehouseRef: type } : {}) });
+    if (!data.success) throw new Error(npError(data));
+    return data.data || [];
+  }));
+  return lists.flat().filter((w) => !w.WarehouseStatus || w.WarehouseStatus === "Working").map((w) => ({
     ref: w.Ref, name: w.Description || "", number: w.Number || "",
     postomat: w.CategoryOfWarehouse === "Postomat", max_cost: Number(w.MaxDeclaredCost) || 0,
-  })).sort((a, b) => (b.number === q) - (a.number === q)); // «3» — спершу №3, а не всі, де є «до 30 кг»
+  })).sort((a, b) => (b.number === q) - (a.number === q) || a.number - b.number); // «3» — спершу №3, а не всі, де є «до 30 кг»; далі — за номером, як і в Нової Пошти
 }
 
 async function npStreets(cityRef, q) {

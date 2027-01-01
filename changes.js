@@ -21,7 +21,7 @@ export function changeQueries(env, url) {
 }
 
 /* → null — нічого; { full: true } — перечитати все; інакше lists — розділи, які перечитати цілком,
-   ids — які записи змінилися (немає в rows — видалено), rows — ці записи й усе, що з ними показують: позиції, посилки, клієнт, товари */
+   chats — змінилися розмови (їх CRM перечитує окремо), ids — які записи змінилися (немає в rows — видалено), rows — ці записи й усе, що з ними показують: позиції, посилки, клієнт, товари */
 export async function collectChanges(env, results) {
   if (!results.length) return null;
   const [log, deals, notes] = results.map((r) => r.results);
@@ -31,7 +31,7 @@ export async function collectChanges(env, results) {
   const ids = { deals: new Set(deals.map((d) => d.id)), activities: new Set(notes.map((n) => n.id)), contacts: new Set(), products: new Set(), shipments: new Set() };
   const items = new Set(), slugs = new Set(), lists = new Set();
   const add = (set, ...values) => values.forEach((v) => { if (Number(v)) set.add(Number(v)); });
-  let full = false, settings = false;
+  let full = false, settings = false, chats = false;
   for (const r of log) {
     const ch = JSON.parse(r.changes || "{}") || {}, gone = r.action === "delete";
     if (r.entity === "deals") {
@@ -50,7 +50,7 @@ export async function collectChanges(env, results) {
     else if (r.entity === "products" && !(r.action === "update" && ch.slug)) add(ids.products, r.entity_id);
     else if (r.entity === "companies" && !gone) lists.add("companies");
     else if (r.entity === "services" || r.entity === "service_entries") lists.add("services"); // список короткий, а борг у ньому рахує сервер
-    else if (r.entity === "conversations" && !gone) add(ids.contacts, ...(ch.contact_id || []));
+    else if (r.entity === "conversations" && !gone) { chats = true; add(ids.contacts, ...(ch.contact_id || [])); }
     else if (r.entity === "messengers") settings = true;
     else if (r.entity === "settings") { settings = true; if (ch.stages !== undefined || ch.list_limit !== undefined) full = true; } // видалений статус перевів свої замовлення
     else full = true; // видалений контакт чи компанія, новий ID товару, знеособлення: зачіпає все
@@ -77,7 +77,7 @@ export async function collectChanges(env, results) {
   const names = Object.keys(queries).filter((k) => queries[k].slice(1).some((set) => set.size));
   const found = names.length ? await env.DB.batch(names.map((k) => env.DB.prepare(queries[k][0]).bind(...queries[k].slice(1).map(json)))) : [];
   return {
-    settings, lists: [...lists],
+    settings, chats, lists: [...lists],
     ids: Object.fromEntries(Object.entries(ids).map(([k, set]) => [k, [...set]])),
     rows: Object.fromEntries(names.map((k, i) => [k, found[i].results])),
   };

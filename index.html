@@ -981,13 +981,13 @@ async function api(path, opts) {
     setNet({down:"Вхід у CRM закінчився: нові замовлення й повідомлення не надходять, зміни не зберігаються.", expired:true});
     throw new Error("вхід у CRM закінчився");
   }
-  if (net.down) setNet({down:"", expired:false});
   const body = await res.json().catch(() => signal.aborted || res.ok ? lost(true) : {}); // порожнє замість даних скинуло б налаштування й статуси
   // Відмова access.js: повторний вхід оновлює токен Cloudflare Access
   if (body.error === "unauthorized") {
     setNet({down:"CRM не підтвердила вхід: дані не завантажуються, зміни не зберігаються.", expired:true});
     throw new Error("вхід у CRM не підтверджено");
   }
+  if (net.down) setNet({down:"", expired:false}); // після перевірки входу: інакше кожна така відмова дзвонила б наново
   if (!res.ok) throw Object.assign(new Error(body.error || "помилка " + res.status), { body, status: res.status });
   if (saved) saved();
   return body;
@@ -1136,12 +1136,14 @@ async function syncNow() {
   if (ch && ch.rows) mergeChanges(ch);
   markShown(d); // далі збій уже нічого не загубить: списки, що не завантажились, перечитаємо
   if (!ch) { if (again) await checkOpenDeals(); return again; }
+  if (ch.chats || ch.full) behind.msgs = state.conv.old = true; // розмову привʼязали до іншого контакта чи видалили: нових повідомлень від цього немає
   if (fresh) {
     const had = settings.services;
     applySettings(fresh);
     freshFields();
     if (settings.services && !svc) await loadServicesUi(); // розділ увімкнули в іншій вкладці
     if (settings.services && !had && !ch.full) await loadLists(["services"]);
+    if (settings.services !== had && ![...typed].some(el => $("#svcSettings")?.contains(el) && !el.matches("[data-setting]") && unsaved(el))) paintServicesPanel(); // набране в ній важливіше
   }
   if (fresh && !state.editingStage) editStage(null); // відкриті «Налаштування» не перемальовуються, крім списку статусів
   if (total) applyStats(total);
@@ -1442,6 +1444,13 @@ function freshFields() {
     markSaved(el, v);
     el.value = v;
   }
+  document.querySelectorAll("#view [data-setting]").forEach(cb => { if (!latest.has("setting:" + cb.dataset.setting)) cb.checked = !!settings[cb.dataset.setting]; }); // той, що саме зберігається, не чіпаємо
+  document.querySelectorAll("#view [data-setting-value]").forEach(sel => {
+    const k = sel.dataset.settingValue;
+    if (sel.disabled || isOpen(sel) || sel.value === SETTING_LISTS[k].now()) return;
+    sel.innerHTML = SETTING_LISTS[k].options();
+    if (k === "timezone") paintTzNow();
+  });
 }
 /* Група полів: у базу йдуть лише змінені — решту тим часом могли змінити деінде, і старе з екрана стерло б чуже.
    Деінде змінили й те саме поле — перепитуємо. false — менеджер залишив чуже */
@@ -1452,13 +1461,14 @@ async function putSettings(obj) {
   for (const [k, v, was] of mine) {
     const there = shownSetting(k, now);
     if (was === undefined || sameText(there, was) || sameText(there, shownSetting(k, { [k]: v }))) continue;
-    if (!await ask(meanwhile("«" + AUDIT_SETTINGS[k] + "»", there), "Замінити")) return false;
+    if (!await ask(meanwhile("«" + (AUDIT_SETTINGS[k] || AUDIT_FIELDS[k]) + "»", there), "Замінити")) return false;
   }
   applySettings(await api("/settings", {method:"PUT", body: JSON.stringify(Object.fromEntries(mine))}));
   freshFields();
   renderNav();
   return true;
 }
+const NOT_SAVED = "Не збережено: у CRM лишилося те, що записали тим часом. Ваш текст ще в полі."; // putSettings → false
 
 /* Закриття вкладки, F5, «Увійти знову»: лишилося набране й не збережене — браузер спершу перепитає */
 const unsavedWork = () => [...document.querySelectorAll("dialog[open]")].some(w => dirty(w)) || settingsTyped() || state.data.deals.some(d => goodsLeft.has(d.id)) || !!(state.conv.draft + dealChat.draft).trim() || state.conv.list.some(c => convDrafts.has(c.id));
@@ -1482,7 +1492,7 @@ function openTab(tab) {
 
 /* Перемальовані вкладка, фільтр, статус чи «⋯» лишаються під клавіатурою: інакше після кожної дії Tab починав би з початку сторінки.
    Повертає функцію, яка ставить фокус назад. Мишею — не ставимо: рамка довкола поля лише заважала б */
-const FOCUS_BY = ["data-tab", "data-filter", "data-stage", "data-done", "data-pick", "data-svc-state", "data-tpl", "data-no", "data-deal", "popovertarget", "id"];
+const FOCUS_BY = ["data-tab", "data-filter", "data-stage", "data-stage-key", "data-stage-edit", "data-stage-del", "data-stage-add", "data-done", "data-pick", "data-svc-state", "data-tpl", "data-no", "data-deal", "popovertarget", "id"];
 function rememberFocus(box) {
   const el = document.activeElement, by = box.contains(el) && el.matches(":focus-visible") && FOCUS_BY.find(k => el.hasAttribute(k));
   const at = by && "[" + by + '="' + CSS.escape(el.getAttribute(by)) + '"]';
@@ -1759,6 +1769,9 @@ function limitOptions() {
   return list.sort((a, b) => a - b).concat("all").map(v =>
     '<option value="' + v + '"' + (v === settings.list_limit ? " selected" : "") + '>' + (v === "all" ? "Усі" : num(v)) + '</option>').join("");
 }
+/* Списки «Налаштувань»: що в них вибрано й з чого вибирати */
+const SETTING_LISTS = { timezone:{ now: () => timezone, options: timezoneOptions }, list_limit:{ now: () => settings.list_limit, options: limitOptions } };
+function paintTzNow() { const el = $("#tzNow"); if (el) el.textContent = fmtDateTime(new Date().toISOString()); }
 
 function stagesHtml() {
   if (state.editingStage !== "__new__" && !stages.some(s => s.key === state.editingStage)) state.editingStage = null; // доки були в іншому розділі, статус видалили деінде
@@ -1774,8 +1787,10 @@ function editStage(key) {
   state.editingStage = key;
   const list = $("#stageList");
   if (!list) return;
+  const refocus = rememberFocus(list);
   list.innerHTML = stagesHtml();
   bindStages();
+  refocus();
   if (kept.length) inputs().forEach((i, n) => { i[prop(i)] = kept[n]; typed.add(i); });
 }
 
@@ -1824,6 +1839,9 @@ async function paintServices() {
   if (settings.services && !svc) await loadServicesUi();
   if (settings.services) await loadLists(["services"]);
   renderNav();
+  paintServicesPanel();
+}
+function paintServicesPanel() {
   const box = $("#svcSettings");
   if (!box) return;
   box.innerHTML = settings.services && svc ? svc.viewSettings() : "";
@@ -1868,7 +1886,7 @@ function bindPicked() {
     buttons.forEach(x => { x.disabled = true; });
     try {
       const { changed } = await api("/activities/bulk", {method:"POST", body: JSON.stringify({ ids, action })});
-      picked = new Set();
+      ids.forEach(id => picked.delete(id)); // решту вибрали, доки запит ішов
       await refresh();
       paintPicked();
       toast((action === "delete" ? "Видалено: " : "Змінено: ") + changed);
@@ -1895,7 +1913,11 @@ function viewTable(tab) {
     else if (k === "late") rows = rows.filter(r => due(r) && due(r) < today);
     else if (k === "site") rows = rows.filter(r => r.type === "note");
   }
-  if (q && tasks) { // завдання шукаємо й за клієнтом та замовленням: у ньому самому лише їхні номери
+  const [, no] = tasks && /^[№#]\s*(\d+)$/.exec(q.trim()) || []; // «№63» — завдання лише цього замовлення, а не №630
+  if (no) {
+    const named = new RegExp("№\\s*" + no + "(?!\\d)");
+    rows = rows.filter(r => r.deal_id === Number(no) || named.test(r.subject + " " + r.notes));
+  } else if (q && tasks) { // завдання шукаємо й за клієнтом та замовленням: у ньому самому лише їхні номери
     const people = new Map(state.data.contacts.map(c => [c.id, c])), deals = new Map(state.data.deals.map(d => [d.id, d]));
     rows = rows.filter(r => {
       const c = people.get(r.contact_id) || {}, d = deals.get(r.deal_id);
@@ -2070,18 +2092,15 @@ function bindView() {
   bindSwitches(document);
 
   document.querySelectorAll("[data-setting-value]").forEach(sel => {
-    let saved = sel.value;
     sel.onchange = async () => {
       sel.disabled = true;
       try {
         await api("/settings", {method:"PUT", body: JSON.stringify({[sel.dataset.settingValue]: sel.value})});
-        saved = sel.value;
         if (state.report) Object.assign(state.report, {data:null}, state.report.preset === "custom" ? {} : {from:""}); // дні звіту залежать від поясу
         await refresh(loadAll);
-        const now = $("#tzNow");
-        if (now) now.textContent = fmtDateTime(new Date().toISOString());
+        paintTzNow();
         toast("Збережено");
-      } catch (e) { sel.value = saved; fail("Не вдалося зберегти")(e); }
+      } catch (e) { sel.value = SETTING_LISTS[sel.dataset.settingValue].now(); fail("Не вдалося зберегти")(e); }
       finally { sel.disabled = false; }
     };
   });
@@ -2728,9 +2747,14 @@ async function loadConversations() {
   try {
     list = await api("/conversations?limit=" + limit);
     full = list.length < limit;
-    // Відкрита розмова старіша за показані (знайшла картка чи витіснили нові) — лишається в списку, доки її читають. Видаленої сервер не поверне
-    const open = state.conv.active;
-    if (open && !full && !list.some(c => c.id === open)) list = list.concat(await api("/conversations?id=" + open));
+    // Відкрита розмова чи розмова з недописаним старіша за показані (знайшла картка чи витіснили нові) — лишається в списку, інакше текст зник би мовчки. Видаленої сервер не поверне
+    const asked = new Set(), missing = () => [state.conv.active, ...convDrafts.keys()].find(id => id && !asked.has(id) && !list.some(c => c.id === id));
+    for (let id; !full && (id = missing()); ) {
+      asked.add(id);
+      const found = await api("/conversations?id=" + id);
+      if (!found.length) convDrafts.delete(id); // розмови вже немає — писати нікуди
+      list = list.concat(found);
+    }
   } catch (e) { state.conv.old = true; throw e; }
   if (!takeTurn("conversations", turn)) return;
   Object.assign(state.conv, { err:"", list, full, loaded:true, msgsOld:true });
@@ -2919,6 +2943,7 @@ function paintHead() {
     catch (e) { mk.disabled = false; return err(e.message); }
     // Контакт уже є: збій оновлення далі — не привід створити його вдруге
     put(r.conversation);
+    if (r.linked) toast("Розмову вже привʼязано до контакта: " + contactLabel(r.contact));
     await refresh();
     if (!state.data.contacts.some(x => x.id === r.contact.id)) state.data.contacts = [r.contact, ...state.data.contacts];
     await refreshMessages();
@@ -3305,6 +3330,9 @@ async function refreshDealChat() {
     paintDealMsgs();
     await loadConversations();
     renderNav();
+    // Розмову тим часом привʼязали до іншого клієнта: показуємо ту, що тепер належить замовленню. Набране не чіпаємо
+    const now = state.data.deals.find(d => d.id === currentDealId), other = now && dealConvFor(now);
+    if (turn === dealChat.turn && now && !dealChat.draft && (other ? other.id !== c.id : state.conv.full)) { dealChat.deal = null; await openDealChat(now); }
   } catch (e) {
     if (e.status !== 404 || turn !== dealChat.turn) return;
     dealChat.conv = null; state.conv.old = true; // розмову видалили в іншій вкладці
@@ -3397,13 +3425,14 @@ function bindTelegram() {
       msg(settings.tg_chat_id ? "Збережено. Натисніть «Перевірити бота» і «Тест замовлення»." : "Токен збережено. Додайте chat_id.");
     } catch (e) { msg("Помилка: " + e.message, true); }
   };
-  $("#tgChatSave").onclick = async () => {
-    const v = $("#tgChatInput").value.trim();
+  $("#tgChatSave").onclick = async (e) => {
+    const v = $("#tgChatInput").value.trim(), btn = e.target;
+    btn.disabled = true;
     try {
-      await api("/settings", {method:"PUT", body: JSON.stringify({tg_chat_id: v})});
-      settings.tg_chat_id = v;
+      if (!await putSettings({ tg_chat_id: v })) return msg(NOT_SAVED, true);
       msg(!v ? "Chat ID прибрано: сповіщень у Telegram не буде, доки не впишете новий." : settings.tg_token ? "Збережено. Натисніть «Тест замовлення»." : "chat_id збережено. Додайте токен.");
     } catch (e) { msg("Помилка: " + e.message, true); }
+    finally { btn.disabled = false; }
   };
   $("#tgFindChat").onclick = async () => {
     if (!allSaved()) return;
@@ -3453,7 +3482,8 @@ function viewMessengers() {
   const tgcInfo = x.tgc_username ? "Підключено: @" + esc(x.tgc_username) : (x.tgc_token_set ? "Токен збережено — натисніть «Встановити webhook»." : "Не підключено.");
   return '<div class="panel" style="margin-bottom:18px"><h2>Месенджери: Instagram і Telegram</h2><div class="settings">' +
     '<div class="setting" style="display:block"><div class="hint">Повідомлення клієнтів зʼявляються у вкладці «Повідомлення», відповідати можна прямо з CRM. ' +
-      'Meta і Telegram надсилають події на адреси нижче; справжність кожного запиту перевіряється підписом або секретом. У Cloudflare Access нічого міняти не потрібно.</div></div>' +
+      'Meta і Telegram надсилають події на адреси нижче; справжність кожного запиту перевіряється підписом або секретом. У Cloudflare Access нічого міняти не потрібно.</div>' +
+      '<div class="banner net" id="hooksErr" role="alert" hidden><span></span><button type="button" class="btn sm">Повторити</button></div></div>' +
 
     '<div class="setting" style="display:block"><div class="setting-t">Кнопки звʼязку після замовлення на сайті</div>' +
       '<div class="hint">Покупець бачить кнопки підключених месенджерів одразу після оформлення замовлення. Коли він відкриває чат за кнопкою, розмова сама привʼязується до замовлення й контакту, і писати можна прямо з картки замовлення. ' +
@@ -3502,13 +3532,17 @@ function viewMessengers() {
 function bindMessengers() {
   if (!$("#igSave")) return;
   document.querySelectorAll("#view input.code-in").forEach(el => el.onfocus = () => el.select());
-  api("/messengers").then(r => { 
-    for (const [id, v] of [["#igVerify", r.ig_verify_token], ["#igHookUrl", r.instagram_webhook], ["#tgcHookUrl", r.telegram_webhook]]) {
-      const el = $(id); if (el) el.value = v || "";
-    }
-  }).catch(() => {});
+  const hooksErr = $("#hooksErr"), loadHooks = async () => {
+    let r = null, err = "";
+    try { r = await api("/messengers"); } catch (e) { err = e.message; }
+    if (!hooksErr.isConnected) return; // розділ уже інший або відкритий наново
+    for (const [id, k] of [["#igVerify", "ig_verify_token"], ["#igHookUrl", "instagram_webhook"], ["#tgcHookUrl", "telegram_webhook"]]) $(id).value = r ? r[k] || "" : "не завантажено";
+    hooksErr.hidden = !!r;
+    hooksErr.querySelector("span").textContent = r ? "" : "Callback URL і Verify token не завантажено: " + err + ".";
+  };
+  hooksErr.querySelector("button").onclick = loadHooks;
+  loadHooks();
   const put = async (obj) => { applySettings(await api("/settings", {method:"PUT", body: JSON.stringify(obj)})); renderNav(); };
-  const LEFT = "Не збережено: у CRM лишилося те, що записали тим часом. Ваш текст ще в полі.";
   const WHERE = { "#igMsg":"Instagram", "#tplMsg":"Готові тексти", "#ocMsg":"Кнопки звʼязку", "#tgcMsg":"Бот для клієнтів" };
   const run = async (btn, msgEl, fn) => { // після await полів може вже не бути: беремо їх заздалегідь, а відповідаємо через say
     const say = settingSay(msgEl, WHERE[msgEl]);
@@ -3545,7 +3579,7 @@ function bindMessengers() {
   $("#tplSave").onclick = (e) => run(e.target, "#tplMsg", async (say) => {
     const tpl = $("#tplText"), t = tpl.value.trim(), ttn = $("#tplTtn").value.trim();
     if (ttn && !ttn.includes("{ttn}")) throw new Error("у тексті про ТТН має бути {ttn}");
-    if (!await putSettings({ msg_templates: t === DEFAULT_TEMPLATES ? "" : t, client_ttn_text: ttn })) return say(LEFT, true);
+    if (!await putSettings({ msg_templates: t === DEFAULT_TEMPLATES ? "" : t, client_ttn_text: ttn })) return say(NOT_SAVED, true);
     if (!t && !tpl.value.trim()) tpl.value = tpl.defaultValue = DEFAULT_TEMPLATES;
     say("Збережено. Кнопок: " + msgTemplates().length);
   });
@@ -3553,7 +3587,7 @@ function bindMessengers() {
   $("#ocSave").onclick = (e) => run(e.target, "#ocMsg", async (say) => {
     const viber = $("#ocViber").value.trim();
     if (viber && onlyDigits(viber).length < 10) throw new Error("у номері для Viber має бути щонайменше 10 цифр");
-    if (!await putSettings({ order_chat_text: $("#ocText").value.trim(), order_chat_welcome: $("#ocWelcome").value.trim(), viber_phone: viber })) return say(LEFT, true);
+    if (!await putSettings({ order_chat_text: $("#ocText").value.trim(), order_chat_welcome: $("#ocWelcome").value.trim(), viber_phone: viber })) return say(NOT_SAVED, true);
     say("Збережено.");
   });
 
@@ -3565,7 +3599,7 @@ function bindMessengers() {
     if (new Set(names.map(b => b[0].trim())).size < names.length) throw new Error("дві кнопки мають однакову назву");
     const token = $("#tgcToken"), tok = token.value.trim();
     if (tok) obj.tgc_token = tok;
-    if (!await putSettings(obj)) return say(LEFT, true);
+    if (!await putSettings(obj)) return say(NOT_SAVED, true);
     token.value = "";
     if (tok || !(settings.x || {}).tgc_token_set) { say("Збережено. Натисніть «Встановити webhook»."); return; }
     const r = await api("/messengers/telegram/profile", {method:"POST", body: JSON.stringify({})});
@@ -3716,7 +3750,8 @@ function bindExtra() {
       const r = await api("/products/import", {method:"POST", body: JSON.stringify({})});
       await refresh();
       toast(r.added ? "Додано товарів: " + r.added + ". Увімкніть «Облік» і вкажіть залишок там, де потрібно." : "Нових товарів у замовленнях немає.");
-    } catch (e) { fail("Не вдалося додати")(e); b.disabled = false; }
+    } catch (e) { fail("Не вдалося додати")(e); }
+    finally { b.disabled = false; }
   });
 
   /* Звіти (reports.ui.js) */
@@ -3976,7 +4011,7 @@ function openRecipient(id) {
   // Інше місто — інші відділення й вулиці. Відділення решти перевізників вписують руками, а місто могли лише виправити — його лишаємо
   suggest("city", 2, npCityFind, () => clear("street", ...(np() ? ["branch"] : [])));
   suggest("branch", 0, async (q) => {
-    const list = await npBranchFind(cityOf, kind() === "np_postomat" ? "postomat" : "")(q);
+    const list = await npBranchFind(cityOf, kind() === "np_postomat" ? "postomat" : "branch")(q);
     return typeof list === "string" ? list : list.filter(w => w.postomat === (kind() === "np_postomat"));
   });
   suggest("street", 2, npStreetFind(cityOf));
@@ -4414,7 +4449,9 @@ function bindTaskForm(record) {
       title: record.type === "note" ? "" : $("#f_subject").value }; // тема листа із сайту — не назва замовлення
     if ([...typed].some(el => $("#modal").contains(el) && unsaved(el)) &&
       !await ask("Перейти до замовлення? Зміни в завданні ще не збережено, вони зникнуть.", "Перейти")) return;
+    const { back } = editing;
     openForm("deals", null, from);
+    editing.back = back; // завдання відкрили з картки — «Закрити» веде туди ж
     editing.task = record.deal_id ? null : record.id; // завдання вже має замовлення — його не підміняємо
   };
   if (!settings.services || !svc) return;
@@ -4423,7 +4460,9 @@ function bindTaskForm(record) {
   $("#createServiceBtn").onclick = async () => {
     const id = Number(contact.value) || null, from = { contact_id: id, notes: $("#f_notes").value, name: record.type === "note" ? contactName(id) : $("#f_subject").value };
     if ([...typed].some(el => $("#modal").contains(el) && unsaved(el)) && !await ask("Перейти до нового запису? Зміни в завданні ще не збережено, вони зникнуть.", "Перейти")) return;
+    const { back } = editing;
     svc.openForm(null, from);
+    editing.back = back;
   };
 }
 

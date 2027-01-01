@@ -123,14 +123,15 @@ test("автостатус вимкнено або посилка без зам�
 	assert.equal((await call("POST", "/api/shipments", { number: "20450000000016" })).status, 201);
 });
 
-test("поштомати шукаємо окремо: серед перших 50 точок міста їх може не бути", async () => {
+test("поштомати й відділення шукаємо окремо: серед перших 50 точок міста їх може не бути", async () => {
 	const was = network.net, asked = [];
 	network.net = async (url, init) => url.host !== "api.novaposhta.ua" ? was(url, init) : (asked.push(JSON.parse(init.body).methodProperties), Response.json({ success: true, data: [] }));
 	try {
-		for (const q of ["city=c1&q=5&kind=postomat", "city=c1&q=5", "ref=r1"]) assert.deepEqual((await call("GET", "/api/np/warehouses?" + q)).body, { warehouses: [] });
+		for (const q of ["city=c1&q=5&kind=postomat", "city=c1&q=5&kind=branch", "city=c1&q=5", "ref=r1"]) assert.deepEqual((await call("GET", "/api/np/warehouses?" + q)).body, { warehouses: [] });
 	} finally { network.net = was; }
 	const base = { CityRef: "c1", FindByString: "5", Limit: 50, Page: 1 };
-	assert.deepEqual(asked, [{ ...base, TypeOfWarehouseRef: "f9316480-5f2d-425d-bc2c-ac7cd29decf0" }, base, { Ref: "r1" }]);
+	assert.deepEqual(asked, [{ ...base, TypeOfWarehouseRef: "f9316480-5f2d-425d-bc2c-ac7cd29decf0" },
+		{ ...base, TypeOfWarehouseRef: "841339c7-591a-42e2-8233-7a0a00f0ed6f" }, { ...base, TypeOfWarehouseRef: "9a68df70-0267-42a8-bb5c-37f427e36ee4" }, base, { Ref: "r1" }]);
 });
 
 /* ---------- Telegram і розмови ---------- */
