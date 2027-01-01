@@ -52,6 +52,7 @@ const NP_TYPES = { // типи точок у довіднику НП
   postomat: ["f9316480-5f2d-425d-bc2c-ac7cd29decf0"],
   branch: ["841339c7-591a-42e2-8233-7a0a00f0ed6f", "9a68df70-0267-42a8-bb5c-37f427e36ee4"], // поштові разом із пунктами; вантажні
 };
+const NP_CLOSED = ["Fulfillment", "OtherOperating"]; // склади для продавців і чужих фірм серед вантажних: посилку там не видають, а довідник цього не каже
 async function npWarehouses({ city, q, ref, kind }) {
   const lists = await Promise.all((!ref && NP_TYPES[kind] || [""]).map(async (type) => {
     const data = await npCall("", "Address", "getWarehouses",
@@ -59,7 +60,7 @@ async function npWarehouses({ city, q, ref, kind }) {
     if (!data.success) throw new Error(npError(data));
     return data.data || [];
   }));
-  return lists.flat().filter((w) => !w.WarehouseStatus || w.WarehouseStatus === "Working").map((w) => ({
+  return lists.flat().filter((w) => (!w.WarehouseStatus || w.WarehouseStatus === "Working") && !(kind === "branch" && NP_CLOSED.includes(w.CategoryOfWarehouse))).map((w) => ({
     ref: w.Ref, name: w.Description || "", number: w.Number || "",
     postomat: w.CategoryOfWarehouse === "Postomat", max_cost: Number(w.MaxDeclaredCost) || 0,
   })).sort((a, b) => (b.number === q) - (a.number === q) || a.number - b.number); // «3» — спершу №3, а не всі, де є «до 30 кг»; далі — за номером, як і в Нової Пошти

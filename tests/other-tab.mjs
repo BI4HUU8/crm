@@ -9,7 +9,7 @@ import { site, page, tools, br, net, ok, result } from "./crm-page.mjs";
 /* Місто, де серед перших 50 точок — 48 поштоматів, як в Умані: решту відділень видно, лише коли питають за типом */
 const TYPES = { post: "841339c7-591a-42e2-8233-7a0a00f0ed6f", cargo: "9a68df70-0267-42a8-bb5c-37f427e36ee4", box: "f9316480-5f2d-425d-bc2c-ac7cd29decf0" };
 const point = (type, category, n, name = "Відділення") => ({ type: TYPES[type], Ref: "w" + n, Number: String(n), Description: name + " №" + n, CategoryOfWarehouse: category, WarehouseStatus: "Working" });
-const points = [point("cargo", "Branch", 1), point("post", "Branch", 3), ...Array.from({ length: 60 }, (_, i) => point("box", "Postomat", 100 + i, "Поштомат")), point("cargo", "Branch", 700), point("post", "DropOff", 50080, "Пункт")];
+const points = [point("cargo", "Branch", 1), point("post", "Branch", 3), ...Array.from({ length: 60 }, (_, i) => point("box", "Postomat", 100 + i, "Поштомат")), point("cargo", "Branch", 700), point("cargo", "Fulfillment", 2, "Склад"), point("cargo", "OtherOperating", 4, "Склад"), point("post", "DropOff", 50080, "Пункт")];
 net.other = (url, init) => {
 	if (url.host === "api.telegram.org") return Response.json({ ok: true, result: { message_id: 1, username: "bot" } });
 	if (url.host !== "api.novaposhta.ua") return null;
