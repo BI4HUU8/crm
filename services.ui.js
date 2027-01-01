@@ -329,8 +329,8 @@ svc = (() => {
     } },
       field("svcName", "Назва", '<input type="text" id="svcName" maxlength="200" value="' + esc(s.name) + '">') +
       field("f_contact_id", "Клієнт", '<select id="f_contact_id"><option value="">—</option><option value="new">+ Новий клієнт</option>' + (kept ? '<option value="' + s.contact_id + '" selected>' + esc(s.client || "№" + s.contact_id) + '</option>' : '') +
-        contacts.map(c => '<option value="' + c.id + '"' + (c.id === s.contact_id ? " selected" : "") + '>' + esc([c.first_name, c.last_name].filter(Boolean).join(" ")) + '</option>').join("") + '</select>' +
-        '<div id="newClient" hidden><div class="row" style="margin-top:10px">' + field("ncName", "Ім&#39;я та прізвище", '<input type="text" id="ncName">') + field("ncPhone", "Телефон", '<input type="text" id="ncPhone">') + '</div></div>') +
+        contacts.map(c => '<option value="' + c.id + '"' + (c.id === s.contact_id ? " selected" : "") + '>' + esc(contactLabel(c)) + '</option>').join("") + '</select>' +
+        '<div id="newClient" hidden><div class="row" style="margin-top:10px">' + field("ncName", "Ім&#39;я та прізвище", '<input type="text" id="ncName">') + field("ncPhone", "Телефон", '<input type="text" inputmode="tel" id="ncPhone">') + '</div></div>') +
       '<div class="row">' + field("svcFormState", "Стан", '<select id="svcFormState">' + stateOptions(s) + '</select>') + field("svcUrl", "Посилання", '<input type="text" id="svcUrl" inputmode="url" maxlength="500" placeholder="https://…" value="' + esc(s.url) + '">') + '</div>' +
       '<div class="row">' + field("svcPrice", "Ціна за період, ₴", '<input type="number" id="svcPrice" min="0" step="any" value="' + (s.price_minor ? s.price_minor / 100 : "") + '">') +
         field("svcPeriod", "Оплата", '<select id="svcPeriod">' + periods.map(([v, l]) => '<option value="' + v + '"' + (v === s.period_months ? " selected" : "") + '>' + l + '</option>').join("") + '</select>') + '</div>' +

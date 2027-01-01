@@ -34,7 +34,7 @@ try {
 	const site1 = async (way) => { const d = await make("deals", { title: "З сайту", amount: 5, contact_id: own, notes: "Замовлення з сайту\n" + way + "Примітка: Зв'язок: краще Viber\norderId: abc-77\nДжерело: https://shop.test/cart/" });
 		await s.DB.prepare("UPDATE deals SET consent_at = datetime('now'), consent_text = 'Згоден' WHERE id = " + d.id).run(); return d.id; };
 	const viber = await site1("Зв'язок: Viber\n"), tg = await site1("Зв'язок: Telegram (@ivan)\n"), noWay = await site1("");
-	const service = await js(`await loadAll(); render(); openDealCard(${viber}); const words = ["abc-77", "Джерело", "Згоду на обробку"], seen = () => words.filter((w) => text("#fields").includes(w)).length, d = () => one("#dealService"), out = [seen(), text("#fields").includes("Примітка: Зв'язок"), !text("#fields").includes("Персональні дані")];
+	const service = await js(`await loadAll(); render(); openDealCard(${viber}); const words = ["abc-77", "Джерело", "Згоду на обробку"], seen = () => words.filter((w) => text("#fields").includes(w)).length, d = () => one("#dealService"), out = [seen(), one("#cardNotes").value.includes("Примітка: Зв'язок"), !text("#fields").includes("Персональні дані")];
 		d().querySelector("summary").click(); await rest(30); out.push(seen()); repaintCard(${viber}); out.push(d().open); openDealCard(${tg}); out.push(d().open); openDealCard(${id}); out.push(!!d()); closeForm(); return out`);
 	ok("orderId, джерело й згода — під «⋯»; нотатки на місці; інша картка — знову згорнута, без службового «⋯» немає", service.join("|") === "0|true|true|3|true|false|false", service);
 	const calls = await js(`const out = []; for (const n of [${viber}, ${tg}, ${noWay}, ${id}]) { openDealCard(n); out.push(!!one('#fields a[href^="viber:"]')); } closeForm(); await rest(30); return out`);
@@ -76,10 +76,42 @@ try {
 	ok("… а набраний і не збережений залишок оновлення не стирає", typed.join("|") === "false|77|true" && (await s.rows("SELECT stock FROM products WHERE id = " + goods.id))[0].stock === 77, typed);
 	const none = await js(`put("#q", "немає такого"); await rest(300); const out = [text("#view .empty")]; put("#q", ""); await rest(300); return out`);
 	ok("«Склад»: нічого не знайдено — сказано про пошук", none[0] === "Немає товарів за вашим пошуком.", none);
+	const redrawn = await js(`lag = 150; put("#p-stock-${goods.id}", "66"); one("#p-stock-${goods.id}").dispatchEvent(new Event("change", { bubbles: true })); await rest(20); put("#q", "фара"); await rest(50); const el = one("#p-stock-${goods.id}"), out = [el.value];
+		await rest(400); out.push(el.isConnected && el.value, unsaved(el)); put("#p-stock-${goods.id}", "65"); el.dispatchEvent(new Event("change", { bubbles: true })); await rest(300); lag = 5; out.push(el.value, toasts().some((t) => t.includes("Залишок тим часом"))); put("#q", ""); await rest(50); return out`);
+	ok("«Склад»: список перемалював пошук, доки залишок зберігався, — на екрані збережене, і далі він міняється", redrawn.join("|") === "77|66|false|65|false" && (await s.rows("SELECT stock FROM products WHERE id = " + goods.id))[0].stock === 65, redrawn);
 	const help = await js(`const d = () => one("#stockHelp"), out = [d().open, text("#stockHelp").includes("Синхронізувати")]; d().open = true; await rest(50); render(); out.push(d().open); d().open = false; await rest(50); return out`);
 	ok("«Склад»: пояснення згорнуте, розгорнуте лишається таким після оновлення", help.join("|") === "false|false|true", help);
 
+	/* Клік по рядку — у «Контактах» і «Складі» теж */
+	for (const [tab, cell, input] of [["contacts", ".c-full_name", ".c-phone"], ["products", ".c-name", ".c-min"]]) {
+		await p.go(tab);
+		const r = await js(`const row = () => [...document.querySelectorAll("#view tbody tr")].find((r) => /Коваль|Фара/.test(r.innerText)); ${tab === "products" ? 'row().querySelector("' + input + '").click();' : 'row().querySelector("a.tel").addEventListener("click", (e) => e.preventDefault()); row().querySelector("a.tel").click();'} await rest(30);
+			const out = [one("#modal").open]; row().querySelector("${cell}").click(); await rest(30); out.push(one("#modal").open, text("#formTitle"), one("#f_phone")?.inputMode ?? "—"); closeForm(); return out`);
+		ok(tab + ": клік по рядку відкриває запис, а по " + (tab === "products" ? "залишку" : "телефону") + " — ні", r[0] === false && r[1] === true && r[2].startsWith("Редагувати: ") && r[3] === (tab === "contacts" ? "tel" : "—"), r);
+	}
+
+	/* «Компанія» — лише коли її десь указано; тезки — з телефоном; лічильник «Завдань» */
+	const col = async () => { const out = []; for (const tab of ["deals", "contacts"]) { await p.go(tab); out.push(await p.run('[...document.querySelectorAll("#view th")].some((t) => t.textContent === "Компанія")')); } return out.join(); };
+	const cols = [await col()];
+	await s.api("PUT", "/api/deals/" + id, { company_id: firm.id });
+	await js("await pollNewOrders()");
+	cols.push(await col());
+	await s.api("PUT", "/api/deals/" + id, { company_id: null });
+	await js("await pollNewOrders()");
+	ok("колонка «Компанія» є лише там, де компанію вказано", cols.join("|") === "false,true|true,true", cols);
+	const label = await js(`openForm("deals", null); const t = [...one("#f_contact_id").options].map((o) => o.text); closeForm(); return t`);
+	ok("вибір клієнта — з телефоном", label.includes("Оля Коваль · 0501112233") && label.includes("Без Телефону"), label);
+	await make("activities", { subject: "Майбутнє", due_date: "2026-12-30" });
+	await make("activities", { subject: "Лист", type: "note", due_date: "2026-12-20" });
+	const badge = () => js(`await pollNewOrders(); const b = one('[data-tab="activities"] .nav-badge'); return [b?.textContent, b?.title]`);
+	const due = [await badge()];
+	await s.api("PUT", "/api/activities/" + task.id, { done: 1 });
+	due.push(await badge());
+	await s.api("PUT", "/api/activities/" + task.id, { done: 0 });
+	ok("лічильник «Завдань»: листи із сайту й прострочене, без подвоєння й майбутнього", due[0][0] === "2" && /сайту: 1, .*прострочених: 1/.test(due[0][1]) && due[1][0] === "1", due);
+
 	/* CSV: розділ перемалювали посеред завантаження */
+	await p.go("products");
 	const csv = await js(`URL.createObjectURL = () => "blob:x"; HTMLAnchorElement.prototype.click = () => {}; const b = () => one('#view [data-csv="resource=products"]'), was = b().textContent; let asked = 0; const now = window.fetch; window.fetch = (u, o) => { if (String(u).includes("/export")) asked++; return now(u, o); };
 		lag = 200; b().click(); await rest(20); render(); const out = [b().disabled]; b().click(); await rest(500); lag = 5; window.fetch = now; return [...out, asked, b().disabled, b().textContent === was]`);
 	ok("CSV: після перемальовування кнопка й далі зайнята, файл завантажено один раз", csv.join("|") === "true|1|false|true", csv);

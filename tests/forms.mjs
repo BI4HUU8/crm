@@ -29,6 +29,16 @@ try {
 		one("#tgFindChat").click(); await rest(80); window.fetch = now; return one("#tgChatInput").value`);
 	ok("«Знайти chat_id» дописує нового одержувача, а решту лишає", chat === "111, 222, -333", chat);
 
+	/* Перевірка й тест ідуть зі збереженим — про вписане, але не збережене, CRM не каже «дійсний» */
+	const check = await js(`const now = window.fetch, hit = []; window.fetch = (u, o) => /telegram|instagram/.test(u) ? (hit.push(u), Promise.resolve(Response.json({ ok: true, bot: "@b", chats: [], username: "b", name: "b" }))) : now(u, o);
+		const out = [], press = async (b, m) => { hit.length = 0; one(b).click(); await rest(60); out.push(hit.length + (text(m).includes("Зберегти") ? "!" : "")); };
+		put("#tgTokenInput", "1:нове"); for (const b of ["#tgCheck", "#tgFindChat", "#tgTest", "#tgTestOrder"]) await press(b, "#tgMsg"); put("#tgTokenInput", ""); await press("#tgTest", "#tgMsg"); await press("#tgCheck", "#tgMsg");
+		put("#tgcToken", "1:нове"); await press("#tgcHook", "#tgcMsg"); await press("#tgcCheck", "#tgcMsg"); put("#tgcToken", ""); await press("#tgcCheck", "#tgcMsg");
+		put("#igToken", "нове"); await press("#igCheck", "#igMsg"); await press("#igRefresh", "#igMsg"); put("#igToken", ""); await press("#igRefresh", "#igMsg"); window.fetch = now; return out`);
+	ok("перевірка токена й тест: незбережене — просить зберегти, збережене — перевіряє", check.join() === "0!,0!,0!,0!,0!,1,0!,0!,1,0!,0!,1", check);
+	const wiped = await js(`const was = settings.tg_chat_id, typedNow = one("#tgChatInput").value; put("#tgChatInput", "5"); one("#tgChatSave").click(); await rest(80); const out = [text("#tgMsg")]; put("#tgChatInput", ""); one("#tgChatSave").click(); await rest(80); out.push(text("#tgMsg")); put("#tgChatInput", typedNow); return out`);
+	ok("Chat ID стерли — так і сказано, а не «Додайте токен»", wiped[0].includes("Додайте токен") && wiped[1].startsWith("Chat ID прибрано"), wiped);
+
 	const leave = await js(`one('#nav [data-tab="contacts"]').click(); const out = [await till(() => one("dialog.ask")), state.tab]; one('dialog.ask button[value=""]')?.click(); await rest(30);
 		out.push(state.tab, one("#tgChatInput")?.value); if (one("#tgChatInput")) put("#tgChatInput", settings.tg_chat_id); return out`);
 	ok("вихід із «Налаштувань» із незбереженим перепитує, «Скасувати» лишає набране", leave.join("|") === "true|settings|settings|111, 222, -333", leave);

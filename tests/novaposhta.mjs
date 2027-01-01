@@ -88,7 +88,7 @@ try {
 		await p.run(`(openDealCard(${id}), 1)`);
 		await put({ amount: 650 });
 		await p.run("pollNewOrders().then(() => 1)");
-		ok("картка: зміну з іншої вкладки видно і в списку, і у відкритій картці", await p.run(`state.data.deals.find((d) => d.id === ${id}).amount === 650 && /650/.test(document.querySelector("#fields").innerText) && /№${id}/.test(document.querySelector("#formTitle").textContent)`));
+		ok("картка: зміну з іншої вкладки видно і в списку, і у відкритій картці", await p.run(`state.data.deals.find((d) => d.id === ${id}).amount === 650 && document.querySelector("#cardSum").value === "650" && /№${id}/.test(document.querySelector("#formTitle").textContent)`));
 		await p.run('(() => { const e = document.querySelector("#itemProduct"); e.value = "Фа"; e.dispatchEvent(new Event("input", { bubbles: true })); return 1; })()');
 		await put({ amount: 640 });
 		await p.run("pollNewOrders().then(() => 1)");
