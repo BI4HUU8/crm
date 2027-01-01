@@ -95,7 +95,7 @@ try {
 	await make("products", { slug: "77", name: "Бампер", price_minor: 50000, stock: 5 });
 	await js(`await pollNewOrders(); openDealCard(${nobody}); put("#itemProduct", "Бампер"); one("#itemPrice").focus(); one("#itemPrice").select()`);
 	await p.tab.send("Input.insertText", { text: "100-" });
-	const odd = await js(`one("#itemAdd").click(); await rest(200); const out = [one("#itemPrice").validity.badInput, one("#formErr").textContent, state.data.deal_items.filter((i) => i.deal_id === ${nobody}).length]; put("#itemPrice", "300"); one("#itemAdd").click(); await rest(250); out.push(state.data.deal_items.find((i) => i.deal_id === ${nobody})?.unit_price_minor); return out`);
+	const odd = await js(`one("#itemAdd").click(); await rest(200); const out = [one("#itemPrice").validity.badInput, one("#itemErr").textContent, state.data.deal_items.filter((i) => i.deal_id === ${nobody}).length]; put("#itemPrice", "300"); one("#itemAdd").click(); await rest(250); out.push(state.data.deal_items.find((i) => i.deal_id === ${nobody})?.unit_price_minor); return out`);
 	ok("ціна «100-» — помилка, а не ціна складу; виправили — додано", odd.join("|") === "true|Ціна — число від 0|0|30000", odd);
 
 	/* Картку оновлено у фоні */

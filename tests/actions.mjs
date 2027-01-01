@@ -20,7 +20,7 @@ try {
 			return real(u, o); };
 		return 1;`);
 	const count = async (sql) => (await s.rows("SELECT COUNT(*) AS n FROM " + sql))[0].n;
-	const card = () => p.run('({ open: document.querySelector("#modal").open, err: document.querySelector("#formErr").textContent, items: document.querySelectorAll("#fields [data-item]").length })');
+	const card = () => p.run('({ open: document.querySelector("#modal").open, err: ["#formErr", "#itemErr"].map((q) => document.querySelector(q)?.textContent ?? "").join(""), items: document.querySelectorAll("#fields [data-item]").length })');
 	const shut = () => p.run('(document.querySelector("#modal").close(), 1)');
 
 	/* ---------- Дію виконано, а список не оновився ---------- */

@@ -44,7 +44,7 @@ function pick(resource, body) {
     if (body[f] === undefined) continue;
     let v = body[f];
     if (v === "" || v === null) {
-      // Порожнє число у формі — це 0: ці колонки NOT NULL (сума нового замовлення рахується з товарів)
+      // Порожнє число у формі — це 0: ці колонки NOT NULL
       out[f] = ["amount", "stock", "min_stock", "price_minor"].includes(f) ? 0 : null;
       continue;
     }
@@ -327,8 +327,8 @@ async function createDeal(env, data, list) {
     i.unit_price_minor = i.unit_price_minor || 0;
   }
   if (isBlank(data.title)) data.title = orderTitle(items); // без товарів порожню назву вже відхилив fieldError
-  // Порожня сума — сума товарів; вписана руками (знижка) лишається
-  if (items.length && !data.amount) data.amount = items.reduce((sum, i) => sum + i.quantity * i.unit_price_minor, 0) / 100;
+  // Суми не вписали — це сума товарів; вписана руками лишається: і знижка, і 0 (подарунок, заміна)
+  data.amount ??= items.reduce((sum, i) => sum + i.quantity * i.unit_price_minor, 0) / 100;
   data.notified = 0;
   data.currency = "UAH"; // угоди — завжди в гривнях, а в базі, створеній раніше, типове значення колонки — ще USD
   const keys = Object.keys(data);
@@ -471,6 +471,7 @@ async function handleApi(request, env, url, ctx) {
     if (wrong) return bad(wrong);
     const data = pick(resource, body);
     if (untitled) data.title = null;
+    if (resource === "deals" && isBlank(body.amount)) delete data.amount; // порожнє поле — не 0: суму порахує createDeal
     if (resource === "deal_items") {
       await stock.fillItems(env, [data]);
       data.quantity ??= 1;
