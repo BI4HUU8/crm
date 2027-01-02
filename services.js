@@ -179,11 +179,11 @@ async function pay(env, id, body) {
   const until = s.next_pay && addDays(s.next_pay, idle); // докуди оплачено, якби відновили в день оплати
   const lapsed = !until || until < paidAt && !must; // добровільна оплата після перерви: за минулі місяці не платять
   const from = lapsed ? paidAt : until, payDay = !lapsed && !idle && s.pay_day || dayOf(from), to = addMonths(from, periods * s.period_months, payDay);
+  const counted = s.state !== "active" && (lapsed || idle) ? [s.stopped_at || paidAt, paidAt].sort()[1] : null; // до цього дня простій уже враховано: далі він іде звідси
   const [added, moved] = await env.DB.batch([
     env.DB.prepare("INSERT INTO service_entries (service_id, kind, amount_minor, paid_at, done, period_from, period_to, undo) " +
-      "SELECT id, 'period', ?2, ?3, 1, ?4, ?5, json_array(next_pay, pay_day, stopped_at) FROM services WHERE id = ?1 AND next_pay IS ?6 RETURNING *").bind(id, Number(body.amount_minor), paidAt, from, to, s.next_pay),
-    env.DB.prepare("UPDATE services SET next_pay = ?2, pay_day = ?3, stopped_at = CASE WHEN ?5 = 1 AND state <> 'active' THEN MAX(COALESCE(stopped_at, ?6), ?6) ELSE stopped_at END " + // ?5 — простій до дня оплати вже враховано
-      "WHERE id = ?1 AND next_pay IS ?4 RETURNING *").bind(id, to, payDay, s.next_pay, lapsed || idle ? 1 : 0, paidAt),
+      "SELECT id, 'period', ?2, ?3, 1, ?4, ?5, json_array(next_pay, pay_day, stopped_at, ?8) FROM services WHERE id = ?1 AND next_pay IS ?6 AND state = ?7 RETURNING *").bind(id, Number(body.amount_minor), paidAt, from, to, s.next_pay, s.state, counted),
+    env.DB.prepare("UPDATE services SET next_pay = ?2, pay_day = ?3, stopped_at = COALESCE(?6, stopped_at) WHERE id = ?1 AND next_pay IS ?4 AND state = ?5 RETURNING *").bind(id, to, payDay, s.next_pay, s.state, counted),
   ]);
   const entry = added.results[0];
   if (!entry) return again();
@@ -224,6 +224,19 @@ async function saveWork(env, id, entryId, body) {
   return json(row, entryId ? 200 : 201);
 }
 
+/* Якою послуга s була б без оплати e: { next_pay, pay_day, stopped_at }. null — дату після оплати міняли руками, тож вона лишається.
+   e.undo — якою вона була до оплати: [next_pay, pay_day, stopped_at, counted]. counted — оплата посеред простою: до цього дня його враховано.
+   Після такої оплати послугу могли того ж дня відновити: дні простою тоді дала вже оплата, і без неї їх треба додати тут. У давніх оплат undo немає */
+function withoutPay(s, e) {
+  if (e.kind !== "period" || s.next_pay !== e.period_to) return null;
+  if (!e.undo) return { next_pay: e.period_from, pay_day: s.pay_day, stopped_at: s.stopped_at };
+  const [next, day, stopped, counted] = JSON.parse(e.undo);
+  if (!counted) return { next_pay: next, pay_day: day, stopped_at: s.stopped_at }; // простою оплата не чіпала, а паузу могли поставити вже після неї
+  if (s.state !== "active" && s.stopped_at === counted) return { next_pay: next, pay_day: day, stopped_at: stopped || (s.state === "prep" ? null : s.closed_at || counted) };
+  const back = next ? addDays(next, stopped ? daysBetween(stopped, counted) : 0) : counted;
+  return { next_pay: back, pay_day: back === next ? day : dayOf(back), stopped_at: s.stopped_at };
+}
+
 /* DELETE /api/services/<id>/entries/<запис> — помилкова оплата чи робота. Оплата повертає й «Наступну оплату», якщо її відтоді не міняли руками */
 async function dropEntry(env, id, entryId) {
   const e = await env.DB.prepare("SELECT * FROM service_entries WHERE id = ? AND service_id = ?").bind(entryId, id).first();
@@ -231,14 +244,13 @@ async function dropEntry(env, id, entryId) {
   if (e.kind === "period" && await env.DB.prepare("SELECT 1 AS x FROM service_entries WHERE service_id = ? AND kind = 'period' AND id > ? LIMIT 1").bind(id, entryId).first()) {
     return bad("Спершу видаліть оплати, записані після цієї", 409);
   }
-  // Після перерви період іде від дня оплати, тож дата до неї — не period_from, а записана в undo; у давніх оплат її немає (а в записаних до 02.01.2027 — і stopped_at)
+  const s = await find(env, id), was = s && withoutPay(s, e);
   const [back] = await env.DB.batch([
-    env.DB.prepare("UPDATE services SET next_pay = CASE WHEN ?5 IS NULL THEN ?2 ELSE ?5 ->> '$[0]' END, pay_day = CASE WHEN ?5 IS NULL THEN pay_day ELSE ?5 ->> '$[1]' END, " +
-      "stopped_at = CASE WHEN state <> 'active' AND json_array_length(?5) > 2 THEN ?5 ->> '$[2]' ELSE stopped_at END " +
-      "WHERE id = ?1 AND next_pay IS ?3 AND ?4 = 'period' RETURNING next_pay").bind(id, e.period_from, e.period_to, e.kind, e.undo),
+    ...(was ? [env.DB.prepare("UPDATE services SET next_pay = ?2, pay_day = ?3, stopped_at = ?4 WHERE id = ?1 AND next_pay IS ?5 AND state = ?6 AND stopped_at IS ?7 RETURNING next_pay")
+      .bind(id, was.next_pay, was.pay_day, was.stopped_at, s.next_pay, s.state, s.stopped_at)] : []),
     env.DB.prepare("DELETE FROM service_entries WHERE id = ?").bind(entryId),
   ]);
-  const undone = back.results.length > 0, next = undone ? back.results[0].next_pay : null; // next порожній і тоді, коли дати до оплати не було
+  const undone = !!was && back.results.length > 0, next = undone ? was.next_pay : null; // next порожній і тоді, коли дати до оплати не було
   note(env, { action: "delete", entity: "service_entries", id: entryId, changes: { ...diff("service_entries", ["service_id", ...WORK_FIELDS], e, {}), ...(undone ? { next_pay: [e.period_to, next] } : {}) } });
   return json({ ok: true, back: next, undone });
 }
@@ -273,7 +285,12 @@ export async function handleServices(request, env, url, parts, pageParams) {
   const method = request.method, id = Number(parts[2]) || 0, action = parts[3] || "", entryId = Number(parts[4]) || 0;
   if (method === "GET") {
     if (parts[2] === "report") return report(env);
-    if (id) return json((await env.DB.prepare("SELECT * FROM service_entries WHERE service_id = ? ORDER BY id DESC LIMIT 300").bind(id).all()).results);
+    if (id) {
+      const [s, { results }] = await Promise.all([find(env, id), env.DB.prepare("SELECT * FROM service_entries WHERE service_id = ? ORDER BY id DESC LIMIT 300").bind(id).all()]);
+      const last = results.find((e) => e.kind === "period"), was = s && last && withoutPay(s, last);
+      if (last) Object.assign(last, { undone: !!was, back: was ? was.next_pay : null }); // що поверне її видалення: картка каже про це до нього
+      return json(results);
+    }
     const { limit, offset } = pageParams(url), today = await todayOf(env), must = await mustPay(env);
     const { results } = await env.DB.prepare(SELECT + "ORDER BY s.id DESC LIMIT ? OFFSET ?").bind(limit, offset).all();
     return json(results.map((s) => shown(s, today, must)));

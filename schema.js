@@ -167,7 +167,7 @@ async function run(env, sql) {
 
   // Індекси й тригери — після колонок, на які вони посилаються
   await env.DB.batch(rest.map((s) => env.DB.prepare(s)));
-  await env.DB.batch(LEGACY_SKU_RENAME.map((s) => env.DB.prepare(s)));
+  if (current < 26) await env.DB.batch(LEGACY_SKU_RENAME.map((s) => env.DB.prepare(s))); // далі — ні: товар «AS-7», заведений уже після цього, мовчки дістав би інший ID
   if (current < 13) await env.DB.batch(NEW_STAGE_RESTORE.map((s) => env.DB.prepare(s)));
   if (current < 16) await env.DB.prepare(STAGE_LABEL_FIX).run();
   if (current < 17) await env.DB.prepare(TAKEN_BACKFILL).run();

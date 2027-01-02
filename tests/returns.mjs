@@ -158,6 +158,15 @@ test("«Облік» вмикали чи вимикали між поверне�
 	}
 });
 
+test("решту позиції перевели на інший товар: прибране повернення стає окремою позицією, а не штуками чужого товару", async () => {
+	const s = await sold(), { id } = (await s.back({ items: [{ id: s.two.id, n: 1, was: 2 }] })).body.returns[0];
+	await s.api("PUT", "/deal_items/" + s.two.id, { slug: s.mirror.slug, name: "Дзеркало" });
+	assert.deepEqual((await s.now()).stock, [10, 3]);
+	assert.equal((await s.api("DELETE", "/deal_returns/" + id)).status, 200);
+	const now = await s.now();
+	assert.deepEqual([now.items, now.stock], [["Дзеркало 1 1", "Дзеркало 1 1", "Фара 1 1"], [9, 3]]);
+});
+
 test("повернення, записане до v26 (без stocked), скасовується, як і раніше", async () => {
 	const s = await sold(), was = await s.now(), { id } = (await s.back({ items: [{ id: s.two.id, n: 1, was: 2 }], refund_minor: 1000 })).body.returns[0];
 	await s.DB.prepare("UPDATE deal_returns SET stocked = NULL").run();
@@ -174,6 +183,8 @@ test("повернули все, а доплата лишилась: новий 
 	assert.equal((await s.now()).amount, 250);
 	await s.api("PUT", "/deal_items/" + item.id, { quantity: 1 });
 	assert.equal((await s.now()).amount, 150);
+	await s.api("DELETE", "/deal_items/" + item.id);
+	assert.equal((await s.now()).amount, 50, "додали не той товар і прибрали — доплата лишається");
 });
 
 test("товар без обліку залишку не міняє; новий ID товару й пізніша собівартість доходять і до повернень; разом із замовленням вони зникають", async () => {

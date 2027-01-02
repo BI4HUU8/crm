@@ -265,8 +265,7 @@ svc = (() => {
     on("[data-svc-paid]", "onchange", (b) => act(b, () => send("PUT", "/works/" + b.dataset.svcPaid, { paid: b.checked }), uncheck(b)));
     on("[data-svc-drop]", "onclick", (b) => act(b, async () => {
       const e = entries.find(r => r.id === Number(b.dataset.svcDrop)), pay = e.kind === "period";
-      const was = e.undo ? parse(e.undo)[0] : e.period_from; // дата до цієї оплати: після перерви період іде від дня оплати, а не від неї
-      if (!await ask(pay ? "Видалити оплату " + uah(e.amount_minor) + " від " + fmtDate(e.paid_at) + "? «" + nextLabel() + "» " + (was ? "повернеться на " + fmtDate(was) : "знову буде без дати") + "." : "Видалити роботу «" + e.title + "»" + (e.paid_at ? " разом з оплатою " + uah(e.amount_minor) : "") + "?")) return false;
+      if (!await ask(pay ? "Видалити оплату " + uah(e.amount_minor) + " від " + fmtDate(e.paid_at) + "? «" + nextLabel() + "» " + (!e.undone ? "після неї міняли руками, тож лишиться як є" : e.back ? "повернеться на " + fmtDate(e.back) : "знову буде без дати") + "." : "Видалити роботу «" + e.title + "»" + (e.paid_at ? " разом з оплатою " + uah(e.amount_minor) : "") + "?")) return false;
       const r = await send("DELETE", "/entries/" + e.id);
       if (pay && r.undone === false) toast("Оплату видалено. «Наступну оплату» після неї міняли руками, тож вона лишилася як була: перевірте її", true); else toast("Видалено");
     }));

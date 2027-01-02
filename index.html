@@ -3304,6 +3304,7 @@ function convListHtml() {
       '<div style="margin-top:8px"><button type="button" class="btn sm" id="convMore">Показати ще</button></div></div>');
 }
 
+const ATTACHMENTS = { image:"фото", video:"відео", audio:"аудіо", file:"файл", share:"допис", reel:"відео", ig_reel:"відео", story_mention:"згадка в історії" }; // як у messengers.js
 function bubbleHtml(m) {
   let att = "";
   try {
@@ -3314,7 +3315,7 @@ function bubbleHtml(m) {
       if (!u) return "";
       return a.type === "image"
         ? '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></a>'
-        : '<a href="' + esc(u) + '" target="_blank" rel="noopener">📎 ' + esc(a.name || a.type || "вкладення") + '</a>';
+        : '<a href="' + esc(u) + '" target="_blank" rel="noopener">📎 ' + esc(a.name || ATTACHMENTS[a.type] || a.type || "вкладення") + '</a>';
     }).join("");
   } catch (e) {}
   return '<div class="bub ' + (m.direction === "out" ? "out" : "in") + '">' + esc(m.text || "") + att +

@@ -129,6 +129,40 @@ test("помилкова оплата після перерви: поверта�
 	await must(true);
 });
 
+test("прибрали оплату: пауза, поставлена після неї, лишається; відновлена того ж дня послуга не втрачає днів простою й має дату", async () => {
+	const drop = async (id, entry) => (await call("DELETE", `/api/services/${id}/entries/${entry}`)).body, raw = async (id) => (await rows("SELECT next_pay, stopped_at FROM services WHERE id = ?", id))[0];
+	const ago = (s, n) => DB.prepare("UPDATE services SET stopped_at = ? WHERE id = ?").bind(addDays(today, -n), s.id).run();
+	// оплата, пауза після неї, і аж тоді помітили, що оплата зайва
+	const s = await make({ next_pay: addDays(today, 10) }), { entry } = (await pay(s.id)).body;
+	await put(s.id, { state: "paused" });
+	await ago(s, 5);
+	assert.deepEqual(await drop(s.id, entry.id), { ok: true, back: addDays(today, 10), undone: true });
+	assert.deepEqual(await raw(s.id), { next_pay: addDays(today, 10), stopped_at: addDays(today, -5) });
+	assert.equal((await put(s.id, { state: "active" })).body.next_pay, addDays(today, 15), "пʼять днів паузи не згоріли");
+	await must(false);
+	// клієнт повернувся: оплата й «Працює» того самого дня. 20 днів, оплачених до паузи, лишаються його
+	const p = await make({ next_pay: addDays(today, -10) });
+	await put(p.id, { state: "paused" });
+	await ago(p, 30);
+	const again = (await pay(p.id)).body.entry;
+	await put(p.id, { state: "active" });
+	const [shown] = (await call("GET", "/api/services/" + p.id)).body;
+	assert.deepEqual([shown.undone, shown.back], [true, addDays(today, 20)], "картка наперед каже ту саму дату");
+	assert.equal((await drop(p.id, again.id)).back, addDays(today, 20));
+	await must(true);
+	// нова послуга: оплата в день запуску. Без неї платити однаково від запуску, а не ніколи
+	const n = await make({ state: "prep" }), first = (await pay(n.id)).body.entry;
+	await put(n.id, { state: "active" });
+	assert.equal((await drop(n.id, first.id)).back, today);
+	await put(n.id, { next_pay: addDays(today, -1) });
+	assert.equal((await listed(n.id)).debt_minor, 10000, "борг рахується");
+	// дату після оплати змінили руками: картка каже, що вона лишиться
+	const h = await make({ next_pay: today });
+	await pay(h.id);
+	await put(h.id, { next_pay: addDays(today, 90) });
+	assert.deepEqual((await call("GET", "/api/services/" + h.id)).body.map((e) => [e.undone, e.back]), [[false, null]]);
+});
+
 test("пауза: її дні не оплачуються; завершена — без боргу", async () => {
 	const s = await make({ next_pay: addDays(today, 10) });
 	assert.equal((await put(s.id, { state: "paused" })).body.stopped_at, today);

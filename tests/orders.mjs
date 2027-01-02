@@ -44,6 +44,21 @@ test("той самий orderId — без дубля, навіть коли з�
 	assert.deepEqual(await rows("SELECT COUNT(*) AS n FROM deals"), [{ n: 2 }]);
 });
 
+test("товар з артикулом «AS-7», заведений руками: crm-public надсилає його як «07», і замовлення проходить", async () => {
+	await DB.prepare("INSERT INTO products (slug, name, price_minor, stock, track) VALUES ('AS-7', 'Сумка', 20000, 2, 1), ('AS-7-B', 'Інша', 1, 2, 1)").run();
+	const place = (crmId, quantity = 1) => orders.place(order({ item: { crmId, quantity, name: "Сумка" } }));
+	const { status, body } = await place("07");
+	assert.deepEqual([status, body.amountMinor], [201, 20000]);
+	assert.deepEqual(await rows("SELECT slug FROM deal_items WHERE deal_id = " + body.deal_id), [{ slug: "AS-7" }]);
+	assert.deepEqual((await place("07", 3)).body.out_of_stock, [{ crmId: "07", available: 2 }]);
+	await DB.prepare("INSERT INTO products (slug, name, price_minor, stock) VALUES ('07', 'Давній', 5, 2)").run();
+	assert.equal((await place("07")).body.amountMinor, 5, "справжній «07» важливіший");
+	assert.equal((await place("08")).status, 409);
+	await ctx.settle();
+	await DB.batch(["DELETE FROM deals WHERE id >= " + body.deal_id, "DELETE FROM products WHERE slug IN ('07', 'AS-7', 'AS-7-B')"].map((q) => DB.prepare(q)));
+	sent.length = 0;
+});
+
 test("кошик чи форму надіслали двічі водночас — контакт один", async () => {
 	const people = async (where) => (await rows("SELECT id FROM contacts WHERE " + where)).length;
 	const both = await Promise.all([1, 2].map(() => orders.place(order({ orderRef: "C1", phone: "0971110001" }))));

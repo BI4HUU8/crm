@@ -156,14 +156,18 @@ try {
 	/* Видалити оплату: питання називає ту дату, яка справді повернеться */
 	await s.api("PUT", "/api/settings", { services_must_pay: "0" });
 	const gaps = [];
-	for (const more of [{ state: "active", next_pay: "2026-01-10" }, { state: "prep" }]) { // після перерви; дати до оплати не було
-		const { id } = (await s.api("POST", "/api/services", { name: "Перерва", price_minor: 10000, period_months: 1, ...more })).body;
+	// після перерви; дати до оплати не було; після 10 днів паузи того ж дня й відновили; дату після оплати змінили руками
+	for (const [more, then] of [[{ state: "active", next_pay: "2026-01-10" }], [{ state: "prep" }], [{ state: "paused", next_pay: "2099-01-10" }, { state: "active" }], [{ state: "active", next_pay: "2099-01-10" }, { next_pay: "2099-05-05" }]]) {
+		const { id, stopped_at } = (await s.api("POST", "/api/services", { name: "Перерва", price_minor: 10000, period_months: 1, ...more })).body;
+		if (stopped_at) await s.rows(`UPDATE services SET stopped_at = date('${stopped_at}', '-10 days') WHERE id = ${id}`);
 		await s.api("POST", "/api/services/" + id + "/pay", { amount_minor: 10000 });
+		if (then) await s.api("PUT", "/api/services/" + id, then);
 		const asked = await js(`await pollNewOrders(); svc.open(${id}); await till(() => one("[data-svc-drop]")); one("[data-svc-drop]").click(); await till(() => one("dialog.ask")); const q = one("dialog.ask p").textContent; one("dialog.ask .primary").click(); await till(() => !one("[data-svc-drop]")); closeForm(); return q`);
 		gaps.push([asked.split("? ")[1], (await s.rows("SELECT next_pay FROM services WHERE id = " + id))[0].next_pay]);
 		await s.api("DELETE", "/api/services/" + id);
 	}
-	ok("видалення оплати: обіцяна дата — та, що й повертається", JSON.stringify(gaps) === JSON.stringify([["«Оплачено до» повернеться на 10.01.2026.", "2026-01-10"], ["«Оплачено до» знову буде без дати.", null]]), gaps);
+	ok("видалення оплати: обіцяна дата — та, що й повертається", JSON.stringify(gaps) === JSON.stringify([["«Оплачено до» повернеться на 10.01.2026.", "2026-01-10"], ["«Оплачено до» знову буде без дати.", null],
+		["«Оплачено до» повернеться на 20.01.2099.", "2099-01-20"], ["«Оплачено до» після неї міняли руками, тож лишиться як є.", "2099-05-05"]]), gaps);
 	await s.api("PUT", "/api/settings", { services_must_pay: "1" });
 	await js("await pollNewOrders()");
 

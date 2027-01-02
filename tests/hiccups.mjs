@@ -53,6 +53,17 @@ test("база збилася, доки записувалось повідом�
 	}
 });
 
+test("фото й файл від клієнта: у списку розмов і в сповіщенні — словами, а не «image»", async () => {
+	const s = await crm(), from = { id: 88, first_name: "Оля" }, chat = { id: 88, type: "private" };
+	for (const [i, [body, word]] of [[{ photo: [{ file_id: "a".repeat(20) }] }, "фото"], [{ document: { file_id: "b".repeat(20), file_name: "чек.pdf" } }, "файл"], [{ video: { file_id: "c".repeat(20) } }, "відео"]].entries()) {
+		sent = [];
+		const res = await s.copy.default.fetch(new Request("https://crm.test/webhook/telegram", { method: "POST", headers: { "x-telegram-bot-api-secret-token": "sss" }, body: JSON.stringify({ message: { message_id: i + 1, date: 1, chat, from, ...body } }) }), s.env, { waitUntil: (p) => p });
+		assert.equal(res.status, 200);
+		assert.equal((await s.rows("SELECT last_message FROM conversations"))[0].last_message, "📎 " + word);
+	}
+	assert.deepEqual((await s.rows("SELECT attachments FROM messages ORDER BY id")).map((m) => JSON.parse(m.attachments)[0].type), ["image", "file", "video"], "у базі — як було: за ними листування показує фото");
+});
+
 test("відповідь клієнту пішла, а в базу не записалась: не помилка, а застереження; на мить — записується з другого разу", async () => {
 	const s = await crm();
 	await s.say(1, "Питання");

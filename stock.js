@@ -303,15 +303,17 @@ export async function deleteDeal(env, deal, list) {
 
 /* Зміна позиції change (запит до бази) разом із сумою замовлення, одним пакетом; повертає змінений рядок. before і after — що зробити в тому ж пакеті до неї й після.
    Сума = сума позицій. Вписана руками відрізняється від неї на знижку чи доплату: ця різниця лишається й після зміни позицій.
-   Доки позицій не було, сума — лише попередня, тож перший товар її замінює. Повернули все — те, що лишилось (доставка, доплата), не попереднє: новий товар до нього додається */
+   Доки позицій не було, сума — лише попередня, тож перший товар її замінює. Повернули все — те, що лишилось (доставка, доплата), не попереднє:
+   новий товар до нього додається, а прибраний його не стирає */
 export async function changeItem(env, dealId, change, before = [], after = []) {
   const items = "(SELECT SUM(quantity * unit_price_minor) / 100.0 FROM deal_items WHERE deal_id = ?1)"; // NULL — позицій немає
+  const bare = "CASE WHEN EXISTS (SELECT 1 FROM deal_returns WHERE deal_id = ?1) THEN amount ELSE 0 END";
   const out = await stockBatch(env, { reason: "order", deal: dealId }, [
-    env.DB.prepare("UPDATE deals SET amount = COALESCE(amount - " + items + ", CASE WHEN EXISTS (SELECT 1 FROM deal_returns WHERE deal_id = ?1) THEN amount ELSE 0 END) WHERE id = ?1").bind(dealId),
+    env.DB.prepare("UPDATE deals SET amount = COALESCE(amount - " + items + ", " + bare + ") WHERE id = ?1").bind(dealId),
     ...before,
     change,
     ...after,
-    env.DB.prepare("UPDATE deals SET amount = MAX(0, ROUND(COALESCE(amount + " + items + ", 0), 2)) WHERE id = ?1").bind(dealId),
+    env.DB.prepare("UPDATE deals SET amount = MAX(0, ROUND(COALESCE(amount + " + items + ", " + bare + "), 2)) WHERE id = ?1").bind(dealId),
   ]);
   return out[1 + before.length].results[0];
 }
@@ -341,7 +343,12 @@ export async function findProducts(env, slugs, cols) {
     "UNION ALL SELECT " + cols.split(", ").map((c) => "p." + c).join(", ") + ", a.slug AS asked FROM product_aliases a JOIN products p ON p.id = a.product_id " +
     "WHERE a.slug IN (SELECT value FROM json_each(?1)) AND a.slug NOT IN (SELECT slug FROM products)"
   ).bind(JSON.stringify(slugs)).all();
-  return results;
+  // Артикул «AS-7» crm-public надсилає як «07»: так оновлення бази перейменувало давні (schema.js). Але товар із таким артикулом могли завести й пізніше
+  const lost = slugs.filter((s) => /^0\d+$/.test(s) && !results.some((p) => p.asked === s)), no = "'0' || CAST(SUBSTR(slug, 4) AS INTEGER)";
+  if (!lost.length) return results;
+  const late = await env.DB.prepare("SELECT " + cols + ", " + no + " AS asked FROM products WHERE slug LIKE 'AS-_%' AND SUBSTR(slug, 4) NOT GLOB '*[^0-9]*' AND " + no +
+    " IN (SELECT value FROM json_each(?)) ORDER BY id DESC").bind(JSON.stringify(lost)).all();
+  return [...results, ...late.results];
 }
 
 /* Позиції з CRM: назву й ціну, яких бракує, беремо зі «Складу» — одним запитом на всі */

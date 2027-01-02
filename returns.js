@@ -121,10 +121,10 @@ export async function undoReturn(env, ctx, id) {
       stillSame(env, { id: r.deal_id, stage: r.stage, stock_applied: r.stock_applied }),
       run("UPDATE products SET stock = stock - " + BACK + " FROM deal_returns r WHERE r.id = ?1 AND products.slug = r.slug AND products.track = 1 AND " + BACK + " > 0"),
       run("UPDATE deals SET amount = ROUND(amount + (SELECT amount_minor " + R + ") / 100.0, 2) WHERE id = (SELECT deal_id " + R + ") AND " + HERE),
-      // Спершу — чи є ще позиція: вставлена тут, вона б подвоїлась
-      run("UPDATE deal_items AS di SET taken = " + TAKEN + " + " + GIVEN + ", quantity = di.quantity + r.qty FROM deal_returns r WHERE r.id = ?1 AND di.id = r.item_id AND di.deal_id = r.deal_id"),
-      run("INSERT INTO deal_items (id, deal_id, slug, name, quantity, unit_price_minor, taken, cost_minor) SELECT r.item_id, r.deal_id, r.slug, r.name, r.qty, r.unit_price_minor, " + GIVEN + ", r.cost_minor " + R +
-        " AND NOT EXISTS (SELECT 1 FROM deal_items WHERE id = r.item_id)"),
+      // Спершу — чи є ще позиція: вставлена тут, вона б подвоїлась. Її могли перевести на інший товар — тоді повернуте стає окремою позицією
+      run("UPDATE deal_items AS di SET taken = " + TAKEN + " + " + GIVEN + ", quantity = di.quantity + r.qty FROM deal_returns r WHERE r.id = ?1 AND di.id = r.item_id AND di.deal_id = r.deal_id AND di.slug IS r.slug"),
+      run("INSERT INTO deal_items (id, deal_id, slug, name, quantity, unit_price_minor, taken, cost_minor) SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM deal_items WHERE id = r.item_id) THEN r.item_id END, r.deal_id, r.slug, r.name, r.qty, r.unit_price_minor, " + GIVEN + ", r.cost_minor " + R +
+        " AND NOT EXISTS (SELECT 1 FROM deal_items WHERE id = r.item_id AND slug IS r.slug)"),
       run("DELETE FROM deal_returns WHERE id = ?1 RETURNING id"),
     ])).pop().results;
   } catch (e) {

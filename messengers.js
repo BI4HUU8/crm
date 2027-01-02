@@ -62,9 +62,11 @@ async function upsertConversation(env, channel, externalId, profile) {
     .bind(channel, String(externalId)).first();
 }
 
+/* Види вкладень словами; ті самі — у листуванні (ATTACHMENTS в index.html) */
+const ATTACHMENTS = { image: "фото", video: "відео", audio: "аудіо", file: "файл", share: "допис", reel: "відео", ig_reel: "відео", story_mention: "згадка в історії" };
 function preview(text, attachments) {
   if (text) return cut(text, 200, "");
-  if (attachments && attachments.length) return "📎 " + (attachments[0].type || "вкладення");
+  if (attachments && attachments.length) return "📎 " + (ATTACHMENTS[attachments[0].type] || attachments[0].type || "вкладення");
   return "";
 }
 
