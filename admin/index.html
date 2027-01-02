@@ -1964,6 +1964,9 @@ const CRM = {
 		}).finally(() => { if (mine()) this.asking = null; });
 		return ask;
 	},
+	/** rows — відповідь fetchAll, після якої чекали на щось іще (GitHub, збереження): за цей час у CRM могли записати, і стара назва чи ціна
+	 * повернулася б в адмінку як «змінена в CRM». Каталог досі той самий — він і є, інакше прочитати знову. */
+	async latest(rows) { while (this.rows !== rows) rows = await this.fetchAll(Infinity); return rows; },
 	/** Далі каталог уже інший (запис у CRM, інша адреса): відповіді, яку вже прочитано чи замовлено, не повторювати. */
 	stale() { this.asking = this.rows = null; },
 	/** Відповідь з усім каталогом → памʼять; повертає рядки. */
@@ -2109,6 +2112,17 @@ function crmClash(p, row) {
 	return row.slug !== b.slug || (row.name || "") !== b.name || row.price_minor !== b.price_minor || Object.entries(want).some(([k, v]) => row[k] !== v);
 }
 const crmRowText = (r) => `«${r.name || r.slug}», ${Number(r.price_minor) ? `${(r.price_minor / 100).toLocaleString("uk-UA")} грн` : "без ціни"}, ${r.track === 1 ? `залишок ${r.stock}` : "без обліку"}`;
+/** Товару, який зник із CRM, вписують інший ID. Звʼязок був не з ним: там може лежати чужа річ, і її назва й ціна прийшли б у товар як «змінені в CRM».
+ * Далі він — незвʼязаний, і зайнятий ID видно (crmClash). Повернули той самий ID — усе як було. */
+const crmTies = new WeakMap(); // товар → { id, seen }: з чим він був звʼязаний
+function crmRetype(item, id) {
+	if (item.crmLinked) crmTies.set(item, { id: crmIdOf(item), seen: item.crmSeen });
+	item.crmId = id;
+	const was = crmTies.get(item);
+	if (!was) return;
+	if (crmIdOf(item) === was.id) { item.crmLinked = true; if (was.seen) item.crmSeen = was.seen; }
+	else { delete item.crmLinked; delete item.crmSeen; }
+}
 /** ID товару змінили в «Складі» CRM: вона пам'ятає старий і каже новий, тож звʼязаний товар адмінки переходить на нього сам. → скільки оновлено.
  * Доки сайт не опубліковано, замовлення зі старим ID CRM теж приймає. */
 function crmRelink(list) {
@@ -2820,7 +2834,7 @@ function bulkOp(slug, op) {
 		if (op === "publish") Object.assign(it, { status: "published", updated: now, published: it.published || now }); // повернутий на сайт — не «Новинка»
 		if (op === "draft") Object.assign(it, { status: "draft", updated: now });
 		if (op === "trash") it.deleted = now;
-		if (op === "restore") it.deleted = null;
+		if (op === "restore") Object.assign(it, { deleted: null, updated: now }); // поки лежав у кошику, сайт могли опублікувати без нього (pubFacts)
 		if (op === "purge") arr.splice(arr.indexOf(it), 1);
 	}
 	if (items.length) { Store.touch("base"); rerender(); }
@@ -2850,10 +2864,13 @@ function bulkPrice(p, { op, value, round, old }) {
 	if (!(price > 0)) return { skip: "ціна вийшла б нульовою або відʼємною" };
 	return { price, compareAt: old === "clear" ? null : old === "sale" ? (was > price ? was : p.compareAt ?? null) : p.compareAt ?? null };
 }
-/** Те саме для товару з розмірами: + { sizes: [[розмір, його нова ціна]], same: нічого не зміниться }. Ціни бувають і лише в розмірах. */
+/** Те саме для товару з розмірами: + { sizes: [[розмір, його нова ціна]], same: нічого не зміниться }. Ціни бувають і лише в розмірах.
+ * Розмір, якому нової ціни не поставити, не лишаємо мовчки зі старою: тоді не міняється весь товар, і видно чому. */
 function bulkPlan(p) {
 	const own = variantsOf(p).filter((v) => has(v.price)), set = bulkForm.op === "set", sizes = own.map((v) => [v, set ? null : bulkPrice(v, bulkForm).price ?? v.price]);
 	let x = bulkPrice(p, bulkForm);
+	const low = set || bulkNumber(bulkForm.value) === null ? [] : own.filter((v) => Number(v.price) && "skip" in bulkPrice(v, bulkForm));
+	if (low.length && !("skip" in x && (Number(p.price) || low.length === own.length))) return { skip: `${low.map((v) => v.name).join(", ")}: ${bulkPrice(low[0], bulkForm).skip}` };
 	if (!set && !Number(p.price) && own.length) x = own.every((v) => "skip" in bulkPrice(v, bulkForm)) ? bulkPrice(own[0], bulkForm) : { price: p.price, compareAt: bulkForm.old === "clear" ? null : p.compareAt ?? null };
 	return "skip" in x ? x : { ...x, sizes, same: x.price === p.price && x.compareAt === (p.compareAt ?? null) && sizes.every(([v, n]) => n === v.price) };
 }
@@ -2882,7 +2899,7 @@ function drawBulkPrice() {
 	const before = (p) => (p.price ? show(p.price, p) : least(p, variantsOf(p).map((v) => v.price)));
 	document.getElementById("bp-hint").textContent = has(bulkForm.value) && bulkNumber(bulkForm.value) === null ? "Це не число" : BULK_HINT[bulkForm.op];
 	document.getElementById("bp-round").disabled = bulkForm.op === "set";
-	document.getElementById("bp-list").innerHTML = list.map(([p, x]) => `<div><span class="grow">${esc(p.title)}</span>${"skip" in x ? `<span class="muted">${before(p)}${x.skip ? ` · ${x.skip}` : ""}</span>`
+	document.getElementById("bp-list").innerHTML = list.map(([p, x]) => `<div><span class="grow">${esc(p.title)}</span>${"skip" in x ? `<span class="muted">${before(p)}${x.skip ? ` · ${esc(x.skip)}` : ""}</span>`
 		: `<span><span class="muted">${before(p)} →</span> <b>${x.price ? show(x.price, p) : least(p, x.sizes.map(([, n]) => n))}</b>${x.compareAt > x.price ? ` <s class="faint">${show(x.compareAt, p)}</s>` : ""}</span>`}</div>`).join("");
 	const ok = document.getElementById("bp-ok");
 	ok.disabled = !n;
@@ -3011,7 +3028,7 @@ async function saveData({ note = "", auto = false, checked = false } = {}) {
 		setSaving(false, ok);
 	}
 	const route = location.hash.replace(/^#/, "") || "/";
-	if (ok) dash.at = 0; // головна заново порівняє дати збереження й публікації
+	if (ok) dashStale(); // головна заново порівняє дати збереження й публікації
 	if (route === "/" || route === "/export") rerenderSoon();
 	const rp = document.getElementById("rev-panel");
 	if (rp && S.current) rp.outerHTML = revisionsPanel(S.current.slug, S.current.item);
@@ -3064,7 +3081,9 @@ const siteCommit = async () => {
 	}
 };
 /** Дані головної: нові замовлення й склад із CRM, дати останніх комітів даних і сайту. Перечитуються не частіше ніж раз на хвилину. */
-const dash = { at: 0, busy: false, orders: null, newCount: 0, low: null, crmErr: "", saved: "", site: "", same: false, siteErr: "" };
+const dash = { at: 0, turn: 0, busy: false, orders: null, newCount: 0, low: null, crmErr: "", saved: "", site: "", same: false, siteErr: "" };
+/** Щойно зберегли чи опублікували: відоме головній застаріло, і відповіді, на які вона ще чекає, — теж. */
+const dashStale = () => { dash.at = 0; dash.turn++; };
 /** Версії файлів даних (git sha) одним рядком: їх памʼятає публікація (Sites.at("published")), щоб не порівнювати годинник браузера з годинником GitHub. */
 const dataVersion = (files) => Object.values(FILES).map((f) => files?.[f] || "").join();
 /** Чи опубліковано звідси саме ті дані, що зараз у сховищі. */
@@ -3080,6 +3099,7 @@ async function publishedNow() {
 async function dashLoad(force = false) {
 	if (dash.busy || (!force && Date.now() - dash.at < 60000)) return;
 	dash.busy = true;
+	const turn = dash.turn;
 	const crm = async () => {
 		if (CRM.mode() !== "access") { dash.crmErr = crmUrl() ? "Відкрийте адмінку в CRM, щоб бачити замовлення" : "CRM до цього сайту не підключено"; return; }
 		const get = async (path) => {
@@ -3102,7 +3122,7 @@ async function dashLoad(force = false) {
 		dash.siteErr = "";
 	};
 	await Promise.all([crm().catch((e) => (dash.crmErr = e.message)), site().catch((e) => (dash.siteErr = e.message))]);
-	dash.at = Date.now();
+	dash.at = turn === dash.turn ? Date.now() : 0; // 0 — перемальована головна спитає ще раз
 	dash.busy = false;
 	if ((location.hash || "#/") === "#/") rerenderSoon();
 }
@@ -3549,7 +3569,7 @@ function blockHTML(b, i, list) {
 		</div>
 		<div class="block-row" data-act="block-toggle">
 			<button type="button" class="row-btn" aria-expanded="${S.openBlocks.has(bkey(b))}">${ic("chevR", "i-sm chev")} ${ic(t.icon, "i-sm")}
-			<b>${esc(t.label)}</b><span class="sum">${esc(b.summary || "")}</span>${linkBadge([...blockLinks([b])].map((l) => linkBad(l, S.current?.item)))}</button>
+			<b>${esc(t.label)}</b><span class="sum">${esc(BT[b._type] ? blockSummary(b) : b.summary || "")}</span>${linkBadge([...blockLinks([b])].map((l) => linkBad(l, S.current?.item)))}</button>
 			${comp && COMPONENTS ? `<a class="btn btn-ghost btn-sm btn-icon more" href="#/components/block/${esc(comp)}" title="Стилі компонента «${esc(comp)}»">${ic("palette", "i-sm")}</a>` : ""}
 			<button class="btn btn-ghost btn-sm btn-icon more" data-act="block-menu" data-i="${i}" aria-label="Дії: ${esc(t.label)}">${ic("more", "i-sm")}</button>
 		</div>
@@ -3776,7 +3796,7 @@ function hasLost(item) {
 /** was — запис, яким він лежить у сховищі; unsaved — у редакторі вже інший; out — збережене вже опубліковано. */
 function pubFacts(slug, item) {
 	const was = savedBase()[COL_KEY[slug]]?.find((x) => x.id === item.id), at = sitePublished();
-	return { was, at, unsaved: Store.dirty.base && (!was || was.status !== item.status || revKey(was) !== revKey(item)), out: at > 0 && at >= (Date.parse((was || item).updated) || 0) && !hasLost(was || item) };
+	return { was, at, unsaved: Store.dirty.base && (!was || was.status !== item.status || !was.deleted !== !item.deleted || revKey(was) !== revKey(item)), out: at > 0 && at >= (Date.parse((was || item).updated) || 0) && !hasLost(was || item) };
 }
 function pubState(slug, item) {
 	const box = (icon, title, text) => `${ic(icon, icon === "checkCircle" ? "ok" : "")}<div><b>${title}</b><small>${text}</small></div>`;
@@ -4098,7 +4118,7 @@ function crmPanel(item) {
 	if (st?.msg) body += `<div class="hint ${st.msgErr ? "err" : ""}" style="margin-top:8px">${esc(st.msg)}</div>`;
 	const idErr = validateItem("products", item).find((x) => x.field === "crm_id");
 	const idField = `<div class="field" style="margin:16px 0 0"><label class="label" for="f-crm_id">ID у CRM</label>
-		<div style="display:flex;gap:8px"><input class="input mono-input" id="f-crm_id" value="${esc(item.crmId || "")}" placeholder="${esc(crmSuggestId(item) || "артикул або slug")}" ${locked ? `readonly title="${esc(CRM_LOCK_MSG)}"` : bind(item, "crmId", { after: () => { item.isNew ? (item._manualCrm = true) : (slugBase.get(item).manualCrm = true); crmIdHint(item); } })}>
+		<div style="display:flex;gap:8px"><input class="input mono-input" id="f-crm_id" value="${esc(item.crmId || "")}" placeholder="${esc(crmSuggestId(item) || "артикул або slug")}" ${locked ? `readonly title="${esc(CRM_LOCK_MSG)}"` : bind(item, "crmId", { set: (v) => crmRetype(item, v), after: () => { item.isNew ? (item._manualCrm = true) : (slugBase.get(item).manualCrm = true); crmIdHint(item); } })}>
 		${!locked && !id && !isNew ? `<button type="button" class="btn btn-sm" data-act="crm-assign-id">Присвоїти</button>` : ""}</div>
 		<div class="hint ${idErr && !locked ? "err" : ""}" id="crm-id-hint">${locked ? `${esc(CRM_LOCK_MSG)}, тому поле заблоковане.` : idErr ? esc(idErr.msg) : "Постійний ключ товару в CRM (SKU у «Складі»): артикул, а якщо його немає — slug сайту. Після першої синхронізації не змінюється."}</div></div>`;
 	return `<div class="field" id="crm-panel" style="border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px 18px">
@@ -4245,6 +4265,8 @@ async function crmListLoad() {
 
 /** Позиція в CRM була раніше, ніж товар із нею звʼязали: кількість, мінімум і облік — її, а вписані для нового товару (crmPending) не діють. */
 const crmKeeps = (p, row) => !!row && !p.crmLinked;
+/** Під ID, який адмінка пропонує товару без свого, у CRM — річ з іншою назвою: мабуть, чужа (CRM одна на кілька сайтів). */
+const crmOther = (p, row) => !!row && (row.name || "") !== crmBase(p).name;
 /** План синхронізації: що піде в CRM, що зміниться в адмінці, що пропускається. */
 function crmPlan(rows) {
 	const by = new Map(rows.map((r) => [r.slug, r]));
@@ -4253,6 +4275,7 @@ function crmPlan(rows) {
 	for (const p of live(D.products).flatMap(crmUnits)) if (crmIdOf(p)) count.set(crmIdOf(p), (count.get(crmIdOf(p)) || 0) + 1);
 	const reserved = new Set();
 	const money = (m) => price((m || 0) / 100, "UAH");
+	const was = (id) => (!by.has(id) && by.get(CRM.renamed.get(id))) || null; // товар CRM, який раніше мав цей ID: вона записала б усе в нього
 	for (const p of D.products.flatMap(crmUnits)) {
 		const id = crmIdOf(p), own = crmOwner(p);
 		if (p.deleted) { if (id) plan.trash.push(p); continue; }
@@ -4261,11 +4284,11 @@ function crmPlan(rows) {
 		if (!id) {
 			const sid = crmSuggestId(p, reserved);
 			if (sid) reserved.add(sid);
-			plan.noId.push({ p, id: sid, row: by.get(sid) || null });
+			if (was(sid)) plan.old.push({ p, id: sid, row: was(sid) }); else plan.noId.push({ p, id: sid, row: by.get(sid) || null });
 			continue;
 		}
 		if (count.get(id) > 1) { plan.dup.push(p); continue; }
-		if (!p.crmLinked && !by.has(id) && by.has(CRM.renamed.get(id))) { plan.old.push({ p, id, row: by.get(CRM.renamed.get(id)) }); continue; } // CRM записала б його в той товар
+		if (was(id)) { plan.old.push({ p, id, row: was(id) }); continue; } // звʼязаний переходить на новий ID сам (crmRelink); лишився — той ID уже в іншого товару адмінки
 		const row = by.get(id) || null, pd = crmKeeps(p, row) ? null : p.crmPending, ch = [];
 		const pdStock = pd && pd.stock != null && pd.stock !== "" ? crmInt(pd.stock) : null;
 		// Товар уже був у CRM, а тепер його там немає — не створюємо мовчки знову (вирішує власник у вікні синхронізації)
@@ -4337,7 +4360,7 @@ function crmPlanHTML(plan) {
 		<div class="modal-body">
 			<p class="hint" style="margin-top:0">Назва й ціна (UAH) ідуть з адмінки в CRM, а змінені лише в CRM — з CRM в адмінку; «В наявності» рахується із залишку CRM для товарів з обліком. ${same ? `Без змін: ${same}.` : ""}</p>
 			${table}
-			${list("Без ID у CRM", plan.noId, "Відмічені отримають ID за правилом (артикул, інакше slug) і підуть у CRM.", ({ p, id, row }) => `<label class="check-row"><input type="checkbox" class="checkbox" data-crm-assign="${esc(p.id)}" ${id ? "checked" : "disabled"}> ${link(p)} → <span class="mono">${esc(id || "немає артикула й slug")}</span>${row ? ' <span class="faint">(уже є в CRM — звʼяжеться з ним)</span>' : ""}</label>`)}
+			${list("Без ID у CRM", plan.noId, "Відмічені отримають ID за правилом (артикул, інакше slug) і підуть у CRM.", ({ p, id, row }) => `<label class="check-row"><input type="checkbox" class="checkbox" data-crm-assign="${esc(p.id)}" ${!id ? "disabled" : crmOther(p, row) ? "" : "checked"}> <span>${link(p)} → <span class="mono">${esc(id || "немає артикула й slug")}</span>${!row ? "" : crmOther(p, row) ? ` <span class="badge badge-warning">ID зайнято</span> <span class="faint">у CRM це ${esc(crmRowText(row))}. Позначте, лише якщо це той самий товар: його назва й ціна в CRM заміняться вашими. Інакше впишіть товару свій ID у CRM</span>` : ` <span class="faint">(уже є в CRM: ${esc(crmRowText(row))} — звʼяжеться з ним)</span>`}</span></label>`)}
 			${list("Валюта не переводиться в гривні — пропускаються", plan.foreign, esc(CRM_CUR_ERR) + ".", (p) => `<div>${link(p)} <span class="faint">${esc(p.currency)}</span></div>`)}
 			${list("Повторюваний ID у CRM — пропускаються", plan.dup, "Кілька товарів адмінки мають однаковий ID: залиште його одному.", (p) => `<div>${link(p)} <span class="mono faint">${esc(crmIdOf(p))}</span></div>`)}
 			${list("ID раніше мав інший товар — пропускаються", plan.old, "У CRM цей ID змінили на новий, але за старим вона досі знаходить той товар. Впишіть своєму інший ID у CRM.", ({ p, id, row }) => `<div>${link(p)} <span class="mono faint">${esc(id)}</span> → ${esc(crmRowText(row))}, тепер <span class="mono faint">${esc(row.slug)}</span></div>`)}
@@ -4354,12 +4377,12 @@ async function crmSyncOpen() {
 	const own = document.getElementById("overlay"); // поки каталог читався, вікно могли закрити й відкрити інше: його не чіпати
 	let plan;
 	try {
-		const rows = await CRM.fetchAll(), alone = !Store.dirtyAny;
+		const got = await CRM.fetchAll(), alone = !Store.dirtyAny;
 		if (crmRelinkAll()) {
 			Store.touch("base");
 			if (alone && Store.canWrite) await saveAll({ note: REV_AUTO, auto: true });
 		}
-		plan = crmPlan(rows);
+		plan = crmPlan(await CRM.latest(got));
 	} catch (e) {
 		CRM.error = e.message;
 		if (own.isConnected) modal(`<div class="modal"><div class="modal-head"><h3>Синхронізація з CRM</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div><div class="modal-body"><div class="notice" style="margin:0"><div><b>Не вдалося прочитати каталог</b>${esc(e.message)}</div></div></div><div class="modal-foot"><a class="btn" href="#/settings/crm">Налаштування CRM</a><button class="btn btn-primary" data-act="crm-sync">Повторити</button></div></div>`);
@@ -4432,11 +4455,11 @@ async function crmSyncApply(btn) {
 }
 
 /** Звʼязати з CRM лише товари з list, без вікна: дати ID і додати в склад без обліку залишку. Решту товарів і рядків CRM не чіпає. Рядок із таким ID,
- * але іншою назвою — чужий товар (CRM одна на кілька сайтів): його не перезаписуємо. → { sent, taken: назви пропущених }. Зберігає той, хто викликав. */
+ * але іншою назвою — чужий товар (CRM одна на кілька сайтів), як і колишній ID іншого товару: їх не перезаписуємо. → { sent, taken: назви пропущених }. Зберігає той, хто викликав. */
 async function crmLinkNew(list) {
 	const own = new Set(list), plan = crmPlan(await CRM.fetchAll()), mine = (x) => own.has(crmOwner(x.p));
-	const fresh = [...plan.noId, ...plan.send.filter((x) => !x.p.crmLinked)].filter((x) => mine(x) && x.id), foreign = (x) => x.row && (x.row.name || "") !== crmBase(x.p).name;
-	const todo = fresh.filter((x) => !foreign(x)), taken = fresh.filter(foreign).map((x) => x.p.title);
+	const fresh = [...plan.noId, ...plan.send.filter((x) => !x.p.crmLinked)].filter((x) => mine(x) && x.id), foreign = (x) => crmOther(x.p, x.row);
+	const todo = fresh.filter((x) => !foreign(x)), taken = [...fresh.filter(foreign), ...plan.old.filter((x) => mine(x) && !x.p.crmLinked)].map((x) => x.p.title);
 	if (!todo.length) return { sent: 0, taken };
 	const r = await CRM.push(todo.map(({ p, id }) => ({ ...crmBase(p), slug: id })));
 	for (const { p, id, row } of todo) { p.crmId = id; if (crmKeeps(p, row)) delete p.crmPending; }
@@ -4458,7 +4481,7 @@ async function crmAutoSync(force = false, fresh = 0) {
 	crmAuto.busy = true;
 	crmAuto.last = Date.now();
 	try {
-		const rows = await CRM.fetchAll(fresh);
+		const got = await CRM.fetchAll(fresh);
 		crmStockDraw();
 		if (!Store.dirtyAny && Store.canWrite) {
 			const st = await Store.status();
@@ -4471,17 +4494,25 @@ async function crmAutoSync(force = false, fresh = 0) {
 				return;
 			}
 		}
-		const clean = !Store.dirtyAny, relinked = crmRelinkAll();
+		const rows = await CRM.latest(got), clean = !Store.dirtyAny, relinked = crmRelinkAll();
 		const plan = crmPlan(rows);
 		// Товар ще не звʼязаний, а в CRM під його ID уже є інша назва, ціна чи кількість (інший сайт на тій самій CRM, стара копія сайту, видалений товар):
 		// мовчки їх не перезаписуємо — власник побачить різницю в панелі товару й у вікні «Синхронізувати з CRM»
-		const taken = new Set(plan.send.filter(({ p, row }) => crmClash(p, row))), busy = taken.size + plan.old.length;
+		const taken = new Set(plan.send.filter(({ p, row }) => crmClash(p, row))), busy = taken.size + plan.old.filter(({ p }) => crmIdOf(p)).length;
 		plan.send = plan.send.filter((x) => !taken.has(x));
 		let stock = 0, changed = relinked > 0, conflicts = [], pulled = 0, fail = "";
 		// назва / ціна, змінені лише в CRM → адмінка (правок адмінки не перетирає: тоді значення не збігається з crmSeen)
 		for (const x of plan.send) if (crmPull(x)) { pulled++; changed = true; }
 		// у CRM — лише коли немає незбережених правок (інакше пішли б незбережені назви й ціни)
 		const send = clean ? plan.send.filter((x) => x.ch.some((c) => c.dir === "crm")) : [];
+		// «В наявності» ← залишок CRM для решти. До надсилання: поки CRM відповідає, ці рядки застаріли б
+		const sent = new Set(send.map((x) => x.p));
+		for (const { p, row } of plan.send) {
+			if (sent.has(p) || !row || (p.crmPending && p.crmLinked)) continue;
+			if (!p.crmLinked) { p.crmLinked = true; delete p.crmPending; changed = true; } // у CRM рівно те, що мало піти: попередня відповідь загубилася
+			if (crmSeenSet(p, row)) changed = true;
+			if (crmApplyRow(p, row)) { stock++; changed = true; }
+		}
 		if (send.length) {
 			const cas = new Set();
 			const body = send.map(({ p, id, row }) => {
@@ -4495,14 +4526,6 @@ async function crmAutoSync(force = false, fresh = 0) {
 			stock += res.stock; changed ||= res.changed; conflicts = res.conflicts;
 			const open = !fail && S.crm && !S.crm.row && send.find((x) => crmOwner(x.p).id === S.crm.id);
 			if (open) crmLoadItem(crmOwner(open.p)); // панель відкритого товару спитала раніше, ніж він зʼявився в CRM
-		}
-		// «В наявності» ← залишок CRM для решти
-		const sent = new Set(send.map((x) => x.p));
-		for (const { p, row } of plan.send) {
-			if (sent.has(p) || !row || (p.crmPending && p.crmLinked)) continue;
-			if (!p.crmLinked) { p.crmLinked = true; delete p.crmPending; changed = true; } // у CRM рівно те, що мало піти: попередня відповідь загубилася
-			if (crmSeenSet(p, row)) changed = true;
-			if (crmApplyRow(p, row)) { stock++; changed = true; }
 		}
 		let saved = false;
 		if (changed) {
@@ -4735,12 +4758,13 @@ function restoreRevision(key) {
 	if (Array.isArray(data.variants)) for (const v of data.variants) for (const k of ["crmPending", "crmLinked", "crmSeen"]) if (sizes.get(v?.id)?.[k] !== undefined) v[k] = sizes.get(v.id)[k]; // звʼязок розмірів зі складом — нинішній
 	for (const k of Object.keys(it)) if (!REV_KEEP.has(k) && !REV_SKIP.has(k) && k !== "slug" && !(k in data)) delete it[k];
 	for (const [k, v] of Object.entries(data)) if (!REV_KEEP.has(k) && !REV_SKIP.has(k)) it[k] = v;
-	if (address && !slugLocked(S.current.slug, it)) moveSlug(it, address);
+	const busy = address && address !== it.slug && validateItem(S.current.slug, { ...it, slug: address, deleted: null }).find((v) => v.field === "slug"); // двом записам на одній адресі не бути
+	if (address && !busy && !slugLocked(S.current.slug, it)) moveSlug(it, address);
 	it.updated = nowISO();
 	closeModal();
 	Store.touch("base");
 	rerender();
-	toast(`Відновлено версію від ${fmtLong(r.at)} — натисніть «Зберегти»`);
+	toast(`Відновлено версію від ${fmtLong(r.at)}${busy ? `, але адреса лишилася нинішня. ${busy.msg}. Натисніть «Зберегти»` : " — натисніть «Зберегти»"}`, !!busy, busy ? 9000 : undefined);
 }
 
 /* ================= Медіа ================= */
@@ -5583,7 +5607,7 @@ document.addEventListener("click", (e) => {
 				arr.splice(i, 0, copy);
 			}
 			if (op === "trash") it.deleted = nowISO();
-			if (op === "restore") it.deleted = null;
+			if (op === "restore") Object.assign(it, { deleted: null, updated: nowISO() }); // як у bulkOp
 			if (op === "purge") arr.splice(i, 1);
 			Store.touch("base");
 			rerender();
@@ -6228,7 +6252,7 @@ const rteHtml = (value, bindAttr, area = 'id="f-description"') => `<div class="r
 	document.addEventListener("selectionchange", marks);
 	document.addEventListener("keydown", (e) => {
 		const a = e.target.closest?.(".rt-area[data-md]");
-		if (a && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openLink(root(a)); }
+		if (a && (e.ctrlKey || e.metaKey) && e.code === "KeyK") { e.preventDefault(); openLink(root(a)); }
 		const inp = e.target.closest?.(".rte .rt-linkbar input");
 		if (inp) { if (e.key === "Enter") { e.preventDefault(); applyLink(root(inp)); } if (e.key === "Escape") closeLink(root(inp)); }
 	});
@@ -7072,6 +7096,7 @@ async function deployGitHub() {
 			localStorage.removeItem(Sites.at("lost"));
 		}
 		if (ok || sent) {
+			dashStale();
 			pubDraw();
 			setTimeout(pubDraw, PUB_WAIT + 1000);
 		}
@@ -7131,7 +7156,7 @@ async function updateAllSites() {
 		S.siteUpdate.set(key, unsavedSite(key) || await updateSite(key));
 	}
 	S.updating = false;
-	dash.at = 0;
+	dashStale();
 	draw();
 	const n = (state) => [...S.siteUpdate.values()].filter((x) => x.state === state).length;
 	toast(`Сайти оновлено: ${n("ok")} з ${keys.length}${n("skip") ? `, пропущено: ${n("skip")}` : ""}${n("error") ? `, не вийшло: ${n("error")}` : ""}`, !!n("error"), 6000);

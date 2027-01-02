@@ -28,6 +28,8 @@
  * ціна лише в розмірах у списку, товар із CRM без ціни, стара відповідь каталогу CRM.
  * Ще: копія товару чи розмір із чужим ID не затирає позиції CRM, стерта кількість, публікується саме збережене, навіть коли пишуть далі,
  * фото з чужої теки media/, порожні налаштування публікації.
+ * І ще: вікно синхронізації не переписує чужих позицій, зниклий товар із чужим ID, застарілий каталог CRM, відновлене з кошика, головна під час збереження,
+ * зайнята адреса зі старої версії, масова ціна й дешевий розмір, Ctrl+K українською, підпис згорнутого блока.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
@@ -59,7 +61,7 @@ const clothes = (d) => {
 	for (const [slug, list] of Object.entries(JSON.parse(work("kinds.json")).find((k) => k.id === "clothes").fields)) d.collections.find((c) => c.slug === slug).fields.push(...list.map(({ after, ...f }) => f));
 };
 const row = (slug, stock, o = {}) => ({ slug, name: `Товар ${slug.slice(1)}`, price_minor: 10000, stock, min_stock: 0, track: 1, ...o });
-const TAIL = `globalThis.READY = { usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, toast, price, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, openMenuAdd, reading, fmtDate, mediaRefs, get LC() { return LC; } };`;
+const TAIL = `globalThis.READY = { crmLinkNew, dash, usedIn, ghClash, PROTECTED, D, C, S, Store, Sites, CRM, crmAuto, crmAutoSync, saveAll, pub: typeof pub === "undefined" ? {} : pub, deployGitHub, buildSite, rteToHtml, rteToMd, modal, closeModal, toast, price, rerender, uploadMedia, buildSizes, deleteMedia, refreshIcons, importJSON, GH, linkIssues, linkProblem, dashLoad, validateSite, openMenuAdd, reading, fmtDate, mediaRefs, get LC() { return LC; } };`;
 
 const out = [];
 const ok = (name, x, more = "") => { out.push(!!x); console.log(`${x ? "✓" : "✗"} ${name}${x ? "" : `\n    ${JSON.stringify(more)?.slice(0, 1500)}`}`); };
@@ -2728,6 +2730,132 @@ const TESTS = [
 		await put("me/pomylka");
 		const back = await again("READY.Store.discard()");
 		ok("«Відкинути незбережені зміни» повертає порожній «Репозиторій сайту»", !back.cfg && !back.list && !back.dirty, back);
+		return t;
+	},
+	async function чужийIDУВікніБезID(br) { // товар без ID: те, що пропонує адмінка, у CRM — чужа річ, колишній ID іншого товару або він сам
+		const t = await admin(br, { hash: "#/content/products", crm: [row("t1", 1), row("Z-9", 4, { name: "Перейменований", price_minor: 80000 }), row("Y-1", 5, { name: "Чужа річ", price_minor: 50000 }), row("W-1", 7, { name: "Свій", price_minor: 30000 })], mutate: (d) => {
+			const b = d.products[1];
+			for (const k of ["crmLinked", "crmSeen"]) delete b[k];
+			Object.assign(b, { crmId: "", sku: "Z-1" });
+			d.products.push({ ...structuredClone(b), id: "third", slug: "tretii", title: "Третій", sku: "Y-1" }, { ...structuredClone(b), id: "own", slug: "svii", title: "Свій", sku: "W-1" });
+		} });
+		t.G.crmStore = true; t.G.renamed = { "Z-1": "Z-9" };
+		const others = () => JSON.stringify(t.G.crm.filter((r) => ["Z-9", "Y-1", "Z-1"].includes(r.slug))), was = others(), sent = () => t.G.crmGot.map((p) => p.slug).join();
+		await t.run("(READY.CRM.reset(), 1)"); t.G.crmGot.length = 0;
+		const fill = await t.run(`READY.crmLinkNew(READY.D.products.filter((p) => ["Z-1", "Y-1"].includes(p.sku)))`);
+		ok("«Наповнення»: чужий і колишній ID названо зайнятими, у CRM нічого не пішло", fill.sent === 0 && fill.taken.sort().join() === "Товар 2,Третій" && !sent() && others() === was, [fill, sent()]);
+		await t.run(`(document.querySelector('[data-act="crm-sync"]').click(), 1)`, `document.querySelector('[data-act="crm-sync"]')`);
+		const win = await t.run(`({ rows: Object.fromEntries([...document.querySelectorAll("#overlay [data-crm-assign]")].map((x) => [x.dataset.crmAssign, [x.checked, x.closest("label").textContent]])), all: document.querySelector("#overlay .modal-body").textContent })`, `document.querySelector('[data-act="crm-sync-apply"]')`);
+		ok("вікно синхронізації: чужу позицію названо й не позначено, свою — позначено", win.rows.third?.[0] === false && /«Чужа річ», 500 грн, залишок 5/.test(win.rows.third[1]) && win.rows.own?.[0] === true, win.rows);
+		ok("вікно синхронізації: колишній ID іншого товару — серед пропущених", Object.keys(win.rows).length === 2 && /ID раніше мав інший товар.*Товар 2.*Z-1.*Перейменований/s.test(win.all), win.all.slice(0, 900));
+		await t.run(`(document.querySelector('[data-act="crm-sync-apply"]').click(), 1)`); await t.run("1", `READY.D.products.find((p) => p.id === "own").crmLinked && ${idle}`);
+		ok("«Застосувати» чужих позицій не чіпає, свою звʼязує", others() === was && !/Z-1|Y-1/.test(sent()) && t.G.crm.find((r) => r.slug === "W-1").price_minor === 10000, [sent(), t.G.crm]);
+		return t;
+	},
+	async function зниклийТоваріЧужийID(br) { // товар зник із CRM, а новий ID, який йому вписали, там має інша річ
+		const t = await admin(br, { hash: `#/content/products/${product}`, crm: [row("t2", 1), row("K-5", 7, { name: "Зовсім інша річ", price_minor: 99900 })] }), P = "READY.D.products[0]";
+		t.G.crmStore = true;
+		const id = (v) => t.run(`((el) => { el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event("input", { bubbles: true })); return [!!${P}.crmLinked, !!${P}.crmSeen]; })(document.getElementById("f-crm_id"))`, `document.getElementById("f-crm_id") && !document.getElementById("f-crm_id").readOnly`);
+		const typed = [await id("K"), await id("t1")].join(" ");
+		ok("зниклий товар: з іншим ID звʼязку немає, з колишнім — є", typed === "false,false true,true", typed);
+		await id("K-5"); await t.run("READY.saveAll().then(() => 1)"); await t.run("1", idle);
+		await t.run("READY.crmAutoSync(true).then(() => 1)", idle); await t.run("1", idle);
+		const now = await t.run(`[${P}.title, ${P}.price].join()`), other = t.G.crm.find((r) => r.slug === "K-5");
+		ok("зниклий товар: чужої назви й ціни не бере і своїх туди не пише", now === "Товар 1,100" && t.saved().products[0].title === "Товар 1" && other.name === "Зовсім інша річ" && other.price_minor === 99900, [now, other]);
+		await t.run(`(document.querySelector('[data-act="crm-reload"]').click(), 1)`, `document.querySelector('[data-act="crm-reload"]')`); // «впишіть новий ID і натисніть «Оновити»»
+		const note = await t.run(`document.getElementById("crm-twin").textContent`, `document.querySelector('[data-act="crm-link"]')`);
+		await t.run(`(document.querySelector('[data-act="crm-link"]').click(), 1)`); await t.run("1", `${P}.crmLinked && ${idle}`);
+		ok("зниклий товар: панель каже, чий це ID, а «Звʼязати» — рішення людини", /Зовсім інша річ/.test(note) && t.G.crm.find((r) => r.slug === "K-5").name === "Товар 1" && t.G.crm.find((r) => r.slug === "K-5").stock === 7, [note, t.G.crm]);
+		return t;
+	},
+	async function застарілийКаталог(br) { // автосинхронізація вже прочитала каталог, а в CRM тим часом записали з панелі товару
+		const t = await admin(br, { hash: `#/content/products/${product}` }), P = "READY.D.products[0]"; t.G.crmStore = true;
+		const press = `document.querySelector('[data-act="crm-save"]')`, set = (el, v) => `((el) => { el.value = "${v}"; el.dispatchEvent(new Event("input", { bubbles: true })); })(document.getElementById("${el}"))`;
+		await t.run("1", `READY.S.crm?.row && ${press}`);
+		// затримуємо саме питання до GitHub, поставлене до «Зберегти»: запит за адресою міг би виявитися чужим (перевірка при поверненні у вкладку)
+		await t.run(`(() => { const S = READY.Store, real = S.status.bind(S), gate = new Promise((r) => { window.OPEN = r; }); Object.assign(window, { ASKS: 0, PRESSED: 0, DONE: 0 }); S.status = async (...a) => { if (!PRESSED) { ASKS++; await gate; } return real(...a); }; READY.crmAutoSync(true).then(() => { DONE = 1; }); return 1; })()`);
+		await t.run("1", "ASKS && READY.crmAuto.busy"); await sleep(400);
+		await t.run(`(PRESSED = 1, ${set("f-price_uah", 150)}, ${press}.click(), 1)`); await t.run("1", "READY.S.crm?.row?.price_minor === 15000");
+		const waited = await t.run("!DONE && (OPEN(), true)"); await t.run("1", `DONE && ${idle}`); await sleep(300); await t.run("1", idle);
+		ok("каталог справді встиг застаріти", waited);
+		ok("ціна, яку щойно надіслали в CRM, до старої не повертається", (await t.run(`${P}.price`)) === 150 && t.saved().products.find((p) => p.id === product).price === 150 && t.G.crm[0].price_minor === 15000, [await t.run(`${P}.price`), t.G.crm[0]]);
+
+		// синхронізація саме надсилає інший товар, а тут вписують кількість
+		await t.run(`(READY.D.products[1].title = "Інша назва", READY.Store.touch("base"), 1)`);
+		const post = t.G.pause("POST /api/catalog");
+		await t.run("READY.saveAll().then(() => 1)"); await post.reached;
+		t.G.crm[0].stock = 0; // продали останній: про це каталог, який уже прочитано, не знає
+		await t.run(`(READY.CRM.stale(), ${P}.inStock = false, 1)`);
+		post(); await t.run("1", idle); await sleep(200);
+		ok("наявність не повертається до тієї, що була в уже прочитаному каталозі", (await t.run(`${P}.inStock`)) === false, await t.run(`${P}.inStock`));
+		return t;
+	},
+	async function відновленеЗКошика(br) { // сайт публікували, поки товар лежав у кошику
+		const hash = `#/content/products/${product}`, t = await admin(br, { hash }), slug = await t.run("READY.D.products[0].slug");
+		const on = () => t.G.files("me/shop").includes(`shop/${slug}/index.html`), state = () => t.run(`document.getElementById("pub-state").textContent`, `document.getElementById("pub-state")`);
+		const save = async () => { await t.run("READY.saveAll().then(() => 1)"); await t.run("1", idle); };
+		await t.run("READY.deployGitHub().then(() => 1)");
+		await t.run(`(document.querySelector('[data-act="item-trash"]').click(), 1)`, `document.querySelector('[data-act="item-trash"]')`);
+		await t.run(`(location.hash = "${hash}", 1)`);
+		ok("щойно в кошику: із сайту зникне після збереження й публікації", /Із сайту зникне, коли збережете й опублікуєте/.test(await t.run(`document.getElementById("pub-state").textContent`, `document.querySelector('.editor-bar [data-op="restore"]')`)), await state());
+		await save(); await t.run("READY.deployGitHub().then(() => 1)");
+		const off = !on(); // годинник тесту стоїть: пересуваємо публікацію трохи назад, щоб відновлення було пізніше
+		await t.run(`(localStorage.setItem(READY.Sites.at("checked"), "2026-12-23T11:59:00.000Z"), document.querySelector('.editor-bar [data-op="restore"]').click(), 1)`, `document.querySelector('.editor-bar [data-op="restore"]')`);
+		const raw = await state();
+		await save(); await sleep(300);
+		const kept = await state();
+		ok("відновлене з кошика: ні до збереження, ні після не «Опублікована версія», бо на сайті його немає", off && !on() && /Не збережено/.test(raw) && /Збережено.*після «Опублікувати сайт»/.test(kept), [off, raw, kept]);
+		await t.run("READY.deployGitHub().then(() => 1)"); await sleep(200);
+		ok("опублікували — на сайті, і картка це каже", on() && /Опублікована версія/.test(await state()), await state());
+		await t.run(`(location.hash = "#/content/products", 1)`);
+		await t.run(`(document.querySelectorAll('[data-act-input="bulk-one"]')[0].click(), document.querySelector('[data-act="bulk"][data-op="trash"]').click(), document.querySelector('[data-act="list-tab"][data-tab="trash"]').click(), 1)`, `document.querySelector("#list-rows tr")`);
+		await t.run(`(READY.D.products[0].updated = "2026-12-01T00:00:00.000Z", document.querySelector('[data-act-input="bulk-all"]').click(), document.querySelector('[data-act="bulk"][data-op="restore"]').click(), 1)`, `document.querySelectorAll("#list-rows tr").length === 1`);
+		ok("відновлене гуртом — так само з новою датою", (await t.run("READY.D.products[0].updated")) === "2026-12-23T12:00:00.000Z" && !(await t.run("READY.D.products[0].deleted")));
+		return t;
+	},
+	async function головнаПоСвіжому(br) { // зберегли, доки головна ще чекала на GitHub
+		const t = await admin(br), line = () => t.run(`[...document.querySelectorAll("#main .card .row")].find((x) => x.textContent.startsWith("Сайт для")).textContent`, `!READY.dash.busy && READY.dash.at && /ублік/.test(document.querySelector("#main .card")?.textContent)`);
+		await t.run("READY.deployGitHub().then(() => 1)");
+		ok("головна: після публікації — «усе опубліковано»", /усе опубліковано/.test(await line()), await line());
+		const go = t.G.pause("GET /repos/me/shop/commits");
+		await t.run("(READY.dashLoad(true), 1)"); await go.reached; await sleep(200);
+		await t.run(`(READY.D.site.tagline = "Інший слоган", READY.Store.touch("base"), READY.saveAll().then(() => 1))`);
+		t.G.dates["me/crm"] = "2026-12-21T10:00:00Z"; go(); await sleep(600);
+		ok("головна: зберегли, доки вона перевіряла, — «збережено після публікації»", /збережено після публікації/.test(await line()), await line());
+		return t;
+	},
+	async function ревізіяІзЗайнятоюАдресою(br) { // адресу зі старої версії тим часом дали іншому товару
+		const t = await admin(br, { hash: `#/content/products/${product}` }), P = (i) => `READY.D.products[${i}]`, old = await t.run(`${P(0)}.slug`);
+		const save = async () => { await t.run("READY.saveAll().then(() => 1)"); await t.run("1", idle); };
+		const back = () => t.run(`((l) => (l[l.length - 1].click(), document.querySelector(".toast").textContent.trim()))(document.querySelectorAll('#rev-panel [data-act="rev-restore"]'))`, `document.querySelector('#rev-panel [data-act="rev-restore"]')`);
+		await t.run(`((el) => { el.value = "nova-adresa"; el.dispatchEvent(new Event("input", { bubbles: true })); return 1; })(document.getElementById("f-slug"))`, `document.getElementById("f-slug")`);
+		await t.run(`(${P(0)}.price = 777, 1)`); await save();
+		const his = await t.run(`${P(1)}.slug`);
+		await t.run(`(${P(1)}.slug = ${JSON.stringify(old)}, READY.Store.touch("base"), 1)`); await save(); await t.run("(READY.rerender(), 1)");
+		const said = await back(), r = await t.run(`[${P(0)}.slug, ${P(1)}.slug, ${P(0)}.price]`);
+		ok("ревізія: зайнятої адреси не забирає, решту повертає й каже про це", r.join() === `nova-adresa,${old},100` && /адреса лишилася нинішня.*вже використовує «Товар 2»/.test(said), [r, said]);
+		await t.run(`(${P(1)}.slug = ${JSON.stringify(his)}, ${P(0)}.price = 778, READY.Store.touch("base"), 1)`); await save(); await t.run("(READY.rerender(), 1)");
+		await back();
+		ok("ревізія: вільну адресу повертає, як і раніше", (await t.run(`${P(0)}.slug`)) === old, await t.run(`${P(0)}.slug`));
+		return t;
+	},
+	async function дешевийРозмір(br) { // «−50», а один розмір коштує 30
+		const size = (name, price) => ({ id: name.toLowerCase(), name, price, sku: "", crmId: `q-${name.length}`, inStock: true });
+		const t = await admin(br, { hash: "#/content/products", mutate: (d) => { clothes(d); d.products.forEach((p) => Object.assign(p, { crmId: "", crmLinked: false })); d.products[0].variants = [size("S<b>", 30), size("M", null)]; d.products[1].variants = [size("L", 90)]; } });
+		await t.run(`(document.querySelector('[data-act-input="bulk-all"]').click(), document.querySelector('[data-act="bulk-price"]').click(), 1)`, `document.querySelector("#list-rows tr")`);
+		const list = await t.run(`(() => { for (const [id, v] of [["bp-op", "sum"], ["bp-value", "-50"]]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); } return document.getElementById("bp-list").innerText; })()`);
+		const r = await t.run(`(document.getElementById("bp-ok").click(), READY.D.products.slice(0, 2).map((p) => [p.price, ...p.variants.map((v) => v.price)].join()).join(" "))`);
+		ok("масова ціна: дешевий розмір мовчки не пропускає — товар лишається як є, і видно чому", r === "100,30, 50,40" && /S<b>: ціна вийшла б нульовою/.test(list), [r, list]);
+		return t;
+	},
+	async function українськоюРозкладкою(br) { // Ctrl+K, коли на клавіші «л»; підпис згорнутого блока після видалення рядка
+		const t = await admin(br, { hash: `#/content/pages/${page}`, mutate: (d) => { d.pages.find((p) => p.slug === "home").blocks.push({ _type: "marketing_faq", _key: "faq", summary: "Перше і Друге", values: { items: [{ question: "Перше" }, { question: "Друге" }] } }); } });
+		await openBlock(t);
+		for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key: "л", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 });
+		ok("Ctrl+K відкриває посилання й в українській розкладці", await t.run(`document.querySelector(".block .rt-linkbar").classList.contains("open")`));
+		const sum = `document.querySelectorAll(".block .sum")[1].textContent`, del = `(document.querySelectorAll(".block")[1].querySelector('[title="Видалити елемент"]').click(), ${sum})`;
+		const seen = [await t.run(sum), await t.run(del), await t.run(del)];
+		ok("підпис згорнутого блока — те, що в ньому зараз", seen.join("|") === "Перше і Друге|Друге|", seen);
 		return t;
 	},
 ];
