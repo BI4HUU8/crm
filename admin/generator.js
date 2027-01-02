@@ -2226,6 +2226,8 @@ export function createGenerator(data, theme) {
 	const moneyJS = () => priceParts().map((x) => x === "{currency}" ? '(SYM[cur] || cur + " ")' : x === "{price}" ? `(minor / 100).toLocaleString("${numLocale()}", { maximumFractionDigits: 2 })` : JSON.stringify(x)).join(" + ") || '""';
 	/** Курс USD, грн за $1 (site.usdRate); 0 — не задано. Лише для CRM: на сайті ціна лишається в доларах, а замовлення йде в гривнях. */
 	const usdRate = () => { const r = Number(String(D.site.usdRate ?? "").replace(",", ".")); return Number.isFinite(r) && r > 0 ? r : 0; };
+	/** Безкоштовна доставка від, грн (site.checkout.freeFrom): «2 000» і «2000 грн» — теж число; 0 — не задано або не число. */
+	const freeFrom = () => { const n = Number(String(D.site.checkout?.freeFrom ?? "").replace(/\s+/g, "").replace(/(?:грн\.?|₴)$/i, "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : 0; };
 	/** Позначки @@…@@ у скриптах сторінки → написи й адреси. */
 	const fillRuntime = (js) => js.replace(/"@@js:money@@"/g, moneyJS)
 		.replace(/@@(?:(html|path):)?(\w+)@@/g, (m, kind, k) => kind === "path" ? JSON.stringify(encodePath(paths()[k])).slice(1, -1)
@@ -2283,8 +2285,10 @@ export function createGenerator(data, theme) {
 	const sameModel = (p) => (modelOf(p) && (MODELS || modelMap()).get(modelOf(p).toLowerCase())) || [];
 	const genderOf = (p) => byRole(p, "gender").map((f) => GENDERS.find(([, re]) => re.test(String(p[f.slug]).trim().replace(FOR_WHOM, "")))?.[0]).find(Boolean) || "";
 	const ageOf = (p) => byRole(p, "age").map((f) => AGES.find((a) => a[3].test(String(p[f.slug]).trim()))).find(Boolean) || null;
-	/** Таблиця розмірів: своя в товарі, а без неї — категорії (лише для товару з розмірами). Одного заголовка без рядків мало. */
-	const sizeChartOf = (p) => [p.size_chart, variantsOf(p).length ? siteCat(p)?.size_chart : ""].map(tableRows).find((t) => t.length > 1) || null;
+	/** Таблиця розмірів: своя в товарі, а без неї — категорії (лише для товару з розмірами). Одного заголовка без рядків мало.
+	 * Ні розмірів, ні таблиці серед полів товару немає — не показуємо й своєї: у формі її вже не виправити. */
+	const ownChart = () => !!variantField() || (D.collections || []).some((c) => c.slug === "products" && (c.fields || []).some((f) => f.slug === "size_chart"));
+	const sizeChartOf = (p) => [ownChart() ? p.size_chart : "", variantsOf(p).length ? siteCat(p)?.size_chart : ""].map(tableRows).find((t) => t.length > 1) || null;
 	const capital = (s) => s.charAt(0).toLocaleUpperCase(numLocale()) + s.slice(1);
 	/** Розміри для фільтра. Подвійний «98/104» підходить на обидва, тож знаходиться і за 98, і за 104. «32/34» джинсів — обхват і довжина, а не
 	 * подвійний розмір: там перше чи друге число повторюється або друге не більше за перше. */
@@ -2395,7 +2399,7 @@ export function createGenerator(data, theme) {
 			rich(ctx) && feature("wishlist") && item("button", 'type="button" data-open="wish"', "heart", "wishlist", count("wish")),
 			item("a", `href="${esc(cartURL())}"${here(cartURL())}${feature("miniCart") ? ' data-open="cart"' : ""}`, "cart", "cart", count("cart")),
 		].filter(Boolean).join("")}</nav>\n`;
-		const free = Math.round((Number(String(D.site.checkout?.freeFrom ?? "").replace(",", ".")) || 0) * 100);
+		const free = Math.round(freeFrom() * 100);
 		const data = [["root", "/"], ["cart-url", cartURL()], rich(ctx) && needGoods() && ["goods", "/" + goodsFile()], shopProducts().length > 5 && ["results", shopURL()], free > 0 && ["free", free], usdRate() && ["usd-rate", usdRate()]].filter(Boolean);
 		return `${dock}${up}<div data-shop-layer${data.map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")} hidden></div>\n`;
 	}
@@ -3855,7 +3859,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 		navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet,
 		npUrl, contactUrl, themeCSS, blockByName, themeDecls, siteHeader, siteFooter, homeBody, pageBlocks, cartMissing, shopProducts, findProduct, findCategory, renderBlocks,
 		variantField, variantsOf, variantTitle, variantPrice, isAvail, priceOf, priceText, modelOf, colorOf,
-		siteText: T, money, usdRate, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,
+		siteText: T, money, usdRate, freeFrom, hoursSpec, itemPath, paths, shopURL, cartURL, productDir, siteFields, fieldLabel,
 	};
 }
 

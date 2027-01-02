@@ -191,6 +191,21 @@ const scenario = async (A) => {
 		p.variants = [{ id: "s", name: "S", inStock: true }]; asked = "";
 		panel("variants").querySelector('[title="Прибрати поле"]').click();
 		ok("розміри: прибирають разом із таблицею розмірів, про товари з розмірами попереджено", asked.includes("як одна позиція") && !D.collections.some((c) => c.fields.some((f) => ["variants", "size_chart"].includes(f.slug))) && !/data-options/.test(site().get(`shop/${p.slug}/index.html`)), asked);
+		ok("розміри: попереджено про таблиці й готові набори", asked.includes("таблиці розмірів") && asked.includes(`готові набори розмірів (${JSON.parse(all).length})`), asked);
+		p.size_chart = "Розмір | Груди, см\nS | 84–88";
+		const charted = () => site().get(`shop/${p.slug}/index.html`).includes("product-sizes"), backBtn = () => $$("button").find((b) => b.textContent.trim() === "Розміри чи інший вибір"), chartIn = (slug) => fieldsOf(slug).some((f) => f.slug === "size_chart");
+		ok("розміри: прибрано — власної таблиці товару на сайті теж немає", !charted());
+		backBtn().click();
+		const back = fieldsOf("products").find((f) => f.type === "variants");
+		ok("розміри: додали знову — ті самі набори, підпис і поля таблиць", JSON.stringify(back) === JSON.stringify(V) && JSON.stringify(back.validation.sets) === all && chartIn("products") && chartIn("product_categories") && charted() && !D.admin.cutSizes, JSON.stringify(back));
+		go(`#/content/products/${p.id}`);
+		ok("розміри: таблицю товару знову видно у формі", $("#f-size_chart")?.value.includes("84–88"));
+		go("#/settings/fields"); V.validation.sets = [["Мій", "1, 2", "adult"]]; fieldsOf("products").find((f) => f.type === "variants").validation.sets = [["Мій", "1, 2", "adult"]];
+		panel("variants").querySelector('[title="Прибрати поле"]').click(); kit().click();
+		ok("розміри: повернули набором полів — свої набори розмірів лишилися", JSON.stringify(fieldsOf("products").find((f) => f.type === "variants").validation.sets) === '[["Мій","1, 2","adult"]]' && chartIn("products") && chartIn("product_categories"));
+		for (const s of ["products", "product_categories"]) D.collections.find((c) => c.slug === s).fields = fieldsOf(s).filter((f) => !["variants", "size_chart"].includes(f.slug)); // як на сайтах, де «Розміри» прибрано раніше
+		go("#/settings/fields"); backBtn().click();
+		ok("розміри: прибрано до цієї зміни — поле таблиці повертається там, де таблиці є", chartIn("products") && !chartIn("product_categories"));
 		D.collections.forEach((c, i) => (c.fields = cols[i])); D.products.forEach((x, i) => { for (const k of Object.keys(x)) if (!(k in was[i])) delete x[k]; });
 	}
 
@@ -242,7 +257,59 @@ const scenario = async (A) => {
 	const added = ["Самовивіз", "Delivery — склад", "Оплата в магазині"].map(press), C = D.site.checkout;
 	ok("доставка: самовивіз, Delivery й оплата в магазині додаються однією кнопкою, увімкненими", added.every(Boolean) && C.delivery.slice(1).map((x) => x.type + x.enabled).join() === "pickuptrue,carriertrue" && C.payment[1].when === "pickup", [added, C]);
 	ok("доставка: доданий спосіб удруге не пропонується", !press("Самовивіз") && C.delivery.length === 3);
+
+	// ---------- доставка й оплата: сума, написи, «Обрано одразу» ----------
+	const freeIn = () => document.getElementById("f-free-from"), freeNote = () => document.getElementById("free-example")?.textContent || "", freeOn = () => /data-free="(\d+)"/.exec(site().get("index.html"))?.[1], freeWarn = () => A.validateSite().some((x) => x.msg.includes("Безкоштовна доставка від"));
+	const sums = [["2000", "200000"], ["2 000", "200000"], ["2\u00a0000 грн", "200000"], ["1999,50", "199950"], ["3000₴", "300000"]].map(([v, want]) => { type(freeIn(), v); return [v, freeOn() === want && /^Безкоштовно від/.test(freeNote()) && !freeWarn()]; });
+	ok("безкоштовна доставка: сума з пробілом, комою чи «грн» діє", sums.every(([, x]) => x), JSON.stringify(sums));
+	const wrong = ["дві тисячі", "1.500,00", "0", "-5"].map((v) => { type(freeIn(), v); return [v, !freeOn() && freeNote().includes("не сума") && freeWarn()]; });
+	ok("безкоштовна доставка: не сума — про це кажуть поле й перевірка сайту", wrong.every(([, x]) => x), JSON.stringify(wrong));
+	type(freeIn(), "");
+	ok("безкоштовна доставка: порожньо — мовчать", !freeOn() && !freeNote() && !freeWarn());
+	const usual = () => field("Обрано одразу"), names = () => [...usual().options].map((o) => o.textContent), lastName = () => $$('input[placeholder="Назва, яку бачить покупець"]').at(-1);
+	press("Додати спосіб оплати"); const nameBox = lastName(); nameBox.focus(); type(nameBox, "Рахунок для фірми");
+	ok("оплата: новий спосіб одразу в «Обрано одразу», поле й фокус на місці", names().includes("Рахунок для фірми") && lastName() === nameBox && document.activeElement === nameBox, names());
+	type(usual(), C.payment.at(-1).id);
+	ok("оплата: обране одразу зберігається й видно", C.paymentDefault === C.payment.at(-1).id && usual().selectedOptions[0].textContent === "Рахунок для фірми");
+	nameBox.closest(".way-row").querySelector('input[type="checkbox"]').click();
+	ok("оплата: вимкнений спосіб зі списку зникає", !names().includes("Рахунок для фірми"), names());
 	D.site.checkout = JSON.parse(wasC);
+	const branch = D.site.texts.npBranch; D.site.texts.npBranch = '<b class="inj">x</b>'; go("#/settings/checkout");
+	ok("доставка: розмітка в написі сайту — лише текст", !$(".inj") && document.getElementById("main").textContent.includes('<b class="inj">'));
+	D.site.texts.npBranch = branch;
+
+	// ---------- підказки оновлюються, поки пишуть ----------
+	go("#/settings/business");
+	const hoursWas = D.site.business.hours, hoursBad = () => $("[data-hours-bad]")?.textContent || "", ldBox = () => $("textarea[readonly]").value;
+	type(field("Години роботи"), "щодня з ранку"); const badSeen = hoursBad();
+	type(field("Години роботи"), "Пн-Пт 09:00-18:00");
+	ok("години: «Не розпізнано» зʼявляється й зникає, поки пишуть; розмітка нижче — теж свіжа", badSeen.includes("щодня з ранку") && !hoursBad() && ldBox().includes('"opens": "09:00"'), badSeen + "|" + hoursBad());
+	hoursWas === undefined ? delete D.site.business.hours : (D.site.business.hours = hoursWas);
+	go("#/settings/constructor");
+	ok("невідомий розділ: «constructor» — «Сторінку не знайдено»", document.getElementById("main").textContent.includes("Сторінку не знайдено"));
+
+	// ---------- SEO-аудит каже правду ----------
+	const audit = (re) => A.settings().seoAudit().filter((x) => re.test(x.msg)), one = (re) => audit(re)[0] || { msg: "" };
+	const feedRe = /[Фф]ід/, prices = D.products.map((x) => x.price), seoWas = structuredClone(D.site.seo);
+	ok("аудит: фід є — каже, що є", one(feedRe).level === "ok" && site().has("feed.xml"), JSON.stringify(one(feedRe)));
+	D.products.forEach((x) => (x.price = null));
+	ok("аудит: товари без цін — фіду немає, і це видно", one(feedRe).level === "warn" && one(feedRe).msg.includes("товар із ціною") && !site().has("feed.xml"), JSON.stringify(one(feedRe)));
+	D.products.forEach((x, i) => (x.price = prices[i]));
+	D.site.seo.feed = false;
+	ok("аудит: фід вимкнено — так і каже", one(feedRe).msg === "Фід товарів вимкнено", JSON.stringify(one(feedRe)));
+	D.site.seo = seoWas;
+	const noAlt = () => A.settings().seoAudit().find((x) => /^(Усі зображення мають alt|Зображення без alt)/.test(x.msg));
+	ok("аудит: мініатюра в смузі купівлі й тло блоків — не «без alt»", noAlt().level === "ok" && page().includes("buybar"), JSON.stringify(noAlt()));
+	const redWas = D.redirects, redOf = (list) => { D.redirects = list; return one(/едірект/); };
+	const halfRed = redOf([{ from: "/stara", to: "", code: 301 }, { from: "", to: "/nova", code: 301 }]);
+	ok("аудит: недописаний редірект — некоректний", halfRed.level === "warn" && halfRed.msg.includes("/stara → (порожньо)") && halfRed.msg.includes("(порожньо) → /nova"), halfRed.msg);
+	ok("аудит: порожній рядок і справний редірект — гаразд", redOf([{ from: "", to: "", code: 301 }, { from: "/stara", to: "/", code: 301 }]).level === "ok");
+	D.redirects = redWas;
+	const lone = { ...structuredClone(about), id: "lone", slug: "samotnia", title: "Самотня", blocks: [] }, orphan = () => one(/вхідних посилань/).msg, menu = D.menus.find((m) => m.items.length), linkTo = (url) => { menu.items = [...menuWas, { label: "Самотня", url, type: "custom", classes: "" }]; return orphan(); }, menuWas = menu.items;
+	D.pages.push(lone);
+	const lonely = orphan(), urls = [A.siteBase() + "/samotnia", A.siteBase() + "/samotnia/?x=1", "/samotnia"].map(linkTo), alien = linkTo("https://example.com/samotnia");
+	ok("аудит: посилання з повною адресою свого сайту — теж посилання", lonely.includes("/samotnia") && urls.every((x) => !x.includes("/samotnia")) && alien.includes("/samotnia"), JSON.stringify([lonely, urls, alien]));
+	menu.items = menuWas; D.pages.splice(D.pages.indexOf(lone), 1);
 
 	// ---------- без «URL сайту» ----------
 	D.site.url = "";
@@ -254,7 +321,7 @@ const scenario = async (A) => {
 	ok("без URL сайту: аудит бачить сторінки", !A.settings().seoAudit().some((x) => /Не вдалося зібрати/.test(x.msg)));
 	return out;
 };
-const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, validateSite, settings: () => ST, paths, ensureSeoSchema, SITE_TEXTS: (await import("./generator.js")).SITE_TEXTS, ...(await loadProductsIO()),
+const TAIL = `globalThis.READY = { D, S, Store, render, buildSite, validateSite, settings: () => ST, paths, siteBase, ensureSeoSchema, SITE_TEXTS: (await import("./generator.js")).SITE_TEXTS, ...(await loadProductsIO()),
 	saved: await fetch("base.json").then((r) => r.json()).then((d) => ({ texts: JSON.stringify(d.site.texts), collections: JSON.stringify(d.collections) })) };`;
 
 const br = await chrome();

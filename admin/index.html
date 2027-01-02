@@ -1581,10 +1581,10 @@ const {
 	buildSite, indexNowUrls, llmsTxt, redirectList, indexable, checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon: siteIcon,
 	iconSource, navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, contactUrl, themeCSS,
 	blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, findProduct, findCategory, renderBlocks, resetTheme,
-	siteText, usdRate, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel, pageBlocks, cartMissing,
+	siteText, usdRate, freeFrom, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel, pageBlocks, cartMissing,
 	variantField, variantsOf, variantTitle, variantPrice, priceOf, isAvail, sizeChartOf,
 } = createGenerator(D, C);
-/* Налаштування адмінки в base.json: D.admin = { github: { repo, branch, dir, siteBranch, siteDir, mirror, nojekyll, message }, mediaResize, mediaSizes: { max, md, sm }, exportFileLinks }.
+/* Налаштування адмінки в base.json: D.admin = { github: { repo, branch, dir, siteBranch, siteDir, mirror, nojekyll, message }, mediaResize, mediaSizes: { max, md, sm }, exportFileLinks, cutSizes: прибрані «Розміри» з таблицями (settings.js) }.
  * Не потрапляють ні в експорт, ні в parts/site.json. Токен GitHub сюди не пишеться ніколи — він лише в localStorage. */
 const AD = (D.admin && typeof D.admin === "object" ? D.admin : (D.admin = {}));
 {
@@ -2566,6 +2566,7 @@ function siteProblems() {
 	}
 	// CRM рахує лише в гривнях: без курсу ціну такого товару вона не отримає
 	if (has(D.site.usdRate) && !usdRate()) out.push({ level: "warn", msg: `Курс USD «${D.site.usdRate}» — не число: товари в доларах у CRM не надсилаються`, href: "#/settings/crm" });
+	if (has(D.site.checkout?.freeFrom) && !freeFrom()) out.push({ level: "warn", msg: `Безкоштовна доставка від «${D.site.checkout.freeFrom}» — не сума: кошик її не показує`, href: "#/settings/checkout" });
 	if (String(D.site.orderApiUrl || "").trim()) for (const p of live(D.products)) {
 		if (p.status !== "published" || !crmUnits(p).some(crmIdOf) || !crmCurBad(p)) continue;
 		out.push({ level: "warn", msg: `Товар «${p.title || p.slug}» у ${p.currency}: ціну не перевести в гривні, тож замовлення візьме стару ціну зі «Складу» CRM, а без неї не пройде. ${CRM_CUR_ERR}`, href: `#/content/products/${p.id}` });
@@ -6677,7 +6678,7 @@ function loadSettings() {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, rerenderSoon, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		loadKinds, addKindFields, rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
-		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, price, priceOf, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
+		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, freeFrom, price, priceOf, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
 	}))).catch((e) => { stLoading = null; throw e; });
 }
 
