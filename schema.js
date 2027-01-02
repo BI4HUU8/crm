@@ -4,7 +4,7 @@
 import { phoneKey } from "./shared.js";
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -43,6 +43,7 @@ const ADDED_COLUMNS = {
     ["carrier", "TEXT"],
   ],
   service_entries: [["undo", "TEXT"]],
+  deal_returns: [["stocked", "INTEGER"]],
 };
 
 /* Розбір schema.sql на окремі інструкції. Тригери містять «;» всередині BEGIN … END. */

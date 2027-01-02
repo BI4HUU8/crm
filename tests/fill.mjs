@@ -65,6 +65,8 @@ function zip(list) {
 const CSV = Buffer.from(["sku;title;price;category;description;image;variants", "A-1;Сукня синя;500;Сукні;Гарна;A-1.jpg;S | M=550", "B-1;Шапка;200;Шапки;;;", "C-1;Без ціни;;Сукні;;;", "D-1;Шарф;90;Шапки;;nema.jpg;", "OLD-1;;150;;;;"].join("\r\n"));
 const CATS = Buffer.from(["title;description;size_chart;menu", 'Шапки;Теплі шапки;"Розмір | Обхват, см\nS | 54";так'].join("\r\n"));
 const text = `document.getElementById("main").innerText`;
+/** Вписати в поле рядка пакета, як людина: через подію input. */
+const type = (sku, label, value) => `((i) => { i.focus(); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector('tr[data-sku="${sku}"] [aria-label="${label}"]'))`;
 
 const TESTS = [
 	async function набір(br) {
@@ -141,6 +143,82 @@ const TESTS = [
 		ok("Instagram: товар із фото й галереєю; фото, яке браузер не взяв, — через CRM", p?.title === "Моя назва" && p.image && p.gallery.length === 1 && p.variants.length === 2 && seen.includes("photo"), [p, log]);
 		await t.run(`(location.hash = "#/fill", READY.loadFill().then((f) => f.openIG()).then(() => 1))`);
 		ok("Instagram: удруге ті самі дописи не пропонує", (await t.run("READY.S.fill.pack.rows.length")) === 0 && (await t.run("READY.S.fill.pack.notes.join()")).includes("уже на сайті товарів: 1"));
+		return t;
+	},
+	async function правкиВТаблиці(br) {
+		const t = await tab(br);
+		await t.run(`(READY.D.categories.push({ ...READY.D.categories[0], id: "C2", slug: "shapky", title: "Шапки" }), READY.D.products[0].status = "published", 1)`);
+		const csv = Buffer.from("sku;title;price;category;categorySlug\r\nOLD-1;Назва з файлу;150;Сукні;sukni\r\nA-1;Перший;10;Сукні;sukni\r\nA-2;Другий;5 грн;Сукні;sukni\r\nA-3;Третій;абв;Сукні;sukni\r\n");
+		await t.run(`READY.loadFill().then((f) => f.openFiles(${fileJS([["products.csv", csv]])})).then(() => 1)`);
+		const see = await t.run(text, `document.getElementById("fl-pack")`);
+		ok("таблиця: рядок, який імпорт пропустить, видно до запуску, і в кнопці його немає", (see.match(/Рядок буде пропущено: ціна/g) || []).length === 2 && see.includes("ціна «5 грн» — не число") && see.includes("Виконати: 2 товари"), see.slice(0, 1200));
+		await t.run(`(${type("A-2", "Ціна", "5")}, document.activeElement.blur(), 1)`);
+		const fixed = await t.run(text, `document.getElementById("fl-run").textContent.includes("3 товари")`);
+		ok("таблиця: виправлена ціна прибирає зауваження", (fixed.match(/Рядок буде пропущено/g) || []).length === 1, fixed.slice(0, 1200));
+		await t.run(`(${type("OLD-1", "Назва", "Моя назва")}, ${type("OLD-1", "Категорія", "Шапки")}, ${type("A-2", "Категорія", "Шарфи")}, READY.S.fill.pack.rows.find((x) => x.r.sku === "A-1").on = false, document.getElementById("fl-run").click(), 1)`);
+		const log = await t.run(text, `!READY.S.filling && document.getElementById("fl-log")`), d = t.G.json(BKEY, "base.json"), of = (s) => { const p = d.products.find((x) => x.sku === s); return p && [p.title, p.price, d.categories.find((c) => c.id === p.category)?.title].join(); };
+		ok("таблиця: вписані назва й категорія важливіші за файл, навіть із categorySlug", of("OLD-1") === "Моя назва,150,Шапки" && of("A-2") === "Другий,5,Шарфи" && !of("A-1"), [of("OLD-1"), of("A-2"), of("A-1")]);
+		ok("таблиця: у звіті — номер рядка файлу, хоч частину рядків знято", log.includes("рядок 5: ціна «абв» — не число"), log);
+		await t.run(`(location.hash = "#/fill", READY.loadFill().then((f) => f.openFiles(${fileJS([["products.csv", Buffer.from("sku;title;price\r\nOLD-1;Назва з файлу;160\r\n")]])})).then(() => 1))`);
+		await t.run(`(document.getElementById("fl-run").click(), 1)`, `document.getElementById("fl-run")`);
+		await t.run("1", `!READY.S.filling && !READY.S.fill.pack`);
+		const kept = t.G.json(BKEY, "base.json").products.find((x) => x.sku === "OLD-1");
+		ok("таблиця: назва, яку ніхто не правив, із файлу за артикулом не береться", kept.title === "Моя назва" && kept.price === 160, kept);
+		return t;
+	},
+	async function фотоЗТек(br) {
+		const t = await tab(br), csv = Buffer.from("sku;title;price;image\r\nA;Червона;1;red/1.jpg\r\nB;Синя;2;blue\\1.jpg\r\nOLD-1;;3;1.jpg\r\n100;Куртка;4;\r\n100-2;Шапка;5;\r\n");
+		await t.run(`(Object.assign(READY.D.products[0], { status: "published", image: "https://x.test/a.jpg" }), 1)`);
+		const z = zip([["pack/products.csv", csv], ["pack/red/1.jpg", PIC["A-1.jpg"]], ["pack/blue/1.jpg", PIC["b-1.jpg"]], ["pack/100.jpg", PIC["A-1.jpg"]], ["pack/100-2.jpg", PIC["b-1.jpg"]], ["pack/100-2-2.jpg", PIC["B-1-2.jpg"]], ["pack/100-3.jpg", PIC["B-1-2.jpg"]]]);
+		await t.run(`READY.loadFill().then((f) => f.openFiles(${fileJS([["p.zip", z]])})).then(() => 1)`);
+		const p = await t.run(`READY.S.fill.pack.rows.map((x) => ({ sku: x.r.sku, checks: x.checks, pics: [x.r.image, ...(x.r.gallery || "").split(" | ")].filter(Boolean).map((r) => READY.S.fill.pack.find(r).map((y) => y.path).join("+")) }))`), by = (s) => p.find((x) => x.sku === s);
+		ok("фото: шлях від таблиці знаходить свою теку, хоч архів додав назву", by("A").pics.join() === "pack/red/1.jpg" && by("B").pics.join() === "pack/blue/1.jpg" && !by("A").checks.length && !by("B").checks.length, p);
+		ok("фото: «100-2» — товар із таблиці, а не друге фото «100»", by("100").pics.join() === "pack/100.jpg,pack/100-3.jpg" && by("100-2").pics.join() === "pack/100-2.jpg,pack/100-2-2.jpg", p);
+		ok("фото: однакові назви — зауваження, що лишиться нинішнє", by("OLD-1").checks.join() === "кілька фото з назвою «1.jpg», лишиться нинішнє", p);
+		await t.run(`(document.getElementById("fl-run").click(), 1)`, `document.getElementById("fl-run")`);
+		const log = await t.run(text, `!READY.S.filling && document.getElementById("fl-log")`), old = t.G.json(BKEY, "base.json").products.find((x) => x.sku === "OLD-1");
+		ok("фото: товар на сайті чужого фото навмання не отримує", old.image === "https://x.test/a.jpg" && old.price === 3 && old.status === "published", [old, log]);
+		return t;
+	},
+	async function порожніКатегорії(br) {
+		const t = await tab(br);
+		await t.run(`READY.loadFill().then((f) => f.openFiles(${fileJS([["table.csv", Buffer.from("назва;категорія;опис;фото\r\nПлащ;Плащі;Довгий;\r\nШапка;Шапки;Тепла;nema.jpg\r\n")]])})).then(() => 1)`);
+		const p = await t.run(`({ rows: READY.S.fill.pack.rows.map((x) => x.r.title), cats: READY.S.fill.pack.cats.map((c) => c.title) })`);
+		ok("таблиця без ціни й артикула — товари, а не категорії", p.rows.join() === "Плащ,Шапка" && p.cats.join() === "Плащі,Шапки", p);
+		const kit = (id) => t.run(`(() => { const s = document.getElementById("fl-kind"); s.value = "${id}"; s.dispatchEvent(new Event("input", { bubbles: true })); return READY.S.fill.pack.cats.find((c) => c.title === "Шапки"); })()`);
+		const none = await kit(""), kids = await kit("kids"), want = kinds.find((k) => k.id === "kids").kit.categories.find((c) => c.title === "Шапки й аксесуари").description;
+		ok("тематику обрано після пакета: опис із набору підставлено", !none.description && kids.description === want, [none, kids]);
+		await t.run(`(READY.S.fill.pack.cats.find((c) => c.title === "Шапки").description = "Мій опис", 1)`);
+		ok("тематику змінено: вписаний опис лишився", (await kit("clothes")).description === "Мій опис");
+		await t.run(`(document.getElementById("fl-run").click(), 1)`);
+		const log = await t.run(text, `!READY.S.filling && document.getElementById("fl-log")`), d = t.G.json(BKEY, "base.json"), c = (s) => d.categories.find((x) => x.title === s);
+		ok("нова категорія без товарів на сайті — чернетка й не в меню, з товаром — на сайті", c("Шапки")?.status === "draft" && !c("Шапки").published && c("Плащі")?.status === "published" && c("Плащі").published && d.menus[1].items.map((x) => x.label).join() === "Плащі", [d.categories.map((x) => [x.title, x.status]), d.menus[1]]);
+		ok("у звіті — які категорії лишились чернетками й чому", log.includes("лишились чернетками, у меню їх немає: Шапки") && log.includes("Категорії: нових 2"), log);
+		return t;
+	},
+	async function старішіДописи(br) {
+		const post = (n) => ({ id: "AAAAA" + n, url: "", caption: `Сукня з бантом ${n}\nРозміри: 92,98\nЦіна-${500 + n} грн`, pics: [`https://x.cdninstagram.com/${n}.jpg`] });
+		let free = null;
+		const t = await tab(br, { ig: async ({ url }) => {
+			if (url.pathname.startsWith("/api/messengers/instagram/media")) {
+				const more = url.searchParams.get("after");
+				if (more) await new Promise((go) => (free = go));
+				return { body: JSON.stringify({ account: "shop", posts: [post(more ? 2 : 1)], next: more ? "" : "c2" }) };
+			}
+			if (url.host === "x.cdninstagram.com") return { type: "image/jpeg", body: PIC["A-1.jpg"] };
+		} });
+		await t.run(`(READY.D.categories[0].title = "Інше", READY.D.categories[0].slug = "inshe", READY.loadFill().then((f) => f.openIG()).then(() => 1))`);
+		ok("Instagram: мініатюри — із crossorigin", (await t.run(`document.querySelector("#fl-pack img.thumb")?.getAttribute("crossorigin")`)) === "anonymous");
+		await t.run(`(Object.assign(READY.S.fill.pack.cats[0], { description: "Мій опис", inMenu: false }), READY.loadFill().then((f) => { window.MORE = f.openIG(true); }), 1)`);
+		const off = await t.run(`document.getElementById("fl-run").disabled`, `READY.S.fill.loading`);
+		await t.run(`READY.loadFill().then((f) => f.run()).then(() => 1)`);
+		ok("Instagram: доки вантажаться дописи, пакет не виконується", off && !(await t.run("!!READY.S.filling")) && !t.G.log.length && (await t.run(`[...document.querySelectorAll(".toast")].map((x) => x.textContent).join("|")`)).includes("ще читаю дописи"), [off, t.G.log]);
+		for (let i = 0; !free && i < 100; i++) await new Promise((go) => setTimeout(go, 50));
+		free();
+		const p = await t.run(`window.MORE.then(() => ({ rows: READY.S.fill.pack.rows.length, cats: READY.S.fill.pack.cats.map((c) => [c.title, c.description, c.inMenu].join()) }))`);
+		ok("Instagram: «Старіші дописи» не стирають опис категорії й вибір «У меню»", p.rows === 2 && p.cats.join("|") === "Сукні,Мій опис,false", p);
+		await t.run(`READY.loadFill().then((f) => f.openFiles(${fileJS([["products.csv", Buffer.from("sku;title;price;image\r\nA;Плащ;5;https://x.test/a.jpg\r\n")]])})).then(() => 1)`);
+		ok("фото з чужого сайту: мініатюра не вимагає його дозволу", await t.run(`(() => { const i = document.querySelector("#fl-pack img.thumb"); return !!i && !i.hasAttribute("crossorigin"); })()`));
 		return t;
 	},
 	async function видиМагазинів(br) {

@@ -153,6 +153,20 @@ try {
 		svc.openForm(null); put("#svcName", "Набране"); await rest(500); lag = 5; const r = [one("#svcName")?.value ?? null, text("#formErr"), toasts().filter((t) => t.startsWith("Не збережено"))]; closeForm(); return r`);
 	ok("збій дії із закритої картки — окремим повідомленням, а не в чужій формі", lost[0] === "Набране" && lost[1] === "" && lost[2].length === 1 && lost[2][0].includes("Сайт <Квіти>"), lost);
 
+	/* Видалити оплату: питання називає ту дату, яка справді повернеться */
+	await s.api("PUT", "/api/settings", { services_must_pay: "0" });
+	const gaps = [];
+	for (const more of [{ state: "active", next_pay: "2026-01-10" }, { state: "prep" }]) { // після перерви; дати до оплати не було
+		const { id } = (await s.api("POST", "/api/services", { name: "Перерва", price_minor: 10000, period_months: 1, ...more })).body;
+		await s.api("POST", "/api/services/" + id + "/pay", { amount_minor: 10000 });
+		const asked = await js(`await pollNewOrders(); svc.open(${id}); await till(() => one("[data-svc-drop]")); one("[data-svc-drop]").click(); await till(() => one("dialog.ask")); const q = one("dialog.ask p").textContent; one("dialog.ask .primary").click(); await till(() => !one("[data-svc-drop]")); closeForm(); return q`);
+		gaps.push([asked.split("? ")[1], (await s.rows("SELECT next_pay FROM services WHERE id = " + id))[0].next_pay]);
+		await s.api("DELETE", "/api/services/" + id);
+	}
+	ok("видалення оплати: обіцяна дата — та, що й повертається", JSON.stringify(gaps) === JSON.stringify([["«Оплачено до» повернеться на 10.01.2026.", "2026-01-10"], ["«Оплачено до» знову буде без дати.", null]]), gaps);
+	await s.api("PUT", "/api/settings", { services_must_pay: "1" });
+	await js("await pollNewOrders()");
+
 	/* Рядок ще на екрані, а запис видалили деінде */
 	const extra = (await s.api("POST", "/api/services", { name: "Тимчасовий", state: "prep" })).body;
 	await js("await pollNewOrders()");

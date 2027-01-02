@@ -242,6 +242,7 @@ ${offers.join("\n")}
 		const own = String(id ?? "").trim(), safe = SAFE_ID.test(own) ? own : own.replace(/[^a-z\d-]/gi, (c) => "_" + c.codePointAt(0).toString(16));
 		return SAFE_ID.test(safe) ? safe : "";
 	};
+	const lineOf = (records, i) => records[i]._line ?? i + 2; // «Наповнення» дає частину рядків файлу, тож їхній номер приходить із ними
 	/**
 	 * Який товар оновлює кожен рядок файлу: [{ target, same, why }]. Один товар — один рядок: інакше лишилась би ціна останнього.
 	 * Спершу — за id, далі — за артикулом, далі — за адресою. Той самий артикул у кількох рядків або товарів розрізняє назва; не розрізнила —
@@ -251,7 +252,7 @@ ${offers.join("\n")}
 		const all = D.products, alive = live(all), out = records.map(() => ({ target: null, same: false, why: "" })), taken = new Map(); // товар → рядок файлу
 		const bySku = (list) => { const m = new Map(); for (const p of list) if (has(p.sku)) m.set(code(p.sku), [...(m.get(code(p.sku)) || []), p]); return m; };
 		const byId = new Map(all.map((p) => [p.id, p])), groups = new Map(), skuAlive = bySku(alive), skuAll = bySku(all);
-		const again = (i, what, p) => { out[i].why = `${what}, що в рядку ${taken.get(p) + 2}`; };
+		const again = (i, what, p) => { out[i].why = `${what}, що в рядку ${lineOf(records, taken.get(p))}`; };
 		const take = (i, p) => { out[i].target = p; if (ok(i)) taken.set(p, i); };
 		records.forEach((r, i) => {
 			const p = has(r.id) && (byId.get(r.id) || byId.get(fileId(r.id)));
@@ -282,23 +283,24 @@ ${offers.join("\n")}
 		});
 		return out;
 	}
-	/** План імпорту: що оновити, що створити, які рядки пропустити; names — оновлювані товари з іншою назвою чи адресою. */
+	/** План імпорту: що оновити, що створити, які рядки пропустити (skip — з номером рядка, bad — { r, why }); names — оновлювані товари з іншою назвою чи адресою. */
 	function planImport(records) {
-		const plan = { update: [], create: [], unpriced: 0, skip: [], names: [], back: [], crmKept: [], newCats: new Set() };
+		const plan = { update: [], create: [], unpriced: 0, skip: [], bad: [], names: [], back: [], crmKept: [], newCats: new Set() };
 		const fresh = []; // нові товари з файлу: той самий товар двічі не створювати
 		const catFind = (r) => live(D.categories).find((c) => (has(r.categorySlug) && code(c.slug) === code(r.categorySlug)) || (has(r.category) && (code(c.title) === code(r.category) || code(c.slug) === code(r.category))));
 		const faults = records.map((r) => Number.isNaN(num(r.price)) || Number.isNaN(num(r.compareAt)) ? `ціна «${r.price ?? r.compareAt}» — не число`
 			: has(r.currency) && !currencyOf(r.currency) ? `валюта «${r.currency}» невідома, впишіть код, напр. UAH або USD` : "");
 		const found = matchRows(records, (i) => !faults[i]);
 		records.forEach((r, i) => {
-			const line = i + 2, { target, same, why } = found[i], name = has(r.title) ? `«${r.title}» — ` : "";
-			if (faults[i]) return plan.skip.push(`рядок ${line}: ${faults[i]}`);
-			if (why) return plan.skip.push(`рядок ${line}: ${name}${why}`);
-			if (!target && !has(r.title)) return plan.skip.push(`рядок ${line}: немає назви`);
+			const line = lineOf(records, i), { target, same, why } = found[i], name = has(r.title) ? `«${r.title}» — ` : "";
+			const skip = (text) => { plan.skip.push(`рядок ${line}: ${text}`); plan.bad.push({ r, why: text }); };
+			if (faults[i]) return skip(faults[i]);
+			if (why) return skip(name + why);
+			if (!target && !has(r.title)) return skip("немає назви");
 			if (!target) {
 				// однаковий артикул при різних id — різні товари (варіанти в YML); без id товар впізнають за артикулом, як і наявні
 				const twin = fresh.find((x) => (has(r.id) && has(x.r.id) ? code(x.r.id) === code(r.id) : has(r.sku) && code(x.r.sku) === code(r.sku)));
-				if (twin) return plan.skip.push(`рядок ${line}: «${r.title}» — ${has(r.id) && has(twin.r.id) ? `id «${r.id}»` : `артикул «${r.sku}»`} той самий, що в рядку ${twin.line}`);
+				if (twin) return skip(`«${r.title}» — ${has(r.id) && has(twin.r.id) ? `id «${r.id}»` : `артикул «${r.sku}»`} той самий, що в рядку ${twin.line}`);
 				fresh.push({ r, line });
 				if (!(num(r.price) > 0)) plan.unpriced++; // на сайті — «Ціну уточнюйте»
 			}
@@ -370,9 +372,9 @@ ${offers.join("\n")}
 			if (variantsOf(p).length) p.inStock = isAvail(p);
 		};
 		let up = 0, cr = 0;
-		for (const { r, target, to } of plan.update) {
+		for (const { r, target, to, named } of plan.update) { // named — назву вписала людина, а не файл
 			const was = JSON.stringify(target), hidden = target.status !== "published";
-			if (names && to.title) target.title = to.title;
+			if ((names || named) && to.title) target.title = to.title;
 			if (names && to.slug && renamed(target, r).slug) moveSlug(target, to.slug); // ще раз: адресу міг щойно зайняти інший рядок файлу
 			fill(target, r);
 			if (hidden && target.status === "published") target.published ||= now;

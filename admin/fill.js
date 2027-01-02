@@ -15,6 +15,8 @@ import { sameLegal } from "./launch.js";
 const PHOTO = /\.(jpe?g|png|webp|gif|avif|svg)$/i, LIST = /\.(csv|yml|xml|txt)$/i;
 const base = (p) => String(p).split(/[\\/]/).pop(), stem = (p) => base(p).replace(/\.[a-z0-9]+$/i, ""), low = (s) => String(s ?? "").trim().toLowerCase();
 const SHOWN = 50, UNZIP_MAX = 600e6;
+/** Колонки, яких у таблиці категорій не буває. Ціна й артикул товару необовʼязкові, тож за самими ними товарів не впізнати. */
+const GOODS_COLS = ["price", "sku", "compareAt", "category", "categorySlug", "gallery", "variants"];
 
 /** ZIP → [{ path, file }]: лише таблиці й фото. Назви з Windows без позначки UTF-8 — кодування 866. */
 export async function unzip(blob) {
@@ -87,33 +89,40 @@ export default function initFill(ctx) {
 	}
 
 	/* ================= Пакет: файли ================= */
+	const WAIT_IG = "Зачекайте: ще читаю дописи Instagram"; // їхня відповідь замінила б пакет
 	async function openFiles(files) {
 		if (!files?.length || F.busy) return;
+		if (F.loading) return toast(WAIT_IG, true);
 		try {
 			const all = (await Promise.all([...files].map(async (f) => (/\.zip$/i.test(f.name) ? unzip(f).catch((e) => { throw new Error(`${f.name}: ${e.message}`); }) : [{ path: f.webkitRelativePath || f.name, file: f }])))).flat();
-			const photos = all.filter((x) => PHOTO.test(x.path)), cats = [], records = [], notes = [];
+			const photos = all.filter((x) => PHOTO.test(x.path)), cats = [], tables = [], notes = [];
 			for (const { path, file } of all.filter((x) => LIST.test(x.path))) {
 				const { text } = decodeFile(await file.arrayBuffer()), yml = /^\s*(?:\uFEFF)?\s*</.test(text);
 				if (/\.txt$/i.test(path) && !/[;\t,].*\n/.test(text)) continue; // примітка, а не таблиця
 				const rows = yml ? PIO.parseYML(text) : PIO.parseCSV(text);
-				if (!yml && (/^(categor|катего)/i.test(base(path)) || (rows.length && !rows.some((r) => "price" in r || "sku" in r)))) cats.push(...rows);
-				else records.push(...rows);
+				if (!yml && !/^(product|товар)/i.test(base(path)) && (/^(categor|катего)/i.test(base(path)) || (rows.length && !rows.some((r) => GOODS_COLS.some((k) => k in r))))) cats.push(...rows);
+				else if (rows.length) tables.push({ path, rows });
 			}
+			const records = tables.flatMap(({ path, rows }) => rows.map((r, i) => ({ ...r, _line: tables.length > 1 ? `${i + 2} (${base(path)})` : i + 2 }))); // номер рядка — у своєму файлі
 			if (!records.length && !cats.length) throw new Error(photos.length ? "є лише фото, немає таблиці товарів. Самі фото завантажуйте в «Медіа»" : "немає ні products.csv, ні categories.csv");
 			setPack({ from: [...files].length === 1 ? files[0].name : `файлів: ${all.length}`, photos, cats, records, notes });
 		} catch (e) { toast(`Пакет не відкрито: ${e.message}`, true, 9000); }
 	}
-	/** Знайти фото пакета за тим, що вписано в таблиці: шлях, назва файлу або назва без розширення. */
+	/** Знайти фото пакета за тим, що вписано в таблиці: шлях (повний чи його кінець: тека пакета й архів додають спереду свою назву), назва файлу або назва без розширення. */
 	function photoIndex(photos) {
-		const by = new Map(), add = (k, x) => (by.has(k) ? by.get(k).includes(x) || by.get(k).push(x) : by.set(k, [x]));
-		for (const x of photos) for (const k of [x.path, base(x.path), stem(x.path)]) add(low(k), x);
-		return (ref) => { const r = low(ref).replace(/^\.?\//, ""); return by.get(r) || by.get(low(base(r))) || by.get(low(stem(r))) || []; };
+		const norm = (p) => low(p).replace(/\\/g, "/").replace(/^\.?\//, ""), bare = (p) => p.replace(/\.[a-z0-9]+$/, "");
+		const full = new Map(photos.map((x) => [norm(x.path), x])), by = new Map(), add = (k, x) => (by.has(k) ? by.get(k).includes(x) || by.get(k).push(x) : by.set(k, [x]));
+		for (const x of photos) norm(x.path).split("/").forEach((_, i, all) => { const end = all.slice(i).join("/"); add(end, x); add(bare(end), x); });
+		return (ref) => { const r = norm(ref); return full.has(r) ? [full.get(r)] : by.get(r) || by.get(bare(r)) || by.get(base(r)) || by.get(stem(r)) || []; };
 	}
 	const split = (v) => String(v || "").split(/\s*\|\s*|\n/).filter(Boolean);
 	function setPack({ from, photos, cats, records, notes = [], ig = false }) {
 		const find = photoIndex(photos), known = (ref) => /^https?:/i.test(ref) || D.media.some((m) => m.src === mediaRel(ref));
-		const bySku = new Map();
-		for (const x of photos) { const s = low(stem(x.path)); for (const k of new Set([s, s.replace(/[-_ ]\d{1,2}$/, "")])) (bySku.get(k) || bySku.set(k, []).get(k)).push(x); }
+		const bySku = new Map(), skus = new Set(records.map((r) => low(r.sku)).filter(Boolean));
+		for (const x of photos) {
+			const s = low(stem(x.path)), keys = skus.has(s) ? [s] : new Set([s, s.replace(/[-_ ]\d{1,2}$/, "")]); // артикул «100-2» є в таблиці — це його фото, а не друге фото «100»
+			for (const k of keys) (bySku.get(k) || bySku.set(k, []).get(k)).push(x);
+		}
 		const have = new Map(PIO.planImport(records).update.map((x) => [x.r, x.target]));
 		const rows = records.map((r) => {
 			const old = have.get(r), checks = [...(r.checks || []), ...split(r["перевірити"])];
@@ -124,10 +133,10 @@ export default function initFill(ctx) {
 			for (const ref of [r.image, ...split(r.gallery)].filter(has)) {
 				const n = find(ref).length;
 				if (!n && !known(ref)) checks.push(`немає фото «${base(ref)}»${old && ref === r.image && has(imgSrc(old.image)) ? ", лишиться нинішнє" : ""}`);
-				else if (n > 1) checks.push(`кілька фото з назвою «${base(ref)}»`);
+				else if (n > 1) checks.push(`кілька фото з назвою «${base(ref)}»${old && ref === r.image && has(imgSrc(old.image)) ? ", лишиться нинішнє" : ""}`);
 			}
 			const fine = !checks.some((x) => x !== NO_PRICE);
-			return { r: { ...r }, old, checks, on: true, live: r.status !== "draft" && (old?.status === "published" || (fine && (!old || has(r.status)))) }; // одрук у таблиці не знімає товар із сайту; чернетка без колонки status лишається чернеткою
+			return { r: { ...r }, title: r.title, old, checks, on: true, live: r.status !== "draft" && (old?.status === "published" || (fine && (!old || has(r.status)))) }; // одрук у таблиці не знімає товар із сайту; чернетка без колонки status лишається чернеткою
 		});
 		const list = [], put = (x) => { if (has(x.title) && !list.some((y) => low(y.title) === low(x.title))) list.push(x); };
 		for (const c of cats) put({ title: c.title, slug: c.slug, description: c.description, image: c.image, size_chart: c.size_chart ?? c["таблиця розмірів"], menu: c.menu ?? c["меню"], own: true });
@@ -145,10 +154,20 @@ export default function initFill(ctx) {
 		}
 		for (const c of P.cats) {
 			c.old = findCat(c);
-			c.description ??= c.old ? "" : kitCat(kind, c.title)?.description || "";
+			const kit = c.old ? null : kitCat(kind, c.title), auto = { description: kit?.description || "", chart: (!has(c.size_chart) && chartField() && kit?.chart) || "" };
+			for (const k of ["description", "chart"]) if (c[k] == null || c[k] === c.auto?.[k]) c[k] = auto[k]; // тематику міняють і після пакета; вписане людиною лишається
+			c.auto = auto;
 			c.inMenu ??= has(c.menu) ? !/^(0|ні|no|false)$/i.test(String(c.menu).trim()) : !c.old;
-			c.chart ??= !has(c.size_chart) && chartField() && !c.old ? kitCat(kind, c.title)?.chart || "" : "";
 		}
+	}
+	/** План імпорту позначених рядків. record(x) — рядок для імпорту. Товар шукаємо за назвою з файлу, а вписану людиною ставимо потім: інакше виправлена назва загубила б сам товар. */
+	function planRows(rows, record = (x) => x.r) {
+		const of = new Map(rows.map((x) => { const r = record(x); return [x.typed && x.old ? { ...r, title: x.title } : r, x]; })), plan = PIO.planImport([...of.keys()]);
+		for (const u of plan.update) {
+			const x = of.get(u.r), title = x.typed ? String(x.r.title || "").trim() : "";
+			if (title) { u.named = true; u.to = { ...u.to, title: title !== u.target.title ? title : "" }; }
+		}
+		return { plan, bad: new Map(plan.bad.map(({ r, why }) => [of.get(r), why])) };
 	}
 	const usedCats = () => { const names = new Set(F.pack.rows.filter((x) => x.on).map((x) => low(x.r.category || x.r.categorySlug))); return F.pack.cats.filter((c) => c.own || names.has(low(c.title))); };
 
@@ -167,16 +186,19 @@ export default function initFill(ctx) {
 		try {
 			const [j, W] = await Promise.all([
 				ask(`media?${new URLSearchParams({ username: F.ig.user.trim(), after: more ? F.ig.next : "" })}`, F.ig.token.trim() ? { "x-ig-token": F.ig.token.trim() } : {}),
-				fetch("ig-words.json", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(`не прочитано ig-words.json (HTTP ${r.status})`); return r.json(); }),
+				fetch("ig-words.json", { cache: "no-cache", signal: AbortSignal.timeout(30000) }).then((r) => { if (!r.ok) throw new Error(`не прочитано ig-words.json (HTTP ${r.status})`); return r.json(); }),
 			]);
 			F.ig.posts = more ? [...F.ig.posts, ...j.posts] : j.posts;
 			[F.ig.next, F.ig.account] = [j.next, j.account];
 			const taken = { sku: new Set(D.products.map((p) => low(p.sku)).filter(Boolean)), titles: new Set(live(D.products).map((p) => low(p.title))), media: new Set(D.media.map((m) => stem(m.src || ""))) };
-			const { rows, shots, skipped, known } = toRows(F.ig.posts, W, taken), old = new Map((more && F.pack?.ig ? F.pack.rows : []).map((x) => [x.r.sku, x]));
+			const prev = more && F.pack?.ig ? F.pack : null; // вписане в таблиці й категоріях лишається
+			const { rows, shots, skipped, known } = toRows(F.ig.posts, W, taken), old = new Map((prev?.rows || []).map((x) => [x.r.sku, x]));
 			const notes = [`Дописів прочитано: ${F.ig.posts.length}${known.length ? `, уже на сайті товарів: ${known.length}` : ""}${skipped.length ? `, без товару: ${skipped.length}` : ""}.`];
 			setPack({ from: `@${j.account}`, ig: true, notes, cats: [], photos: shots.map((x) => ({ path: `${x.name}.webp`, url: x.src })), records: rows.map((r) => ({ ...r, price: r.price ?? "" })) });
 			for (const x of F.pack.rows) { const was = old.get(x.r.sku); if (was) Object.assign(x, { on: was.on, live: was.live, r: { ...x.r, title: was.r.title, price: was.r.price, category: was.r.category } }); }
 			syncCats();
+			for (const c of F.pack.cats) { const was = prev?.cats.find((x) => low(x.title) === low(c.title)); if (was) Object.assign(c, { description: was.description, chart: was.chart, inMenu: was.inMenu, auto: was.auto }); }
+			if (prev) F.pack.shown = prev.shown;
 		} catch (e) { toast(`Instagram: ${e.message.replace(/^Instagram: /, "")}`, true, 12000); }
 		F.loading = false;
 		rerender();
@@ -226,6 +248,7 @@ export default function initFill(ctx) {
 	async function run() {
 		const P = F.pack, rows = P?.rows.filter((x) => x.on) || [];
 		if (!P || F.busy || S.saving || S.deploying) return;
+		if (F.loading) return toast(WAIT_IG, true);
 		if (!Store.canWrite) return toast("Підключіть GitHub (Налаштування → Сховище і GitHub)", true);
 		if (Store.dirtyAny) return toast("Є незбережені зміни. Збережіть або відкиньте їх: інакше вони пішли б разом із пакетом", true, 7000);
 		const cats = usedCats();
@@ -237,15 +260,17 @@ export default function initFill(ctx) {
 		let failed = false;
 		try {
 			/* фото */
-			const get = (ref) => (has(ref) ? P.find(ref)[0] : null), refs = [...rows.flatMap(({ r }) => [r.image, ...split(r.gallery)]), ...cats.map((c) => c.image)];
-			const src = await putPhotos([...new Set(refs.map(get).filter(Boolean))]);
-			const place = (ref) => { const x = get(ref); return !has(ref) ? "" : x ? src.get(x) || "" : /^https?:/i.test(ref) ? ref : D.media.some((m) => m.src === mediaRel(ref)) ? mediaRel(ref) : ""; };
+			/** old — товар уже є: з кількох однаково названих фото навмання не беремо, лишається нинішнє. */
+			const get = (ref, old) => { const l = has(ref) ? P.find(ref) : []; return old && l.length > 1 ? null : l[0]; };
+			const need = [...rows.flatMap(({ r, old }) => [r.image, ...split(r.gallery)].map((ref) => get(ref, old))), ...cats.map((c) => get(c.image))];
+			const src = await putPhotos([...new Set(need.filter(Boolean))]);
+			const place = (ref, old) => { const x = get(ref, old); return !has(ref) ? "" : x ? src.get(x) || "" : /^https?:/i.test(ref) ? ref : D.media.some((m) => m.src === mediaRel(ref)) ? mediaRel(ref) : ""; };
 
 			/* категорії */
 			const now = nowISO(), charts = kitOn()?.kit?.charts || {}, made = [];
 			for (const c of cats) {
 				let to = findCat(c);
-				if (!to) D.categories.push(made[made.push(to = { id: uid(), slug: uniqueSlug(D.categories, slugify(c.slug || c.title) || uid().toLowerCase()), title: c.title, status: "published", description: "", image: null, created: now, updated: now, published: now, deleted: null }) - 1]);
+				if (!to) D.categories.push(made[made.push(to = { id: uid(), slug: uniqueSlug(D.categories, slugify(c.slug || c.title) || uid().toLowerCase()), title: c.title, status: "draft", description: "", image: null, created: now, updated: now, published: null, deleted: null }) - 1]);
 				const put = (k, v) => { if (has(v) && to[k] !== v) { to[k] = v; to.updated = now; } };
 				put("description", c.description);
 				put("image", place(c.image));
@@ -253,19 +278,20 @@ export default function initFill(ctx) {
 			}
 
 			/* товари */
-			const records = rows.map(({ r, old, live: on }) => {
-				const { checks, sizes, post, ...x } = r, image = place(r.image);
+			const record = ({ r, old, live: on }) => {
+				const { checks, sizes, post, ...x } = r, image = place(r.image, old);
 				if (sizes && !P.ig) x.sizes = sizes; // розміри з YML; у рядка з Instagram вони вже у variants
-				return { ...x, price: has(r.price) ? String(r.price) : "", image, gallery: split(r.gallery).map(place).filter(Boolean).join(" | "), status: on && (image || !has(r.image) || old?.status === "published" || has(imgSrc(old?.image))) ? "published" : "draft" };
-			});
-			const plan = PIO.planImport(records), before = new Set(D.products), wereOn = plan.update.map((x) => x.target).filter((p) => p.status === "published"), res = PIO.applyImport(plan, { makeCats: true });
+				return { ...x, price: has(r.price) ? String(r.price) : "", image, gallery: split(r.gallery).map((ref) => place(ref, old)).filter(Boolean).join(" | "), status: on && (image || !has(r.image) || old?.status === "published" || has(imgSrc(old?.image))) ? "published" : "draft" };
+			};
+			const { plan } = planRows(rows, record), before = new Set(D.products), wereOn = plan.update.map((x) => x.target).filter((p) => p.status === "published"), res = PIO.applyImport(plan, { makeCats: true });
 			const fresh = D.products.filter((p) => !before.has(p)), touched = [...fresh, ...plan.update.map((x) => x.target)];
 			if (rows.length) done(`Товари: створено ${res.cr}, оновлено ${res.up}${fresh.some((p) => p.status === "draft") ? `, з нових чернеток ${fresh.filter((p) => p.status === "draft").length}` : ""}${wereOn.some((p) => p.status === "draft") ? `, знято з сайту ${wereOn.filter((p) => p.status === "draft").length}` : ""}`);
-			if (plan.skip.length) done(`Пропущено рядків: ${plan.skip.length} — ${plan.skip.slice(0, 4).join("; ")}${plan.skip.length > 4 ? "…" : ""}`, "warn");
+			const bad = plan.bad.map(({ r, why }) => `${r._line ? `рядок ${r._line}` : r.sku}: ${why}`); // у дописів рядків немає
+			if (bad.length) done(`Пропущено рядків: ${bad.length} — ${bad.slice(0, 4).join("; ")}${bad.length > 4 ? "…" : ""}`, "warn");
 
-			/* категорія видима, щойно в ній є товар; обкладинка — фото товару */
+			/* категорія видима, щойно в ній є товар (нова без них — чернетка, у меню не йде); обкладинка — фото товару */
 			let shown = 0;
-			for (const c of new Set(touched.filter((p) => p.status === "published").map(catOf).filter(Boolean))) if (c.status === "draft") { Object.assign(c, { status: "published", published: now, updated: now }); shown++; }
+			for (const c of new Set(touched.filter((p) => p.status === "published" && p.active !== false).map(catOf).filter(Boolean))) if (c.status === "draft") { Object.assign(c, { status: "published", published: now, updated: now }); if (!made.includes(c)) shown++; }
 			if (opt.cover) for (const c of live(D.categories)) {
 				const pic = has(imgSrc(c.image)) ? "" : imgSrc(touched.find((p) => p.category === c.id && has(imgSrc(p.image)))?.image);
 				if (pic) { c.image = pic; c.updated = now; }
@@ -278,6 +304,8 @@ export default function initFill(ctx) {
 				added.push(to.title);
 			}
 			if (cats.length || shown) done(`Категорії: нових ${made.length}${shown ? `, показано ${shown}` : ""}${added.length ? `; у меню «${menu.label}»: ${added.join(", ")}` : ""}`);
+			const empty = made.filter((c) => c.status === "draft").map((c) => c.title);
+			if (empty.length) done(`Нові категорії без товарів на сайті лишились чернетками, у меню їх немає: ${empty.slice(0, 4).join(", ")}${empty.length > 4 ? "…" : ""}`, "warn");
 			Store.touch("base");
 
 			/* CRM: без неї замовлення нового товару відхилили б */
@@ -328,17 +356,18 @@ export default function initFill(ctx) {
 		return p ? p.url || (p.view ??= URL.createObjectURL(p.file)) : /^(https?:|media\/)/.test(x.r.image || "") ? x.r.image : "";
 	};
 	function packPanel() {
-		const P = F.pack, on = P.rows.filter((x) => x.on), noPrice = on.filter((x) => !has(x.r.price) && !x.old).length, cats = usedCats();
+		syncCats(); // тематику, поля чи категорії могли змінити після того, як пакет відкрили
+		const P = F.pack, on = P.rows.filter((x) => x.on), { bad } = planRows(on), take = on.length - bad.size, noPrice = on.filter((x) => !has(x.r.price) && !x.old).length, cats = usedCats();
 		const names = [...new Set([...live(D.categories).map((c) => c.title), ...(kitOn()?.kit?.categories || []).map((c) => c.title)])], charts = Object.keys(kitOn()?.kit?.charts || {});
 		F.opt.menu ??= (D.menus.find((m) => m.name === "footer_company") || D.menus[0])?.name || "";
 		return `<div class="panel" id="fl-pack"><div class="btn-row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Пакет: ${esc(P.from)}</h3><button class="btn btn-ghost btn-sm" data-act="run" ${act(() => { F.pack = null; rerender(); })}>${ic("x", "i-sm")} Прибрати</button></div>
 			${P.notes.map((n) => `<p class="hint" style="margin:0 0 10px">${esc(n)}</p>`).join("")}
 			${P.rows.length ? `<div class="table-scroll"><table class="table"><thead><tr><th class="w-check"><span class="sr-only">Взяти</span></th><th><span class="sr-only">Фото</span></th><th>Товар</th><th>Ціна</th><th>Категорія</th><th>На сайт</th></tr></thead><tbody>${P.rows.slice(0, P.shown).map((x) => `<tr data-sku="${esc(x.r.sku || "")}">
 				<td class="w-check"><input type="checkbox" class="checkbox" aria-label="Взяти: ${esc(x.r.title || x.r.sku || "")}" ${x.on ? "checked" : ""} ${bind(x, "on", { store: false, after: rerenderSoon })}></td>
-				<td>${((s) => (s ? `<img class="thumb" src="${esc(s)}" alt="" loading="lazy" referrerpolicy="no-referrer" ${/^https?:/.test(s) ? 'crossorigin="anonymous"' : ""}>` : ""))(thumb(x))}</td>
-				<td style="min-width:210px;padding-block:8px"><input class="input input-sm" aria-label="Назва" value="${esc(x.r.title || "")}" placeholder="${esc(x.old?.title || "Назва")}" ${bind(x.r, "title", { store: false })}><div class="hint" style="margin:4px 0 0">${x.old ? "оновити · " : ""}${esc([x.r.sku, x.r.variants].filter(has).join(" · "))}${x.checks.length ? ` <span class="err">${esc([...new Set(x.checks)].join("; "))}</span>` : ""}${/^https:\/\/www\.instagram\.com\//.test(x.r["допис"] || "") ? ` <a href="${esc(x.r["допис"])}" target="_blank" rel="noopener">допис</a>` : ""}</div></td>
-				<td><input class="input input-sm" style="width:92px;padding-inline:8px" aria-label="Ціна" inputmode="decimal" value="${esc(x.r.price ?? "")}" ${bind(x.r, "price", { store: false })}></td>
-				<td><input class="input input-sm" style="min-width:130px" aria-label="Категорія" list="fl-cats" value="${esc(x.r.category || x.r.categorySlug || "")}" ${bind(x.r, "category", { store: false, after: () => { syncCats(); rerenderSoon(); } })}></td>
+				<td>${((s) => (s ? `<img class="thumb" src="${esc(s)}" alt="" loading="lazy" referrerpolicy="no-referrer" ${P.ig && /^https?:/.test(s) ? 'crossorigin="anonymous"' : ""}>` : ""))(thumb(x))}</td>
+				<td style="min-width:210px;padding-block:8px"><input class="input input-sm" aria-label="Назва" value="${esc(x.r.title || "")}" placeholder="${esc(x.old?.title || "Назва")}" ${bind(x.r, "title", { store: false, after: () => { x.typed = true; rerenderSoon(); } })}><div class="hint" style="margin:4px 0 0">${x.old ? "оновити · " : ""}${esc([x.r.sku, x.r.variants].filter(has).join(" · "))}${bad.has(x) ? ` <span class="err">Рядок буде пропущено: ${esc(bad.get(x))}.</span>` : ""}${x.checks.length ? ` <span class="err">${esc([...new Set(x.checks)].join("; "))}</span>` : ""}${/^https:\/\/www\.instagram\.com\//.test(x.r["допис"] || "") ? ` <a href="${esc(x.r["допис"])}" target="_blank" rel="noopener">допис</a>` : ""}</div></td>
+				<td><input class="input input-sm" style="width:92px;padding-inline:8px" aria-label="Ціна" inputmode="decimal" value="${esc(x.r.price ?? "")}" ${bind(x.r, "price", { store: false, after: rerenderSoon })}></td>
+				<td><input class="input input-sm" style="min-width:130px" aria-label="Категорія" list="fl-cats" value="${esc(x.r.category || x.r.categorySlug || "")}" ${bind(x.r, "category", { store: false, after: () => { delete x.r.categorySlug; syncCats(); rerenderSoon(); } })}></td>
 				<td><input type="checkbox" class="checkbox" aria-label="Показати на сайті: ${esc(x.r.title || x.r.sku || "")}" title="Без позначки товар стане чернеткою" ${x.live ? "checked" : ""} ${bind(x, "live", { store: false })}></td></tr>`).join("")}</tbody></table></div>
 			<datalist id="fl-cats">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
 			<div class="btn-row" style="margin-top:10px">${P.rows.length > P.shown ? `<button class="btn btn-sm" data-act="run" ${act(() => { P.shown += 100; rerender(); })}>Показати ще (${P.rows.length - P.shown})</button>` : ""}${P.ig && F.ig.next ? `<button class="btn btn-sm" data-act="run" ${act(() => openIG(true))} ${F.loading ? "disabled" : ""}>${F.loading ? "Читаю…" : "Старіші дописи"}</button>` : ""}
@@ -350,7 +379,7 @@ export default function initFill(ctx) {
 			<h3 style="margin:18px 0 10px">Разом із цим</h3>
 			${cats.length ? `<div class="field"><label for="fl-menu">Меню для категорій</label><select class="select" id="fl-menu" ${bind(F.opt, "menu", { store: false })}>${D.menus.map((m) => `<option value="${esc(m.name)}" ${F.opt.menu === m.name ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select></div>` : ""}
 			${[["cover", "Категоріям без фото поставити фото їхнього товару"], ["crm", "Додати нові товари в склад CRM (без цього замовлення на них не пройдуть)"], ["publish", "Опублікувати сайт"]].map(([k, t]) => `<label class="check-row" style="margin-bottom:8px"><input type="checkbox" class="checkbox" ${F.opt[k] ? "checked" : ""} ${bind(F.opt, k, { store: false })}> ${t}</label>`).join("")}
-			<div class="btn-row" style="margin-top:12px"><button class="btn btn-primary" id="fl-run" data-act="run" ${act(run)} ${on.length || cats.length ? "" : "disabled"}>Виконати${on.length ? `: ${goods(on.length)}` : ""}</button></div>
+			<div class="btn-row" style="margin-top:12px"><button class="btn btn-primary" id="fl-run" data-act="run" ${act(run)} ${(take || cats.length) && !F.loading ? "" : "disabled"}>Виконати${take ? `: ${goods(take)}` : ""}</button></div>
 		</div>`;
 	}
 	function viewFill() {

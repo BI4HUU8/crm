@@ -142,6 +142,29 @@ test("помилкове повернення прибирають: товар, 
 	assert.equal((await s.api("DELETE", "/deal_returns/" + again)).status, 409);
 });
 
+test("«Облік» вмикали чи вимикали між поверненням і його скасуванням: зі складу йде рівно те, що туди повернулося", async () => {
+	for (const [during, after] of [[0, 1], [1, 0], [0, 0], [1, 1]]) for (const n of [1, 2]) { // n = 2 — повернули всю позицію
+		const s = await sold(), track = (v) => s.api("PUT", "/products/" + s.lamp.id, { track: v }), was = await s.now(), why = `облік ${during} → ${after}, ${n} шт.`;
+		await track(during);
+		const { id } = (await s.back({ items: [{ id: s.two.id, n, was: 2 }], refund_minor: 1000 })).body.returns[0];
+		assert.equal((await s.now()).stock[0], during ? 8 + n : 8, why);
+		await track(after);
+		assert.equal((await s.api("DELETE", "/deal_returns/" + id)).status, 200);
+		await track(1);
+		const now = await s.now();
+		assert.deepEqual([now.amount, now.stock[0]], [was.amount, during && !after ? 8 + n : 8], why);
+		await s.api("PUT", "/deals/" + s.deal.id, { stage: "lost" });
+		assert.equal((await s.now()).stock[0], 10, why + ": після відмови на складі знову все");
+	}
+});
+
+test("повернення, записане до v26 (без stocked), скасовується, як і раніше", async () => {
+	const s = await sold(), was = await s.now(), { id } = (await s.back({ items: [{ id: s.two.id, n: 1, was: 2 }], refund_minor: 1000 })).body.returns[0];
+	await s.DB.prepare("UPDATE deal_returns SET stocked = NULL").run();
+	await s.api("DELETE", "/deal_returns/" + id);
+	assert.deepEqual(await s.now(), was);
+});
+
 test("товар без обліку залишку не міняє; новий ID товару й пізніша собівартість доходять і до повернень; разом із замовленням вони зникають", async () => {
 	const s = await crm(), p = await s.made("/products", { name: "Кріплення", price_minor: 1000, track: 0 }), d = await s.made("/deals", { title: "К", stage: "contacted", items: [{ slug: p.slug, quantity: 2 }] });
 	const [i] = await s.rows("SELECT * FROM deal_items");
@@ -160,6 +183,16 @@ test("інша вкладка дізнається про повернення �
 	const { changes } = (await s.api("GET", `/poll?since=${at}&deal=${s.deal.id}&note=0`)).body;
 	assert.equal(changes.full, undefined);
 	assert.deepEqual([changes.rows.deal_returns.length, changes.rows.deals[0].amount, changes.rows.deal_items.length, changes.rows.products.find((p) => p.id === s.mirror.id).stock], [1, 900, 1, 5]);
+});
+
+test("база v25: у таблицю повернень додається stocked, записане лишається", async () => {
+	const s = await sold(), { default: SQL } = await import("../schema.sql");
+	await s.back({ items: [{ id: s.one.id, n: 1, was: 1 }], refund_minor: 9000 });
+	for (const sql of ["ALTER TABLE deal_returns DROP COLUMN stocked", "UPDATE settings SET value = '25' WHERE key = 'schema_version'"]) await s.DB.prepare(sql).run();
+	const copies = [await fresh("schema.js"), await fresh("schema.js")];
+	await Promise.all(copies.map((c) => c.ensureSchema({ DB: s.DB }, SQL)));
+	assert.deepEqual(copies.map((c) => c.schemaError()), ["", ""]);
+	assert.deepEqual(await s.rows("SELECT name, taken, stocked FROM deal_returns"), [{ name: "Дзеркало", taken: 1, stocked: null }]);
 });
 
 test("база v23: таблиця повернень додається, тригер собівартості — новий", async () => {

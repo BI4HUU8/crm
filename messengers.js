@@ -384,12 +384,16 @@ function tgKeyboard(s, hasPhone) {
   return { keyboard, resize_keyboard: true, ...(labels.length ? { is_persistent: true } : { one_time_keyboard: true }) };
 }
 
-/* Імʼя, опис і команда меню бота з налаштувань. Лише те, що змінилося: Telegram обмежує часту зміну імені */
-async function tgProfile(s) {
-  const name = String(s.tgc_title || "").trim(), about = String(s.tgc_about || "").trim();
+/* Імʼя, опис і команда меню бота з налаштувань. Лише те, що змінилося: Telegram обмежує часту зміну імені.
+   Опис стерли в CRM (tgc_about_was — яким він був) — стираємо й у Telegram, якщо там досі він, а не вписаний у @BotFather */
+async function tgProfile(env, s) {
+  const name = String(s.tgc_title || "").trim(), about = String(s.tgc_about || "").trim(), was = about ? "" : String(s.tgc_about_was || "").trim();
   if (name && (await tgCall(s.tgc_token, "getMyName", {})).name !== name) await tgCall(s.tgc_token, "setMyName", { name });
-  if (about && (await tgCall(s.tgc_token, "getMyDescription", {})).description !== about) await tgCall(s.tgc_token, "setMyDescription", { description: about });
-  if (about && (await tgCall(s.tgc_token, "getMyShortDescription", {})).short_description !== about) await tgCall(s.tgc_token, "setMyShortDescription", { short_description: about });
+  if (about || was) for (const [method, key] of [["MyDescription", "description"], ["MyShortDescription", "short_description"]]) {
+    const now = (await tgCall(s.tgc_token, "get" + method, {}))[key];
+    if (about ? now !== about : now === was) await tgCall(s.tgc_token, "set" + method, { [key]: about });
+  }
+  if (was) await saveSettings(env, { tgc_about_was: "" });
   if (botButtons(s).length) await tgCall(s.tgc_token, "setMyCommands", { commands: [{ command: "start", description: "Показати кнопки" }] });
 }
 
@@ -770,7 +774,7 @@ export async function handleMessengersApi(request, env, url, parts) {
         allowed_updates: ["message", "my_chat_member"],
       });
       let warning = "";
-      try { await tgProfile(s); } catch (e) { warning = "імʼя чи опис не змінено: " + e.message; }
+      try { await tgProfile(env, s); } catch (e) { warning = "імʼя чи опис не змінено: " + e.message; }
       const me = await tgCall(s.tgc_token, "getMe", {});
       await saveSettings(env, { tgc_username: me.username || "", tgc_name: me.first_name || "" });
       return json({ ok: true, url: env.PUBLIC_ORIGIN + "/webhook/telegram", username: me.username || "", warning });
@@ -781,7 +785,7 @@ export async function handleMessengersApi(request, env, url, parts) {
 
   if (channel === "telegram" && action === "profile" && method === "POST") {
     if (!s.tgc_token) return json({ ok: false, error: "Спочатку збережіть токен" });
-    try { await tgProfile(s); return json({ ok: true }); }
+    try { await tgProfile(env, s); return json({ ok: true }); }
     catch (e) { return json({ ok: false, error: e.message }); }
   }
 

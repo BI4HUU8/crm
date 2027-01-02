@@ -7,12 +7,12 @@ const FILL = ["last_name", "email", "phone", "title", "company_id", "delivery_ci
 const RANK = ["lead", "prospect", "churned", "customer"]; // із двох статусів лишається той, що каже про клієнта більше
 
 /* POST /api/contacts/<id>/merge { from } — контакт from з тим самим телефоном зникає, а його замовлення, завдання, посилки, розмови й послуги
-   переходять у <id>. Порожні поля <id> беруться з from; інше імʼя, email чи нотатки дописуються в нотатки — нічого не губиться.
+   переходять у <id>. Порожні поля <id> беруться з from; інше імʼя, компанія, email чи нотатки дописуються в нотатки — нічого не губиться.
    Усе одним пакетом. Різні телефони не обʼєднуємо: це різні люди, а повернути назад не можна */
 export async function mergeContacts(env, id, body) {
   const from = Number(body && body.from);
   if (!Number.isInteger(from) || from <= 0 || from === id) return bad("Не вказано, з яким контактом обʼєднати");
-  const { results } = await env.DB.prepare("SELECT * FROM contacts WHERE id IN (?, ?)").bind(id, from).all();
+  const { results } = await env.DB.prepare("SELECT c.*, f.name AS company FROM contacts c LEFT JOIN companies f ON f.id = c.company_id WHERE c.id IN (?, ?)").bind(id, from).all();
   const keep = results.find((c) => c.id === id), gone = results.find((c) => c.id === from);
   if (!keep || !gone) return bad("Контакту вже немає: його могли видалити чи обʼєднати", 404);
   if (!keep.phone_key || keep.phone_key !== gone.phone_key) return bad("Обʼєднати можна лише контакти з однаковим телефоном", 409);
@@ -25,6 +25,7 @@ export async function mergeContacts(env, id, body) {
   const differs = (k) => gone[k] && !(k in set) && String(gone[k]).trim().toLowerCase() !== String(keep[k] ?? "").trim().toLowerCase();
   const was = [
     fullName(gone).toLowerCase() !== fullName({ ...keep, ...set }).toLowerCase() && fullName(gone),
+    !("company_id" in set) && differs("company") && "компанія «" + gone.company + "»",
     ...["email", "title", "delivery_city", "delivery_warehouse", "delivery_recipient", "delivery_phone"].filter(differs).map((k) => gone[k]),
   ].filter(Boolean);
   const notes = [keep.notes, was.length ? "З контакту №" + from + ": " + was.join(", ") : "", gone.notes !== keep.notes ? gone.notes : ""].filter((x) => String(x || "").trim());

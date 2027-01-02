@@ -5,11 +5,11 @@
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadTheme.
  */
 import { FONT_STACKS, SITE_CSS, THEME_TOKENS, esc, has } from "./generator.js";
-import { TEMPLATES } from "./templates.js";
+import { TEMPLATES, templateOf } from "./templates.js";
 
 export default function initTheme(ctx) {
 	const {
-		designs, D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, navFontFamily, openBlocksPreview,
+		designs, D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, openBlocksPreview,
 		C, bs, renderFrame, frameFont, openPreview, themeCSS, themeDecls, siteHeader, siteFooter, homeBody, renderBlocks, shopProducts, resetTheme, siteText,
 	} = ctx;
 
@@ -152,6 +152,8 @@ export default function initTheme(ctx) {
 		draw();
 	}
 	const themeVal = (key, mode) => D.theme[key + mode] || shown[key + mode];
+	/** Тема, яка діє: вимкнена — це стандартні кольори й кнопки, хай що вписано в полях. Кольори, якими сайт справді малює, — у shown. */
+	const active = () => (D.theme.enabled === false ? {} : D.theme);
 	function lum(hex) {
 		const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
 		if (!m) return 0;
@@ -169,18 +171,18 @@ export default function initTheme(ctx) {
 	const mix = (a, b, k) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * k + parseInt(b.slice(i, i + 2), 16) * (1 - k)).toString(16).padStart(2, "0")).join("");
 	/** Текст головної кнопки і те, на чому його читають: у «Контуру» — фон сторінки, у «Світлого тону» — тон кольору на ньому. */
 	function buttonColors(mode) {
-		const [brand, on, bg] = ["brand", "onBrand", "bg"].map((k) => themeVal(k, mode));
-		return D.theme.btnStyle === "outline" ? [brand, bg] : D.theme.btnStyle === "tint" ? [brand, mix(brand, bg, 0.14)] : [on, brand];
+		const [brand, on, bg] = ["brand", "onBrand", "bg"].map((k) => shown[k + mode]), { btnStyle } = active();
+		return btnStyle === "outline" ? [brand, bg] : btnStyle === "tint" ? [brand, mix(brand, bg, 0.14)] : [on, brand];
 	}
-	/** Стандартна кнопка без наведення прозора на 20%, тож текст на ній блідіший, ніж каже контраст самих кольорів. */
+	/** Стандартна кнопка без наведення прозора на 20%, тож текст на ній блідіший, ніж каже контраст самих кольорів. Числа — гірші з двох тем, світлої й темної. */
 	function solidNote() {
-		if (D.theme.btnStyle === "outline" || D.theme.btnStyle === "tint") return "У «Контуру» й «Світлого тону» колір і так повний.";
-		const at = (mode) => { const [f, b] = buttonColors(mode), bg = themeVal("bg", mode), now = contrast(mix(f, bg, 0.8), mix(b, bg, 0.8)); return [now, contrast(f, b)]; };
-		const [now, full] = [at("Light"), at("Dark")].sort((a, b) => a[0] - b[0])[0], n = (x) => x.toFixed(1) + ":1";
-		return D.theme.btnSolid ? `Контраст тексту на кнопці — ${n(full)}.` : `Стандартно кнопка трохи прозора й стає яскравою лише під курсором. Контраст тексту на ній зараз ${n(now)}, з повним кольором — ${n(full)}; добре — від 4.5:1.`;
+		const { btnStyle, btnSolid } = active();
+		if (btnStyle === "outline" || btnStyle === "tint") return "У «Контуру» й «Світлого тону» колір і так повний.";
+		const worst = (opacity) => Math.min(...["Light", "Dark"].map((mode) => contrast(...buttonColors(mode).map((x) => mix(x, shown["bg" + mode], opacity))))).toFixed(1) + ":1";
+		return btnSolid ? `Контраст тексту на кнопці — ${worst(1)}.` : `Стандартно кнопка трохи прозора й стає яскравою лише під курсором. Контраст тексту на ній зараз ${worst(0.8)}, з повним кольором — ${worst(1)}; добре — від 4.5:1.`;
 	}
 	function contrastRows(mode) {
-		const c = (k) => themeVal(k, mode);
+		const c = (k) => shown[k + mode];
 		const rows = [["Текст на фоні", c("text"), c("bg")], ["Другорядний текст", c("textSecondary"), c("bg")], ["Текст на кнопці", ...buttonColors(mode)], ["Текст на темній панелі", c("onNight"), c("night")]];
 		return rows.map(([l, f, b]) => { const r = contrast(f, b); return `<div><span>${l}</span><span class="${r >= 4.5 ? "ok" : ""}" style="${r < 4.5 ? "color:var(--danger)" : ""}">${r.toFixed(1)}:1 ${r >= 4.5 ? "✓" : "!"}</span></div>`; }).join("");
 	}
@@ -199,26 +201,39 @@ export default function initTheme(ctx) {
 	const screenWidth = () => (mobile() ? 390 : 1200), screenName = () => (mobile() ? "телефон (390 px)" : "комп'ютер");
 	/** Місце під рамку: part — "template" (шаблон id), "design" (готовий дизайн id), "header", "footer", "buttons" (зразки кнопок) чи "site" (уся головна), id — варіант шапки чи підвалу, height — висота на екрані (без неї — за вмістом). */
 	const frameBox = (part, { id = "", scheme = "light", height = "" } = {}) => `<div class="site-view" data-part="${part}" data-id="${id}" data-scheme="${scheme}" data-height="${height}"><iframe sandbox="allow-same-origin" tabindex="-1" title="${{ template: "Зразок шаблону", design: "Зразок дизайну", header: "Шапка сайту", footer: "Підвал сайту", buttons: "Зразки кнопок", site: "Головна сторінка сайту" }[part]}" ${part === "site" ? "" : 'aria-hidden="true" inert scrolling="no"'}></iframe></div>`;
-	let home = "", sample = "", layout = ""; // блоки головної і зразок для дизайнів: від теми не залежать, тож складаються раз на відкриття екрана
-	function partHTML(part, id = "") {
+	/** Тема рамки: нинішня, а в зразка — з його шаблоном чи готовим дизайном. */
+	const themeOf = (part, id) => (part === "template" ? { ...D.theme, templateStyle: id } : part === "design" ? { ...D.theme, ...designOf(id).look } : D.theme);
+	/** Розмітка, якою вона була б із темою t: генератор бере тему з D (форма й розмір фото товарів, шапка, смуга над нею). make — без await, тож підміни ніхто не побачить. */
+	function withTheme(t, make) {
+		const own = D.theme;
+		D.theme = t;
+		try { return make(); } finally { D.theme = own; }
+	}
+	/** Блоки рамок: home — уся головна, sample — зразок для дизайнів, layout — для шаблонів. Складаються раз на відкриття екрана й ще раз, коли змінилося те,
+	 * від чого залежить їхня розмітка: форма фото товарів або їхній розмір у шаблоні. Решта теми — лише стилі. */
+	const built = new Map(), MAKE = { home: () => homeBody({ prefix: "", scripts: new Set(), hasCart: shopProducts().length > 0 }), sample: designSample, layout: templateSample };
+	function blocks(name) {
+		const key = [name, active().photoRatio, templateOf(D.theme).photos].join();
+		if (!built.has(key)) built.set(key, MAKE[name]());
+		return built.get(key);
+	}
+	const partHTML = (part, id = "") => withTheme(themeOf(part, id), () => {
 		const ctx = { prefix: "", scripts: new Set(), hasCart: shopProducts().length > 0, [part + "Style"]: id };
 		if (part === "footer") return siteFooter(ctx);
 		if (part === "buttons") return buttonSamples();
-		if (part === "design") return siteHeader({ ...ctx, headerStyle: designOf(id).look.headerStyle }) + `<main id="main" class="page-blocks">${sample}</main>`;
-		if (part === "template") return `<main id="main" class="page-blocks">${layout}</main>`;
-		const main = `<main id="main" class="page-blocks">${home}</main>`;
-		return part === "header" ? siteHeader(ctx) + main : siteHeader(ctx) + main + siteFooter(ctx);
-	}
+		const main = `<main id="main" class="page-blocks">${blocks({ design: "sample", template: "layout" }[part] || "home")}</main>`;
+		return part === "template" ? main : siteHeader(ctx) + main + (part === "site" ? siteFooter(ctx) : "");
+	});
 	/** Зразок для готових дизайнів — усе, що дизайн міняє, на одному екрані: назва й слоган сайту, дві кнопки, його товари. Товарів немає — початок головної. */
 	function designSample() {
-		if (!shopProducts().length) return [...Object.assign(document.createElement("template"), { innerHTML: home }).content.children].slice(0, 3).map((x) => x.outerHTML).join("");
+		if (!shopProducts().length) return [...Object.assign(document.createElement("template"), { innerHTML: blocks("home") }).content.children].slice(0, 3).map((x) => x.outerHTML).join("");
 		const goods = renderBlocks([{ _type: "shop_products", values: { limit: 4 } }], { prefix: "", scripts: new Set(), hasCart: true });
 		return `<section class="sec"><div class="wrap"><div class="head" style="margin-bottom:0"><h2 class="heading d2">${esc(D.site.title)}</h2>${has(D.site.tagline) ? `<p class="lead" style="margin-top:14px">${esc(D.site.tagline)}</p>` : ""}<div class="row row--center" style="margin-top:22px"><span class="btn">${esc(siteText("addToCart"))}</span><span class="btn btn--soft">${esc(siteText("details"))}</span></div></div></div></section>${goods}`;
 	}
 	/** Зразок для шаблонів — те, що шаблон переставляє: вступ, категорії й товари сайту. Немає товарів — головна як є. */
 	function templateSample() {
-		if (!shopProducts().length) return home;
-		const box = Object.assign(document.createElement("template"), { innerHTML: home }).content, hero = box.querySelector(".hero")?.outerHTML || "";
+		if (!shopProducts().length) return blocks("home");
+		const box = Object.assign(document.createElement("template"), { innerHTML: blocks("home") }).content, hero = box.querySelector(".hero")?.outerHTML || "";
 		return hero + renderBlocks([{ _type: "shop_products", values: { headline: siteText("catalog"), limit: 6 } }, { _type: "shop_categories", values: {} }], { prefix: "", scripts: new Set(), hasCart: true });
 	}
 	/** Зразки кнопок: справжні класи й написи сайту; навести курсор можна, Tab сюди не заходить. */
@@ -229,17 +244,21 @@ export default function initTheme(ctx) {
 	}
 	const drawFrame = (f, html, scheme, css = "", theme = true) => renderFrame(f, html, Object.keys(C.styles), { scheme, bare: true, css: SITE_CSS + css, theme });
 	function paint(box) {
-		const f = box.firstElementChild, { part, id, scheme } = box.dataset, html = partHTML(part, id), theme = part === "template" ? { ...D.theme, templateStyle: id } : part !== "design" || { ...D.theme, ...designOf(id).look };
+		const f = box.firstElementChild, { part, id, scheme } = box.dataset, html = partHTML(part, id), theme = themeOf(part, id);
+		let top = 0;
 		if (f._html === html) {
-			f._themeSheet.replaceSync(themeCSS(false, theme === true ? undefined : theme));
+			f._themeSheet.replaceSync(themeCSS(false, theme));
 			frameFont(f.contentDocument, theme);
 		}
 		else {
+			const head = (x = "") => x.slice(0, x.indexOf('<main id="main"')); // шапка та сама — змінилися фото чи підвал: перегляд лишається на своєму місці
+			if (head(f._html) === head(html)) top = f.contentDocument.scrollingElement?.scrollTop || 0;
 			drawFrame(f, html, scheme, "html { scrollbar-width: none; }", theme); // смуга прокрутки забрала б ширину екрана
 			f._html = html;
 			f.contentDocument.body.inert = part !== "buttons"; // Tab не заходить у посилання перегляду
 		}
 		fit(box);
+		if (top) f.contentDocument.scrollingElement.scrollTo({ top, behavior: "instant" });
 	}
 	/** Рамка завширшки зі справжній екран — у місце, яке для неї є. */
 	function fit(box) {
@@ -261,8 +280,19 @@ export default function initTheme(ctx) {
 		boxes().forEach(paint);
 		for (const mode of ["Light", "Dark"]) document.querySelector(`#pv-${mode} .contrast`).innerHTML = contrastRows(mode);
 		document.getElementById("solid-note").textContent = solidNote();
+		const design = currentDesign()?.id;
+		mark(document.querySelectorAll('[data-act="design"]'), (x) => x.dataset.id === design); // колір чи кнопку підправили — це вже не той дизайн
 		noteSoon();
 	};
+	/** Позначити «обрано» картки, для яких on(картка) — правда. */
+	function mark(cards, on) {
+		for (const x of cards) {
+			const is = on(x);
+			x.classList.toggle("active", is);
+			x.querySelector(".row-btn").ariaPressed = is;
+			x.querySelector(".badge").hidden = !is;
+		}
+	}
 	// будь-яке поле екрана міняє вигляд сайту; рамки оновлюються, щойно людина на мить спиниться
 	for (const ev of ["input", "change"]) document.addEventListener(ev, (e) => {
 		const { actInput, late } = e.target.dataset; // кольори малює syncColors; data-late — лише коли поле дописали
@@ -309,33 +339,35 @@ export default function initTheme(ctx) {
 	}
 	/** Екран щойно намальовано. */
 	function mounted() {
-		navSample();
+		fontSamples();
 		resetTheme();
-		home = homeBody({ prefix: "", scripts: new Set(), hasCart: shopProducts().length > 0 });
-		sample = designSample();
-		layout = templateSample();
+		built.clear();
 		draw();
 		watch.disconnect();
 		document.querySelectorAll(".site-view").forEach((b) => watch.observe(b));
 		note();
 	}
 	const fontOptions = (first, cur) => `<option value="">${first}</option>` + Object.entries(FONT_STACKS).map(([k, [l]]) => `<option value="${k}" ${cur === k ? "selected" : ""}>${l}</option>`).join("");
-	/** Оновити зразок «Шрифт меню» в редакторі теми. */
-	function navSample() {
-		const el = document.getElementById("nav-sample");
-		if (!el) return;
-		const t = D.theme || {};
-		Object.assign(el.style, { fontFamily: navFontFamily(t) || "inherit", fontWeight: t.fontWeightNav || "", fontSize: (t.fontSizeNav || 14.5) + "px", textTransform: t.navUppercase ? "uppercase" : "", letterSpacing: t.navUppercase ? "0.06em" : "" });
+	/** Оновити зразки шрифтів — значеннями, які бере сайт: порожнє поле — стандартне з компонентів, у меню — як в основного тексту. */
+	function fontSamples() {
+		const t = D.theme, vars = { ...bs.tokens(), ...themeDecls({ ...t, enabled: true }) };
+		const real = (v, depth = 5) => (depth && v?.includes("var(") ? real(v.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, k, other) => vars[k] ?? other ?? ""), depth - 1) : v); // шрифт заголовків посилається на шрифт тексту
+		const family = (key) => real(vars["--font-" + key]) || "inherit", bodyWeight = t.fontWeightBody || "400";
+		for (const el of document.querySelectorAll(".font-sample")) {
+			const key = el.dataset.font.toLowerCase();
+			Object.assign(el.style, { fontFamily: family(key), fontWeight: key === "body" ? bodyWeight : real(vars["--font-weight-" + key]) || "" });
+		}
+		const nav = document.getElementById("nav-sample");
+		if (nav) Object.assign(nav.style, { fontFamily: family(vars["--font-nav"] ? "nav" : "body"), fontWeight: t.fontWeightNav || bodyWeight, fontSize: (t.fontSizeNav || 14.5) + "px", textTransform: t.navUppercase ? "uppercase" : "", letterSpacing: t.navUppercase ? "0.06em" : "" });
 	}
 	const weightOpts = (cur) => WEIGHTS.map(([v, l]) => `<option value="${v}" ${String(cur || "") === v ? "selected" : ""}>${l}</option>`).join("");
-	function fontBlock(title, sample, key, defFamily = "inherit") {
+	function fontBlock(title, sample, key) {
 		const ck = `font${key}Custom`;
 		const wk = `fontWeight${key}`;
-		const family = () => (D.theme[ck] || "").trim() || FONT_STACKS[D.theme[`font${key}`]]?.[1] || defFamily;
-		const after = (v, el) => (el.closest(".panel").querySelector(".font-sample").style.fontFamily = family());
-		return `<div class="panel" style="padding:14px;margin-bottom:12px"><div class="font-sample" style="font-family:${esc(family())}">${sample}</div><div class="two-col">
+		const after = fontSamples; // шрифт основного тексту міняє й заголовки та меню без свого
+		return `<div class="panel" style="padding:14px;margin-bottom:12px"><div class="font-sample" data-font="${key}">${sample}</div><div class="two-col">
 			<div class="field" style="margin:0"><label>${title}</label><select class="select select-sm" ${bind(D.theme, `font${key}`, { after })}>${fontOptions("За замовчуванням", D.theme[`font${key}`])}</select></div>
-			<div class="field" style="margin:0"><label>Насиченість</label><select class="select select-sm" ${bind(D.theme, wk)}>${weightOpts(D.theme[wk])}</select></div></div>
+			<div class="field" style="margin:0"><label>Насиченість</label><select class="select select-sm" ${bind(D.theme, wk, { after })}>${weightOpts(D.theme[wk])}</select></div></div>
 			<input class="input input-sm mono-input" style="margin-top:10px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(D.theme[ck])}" ${bind(D.theme, ck, { after })}><div class="hint">Перекриває вибір вище.</div></div>`;
 	}
 
@@ -373,7 +405,7 @@ export default function initTheme(ctx) {
 			const on = id === (t[group + "Style"] || list[0][0]);
 			return `<div class="choice ${on ? "active" : ""}" data-act="choice" data-group="${group}" data-id="${id}"><button type="button" class="row-btn" aria-pressed="${on}"><b>${ti} <span class="badge badge-info" ${on ? "" : "hidden"}>обрано</span></b><small>${d}</small></button>${frameBox(group, { id, height: group === "template" ? 300 : "" })}</div>`;
 		}).join("");
-		const range = (key, label, [def, min, max, step] = RANGES[key]) => `<div class="range-row"><span>${label}: ${t[key] ? esc(t[key]) + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${esc(t[key] || def)}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), navSample()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
+		const range = (key, label, [def, min, max, step] = RANGES[key]) => `<div class="range-row"><span>${label}: ${t[key] ? esc(t[key]) + "px" : `за замовчуванням (${def}px)`}</span><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${esc(t[key] || def)}" ${bind(t, key, { after: (v, el) => ((el.previousElementSibling.textContent = `${label}: ${v}px`), fontSamples()) })}><button class="btn btn-ghost btn-sm" data-act="run" ${pick(() => (t[key] = 0))}>Скинути</button></div>`;
 		const VIEWS = {
 			templates: () => `
 				<p class="hint tab-lead">Шаблон міняє лише те, як розставлено сторінки: вступ, категорії, картки товарів і сторінку товару. Товари, тексти, адреси сторінок, кошик, замовлення й CRM працюють як працювали. Кольори, шрифти, шапка й підвал теж лишаються ваші: вони на сусідніх вкладках.</p>
@@ -429,21 +461,21 @@ export default function initTheme(ctx) {
 			fonts: () => `
 				<p class="hint tab-lead">Шрифти зі списку вже є на пристроях відвідувачів, тож сторінки відкриваються швидше.</p>
 				${fontBlock("Основний текст", '<span style="font-size:15px">Зразок тексту</span>', "Body")}
-				${fontBlock("Великі заголовки", "<span>Зразок заголовка</span>", "Display", "Georgia, serif")}
-				${fontBlock("Малі заголовки", '<span style="font-size:17px;font-weight:500">Зразок заголовка</span>', "Heading")}
+				${fontBlock("Великі заголовки", "<span>Зразок заголовка</span>", "Display")}
+				${fontBlock("Малі заголовки", '<span style="font-size:17px">Зразок заголовка</span>', "Heading")}
 				${range("fontSizeBase", "Розмір основного тексту")}
 				${toggle("fontPlain", t.fontPlain === true, "Звичайна форма літер і цифр", small("Для Inter і схожих шрифтів: «а» з хвостиком угорі, як у книжках, а не кругла."))}
 
 				<h2 class="section-title">Шрифт меню</h2>
 				<p class="hint tab-lead">Пункти меню в шапці та в мобільному меню. Порожні поля — як основний текст.</p>
 				<div class="panel"><div id="nav-sample" style="display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:12px;font-size:14.5px"><span>Головна</span><span>Каталог</span><span>Доставка</span><span>Контакти</span></div>
-					<div class="two-col"><div class="field"><label>Шрифт</label><select class="select select-sm" ${bind(t, "fontNav", { after: navSample })}>${fontOptions("Як основний текст", t.fontNav)}</select></div><div class="field"><label>Насиченість</label><select class="select select-sm" ${bind(t, "fontWeightNav", { after: navSample })}>${weightOpts(t.fontWeightNav)}</select></div></div>
-					<input class="input input-sm mono-input" style="margin-bottom:4px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(t.fontNavCustom)}" ${bind(t, "fontNavCustom", { after: navSample })}><div class="hint" style="margin-bottom:12px">Перекриває вибір вище.</div>
+					<div class="two-col"><div class="field"><label>Шрифт</label><select class="select select-sm" ${bind(t, "fontNav", { after: fontSamples })}>${fontOptions("Як основний текст", t.fontNav)}</select></div><div class="field"><label>Насиченість</label><select class="select select-sm" ${bind(t, "fontWeightNav", { after: fontSamples })}>${weightOpts(t.fontWeightNav)}</select></div></div>
+					<input class="input input-sm mono-input" style="margin-bottom:4px" placeholder="Власний font-family, напр. 'Manrope', sans-serif" value="${esc(t.fontNavCustom)}" ${bind(t, "fontNavCustom", { after: fontSamples })}><div class="hint" style="margin-bottom:12px">Перекриває вибір вище.</div>
 					<div style="margin-bottom:12px">${range("fontSizeNav", "Розмір")}</div>
-					${toggle("navUppercase", t.navUppercase, "Великі літери", small("ПУНКТИ МЕНЮ ВЕЛИКИМИ ЛІТЕРАМИ з невеликою розрядкою."), { after: navSample })}</div>
+					${toggle("navUppercase", t.navUppercase, "Великі літери", small("ПУНКТИ МЕНЮ ВЕЛИКИМИ ЛІТЕРАМИ з невеликою розрядкою."), { after: fontSamples })}</div>
 
 				<h2 class="section-title">Свій вебшрифт</h2>
-				<div class="field"><label>Посилання на вебшрифти</label><input class="input input-sm mono-input" placeholder="https://fonts.googleapis.com/css2?family=…&subset=cyrillic" value="${esc(t.fontStylesheetUrl)}" data-late ${bind(t, "fontStylesheetUrl")}><div class="hint">З Google Fonts або Bunny Fonts, обовʼязково з кирилицею. Назву шрифту впишіть вище у «Власний font-family».</div></div>`,
+				<div class="field"><label>Посилання на вебшрифти</label><input class="input input-sm mono-input" id="font-url" placeholder="https://fonts.googleapis.com/css2?family=…&subset=cyrillic" value="${esc(t.fontStylesheetUrl)}" data-late ${bind(t, "fontStylesheetUrl", { set: (v) => { const url = fontLink(v); if (url !== undefined) t.fontStylesheetUrl = url; } })}><div class="hint">З Google Fonts або Bunny Fonts, обовʼязково з кирилицею. Можна вставити й увесь код, який вони дають. Назву шрифту впишіть вище у «Власний font-family».</div></div>`,
 
 			header: () => `
 				<p class="hint tab-lead">Це справжні шапка й підвал вашого сайту: з його назвою, логотипом, меню, поточними кольорами та шрифтами. Клацніть варіант, щоб обрати.</p>
@@ -493,6 +525,9 @@ export default function initTheme(ctx) {
 	const color = (v) => (v === "" || v == null ? "" : (typeof v === "string" && toHex(v)) || undefined);
 	const size = ([, min, max]) => (v) => (!v ? 0 : ["number", "string"].includes(typeof v) && +v >= min && +v <= max ? +v : undefined);
 	const link = (v) => (!has(v) ? "" : typeof v === "string" && /^https?:\/\//i.test(v.trim()) && URL.canParse(v.trim()) ? v.trim() : undefined);
+	/** Вставлене в поле вебшрифту → адреса: вона сама або код Google Fonts чи Bunny Fonts (<link …>, @import), де вона всередині; undefined — адреси немає.
+	 * У коді першими стоять адреси без шляху (preconnect) — це ще не шрифт. */
+	const fontLink = (v) => link(!/<link\b|@import\b/i.test(v) ? v : [...v.replaceAll("&amp;", "&").matchAll(/https?:\/\/[^\s"'<>()]+/gi)].map(([url]) => url).find((url) => URL.canParse(url) && new URL(url).pathname !== "/") || "немає");
 	/** Вміст міні-надменю — контакти сайту, а не вигляд: з чужим файлом сам не переходить. */
 	const BAR_TEXTS = { topbarText: "Текст", topbarPhone: "Телефон", topbarEmail: "Пошта", topbarAddress: "Адреса", topbarLinks: "Посилання" };
 	const THEME_FIELDS = {
@@ -526,6 +561,9 @@ export default function initTheme(ctx) {
 		const { theme, bad } = got, texts = Object.keys(BAR_TEXTS), other = texts.filter((k) => has(theme[k]) && theme[k] !== (D.theme[k] || ""));
 		const take = other.length > 0 && confirm(`У файлі є вміст міні-надменю, можливо, з іншого сайту:\n\n${other.map((k) => `• ${BAR_TEXTS[k]}: ${theme[k].replace(/\s*\n\s*/g, "; ").slice(0, 120)}`).join("\n")}\n\nПоставити його й на цей сайт? «Скасувати» — лишити свій, а решту теми взяти.`);
 		if (!take) for (const k of texts) delete theme[k];
+		// у файлі більшість полів вигляду — це ціла тема: чого в ньому немає, там було стандартним. Кілька полів — лише правка до нинішньої
+		const look = { ...plainLook(), photoRatio: "", templateStyle: "" }, absent = Object.keys(look).filter((k) => !Object.hasOwn(file, k));
+		if (absent.length * 2 < Object.keys(look).length) for (const k of absent) theme[k] = look[k];
 		Object.assign(D.theme, theme);
 		Store.touch("base");
 		rerender();
@@ -573,12 +611,7 @@ export default function initTheme(ctx) {
 			case "choice":
 				D.theme[el.dataset.group + "Style"] = el.dataset.id;
 				Store.touch("base");
-				for (const x of document.querySelectorAll(`.choice[data-group="${el.dataset.group}"]`)) {
-					const on = x === el;
-					x.classList.toggle("active", on);
-					x.querySelector(".row-btn").ariaPressed = on;
-					x.querySelector(".badge").hidden = !on;
-				}
+				mark(document.querySelectorAll(`.choice[data-group="${el.dataset.group}"]`), (x) => x === el);
 				draw();
 				break;
 			case "device":
@@ -645,6 +678,12 @@ export default function initTheme(ctx) {
 		if (text && !val) toast(`«${el.value.trim()}» — не код кольору. Приклад: #1a2b3c або #f00`, true);
 		else if (val ? val !== themeVal(name, mode) : D.theme[key]) { D.theme[key] = val; syncColors(el); }
 		el.value = themeVal(name, mode);
+	});
+	/** Адресу вебшрифту дописали: у полі лишається те, що взяла тема. */
+	document.addEventListener("change", ({ target: el }) => {
+		if (el.id !== "font-url") return;
+		if (fontLink(el.value) === undefined) toast("Це не адреса вебшрифту. Вона починається з https:// — скопіюйте її або весь код <link> з Google Fonts", true, 6000);
+		el.value = D.theme.fontStylesheetUrl || "";
 	});
 
 	return { viewTheme, mounted, act, setColor };

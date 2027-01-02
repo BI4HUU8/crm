@@ -94,8 +94,12 @@ const scenario = async (A) => {
 
 	/** Вибір із кількох варіантів: усі значення поля; обрати одне. */
 	const options = (key) => $$(`input[name="th-${key}"]`).map((x) => x.value), choose = (key, v) => click(`input[name="th-${key}"][value="${v}"]`);
+	await new Promise((r) => setTimeout(r)); // hashchange від go() ще раз малює екран
+	page().scrollTo({ top: 300, behavior: "instant" });
 	choose("photoRatio", "portrait");
 	ok("фото товарів: вертикальні — одразу в темі сайту", T.photoRatio === "portrait" && options("photoRatio").join() === ",portrait,auto");
+	const shapes = (s) => [...frames("site")[0].querySelectorAll(".grid--tiles > li > article > .media")].every((x) => x.classList.contains(s));
+	ok("фото товарів: вертикальні — одразу в перегляді, і він не стрибнув на початок", await until(() => shapes("ratio-4x5")) && page().scrollTop === 300, page().scrollTop);
 	choose("photoRatio", "");
 	choose("radius", "none");
 	ok("кути: прямі — у стилях сайту", T.radius === "none" && A.themeCSS(true).includes("--radius: 0px"));
@@ -156,6 +160,10 @@ const scenario = async (A) => {
 	ok("кнопки: «Повернути стандартні» прибирає всі правила, кольори лишає", !A.themeCSS(true).includes(".btn") && T.nightDark === "#222222" && openTabs() === "tab-buttons" && !switchOf("Великі літери").checked, A.themeCSS(true));
 	for (const k of Object.keys(T)) if (/^btn|Btn$/.test(k)) delete T[k];
 	Object.assign(T, buttonFields);
+
+	const noteOf = (theme) => { const was = structuredClone(T); Object.assign(T, theme); go("#/theme/buttons"); const text = $("#solid-note").textContent; for (const k of Object.keys(T)) delete T[k]; Object.assign(T, was); go("#/theme/buttons"); return text; };
+	const uneven = { bgLight: "#f5f5f7", brandLight: "#006edb", onBrandLight: "#ffffff", bgDark: "#000000", brandDark: "#0073e6", onBrandDark: "#ffffff" }; // напівпрозора гірша у світлій темі, суцільна — в темній
+	ok("кнопки: контраст у поясненні — гірший із двох тем", noteOf({ ...uneven, btnSolid: true }) === "Контраст тексту на кнопці — 4.6:1." && noteOf({ ...uneven, btnSolid: false }).includes("зараз 3.6:1, з повним кольором — 4.6:1"), noteOf({ ...uneven, btnSolid: true }));
 
 	// ---------- «Скасувати» ----------
 	go("#/content/pages"); await new Promise((r) => setTimeout(r)); go("#/theme/buttons"); // з екрана пішли — знімки починаються спочатку
@@ -285,6 +293,30 @@ const scenario = async (A) => {
 	ok("насиченість основного тексту: чуже значення в стилі не потрапляє", !A.themeCSS(true).includes("display:none"));
 	T.fontWeightBody = "";
 	go("#/theme");
+	type(panel("Основний текст").querySelector("select"), "mono");
+	type(weights("Великі заголовки"), "700");
+	const sampleOf = (label) => getComputedStyle(panel(label).querySelector(".font-sample > span")), onSite = (s) => { const d = frames("site")[0]; return d.defaultView.getComputedStyle(d.querySelector(s)); };
+	ok("зразки шрифтів: малі заголовки й меню без свого шрифту — як основний текст, і на сайті так само", await until(() => onSite(".nav__links").fontFamily.includes("ui-monospace")) && [sampleOf("Малі заголовки"), getComputedStyle($("#nav-sample"))].every((x) => x.fontFamily === onSite(".nav__links").fontFamily), sampleOf("Малі заголовки").fontFamily);
+	ok("зразки шрифтів: великі заголовки — шрифт і насиченість сайту", ["fontFamily", "fontWeight"].every((k) => sampleOf("Великі заголовки")[k] === onSite(".heading")[k]) && sampleOf("Великі заголовки").fontWeight === "700", sampleOf("Великі заголовки").fontFamily + " | " + onSite(".heading").fontFamily);
+	type(weights("Великі заголовки"), "");
+	type(panel("Основний текст").querySelector("select"), "");
+
+	// ---------- свій вебшрифт ----------
+	const URL_FONT = "https://fonts.googleapis.com/css2?family=Manrope:wght@400;700&display=swap", fontURL = () => $("#font-url"), fontBad = () => A.validateSite().some((x) => x.href === "#/theme/fonts");
+	for (const [name, text] of [["адреса", URL_FONT], ["увесь код Google Fonts", `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="${URL_FONT.replace("&", "&amp;")}" rel="stylesheet">`], ["@import", `@import url('${URL_FONT}');`]]) {
+		type(fontURL(), ""); type(fontURL(), text);
+		ok(`вебшрифт: ${name} — у темі й у полі сама адреса`, T.fontStylesheetUrl === URL_FONT && fontURL().value === URL_FONT && !fontBad(), T.fontStylesheetUrl);
+	}
+	for (const text of ["Manrope", "<link rel=stylesheet>", "javascript:alert(1)", "fonts.googleapis.com/css2?family=Manrope"]) {
+		$$(".toast").forEach((x) => x.remove());
+		type(fontURL(), text);
+		ok(`вебшрифт: «${text}» — пояснення, а в темі попередній`, T.fontStylesheetUrl === URL_FONT && fontURL().value === URL_FONT && $(".toast.err")?.textContent.includes("не адреса вебшрифту"), T.fontStylesheetUrl);
+	}
+	T.fontStylesheetUrl = '<link href="x">';
+	ok("вебшрифт: чуже значення в даних — помилка в перевірці сайту", fontBad());
+	type(fontURL(), "");
+	ok("вебшрифт: порожнє поле — без нього", T.fontStylesheetUrl === "" && !fontBad());
+	go("#/theme");
 
 	// ---------- готові дизайни ----------
 	tab("designs");
@@ -311,6 +343,26 @@ const scenario = async (A) => {
 	ok("дизайни: старе не домішується, вимкнена тема вмикається", T.btnUppercase === false && T.navUppercase === false && T.enabled === true);
 	click('[data-act="theme-undo"]');
 	ok("дизайни: «Скасувати» повертає попередній", picked() === all.at(-2).id, picked());
+	tab("colors"); type($('[data-hex="accentLight"]'), "#123456"); tab("designs");
+	ok("дизайни: колір підправили — «обрано» зникло", picked() === "" && cardsOf().every((x) => x.querySelector(".badge").hidden && x.querySelector(".row-btn").ariaPressed === "false"), picked());
+	T.topbarStyle = "night"; go("#/theme/designs");
+	ok("дизайни: смуга над шапкою у зразку — якою її зробить дизайн", frames("design").every((d, i) => d.querySelector(".topbar").classList.contains("topbar--" + all[i].look.topbarStyle)), frames("design").map((d) => d.querySelector(".topbar").className).join());
+	// вимкнена тема: сайт стандартний, тож і контраст — стандартних кольорів
+	const rates = () => $$(".contrast").map((x) => x.textContent).join(), hand = structuredClone(T);
+	click('[data-act="design-plain"]'); const plainRates = rates();
+	Object.assign(T, { textLight: "#ffffff", bgLight: "#fefefe", brandDark: "#111111", btnStyle: "tint", enabled: false }); go("#/theme/designs");
+	ok("контраст: тему вимкнено — як у стандартного вигляду, який і показано", rates() === plainRates, rates());
+	T.enabled = true; go("#/theme/designs");
+	ok("контраст: увімкнено — за своїми кольорами", rates() !== plainRates && $("#pv-Light .contrast").textContent.includes("1.0:1 !"), rates());
+	// від шаблону залежить і розмір фото в картках, а не лише стилі
+	Object.assign(T, hand, { photoRatio: "" }); go("#/theme/templates");
+	const bigPhotos = (d) => d.querySelectorAll(".grid--tiles > li > article img[srcset]").length > 0, drawnAs = () => Object.fromEntries($$('.choice[data-group="template"]').map((x) => [x.dataset.id, bigPhotos(x.querySelector("iframe").contentDocument)]));
+	const withPhotos = D.products.some((p) => p.image && !p.deleted && p.status === "published" && D.media.find((m) => m.src === (p.image.image || p.image))?.sizes);
+	const samplesWere = JSON.stringify(drawnAs());
+	ok("шаблони: у зразках із великими фото — більші копії, в решти — малі", !withPhotos || samplesWere === JSON.stringify({ "": false, magazine: true, dense: false, list: false, gallery: true }), samplesWere);
+	click('.choice[data-group="template"][data-id="gallery"]');
+	ok("шаблони: обрали «Великі фото» — більші копії одразу й у перегляді, зразки ті самі", (!withPhotos || bigPhotos(frames("site")[0])) && JSON.stringify(drawnAs()) === samplesWere, JSON.stringify(drawnAs()));
+	click('.choice[data-group="template"][data-id=""]');
 	const goods = () => frames("site")[0].querySelector(".grid--tiles > li > article"), goodsLook = () => goods().ownerDocument.defaultView.getComputedStyle(goods());
 	tab("shape"); choose("cardStyle", "flat");
 	ok("картки: плоскі — товар на своєму тлі, без тіні", await until(() => goodsLook().boxShadow === "none" && goodsLook().backgroundColor === rgb(T.sunkenLight)), goodsLook().boxShadow);
@@ -370,6 +422,18 @@ const scenario = async (A) => {
 		const note = await give(x);
 		ok(`імпорт: ціла тема (${name}) стає без зауважень`, note === "Тему імпортовано" && Object.keys(x).every((k) => /^topbar(Text|Phone|Email|Address|Links)$/.test(k) || String(T[k] ?? "") === String(x[k] ?? "")), note + JSON.stringify(T));
 	}
+	// тема зі старішого сайту: полів, яких тоді не було, у файлі немає — там вони були стандартними
+	const older = Object.fromEntries(Object.entries(starter.theme).filter(([k]) => !["cardStyle", "btnShape", "fontPlain", "glows"].includes(k)));
+	Object.assign(T, { cardStyle: "flat", btnShape: "square", fontPlain: true, glows: false, photoRatio: "portrait", templateStyle: "list", customCss: ".mine {}", topbarText: "Наш графік" });
+	delete older.customCss;
+	await give(older);
+	ok("імпорт: ціла тема без новіших полів — вони стандартні, а не з попередньої теми", [T.cardStyle, T.btnShape, T.fontPlain, T.glows, T.photoRatio, T.templateStyle].join() === ",,false,true,,", JSON.stringify(T));
+	ok("імпорт: свій CSS і контакти, яких у файлі немає, лишилися", T.customCss === ".mine {}" && T.topbarText === "Наш графік");
+	Object.assign(T, { cardStyle: "flat", photoRatio: "portrait" });
+	await give({ accentLight: "#abcdef", radius: "sm" });
+	ok("імпорт: кілька полів — правка, решта теми ціла", T.accentLight === "#abcdef" && T.radius === "sm" && T.cardStyle === "flat" && T.photoRatio === "portrait");
+	await give(whole);
+	Object.assign(T, { customCss: whole.customCss, topbarText: whole.topbarText, photoRatio: whole.photoRatio ?? "", templateStyle: whole.templateStyle ?? "" });
 	// контакти в міні-надменю — не вигляд: з темою іншого сайту самі не переходять
 	Object.assign(T, { topbarEnabled: true, topbarPhone: "+380 44 111 22 33", topbarText: "Наш графік" });
 	const alien = { headerStyle: "glass", topbarPhone: "+380 99 000 00 00", topbarAddress: "Львів", topbarText: "" };

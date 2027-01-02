@@ -102,10 +102,6 @@ function restoreStockStatements(env, dealId) {
   ];
 }
 
-export async function restoreDealStock(env, dealId) {
-  await stockBatch(env, { reason: "order", deal: dealId, text: "Замовлення видалено" }, restoreStockStatements(env, dealId));
-}
-
 /* Що зробити зі складом, коли замовлення pre переходить у статус stage ([] — нічого) */
 export function stageStockStatements(env, pre, stage) {
   if (!stage || stage === pre.stage) return [];
@@ -275,11 +271,11 @@ async function isSold(env, stage) {
   return stage === "won" || doneStages(await getSettings(env)).includes(stage);
 }
 
-/* Видалення замовлення: залишки повертаємо до того, як каскад прибере позиції.
-   Проданий товар (виконане замовлення) на склад не повертається. */
-export async function beforeDealDelete(env, dealId) {
-  const deal = await env.DB.prepare("SELECT stage, stock_applied FROM deals WHERE id = ?").bind(dealId).first();
-  if (deal && deal.stock_applied && !(await isSold(env, deal.stage))) await restoreDealStock(env, dealId);
+/* Видалити замовлення: list — самі запити, їхні відповіді й повертає. Залишки йдуть на склад тим самим пакетом, до того, як каскад прибере позиції:
+   збій не може видалити замовлення, а товару не повернути. Проданий товар (виконане замовлення) на склад не повертається */
+export async function deleteDeal(env, deal, list) {
+  const back = await isSold(env, deal.stage) ? [] : restoreStockStatements(env, deal.id).slice(0, 1); // решта — позначки в самому замовленні, а його вже не буде
+  return (await stockBatch(env, { reason: "order", deal: deal.id, text: "Замовлення видалено" }, [...back, ...list])).slice(back.length);
 }
 
 /* Зміна позиції change (запит до бази) разом із сумою замовлення, одним пакетом; повертає змінений рядок. before і after — що зробити в тому ж пакеті до неї й після.
@@ -296,6 +292,14 @@ export async function changeItem(env, dealId, change, before = [], after = []) {
   ]);
   return out[1 + before.length].results[0];
 }
+
+/* Наступний короткий ID: 1, 2, 3… Рахуємо й від ID, яких у «Складі» вже немає: за ними товар ще знають сайт, старі замовлення й журнал складу,
+   і новому товару дісталися б чужі продажі. Видалені й перейменовані без замовлень і залишку памʼятає лише журнал дій (рік).
+   Довші за SHORT_ID — штрихкоди: від них не рахуємо. Підзапити в MAX(), а не UNION: D1 не приймає довгих UNION */
+const SHORT_ID = 6;
+export const NEXT_ID = "MAX(" + ["products", "product_aliases", "deal_items", "deal_returns", "stock_moves",
+  "(SELECT changes ->> '$.slug[0]' AS slug FROM audit_log WHERE entity = 'products' AND action IN ('update', 'delete'))"]
+  .map((from) => "COALESCE((SELECT MAX(CAST(slug AS INTEGER)) FROM " + from + " WHERE slug NOT GLOB '*[^0-9]*' AND LENGTH(slug) <= " + SHORT_ID + "), 0)").join(", ") + ") + 1";
 
 /* Новий ID товару — і в позиціях замовлень: за ним товар списується й повертається. Лише якщо товар id його справді отримав */
 const HAS_SLUG = "EXISTS (SELECT 1 FROM products WHERE id = ?1 AND slug = ?3)";

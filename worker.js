@@ -467,6 +467,8 @@ async function handleApi(request, env, url, ctx) {
       const before = await getSettings(env);
       const changed = Object.keys(values).filter((k) => (before[k] ?? "") !== String(values[k]));
       note(env, { skip: !changed.length, changes: Object.fromEntries(changed.map((k) => [k, null])) });
+      // Опис бота стерли: який саме прибрати в Telegram, знатиме tgProfile
+      if (values.tgc_about !== undefined) values.tgc_about_was = String(values.tgc_about ?? "").trim() ? "" : before.tgc_about || before.tgc_about_was || "";
       await saveSettings(env, values);
       return json(publicSettings(await getSettings(env)));
     }
@@ -552,12 +554,11 @@ async function handleApi(request, env, url, ctx) {
     if (resource === "contacts") { keys.push("phone_key"); data.phone_key = phoneKey(data.phone); }
     let row;
     if (resource === "products" && !data.slug) {
-      // ID не вказано — видаємо наступний короткий числовий: 1, 2, 3, … (автоінкремент за максимумом).
+      // ID не вказано — видаємо наступний короткий числовий: 1, 2, 3, … (NEXT_ID у stock.js).
       // Якщо одночасний запит узяв той самий номер, унікальний індекс відхилить вставку — пробуємо ще раз.
       keys.splice(0, keys.length, ...keys.filter((k) => k !== "slug")); // порожній slug (null) не передаємо
       const cols = ["slug", ...keys];
-      const nextSku = "COALESCE((SELECT MAX(CAST(slug AS INTEGER)) FROM products WHERE slug NOT GLOB '*[^0-9]*'), 0) + 1";
-      const sql = "INSERT INTO products (" + cols.join(",") + ") VALUES (" + [nextSku, ...keys.map(() => "?")].join(",") + ") RETURNING *";
+      const sql = "INSERT INTO products (" + cols.join(",") + ") VALUES (" + [stock.NEXT_ID, ...keys.map(() => "?")].join(",") + ") RETURNING *";
       for (let attempt = 0; !row; attempt++) {
         try {
           [{ results: [row] }] = await stock.stockBatch(env, { reason: "start" }, [env.DB.prepare(sql).bind(...keys.map((k) => data[k]))]);
@@ -664,14 +665,13 @@ async function handleApi(request, env, url, ctx) {
     if (!id) return bad("Не вказано номер запису");
     const pre = await env.DB.prepare("SELECT * FROM " + resource + " WHERE id = ?").bind(id).first();
     if (!pre) { note(env, { skip: true }); return json({ ok: true }); } // уже видалено
-    if (resource === "deals") await safely("stock", () => stock.beforeDealDelete(env, id));
     const del = env.DB.prepare("DELETE FROM " + resource + " WHERE id = ?").bind(id);
     const changes = diff(resource, RESOURCES[resource], pre, {});
     if (resource === "deal_items") {
       if (!await stock.deleteItem(env, pre)) note(env, { skip: true }); // щойно видалив інший запит
     } else if (resource === "deals") {
       // Посилка без замовлення — лише імʼя й телефон, яких уже ніхто не знеособить
-      const [ships] = await env.DB.batch([env.DB.prepare("DELETE FROM shipments WHERE deal_id = ? RETURNING number").bind(id), del]);
+      const [ships] = await stock.deleteDeal(env, pre, [env.DB.prepare("DELETE FROM shipments WHERE deal_id = ? RETURNING number").bind(id), del]);
       if (ships.results.length) changes.number = [ships.results.map((s) => s.number).join(", "), null];
     } else if (resource === "deal_payments") {
       // Оплату не прибираємо, доки її повернення клієнту записане: вийшло б, що повернули більше, ніж отримали

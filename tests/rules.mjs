@@ -129,6 +129,20 @@ test("контакти з одним телефоном обʼєднуються
 	assert.deepEqual(log, [{ action: "merge", entity: "contacts", changes: JSON.stringify({ contact_id: [b.id, a.id] }) }], "без імен і телефонів");
 });
 
+test("обʼєднання контактів: інша компанія — в нотатки, порожня — заповнюється, та сама — не повторюється", async () => {
+	const firm = async (name) => (await made("/api/companies", { name })).id, A = await firm("Альфа"), B = await firm("Бета");
+	const merged = async (phone, mine, his) => {
+		const a = await made("/api/contacts", { first_name: "Ірина", phone, company_id: mine }), b = await made("/api/contacts", { first_name: "Ірина", phone, company_id: his, allow_duplicate: true });
+		assert.equal((await call("POST", `/api/contacts/${a.id}/merge`, { from: b.id })).status, 200);
+		const [c] = await rows("SELECT company_id, notes FROM contacts WHERE id = " + a.id);
+		return [c.company_id, c.notes && c.notes.replace(String(b.id), "N")];
+	};
+	assert.deepEqual(await merged("0661110001", A, B), [A, "З контакту №N: компанія «Бета»"]);
+	assert.deepEqual(await merged("0661110002", null, B), [B, null]);
+	assert.deepEqual(await merged("0661110003", A, A), [A, null]);
+	assert.deepEqual(await merged("0661110004", A, null), [A, null]);
+});
+
 test("що лишиться без контакта: лише замовлення без власних даних отримувача; історія — всі його замовлення", async () => {
 	const c = await made("/api/contacts", { first_name: "Марко", phone: "0635554433" });
 	const own = await made("/api/deals", { title: "Із сайту", amount: 1, contact_id: c.id, delivery: { name: "Марко", phone: "0635554433" } });
@@ -147,6 +161,25 @@ test("зміна ID товару в CRM: старий памʼятаємо, по
 	await DB.prepare("PRAGMA foreign_keys = ON").run();
 	await call("DELETE", "/api/products/" + p.id);
 	assert.deepEqual((await call("GET", "/api/catalog")).body.renamed, {});
+});
+
+test("новий товар не отримує ID, який уже був в іншого: видаленого, перейменованого, проданого; від штрихкоду не рахуємо", async () => {
+	const add = (more) => made("/api/products", { name: "Товар", price_minor: 100, ...more }), no = async () => Number((await add()).slug);
+	const first = await add(), n = Number(first.slug);
+	await call("DELETE", "/api/products/" + first.id); // ні замовлень, ні залишку: сайт його ще продає
+	const second = await add({ stock: 2 });
+	assert.equal(Number(second.slug), n + 1, "ID видаленого");
+	await call("PUT", "/api/products/" + second.id, { slug: "BMP-1" });
+	assert.equal(await no(), n + 2, "ID перейменованого");
+	assert.equal((await call("GET", "/api/catalog")).body.renamed[second.slug], "BMP-1", "сайт і далі знаходить товар за старим ID");
+	await call("DELETE", "/api/products/" + second.id); // разом із ним зникає й product_aliases
+	assert.equal(await no(), n + 3);
+	// Журнал дій зберігається рік: далі видалений товар памʼятають його замовлення
+	await made("/api/deals", { title: "Давнє", items: [{ slug: String(n + 40), name: "Двері", quantity: 1, unit_price_minor: 1 }] });
+	assert.equal(await no(), n + 41);
+	await add({ slug: "4820000000017" });
+	assert.equal(await no(), n + 42, "штрихкод — не черга");
+	assert.deepEqual((await Promise.all([no(), no(), no()])).sort((a, b) => a - b), [n + 43, n + 44, n + 45], "водночас");
 });
 
 test("нагадування: раз на день після 9:00, сьогоднішні й прострочені; збій — ще спроба", async () => {

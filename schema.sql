@@ -154,6 +154,7 @@ CREATE TABLE IF NOT EXISTS deal_returns (
   cost_minor        INTEGER,                     -- собівартість штуки; порожньо — невідома
   taken             INTEGER NOT NULL DEFAULT 0,  -- скільки з цих штук було списано зі складу (товар без обліку — 0)
   restocked         INTEGER NOT NULL DEFAULT 1,  -- 1 — товар повернувся на склад, 0 — ні (брак): його собівартість — збиток
+  stocked           INTEGER,                     -- на скільки справді виріс залишок («Облік» вимкнено — 0): стільки ж спише скасування; порожньо — запис до v26
   reason            TEXT,
   created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );

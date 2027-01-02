@@ -1596,7 +1596,7 @@ const C = Store.comp;
 /* Генератор сайту: окремий модуль, читає ті самі D і C. Звідси він нічого не бере. */
 const {
 	buildSite, indexNowUrls, llmsTxt, redirectList, indexable, checkLink, privacyUrl, textOverrides, sizedImg, catOf, TYPE2COMP, siteBase, pageURL, icon: siteIcon,
-	iconSource, navFontFamily, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, contactUrl, themeCSS,
+	iconSource, seoTitle, seoDesc, orgLD, consentOn, consentDefaultText, condOf, iconSet, npUrl, contactUrl, themeCSS,
 	blockByName, themeDecls, siteHeader, siteFooter, homeBody, shopProducts, findProduct, findCategory, renderBlocks, resetTheme,
 	siteText, usdRate, freeFrom, hoursSpec, itemPath, paths, shopURL, productDir, siteFields, fieldLabel, pageBlocks, cartMissing,
 	variantField, variantsOf, variantTitle, variantPrice, priceOf, isAvail, sizeChartOf,
@@ -2609,6 +2609,8 @@ function siteProblems() {
 	// Недописане в стилях на сайт не потрапляє (blocks-css.js), але й без нього вигляд уже не той
 	for (const x of bs.faults()) out.push({ level: "error", msg: `Компоненти, стиль «${x.style}»: ${excerpt(x.text, 90)} — ${x.fault}. На сайті цього немає`, href: !COMPONENTS ? "#/settings/storage" : x.style === "tokens" ? "#/components/tokens" : `#/components/style/${x.style}` });
 	for (const [k, name] of [["Body", "Основний текст"], ["Display", "Великі заголовки"], ["Heading", "Малі заголовки"], ["Nav", "Шрифт меню"]]) if (cssFault(D.theme?.[`font${k}Custom`])) out.push({ level: "error", msg: `Тема сайту, «${name}»: власний font-family — ${cssFault(D.theme[`font${k}Custom`])}. Сайт цього шрифту не бере`, href: "#/theme/fonts" });
+	const webfont = String(D.theme?.fontStylesheetUrl || "").trim();
+	if (webfont && D.theme.enabled !== false && !/^(https?:\/\/|\/)\S+$/i.test(webfont)) out.push({ level: "error", msg: `Тема сайту, «Посилання на вебшрифти»: «${excerpt(webfont, 60)}» — не адреса. Шрифт на сайті не завантажиться`, href: "#/theme/fonts" });
 	if (cssFault(D.theme?.customCss, { many: true })) out.push({ level: "error", msg: `Тема сайту, «Додатковий CSS» — ${cssFault(D.theme.customCss, { many: true })}: правила після цього місця не діють`, href: "#/theme/more" });
 	if (!JSON.stringify(C.styles || C).includes(".cart__honeypot")) out.push({ level: "error", msg: "Компоненти цього сайту старі: стилі кошика, меню й підвалу мають колишні назви й на сайті не діятимуть. Імпортуйте нинішній components.json (меню «…» вгорі) і повторіть свої правки", href: COMPONENTS ? "#/components" : "#/settings/storage" });
 	const an = D.site.analytics || {};
@@ -6793,7 +6795,7 @@ function loadTheme() {
 	const samples = () => fetch("designs.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : [])).catch(() => []); // без дизайнів решта екрана працює
 	return thLoading ??= Promise.all([import("./theme.js"), samples()]).then(([m, designs]) => (TH = m.default({
 		designs,
-		D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, navFontFamily, openBlocksPreview,
+		D, S, Store, ic, bind, pick, sw, toast, rerender, dropdown, closeDropdown, downloadFile, pickFiles, openBlocksPreview,
 		C, bs, renderFrame, frameFont, openPreview, themeCSS, themeDecls, siteHeader, siteFooter, homeBody, renderBlocks, shopProducts, resetTheme, siteText,
 	}))).catch((e) => { thLoading = null; throw e; });
 }

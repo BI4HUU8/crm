@@ -2742,7 +2742,8 @@ function bindReturns(deal) {
   if ($("#returnBtn")) $("#returnBtn").onclick = () => openReturn(deal.id);
   document.querySelectorAll("#fields [data-return-del]").forEach(b => b.onclick = async () => {
     const r = state.data.deal_returns.find(x => x.id === Number(b.dataset.returnDel)) || {};
-    if (!await ask("Прибрати повернення «" + (r.name || r.slug || "товар") + "» × " + r.qty + "? Товар і " + uah(r.amount_minor || 0) + " знову стануть частиною замовлення" + (r.taken && r.restocked ? ", а зі складу спишеться " + r.taken + " шт" : "") + "." +
+    const off = state.data.products.some(p => p.slug === r.slug && Number(p.track) === 1) ? r.stocked ?? r.restocked * r.taken : 0; // стільки спише сервер (undoReturn)
+    if (!await ask("Прибрати повернення «" + (r.name || r.slug || "товар") + "» × " + r.qty + "? Товар і " + uah(r.amount_minor || 0) + " знову стануть частиною замовлення" + (off ? ", а зі складу спишеться " + off + " шт" : "") + "." +
       "\n\nДодане в обмін і записане повернення грошей, якщо вони були, приберіть у картці окремо.", "Прибрати")) return;
     b.disabled = true;
     try { await itemJob(deal.id, async () => { await api("/deal_returns/" + b.dataset.returnDel, {method:"DELETE"}); await refresh(); }); repaintCard(deal.id); toast("Повернення прибрано"); }
@@ -5035,7 +5036,7 @@ async function bindContactForm(record) {
       const from = use.same.find(c => c.id === Number(b.dataset.merge));
       if (!await saved("Обʼєднати контакти?", "Далі")) return;
       if (!await ask("Обʼєднати контакт «" + (from.name || "без імені") + "» №" + from.id + " із цим?\n\nЙого замовлення, завдання, посилки й розмови перейдуть сюди, порожні поля заповняться з нього, " +
-        "а інші імʼя, email чи адреса запишуться в нотатки. Сам контакт №" + from.id + " зникне, повернути його не можна.", "Обʼєднати")) return;
+        "а інші імʼя, компанія, email чи адреса запишуться в нотатки. Сам контакт №" + from.id + " зникне, повернути його не можна.", "Обʼєднати")) return;
       b.disabled = true;
       try {
         const r = await api("/contacts/" + record.id + "/merge", {method:"POST", body: JSON.stringify({from: from.id})});

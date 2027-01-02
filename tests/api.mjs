@@ -191,6 +191,39 @@ test("кнопки бота: відповідь, розмова й сповіщ�
 	}
 });
 
+test("опис бота: вписаний у CRM іде в Telegram, стертий — зникає й там; вписаного в @BotFather не чіпаємо", async () => {
+	const was = network.net, bot = { description: "", short_description: "" }, asked = [];
+	let down = false;
+	network.net = async (url, init) => {
+		if (url.host !== "api.telegram.org") return was(url, init);
+		const method = url.pathname.split("/").pop(), body = JSON.parse(init.body);
+		asked.push(method);
+		if (down) return Response.json({ ok: false, error_code: 429, description: "Too Many Requests" }, { status: 429 });
+		if (/^setMy.*Description$/.test(method)) Object.assign(bot, body);
+		return Response.json({ ok: true, result: { ...bot } });
+	};
+	const save = async (about) => { await set({ tgc_about: about }); return (await call("POST", "/api/messengers/telegram/profile", {})).body.ok; }, both = (v) => ({ description: v, short_description: v });
+	try {
+		assert.deepEqual([await save("Пишіть нам"), bot], [true, both("Пишіть нам")]);
+		down = true;
+		assert.equal(await save(""), false);
+		down = false;
+		assert.deepEqual([await save(""), bot], [true, both("")], "Telegram не відповів — стирається наступного разу");
+		asked.length = 0;
+		assert.deepEqual([await save(""), asked], [true, []], "удруге не питаємо");
+		await save("Пишіть нам");
+		Object.assign(bot, both("Інший, з @BotFather"));
+		assert.deepEqual([await save(""), bot], [true, both("Інший, з @BotFather")]);
+		await set({ tgc_about_was: "Інший, з @BotFather" }); // веде лише сервер
+		assert.deepEqual([await save(""), bot], [true, both("Інший, з @BotFather")]);
+		const log = (await rows("SELECT changes FROM audit_log WHERE entity = 'settings' ORDER BY id DESC LIMIT 20")).map((r) => r.changes).join();
+		assert.ok(log.includes("tgc_about") && !log.includes("tgc_about_was"), log);
+	} finally {
+		network.net = was;
+		await run("DELETE FROM settings WHERE key LIKE 'tgc_about%'");
+	}
+});
+
 test("розмов — скільки попросили; старішу за показані видно із замовлення", async () => {
 	await run("INSERT INTO conversations (channel, external_id, name, contact_id, last_at) SELECT 'telegram', 'c' || i, 'Клієнт', NULL, '2020-01-01' FROM (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) SELECT i FROM n)");
 	const size = async (q) => (await call("GET", "/api/conversations" + q)).body.length;
@@ -374,6 +407,29 @@ test("«Облік» увімкнули після списання: повер�
 	assert.equal(await stockOf("1"), 2);
 	await call("DELETE", "/api/deals/" + d.id);
 	assert.deepEqual([await stockOf("1"), await stockOf("01")], [5, 5]);
+});
+
+test("видалення замовлення: збій бази — не зникає ні воно, ні товар; далі товар на складі, а проданий — ні", async () => {
+	const p = (await call("POST", "/api/products", { slug: "del-1", name: "Фільтр", price_minor: 100, stock: 9 })).body, batch = DB.batch;
+	const stock = async () => (await rows("SELECT stock FROM products WHERE id = " + p.id))[0].stock;
+	const order = async (stage) => (await call("POST", "/api/deals", { title: "Видалити", stage, items: [{ slug: "del-1", quantity: 3 }] })).body.id;
+	const id = await order("contacted"), left = () => rows("SELECT (SELECT COUNT(*) FROM deals WHERE id = " + id + ") AS deals, (SELECT COUNT(*) FROM shipments WHERE deal_id = " + id + ") AS ships");
+	await run("INSERT INTO shipments (deal_id, number) VALUES (?, '20450000009991')", id);
+	let fails = 0;
+	DB.batch = (list) => list.some((x) => /^UPDATE products SET stock = stock \+/.test(x.sql)) && ++fails ? Promise.reject(new Error("D1_ERROR: Network connection lost")) : batch(list);
+	try { assert.equal((await call("DELETE", "/api/deals/" + id)).status, 500); } finally { DB.batch = batch; }
+	assert.deepEqual([fails, await stock(), (await left())[0]], [1, 6, { deals: 1, ships: 1 }]);
+	const all = await Promise.all([1, 2].map(() => call("DELETE", "/api/deals/" + id))); // двоє водночас
+	assert.deepEqual([all.map((r) => r.status), await stock(), (await left())[0]], [[200, 200], 9, { deals: 0, ships: 0 }]);
+	const [move] = await rows("SELECT qty, reason, deal_id, note, actor FROM stock_moves ORDER BY id DESC LIMIT 1");
+	assert.deepEqual(move, { qty: 3, reason: "order", deal_id: id, note: "Замовлення видалено", actor: "owner@example.com" });
+	assert.ok((await rows("SELECT changes FROM audit_log WHERE entity = 'deals' AND action = 'delete' ORDER BY id LIMIT 1")).length);
+	await call("DELETE", "/api/deals/" + await order("won"));
+	assert.equal(await stock(), 6, "проданий товар уже в клієнта");
+	await call("DELETE", "/api/deals/" + await order("new"));
+	assert.equal(await stock(), 6, "«Новий» нічого не списував");
+	assert.deepEqual(await rows("SELECT * FROM stock_context"), []);
+	await call("DELETE", "/api/products/" + p.id);
 });
 
 test("залишок, який менеджер уже не бачить актуальним, не перезаписується", async () => {

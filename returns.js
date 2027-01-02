@@ -12,6 +12,7 @@ const AUDIT = ["deal_id", "slug", "name", "qty", "amount_minor", "restocked", "r
 const CHANGED = "Замовлення тим часом змінили. Відкрийте картку ще раз";
 const isCount = (v) => Number.isSafeInteger(v) && v >= 1 && v <= 1e5;
 const TAKEN = "COALESCE(di.taken, di.quantity)";
+const TRACKED = "di.slug IN (SELECT slug FROM products WHERE track = 1)";
 
 /* Суму повернення ділимо між товарами за їхньою вартістю; копійки від округлення — в останньому */
 function shares(items, refund) {
@@ -61,9 +62,10 @@ export async function returnItems(env, ctx, dealId, body) {
   const run = (sql, ...args) => env.DB.prepare(sql).bind(...args);
   const steps = [
     // Позицію, статус чи суму щойно змінили — qty стає NULL, і база відхиляє весь пакет
-    run("INSERT INTO deal_returns (deal_id, item_id, slug, name, qty, unit_price_minor, amount_minor, cost_minor, taken, restocked, reason) " +
+    run("INSERT INTO deal_returns (deal_id, item_id, slug, name, qty, unit_price_minor, amount_minor, cost_minor, taken, restocked, reason, stocked) " +
       "SELECT ?2, s.id, di.slug, di.name, CASE WHEN di.id IS NOT NULL AND d.stage NOT IN ('new', 'lost') AND ROUND(COALESCE(d.amount, 0) * 100) = ?5 THEN s.n END, di.unit_price_minor, s.amount, di.cost_minor, " +
-      "CASE WHEN d.stock_applied = 1 THEN MIN(s.n, " + TAKEN + ") ELSE 0 END, ?3, ?4 " +
+      "CASE WHEN d.stock_applied = 1 THEN MIN(s.n, " + TAKEN + ") ELSE 0 END, ?3, ?4, " +
+      "CASE WHEN ?3 = 1 AND d.stock_applied = 1 AND " + TRACKED + " THEN MIN(s.n, " + TAKEN + ") ELSE 0 END " +
       "FROM " + S + " LEFT JOIN deals d ON d.id = ?2 LEFT JOIN deal_items di ON di.id = s.id AND di.deal_id = ?2 AND di.quantity = s.was RETURNING *", back, dealId, restock, reason, total),
     ...(restock ? [run("UPDATE products SET stock = stock + j.n FROM (SELECT di.slug AS slug, SUM(MIN(s.n, " + TAKEN + ")) AS n FROM " + S + " JOIN deal_items di ON di.id = s.id GROUP BY di.slug) AS j " +
       "WHERE products.slug = j.slug AND products.track = 1 AND j.n > 0 AND " + APPLIED, back, dealId)] : []),
@@ -102,22 +104,25 @@ export async function returnItems(env, ctx, dealId, body) {
   return json({ deal: row, returns: returned, items: news, payments: paid }, 201);
 }
 
-/* DELETE /api/deal_returns/<id> — повернення записали помилково: товар і сума знову в замовленні, зі складу — стільки, скільки туди повернулося.
+/* DELETE /api/deal_returns/<id> — повернення записали помилково: товар і сума знову в замовленні, зі складу — стільки, скільки туди повернулося (stocked).
+   «Облік» між тим вмикали чи вимикали: чого зі складу не списали, те не рахуємо й списаним за позицією, інакше відмова повернула б зайве.
    Додане в обмін і записане повернення грошей лишаються: їх прибирають у картці самі */
 export async function undoReturn(env, ctx, id) {
   const r = await env.DB.prepare("SELECT r.*, d.stage FROM deal_returns r JOIN deals d ON d.id = r.deal_id WHERE r.id = ?").bind(id).first();
   if (!r) { note(env, { skip: true }); return json({ ok: true }); } // уже скасовано
   if (r.stage === "new" || r.stage === "lost") return bad("Спершу переведіть замовлення в робочий статус: зараз його товари на складі", 409);
   const HERE = "EXISTS (SELECT 1 FROM deal_returns WHERE id = ?1)", R = "FROM deal_returns r WHERE r.id = ?1";
+  const BACK = "COALESCE(r.stocked, r.restocked * r.taken)", ON = "r.slug IN (SELECT slug FROM products WHERE track = 1)";
+  const GIVEN = "(r.taken - CASE WHEN " + ON + " THEN 0 ELSE " + BACK + " END)";
   const run = (sql) => env.DB.prepare(sql).bind(id);
   let gone;
   try {
     gone = (await stockBatch(env, { reason: "order", deal: r.deal_id, text: "Повернення скасовано" }, [
-      ...(r.restocked ? [run("UPDATE products SET stock = stock - r.taken FROM deal_returns r WHERE r.id = ?1 AND products.slug = r.slug AND products.track = 1 AND r.taken > 0")] : []),
+      run("UPDATE products SET stock = stock - " + BACK + " FROM deal_returns r WHERE r.id = ?1 AND products.slug = r.slug AND products.track = 1 AND " + BACK + " > 0"),
       run("UPDATE deals SET amount = ROUND(amount + (SELECT amount_minor " + R + ") / 100.0, 2) WHERE id = (SELECT deal_id " + R + ") AND " + HERE),
       // Спершу — чи є ще позиція: вставлена тут, вона б подвоїлась
-      run("UPDATE deal_items AS di SET taken = " + TAKEN + " + r.taken, quantity = di.quantity + r.qty FROM deal_returns r WHERE r.id = ?1 AND di.id = r.item_id AND di.deal_id = r.deal_id"),
-      run("INSERT INTO deal_items (id, deal_id, slug, name, quantity, unit_price_minor, taken, cost_minor) SELECT r.item_id, r.deal_id, r.slug, r.name, r.qty, r.unit_price_minor, r.taken, r.cost_minor " + R +
+      run("UPDATE deal_items AS di SET taken = " + TAKEN + " + " + GIVEN + ", quantity = di.quantity + r.qty FROM deal_returns r WHERE r.id = ?1 AND di.id = r.item_id AND di.deal_id = r.deal_id"),
+      run("INSERT INTO deal_items (id, deal_id, slug, name, quantity, unit_price_minor, taken, cost_minor) SELECT r.item_id, r.deal_id, r.slug, r.name, r.qty, r.unit_price_minor, " + GIVEN + ", r.cost_minor " + R +
         " AND NOT EXISTS (SELECT 1 FROM deal_items WHERE id = r.item_id)"),
       run("DELETE FROM deal_returns WHERE id = ?1 RETURNING id"),
     ])).pop().results;
