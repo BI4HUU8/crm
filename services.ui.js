@@ -39,9 +39,9 @@ svc = (() => {
 
   const x = () => settings.x || {};
   const lines = (v) => String(v || "").split("\n").map(s => s.trim()).filter(Boolean);
-  const own = (k) => x()["services_" + k] === undefined ? USUAL[k] : lines(x()["services_" + k]);
-  const days = (k, usual) => { const v = x()[k]; return v !== undefined && v !== "" && Number(v) >= 0 ? Number(v) : usual; };
-  const payDays = () => days("services_pay_days", 3), deadlineDays = () => days("services_deadline_days", 30);
+  const own = (k, raw = x()) => raw["services_" + k] === undefined ? USUAL[k] : lines(raw["services_" + k]);
+  const days = (k, usual, raw = x()) => { const v = raw[k]; return v !== undefined && v !== "" && Number(v) >= 0 ? Number(v) : usual; };
+  const payDays = (raw) => days("services_pay_days", 3, raw), deadlineDays = (raw) => days("services_deadline_days", 30, raw);
   const parse = (v) => { try { return JSON.parse(v || "[]") || []; } catch (e) { return []; } };
   const all = () => state.data.services || [];
   const byId = (id) => all().find(s => s.id === id);
@@ -367,6 +367,8 @@ svc = (() => {
   }
 
   /* ---------- Налаштування ---------- */
+  /* Що видно в полі налаштування k, коли в базі raw (shownSetting в index.html) */
+  const shown = (k, raw) => k === "services_name" ? String(raw[k] || "").trim() || "Послуги" : k === "services_pay_days" ? String(payDays(raw)) : k === "services_deadline_days" ? String(deadlineDays(raw)) : own(k.slice(9), raw).join("\n");
   const TEXTS = [["steps", "Етапи підготовки", "Шлях від заявки до початку роботи: після останнього запис переводять у «Працює»"], ["checklist", "Чекліст для нового запису", "У наявних записах чекліст не зміниться"],
     ["fields", "Додаткові поля", "Назви полів, які CRM запропонує у формі"], ["deadlines", "Строки", "Що закінчується: домен, договір, гарантія"]];
   function viewSettings() {
@@ -394,14 +396,21 @@ svc = (() => {
       toast("Набір підставлено. Перевірте й натисніть «Зберегти»");
     };
     $("#svcSetSave").onclick = async (e) => {
-      const body = { services_name: $("#svcSet_name").value.trim(), services_pay_days: $("#svcPayDays").value.trim(), services_deadline_days: $("#svcDeadlineDays").value.trim() };
-      for (const [k] of TEXTS) body["services_" + k] = lines($("#svcSet_" + k).value).join("\n");
-      e.target.disabled = true;
-      try { applySettings(await api("/settings", {method:"PUT", body: JSON.stringify(body)})); renderNav(); toast("Збережено"); }
+      const btn = e.target, kind = $("#svcKind"), fields = Object.entries(SETTING_FIELDS).filter(([k]) => k.startsWith("services_")).map(([k, id]) => [k, $("#" + id)]);
+      const wrong = fields.find(([, el]) => !el.checkValidity());
+      if (wrong) { toast("Днів — ціле число від 0 до 365", true); return wrong[1].focus(); }
+      for (const [, el] of fields) el.value = el.matches("textarea") ? lines(el.value).join("\n") : el.value.trim(); // у полях — те, що й запишеться
+      btn.disabled = true;
+      try {
+        if (!await putSettings(Object.fromEntries(fields.map(([k, el]) => [k, el.value])))) return toast(NOT_SAVED, true);
+        kind.value = ""; // набір уже в полях
+        for (const [, el] of fields) if (!el.value) el.value = el.defaultValue; // стерте — знову звичне
+        toast("Збережено");
+      }
       catch (err) { fail("Не вдалося зберегти")(err); }
-      finally { e.target.disabled = false; }
+      finally { btn.disabled = false; }
     };
   }
 
-  return { view, bind, enter, open, openForm, contactHtml, viewSettings, bindSettings };
+  return { view, bind, enter, open, openForm, contactHtml, viewSettings, bindSettings, shown };
 })();

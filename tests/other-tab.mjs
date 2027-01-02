@@ -69,6 +69,20 @@ try {
 	await put("settings", { services: "0", list_limit: "500", tg_notify_tasks: "1" });
 	same("… вимкнули — зникає", await js(`await pollNewOrders(); await rest(150); return [one('[data-setting="services"]').checked, !!one("#svcSet_name")]`), [false, false]);
 
+	/* Панель «Послуг»: у базу — лише змінене тут */
+	await put("settings", { services: "1", services_steps: "Заявка\nРобота" });
+	await js(`await pollNewOrders(); await till(() => one("#svcSet_name")); await rest(100); return 1`);
+	await put("settings", { services_steps: "Заявка\nЗаміри", services_deadline_days: "20" });
+	same("«Послуги»: своє збережено, змінене деінде не стерто", [await js(`put("#svcSet_name", "Абонементи"); one("#svcSetSave").click(); await till(() => toasts().includes("Збережено")); await rest(100); return [one("#svcSet_steps").value, one("#svcDeadlineDays").value, settings.services_name, settingsTyped()]`),
+		await settingsOf("services_steps"), await settingsOf("services_deadline_days"), await settingsOf("services_checklist")], [["Заявка\nЗаміри", "20", "Абонементи", false], "Заявка\nЗаміри", "20", undefined].map((x) => x ?? null));
+	await js(`put("#svcSet_steps", "Моє"); return 1`);
+	await put("settings", { services_steps: "Чуже" });
+	same("… те саме поле змінили й тут, і деінде — CRM перепитує й без згоди не стирає", [await js(`one("#svcSetSave").click(); await till(() => one("dialog.ask")); const q = one("dialog.ask").innerText; [...document.querySelectorAll("dialog.ask button")].find((b) => b.innerText !== "Замінити").click(); await rest(200); return [q.includes("Чуже"), one("#svcSet_steps").value, one("#svcSetSave").disabled]`), await settingsOf("services_steps")], [[true, "Моє", false], "Чуже"]);
+	same("… зі згодою — замінює", [await js(`one("#svcSetSave").click(); await till(() => one("dialog.ask")); [...document.querySelectorAll("dialog.ask button")].find((b) => b.innerText === "Замінити").click(); await rest(300); return settingsTyped()`), await settingsOf("services_steps")], [false, "Моє"]);
+	same("… порожні дні — звичні, і поле це показує", await js(`put("#svcDeadlineDays", ""); one("#svcSetSave").click(); await rest(300); return [one("#svcDeadlineDays").value, settingsTyped()]`), ["30", false]);
+	await put("settings", { services: "0" });
+	await js(`await pollNewOrders(); await rest(150); return 1`);
+
 	await js(`put("#tgChatInput", "111"); return 1`);
 	await put("settings", { tg_chat_id: "222, 333" });
 	same("Chat ID змінили деінде — CRM перепитує", await js(`one("#tgChatSave").click(); await till(() => one("dialog.ask")); const q = one("dialog.ask").innerText; [...document.querySelectorAll("dialog.ask button")].find((b) => b.innerText !== "Замінити").click(); await rest(200); return [q.includes("222, 333"), one("#tgChatInput").value, text("#tgMsg").startsWith("Не збережено"), one("#tgChatSave").disabled]`), [true, "111", true, false]);
@@ -97,6 +111,14 @@ try {
 	await js(`closeForm(); return 1`);
 
 	/* Відділення Нової Пошти */
+	/* Отримувача змінили деінде, доки відкрито вікно */
+	const person = async () => { const [d] = await s.rows("SELECT delivery, notes FROM deals WHERE id = " + a); return [JSON.parse(d.delivery).name, JSON.parse(d.delivery).phone]; }, before = (await s.rows("SELECT delivery FROM deals WHERE id = " + a))[0].delivery;
+	await js(`await pollNewOrders(); openRecipient(${a}); await rest(100); put("#rc_phone", "0509998877"); return 1`);
+	await put("deals/" + a, { delivery: { ...JSON.parse(before), name: "Ганна Нова", firstName: "Ганна", lastName: "Нова" } });
+	same("отримувача змінили деінде — CRM показує, хто там зараз, і без згоди не стирає", [await js(`one("#saveBtn").click(); await till(() => one("dialog.ask")); const q = text("dialog.ask"); [...document.querySelectorAll("dialog.ask button")].find((b) => b.innerText !== "Замінити").click(); await rest(200); return [q.includes("Ганна Нова"), one("#rc_phone").value, text("#formErr").startsWith("Не збережено"), one("#saveBtn").disabled]`), await person()], [[true, "0509998877", true, false], ["Ганна Нова", "0501112233"]]);
+	same("… зі згодою — записує своє", [await js(`one("#saveBtn").click(); await till(() => one("dialog.ask")); [...document.querySelectorAll("dialog.ask button")].find((b) => b.innerText === "Замінити").click(); await till(() => toasts().includes("Отримувача збережено")); const r = currentDealId; closeForm(); return r`), await person()], [a, ["Оля Коваль", "0509998877"]]);
+	await put("deals/" + a, { delivery: before });
+	await js(`await pollNewOrders(); return 1`);
 	same("«Доставка → Змінити»: видно всі відділення, хоч місто повне поштоматів", await js(`openRecipient(${a}); await rest(100); const el = one("#rc_branch"); el.focus(); put("#rc_branch", ""); await till(() => one("#rc_branchList").children.length); await rest(300); return [...one("#rc_branchList").children].map((x) => x.innerText.trim())`), ["Відділення №1", "Відділення №3", "Відділення №700", "Пункт №50080"]);
 	same("… а для поштомата — лише поштомати", await js(`pick(one("#rc_type"), "np_postomat"); await rest(50); one("#rc_branch").focus(); put("#rc_branch", ""); await till(() => one("#rc_branchList").children.length); await rest(300); const r = [...one("#rc_branchList").children].map((x) => x.innerText); one("#modal").close(); return [r.length, r.every((x) => x.includes("Поштомат"))]`), [50, true]);
 

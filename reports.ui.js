@@ -35,6 +35,7 @@ function resetReport() {
   const r = state.report;
   r.asked++; // відповідь на попередній запит уже не потрібна
   r.busy = false;
+  if (!["category", "sum", "note"].some(k => r.spend[k])) r.spend = {}; // день минулої витрати — лише доки їх вписують поспіль: завтра він був би вчорашнім
   if (r.preset === "custom") Object.assign(r, { picked: null, data: null, err: "" });
   else setReportPreset(r.preset);
 }
@@ -208,7 +209,7 @@ function bindReports() {
     btn.disabled = true;
     try {
       const row = await api("/expenses", {method:"POST", body: JSON.stringify({ category: what.value, amount_minor: minor, spent_at: $("#spDay").value, note: $("#spNote").value })});
-      state.report.spend = { day: row.spent_at }; // кілька витрат одного дня вписують поспіль
+      state.report.spend = row.spent_at === ymd(Date.now()) ? {} : { day: row.spent_at }; // кілька витрат одного минулого дня вписують поспіль
       toast("Витрату записано" + (row.spent_at < state.report.from || row.spent_at > state.report.to ? ". У цьому періоді її не видно" : ""));
       await loadReport();
     } catch (err) { fail("Витрату не записано")(err); }

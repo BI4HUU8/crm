@@ -16,8 +16,10 @@ function splitName(full) {
 /* Сайт питає прізвище окремо; без нього (давніше опублікований) ділимо імʼя за першим пробілом */
 const contactName = ({ name, firstName, lastName }) => firstName && lastName ? { first_name: firstName, last_name: lastName } : splitName(name);
 
-/* Той самий клієнт (телефон у будь-якому форматі) — той самий контакт */
-async function findOrCreateContact(env, { name, firstName, lastName, email, phone, city, branch }) {
+/* Той самий клієнт (телефон у будь-якому форматі) — той самий контакт. Кошик надіслали двічі водночас — теж: вставка сама перевіряє,
+   чи немає вже такого номера, а кому вона відмовила, той бере щойно створений (так само в saveMessage) */
+async function findOrCreateContact(env, order) {
+  const { name, firstName, lastName, email, phone, city, branch } = order;
   const found = await findContactByPhone(env, phone);
   if (found) {
     // Публічна форма анонімна: чужий номер телефону не дає права міняти збережені дані клієнта.
@@ -30,11 +32,12 @@ async function findOrCreateContact(env, { name, firstName, lastName, email, phon
     ).bind(email, city, branch, name, phone, found.id).first();
   }
   const { first_name, last_name } = contactName({ name, firstName, lastName });
-  return env.DB.prepare(
+  const added = await env.DB.prepare(
     "INSERT INTO contacts (first_name, last_name, email, phone, status, notes, " +
     "delivery_city, delivery_warehouse, delivery_recipient, delivery_phone, phone_key) " +
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
+    "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE phone_key = ?11) RETURNING *"
   ).bind(first_name || "Покупець", last_name, email, phone, "lead", "Створено із замовлення на сайті", city, branch, name, phone, phoneKey(phone)).first();
+  return added || findOrCreateContact(env, order);
 }
 
 /* Назва товару на сайті й у «Складі» — та сама, якщо відрізняються лише пробіли */
@@ -205,19 +208,19 @@ async function findSender(env, { phone, email }) {
    У відповіді ще й known — наявний контакт, до якого дописано завдання (для сповіщення), або null */
 export async function saveMessage(env, message) {
   const { name, email, phone, subject, notes, details } = message;
-  const known = await findSender(env, message);
-  let id = known && known.id, text = details;
-  if (known) {
-    // Форма анонімна: збережений контакт не міняємо, а те, що людина вказала про себе, пишемо в завдання
-    text += "\nУ формі вказано: " + [name, phone, email].filter(Boolean).join(", ");
-  } else {
+  let known = await findSender(env, message), added = null, text = details;
+  if (!known) {
     const { first_name, last_name } = contactName(message);
-    ({ id } = await env.DB.prepare(
-      "INSERT INTO contacts (first_name, last_name, email, phone, phone_key, status, notes) VALUES (?, ?, ?, ?, ?, 'lead', ?) RETURNING id"
-    ).bind(first_name, last_name, email, phone, phoneKey(phone), notes).first());
+    added = await env.DB.prepare(
+      "INSERT INTO contacts (first_name, last_name, email, phone, phone_key, status, notes) SELECT ?1, ?2, ?3, ?4, ?5, 'lead', ?6 " +
+      "WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE phone_key = ?5 OR ?5 IS NULL AND email = ?3 COLLATE NOCASE) RETURNING id"
+    ).bind(first_name, last_name, email, phone, phoneKey(phone), notes).first();
+    if (!added) known = await findSender(env, message);
   }
+  // Форма анонімна: збережений контакт не міняємо, а те, що людина вказала про себе, пишемо в завдання
+  if (known) text += "\nУ формі вказано: " + [name, phone, email].filter(Boolean).join(", ");
   await env.DB.prepare(
     "INSERT INTO activities (type, subject, notes, contact_id, done) VALUES ('note', ?, ?, ?, 0)"
-  ).bind(subject, text, id).run();
+  ).bind(subject, text, (added || known || {}).id ?? null).run();
   return { status: 201, known, body: { ok: true } };
 }

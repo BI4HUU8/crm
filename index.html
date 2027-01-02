@@ -1504,15 +1504,16 @@ addEventListener("hashchange", () => {
 /* «Налаштування»: набране, але ще не збережене. Перемикачі й списки зберігаються самі */
 const settingsTyped = () => state.tab === "settings" && [...typed].some(el => $("#view").contains(el) && !el.matches("[data-setting], [data-setting-value], #themeSwitch") && unsaved(el));
 const SETTING_FIELDS = { tg_chat_id:"tgChatInput", msg_templates:"tplText", client_ttn_text:"tplTtn", order_chat_text:"ocText", order_chat_welcome:"ocWelcome", viber_phone:"ocViber",
-  tgc_welcome:"tgcWelcome", tgc_buttons:"tgcButtons", tgc_title:"tgcTitle", tgc_about:"tgcAbout", ig_api:"igApi" };
-const shownSetting = (k, raw) => String(raw[k] || { msg_templates: DEFAULT_TEMPLATES, ig_api:"instagram" }[k] || ""); // що видно в полі, коли в базі raw
+  tgc_welcome:"tgcWelcome", tgc_buttons:"tgcButtons", tgc_title:"tgcTitle", tgc_about:"tgcAbout", ig_api:"igApi",
+  services_name:"svcSet_name", services_steps:"svcSet_steps", services_checklist:"svcSet_checklist", services_fields:"svcSet_fields", services_deadlines:"svcSet_deadlines", services_pay_days:"svcPayDays", services_deadline_days:"svcDeadlineDays" };
+const shownSetting = (k, raw) => svc && k in SETTING_FIELDS && k.startsWith("services_") ? svc.shown(k, raw)
+  : String(raw[k] || { msg_templates: DEFAULT_TEMPLATES, ig_api:"instagram" }[k] || ""); // що видно в полі, коли в базі raw
 const sameText = (a, b) => a.trim() === b.trim();
 /* Поля, які саме йдуть у базу (викликає api до запиту). Повертає «записано»: збережене — те, що пішло,
-   а дописане, доки запит ішов, ще ні. Панель «Послуг» зберігається вся разом */
+   а дописане, доки запит ішов, ще ні */
 function settingsSending(sent) {
   const was = Object.keys(sent).map(k => [document.getElementById(SETTING_FIELDS[k]), shownSetting(k, sent)]).filter(([el]) => el)
     .map(([el, v]) => [el, sameText(el.value, v) ? el.value : v]);
-  if ("services_name" in sent) was.push(...[...document.querySelectorAll("#svcSettings :is(input, textarea, select):not([data-setting])")].map(el => [el, el.value]));
   return () => { takeTurn("settings", nextTurn()); was.forEach(([el, v]) => markSaved(el, v)); };
 }
 /* Налаштування змінили деінде: поля, яких тут не чіпали, показують нове. Набране лишається — про нього перепитає «Зберегти» */
@@ -2722,7 +2723,7 @@ function bindPayments(deal) {
     const now = await ready(), fresh = payState(now), due = dueOf(fresh);
     if (!due) throw new Error("Замовлення тим часом змінили: записувати вже нічого");
     if (due !== dueOf(s) && !await ask("Замовлення №" + id + " тим часом змінили. Записати " + (due > 0 ? "оплату " : "повернення клієнту ") + uah(Math.abs(due)) + "?", "Записати")) return;
-    if (await save({ amount_minor: due, paid_at: ymd(Date.now()), method: now.payment_method || "" }, fresh.paid)) toast(due < 0 ? "Повернення записано" : "Оплату записано");
+    if (await save({ amount_minor: due, paid_at: ymd(Date.now()), method: due < 0 ? usualPay(now) : now.payment_method || "" }, fresh.paid)) toast(due < 0 ? "Повернення записано" : "Оплату записано");
   });
   box.querySelectorAll("[data-pay-del]").forEach(b => b.onclick = async () => {
     const p = state.data.deal_payments.find(x => x.id === Number(b.dataset.payDel)) || {};
@@ -4538,15 +4539,17 @@ function openRecipient(id) {
     if (d.city && d.city === cityText) Object.assign(d, { city: buyer.city, region: buyer.region });
     if (key.startsWith("np_")) for (const k of ["city", "branch", "street"]) if (d[k]) d[k + "Ref"] = refs[k];
     if (d.street) d.address = [d.street, d.building && "буд. " + d.building, d.flat && "кв. " + d.flat].filter(Boolean).join(", ");
-    const body = { delivery: d }, place = placeText(d);
+    const place = placeText(d);
     // Нотатку могли змінити деінде, доки вікно відкрите: рядок «Доставка: …» правимо в нинішній, інакше стара затерла б нову
     if ((place || had) && await sync()) state.stale = true;
-    const notes = String((state.data.deals.find(x => x.id === id) || deal).notes || "");
     // Рядок «Доставка: …» у примітці — та сама адреса: двох різних у замовленні бути не має. Доставку прибрали — прибираємо й рядок;
     // а коли її в замовленні й не було, рядок — єдине місце, де вона записана
-    const fixed = place ? notes.replace(/^Доставка: .*$/m, () => "Доставка: " + place) : had ? notes.replace(/^Доставка: .*\n|\n?^Доставка: .*$/m, "") : notes;
-    if (fixed !== notes) body.notes = fixed;
-    await api("/deals/" + id, {method:"PUT", body: JSON.stringify(body)});
+    const fix = (notes) => place ? notes.replace(/^Доставка: .*$/m, () => "Доставка: " + place) : had ? notes.replace(/^Доставка: .*\n|\n?^Доставка: .*$/m, "") : notes;
+    const said = (v) => { const b = JSON.parse(v || "{}") || {}; return [b.name, b.phone, b.email, placeText(b)].filter(Boolean).join(", "); };
+    // delivery — таке, з яким вікно відкрили: отримувача тим часом змінили деінде — CRM перепитає
+    const row = await putDeal(id, { delivery: deal.delivery, notes: (state.data.deals.find(x => x.id === id) || deal).notes },
+      ({ notes }) => ({ delivery: d, ...(notes && fix(notes) !== notes ? { notes: fix(notes) } : {}) }), (k, now) => k === "notes" ? "" : meanwhile("Отримувача замовлення №" + id, said(now)));
+    if (!row) throw new Error("Не збережено: у CRM лишилося те, що записали тим часом");
     await refresh();
     if (here()) leaveForm(editing); else repaintCard(id);
     toast("Отримувача збережено");

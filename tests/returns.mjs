@@ -165,6 +165,17 @@ test("повернення, записане до v26 (без stocked), скас
 	assert.deepEqual(await s.now(), was);
 });
 
+test("повернули все, а доплата лишилась: новий товар до неї додається, а не замінює її", async () => {
+	const s = await sold(), all = [s.one, s.two].map((i) => ({ id: i.id, n: i.quantity, was: i.quantity }));
+	const goods = s.one.quantity * s.one.unit_price_minor + s.two.quantity * s.two.unit_price_minor;
+	await s.api("PUT", "/deals/" + s.deal.id, { amount: goods / 100 + 50 });
+	assert.equal((await s.back({ items: all, refund_minor: goods })).body.deal.amount, 50);
+	const item = (await s.api("POST", "/deal_items", { deal_id: s.deal.id, name: "Фара", quantity: 2, unit_price_minor: 10000 })).body;
+	assert.equal((await s.now()).amount, 250);
+	await s.api("PUT", "/deal_items/" + item.id, { quantity: 1 });
+	assert.equal((await s.now()).amount, 150);
+});
+
 test("товар без обліку залишку не міняє; новий ID товару й пізніша собівартість доходять і до повернень; разом із замовленням вони зникають", async () => {
 	const s = await crm(), p = await s.made("/products", { name: "Кріплення", price_minor: 1000, track: 0 }), d = await s.made("/deals", { title: "К", stage: "contacted", items: [{ slug: p.slug, quantity: 2 }] });
 	const [i] = await s.rows("SELECT * FROM deal_items");

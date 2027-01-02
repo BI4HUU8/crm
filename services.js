@@ -6,7 +6,8 @@
    а не від дня, коли заплатили. pay_day — число місяця: 31 січня → 28 лютого → 31 березня.
    Типово оплата добровільна: next_pay — «оплачено до», боргу за періоди й нагадувань про оплату немає, а після перерви новий період іде від дня оплати.
    Борг і нагадування вмикає settings.services_must_pay = "1".
-   Доки послуга не працює, оплата не нараховується: після відновлення next_pay зсувається на ці дні (stopped_at), навіть якщо по дорозі вона знову «Готується» */
+   Доки послуга не працює, оплата не нараховується: після відновлення next_pay зсувається на ці дні (stopped_at), навіть якщо по дорозі вона знову «Готується».
+   Добровільна оплата посеред простою: його дні до оплати враховуємо одразу — оплачене ще до зупинки не згорає, — і далі простій іде від дня оплати */
 import { json, bad, getSettings, settingStatement, timeZone, localDay, localStamp, addDays, money } from "./shared.js";
 import { note, diff } from "./audit.js";
 import { sendTelegram, tgConfig, tgEsc } from "./telegram.js";
@@ -174,12 +175,15 @@ async function pay(env, id, body) {
   if (!s.period_months) return bad("Тут немає регулярної оплати: запишіть її як разову роботу");
   const again = () => bad("Оплату вже записано або дату змінено в іншій вкладці. Перевірте історію оплат", 409);
   if (body.next_was !== undefined && (body.next_was || null) !== s.next_pay) return again();
-  const lapsed = !s.next_pay || s.next_pay < paidAt && !await mustPay(env); // добровільна оплата після перерви: за минулі місяці не платять
-  const from = lapsed ? paidAt : s.next_pay, payDay = !lapsed && s.pay_day || dayOf(from), to = addMonths(from, periods * s.period_months, payDay);
+  const must = await mustPay(env), idle = !must && s.state !== "active" && s.stopped_at < paidAt && s.stopped_at ? daysBetween(s.stopped_at, paidAt) : 0;
+  const until = s.next_pay && addDays(s.next_pay, idle); // докуди оплачено, якби відновили в день оплати
+  const lapsed = !until || until < paidAt && !must; // добровільна оплата після перерви: за минулі місяці не платять
+  const from = lapsed ? paidAt : until, payDay = !lapsed && !idle && s.pay_day || dayOf(from), to = addMonths(from, periods * s.period_months, payDay);
   const [added, moved] = await env.DB.batch([
     env.DB.prepare("INSERT INTO service_entries (service_id, kind, amount_minor, paid_at, done, period_from, period_to, undo) " +
-      "SELECT id, 'period', ?2, ?3, 1, ?4, ?5, json_array(next_pay, pay_day) FROM services WHERE id = ?1 AND next_pay IS ?6 RETURNING *").bind(id, Number(body.amount_minor), paidAt, from, to, s.next_pay),
-    env.DB.prepare("UPDATE services SET next_pay = ?2, pay_day = ?3 WHERE id = ?1 AND next_pay IS ?4 RETURNING *").bind(id, to, payDay, s.next_pay),
+      "SELECT id, 'period', ?2, ?3, 1, ?4, ?5, json_array(next_pay, pay_day, stopped_at) FROM services WHERE id = ?1 AND next_pay IS ?6 RETURNING *").bind(id, Number(body.amount_minor), paidAt, from, to, s.next_pay),
+    env.DB.prepare("UPDATE services SET next_pay = ?2, pay_day = ?3, stopped_at = CASE WHEN ?5 = 1 AND state <> 'active' THEN MAX(COALESCE(stopped_at, ?6), ?6) ELSE stopped_at END " + // ?5 — простій до дня оплати вже враховано
+      "WHERE id = ?1 AND next_pay IS ?4 RETURNING *").bind(id, to, payDay, s.next_pay, lapsed || idle ? 1 : 0, paidAt),
   ]);
   const entry = added.results[0];
   if (!entry) return again();
@@ -227,9 +231,10 @@ async function dropEntry(env, id, entryId) {
   if (e.kind === "period" && await env.DB.prepare("SELECT 1 AS x FROM service_entries WHERE service_id = ? AND kind = 'period' AND id > ? LIMIT 1").bind(id, entryId).first()) {
     return bad("Спершу видаліть оплати, записані після цієї", 409);
   }
-  // Після перерви період іде від дня оплати, тож дата до неї — не period_from, а записана в undo; у давніх оплат її немає
+  // Після перерви період іде від дня оплати, тож дата до неї — не period_from, а записана в undo; у давніх оплат її немає (а в записаних до 02.01.2027 — і stopped_at)
   const [back] = await env.DB.batch([
-    env.DB.prepare("UPDATE services SET next_pay = CASE WHEN ?5 IS NULL THEN ?2 ELSE ?5 ->> '$[0]' END, pay_day = CASE WHEN ?5 IS NULL THEN pay_day ELSE ?5 ->> '$[1]' END " +
+    env.DB.prepare("UPDATE services SET next_pay = CASE WHEN ?5 IS NULL THEN ?2 ELSE ?5 ->> '$[0]' END, pay_day = CASE WHEN ?5 IS NULL THEN pay_day ELSE ?5 ->> '$[1]' END, " +
+      "stopped_at = CASE WHEN state <> 'active' AND json_array_length(?5) > 2 THEN ?5 ->> '$[2]' ELSE stopped_at END " +
       "WHERE id = ?1 AND next_pay IS ?3 AND ?4 = 'period' RETURNING next_pay").bind(id, e.period_from, e.period_to, e.kind, e.undo),
     env.DB.prepare("DELETE FROM service_entries WHERE id = ?").bind(entryId),
   ]);

@@ -44,6 +44,21 @@ test("той самий orderId — без дубля, навіть коли з�
 	assert.deepEqual(await rows("SELECT COUNT(*) AS n FROM deals"), [{ n: 2 }]);
 });
 
+test("кошик чи форму надіслали двічі водночас — контакт один", async () => {
+	const people = async (where) => (await rows("SELECT id FROM contacts WHERE " + where)).length;
+	const both = await Promise.all([1, 2].map(() => orders.place(order({ orderRef: "C1", phone: "0971110001" }))));
+	assert.deepEqual([both.map((r) => r.status).sort(), await people("phone_key = '971110001'")], [[200, 201], 1]);
+	const letter = { name: "Ада Ко", email: "ada@example.com", phone: "0971110002", subject: "Лист", notes: "Форма", details: "Текст" };
+	await Promise.all([1, 2].map(() => orders.message(letter)));
+	await Promise.all([1, 2].map(() => orders.message({ ...letter, phone: null, email: "Only@example.com" })));
+	assert.deepEqual([await people("phone_key = '971110002'"), await people("email = 'Only@example.com'")], [1, 1]);
+	assert.equal((await rows("SELECT id FROM activities WHERE subject = 'Лист' AND contact_id IN (SELECT id FROM contacts)")).length, 4, "самі листи лишаються обидва");
+	await ctx.settle();
+	await DB.prepare("DELETE FROM deals WHERE id = " + both[0].body.deal_id).run();
+	for (const t of ["activities WHERE subject = 'Лист'", "contacts WHERE phone_key LIKE '97111000_' OR email = 'Only@example.com'"]) await DB.prepare("DELETE FROM " + t).run();
+	sent.length = 0;
+});
+
 test("немає товару, залишку або змінилась ціна — 409 і нічого не записано", async () => {
 	assert.deepEqual((await orders.place(order({ item: { crmId: "9' OR 1=1 --" } }))).body.unknown_items, ["9' OR 1=1 --"]);
 	assert.deepEqual((await orders.place(order({ item: { quantity: 6 } }))).body.out_of_stock, [{ crmId: "1", available: 5 }]);

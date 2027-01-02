@@ -30,6 +30,10 @@ try {
 	same("подвійний клік «Оплачено решту» — одна оплата", await js('one("#payAll").click(); one("#payAll")?.click(); await till(() => /^Оплачено$/.test(text("#payBox .pay-line .pay-st"))); await rest(150); return [text("#payBox .pay-line .pay-st"), state.data.deal_payments.map((x) => x.amount_minor).sort(), !!one("#payAll")];'), ["Оплачено", [20000, 70000], false]);
 	same("зайве прибирається", await js('one("[data-pay-del]").click(); await till(() => one("dialog.ask")); one("dialog.ask .primary").click(); await till(() => state.data.deal_payments.length === 1); return state.data.deal_payments.length;'), 1);
 	same("відмова з грошима клієнта — «Повернути»", await js(`pick(one("#cardStage"), "lost"); await till(() => one("dialog.ask")); one("dialog.ask [data-yes]").click(); await till(() => /Повернути/.test(text("#payBox"))); one("#payAll").click(); await till(() => !/Повернути/.test(text("#payBox"))); return state.data.deal_payments.reduce((n, x) => n + x.amount_minor, 0);`), 0);
+	const cod = await one("POST", "/api/deals", { title: "Післяплата", amount: 300, payment_method: "Накладений платіж" });
+	await one("POST", "/api/deal_payments", { deal_id: cod.id, amount_minor: 10000, method: "Картка" });
+	await one("PUT", "/api/deals/" + cod.id, { stage: "lost" });
+	same("передоплату за накладеним платежем повертають не «накладеним платежем»", await js(`one("#cancelBtn").click(); await sync(); openDealCard(${cod.id}); one("#payAll").click(); await till(() => !/Повернути/.test(text("#payBox"))); return state.data.deal_payments.filter((x) => x.deal_id === ${cod.id}).map((x) => [x.amount_minor, x.method]);`), [[-10000, null], [10000, "Картка"]]);
 	await js('one("#cancelBtn").click(); return 1;');
 	same("фільтр «Не оплачено» — з сумою боргу", await js('pick(one(\'[data-filter="deals.paid"]\'), "debt"); await rest(50); return [document.querySelectorAll("#view tbody tr").length, /500/.test(text("#view .np-hint"))];'), [1, true]);
 	await js('pick(one(\'[data-filter="deals.paid"]\'), "all"); return 1;');
@@ -48,6 +52,10 @@ try {
 	await p.go("reports");
 	await p.until('document.querySelector("#spAdd")');
 	same("витрата зменшує прибуток", await js(`put("#spWhat", "Реклама"); put("#spSum", "120"); one("#spAdd").click(); await till(() => one("[data-spend-del]")); return [text(".profit tr:last-child").replace(/\\s+/g, " ").trim(), state.report.data.expenses.count];`), ["Прибуток 380 ₴", 1]);
+	same("наступного дня нова витрата — з новою датою, хоч вкладку не закривали", await js(`const today = one("#spDay").value, now = Date.now; Date.now = () => now() + 864e5; openTab("deals"); openTab("reports"); await till(() => one("#spDay"));
+		const next = one("#spDay").value; Date.now = now; return [today === ymd(now()), next === addDays(today, 1)];`), [true, true]);
+	same("… а минулий день лишається для кількох витрат поспіль", await js(`openTab("reports"); await till(() => one("#spDay")); const past = addDays(ymd(Date.now()), -3); put("#spDay", past); put("#spWhat", "Оренда"); put("#spSum", "1"); one("#spAdd").click();
+		await till(() => state.report.data?.expenses.count === 2); await rest(50); const r = one("#spDay").value === past; const mine = state.report.data.expenses.rows.find((x) => x.category === "Оренда"); await api("/expenses/" + mine.id, { method: "DELETE" }); openTab("deals"); openTab("reports"); await till(() => one("#spAdd")); return r;`), true);
 	await js('one(".profit").scrollIntoView(); return 1;');
 	await shot("reports");
 

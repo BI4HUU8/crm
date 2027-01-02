@@ -303,11 +303,11 @@ export async function deleteDeal(env, deal, list) {
 
 /* Зміна позиції change (запит до бази) разом із сумою замовлення, одним пакетом; повертає змінений рядок. before і after — що зробити в тому ж пакеті до неї й після.
    Сума = сума позицій. Вписана руками відрізняється від неї на знижку чи доплату: ця різниця лишається й після зміни позицій.
-   Доки позицій не було, сума — лише попередня, тож перший товар її замінює */
+   Доки позицій не було, сума — лише попередня, тож перший товар її замінює. Повернули все — те, що лишилось (доставка, доплата), не попереднє: новий товар до нього додається */
 export async function changeItem(env, dealId, change, before = [], after = []) {
   const items = "(SELECT SUM(quantity * unit_price_minor) / 100.0 FROM deal_items WHERE deal_id = ?1)"; // NULL — позицій немає
   const out = await stockBatch(env, { reason: "order", deal: dealId }, [
-    env.DB.prepare("UPDATE deals SET amount = COALESCE(amount - " + items + ", 0) WHERE id = ?1").bind(dealId),
+    env.DB.prepare("UPDATE deals SET amount = COALESCE(amount - " + items + ", CASE WHEN EXISTS (SELECT 1 FROM deal_returns WHERE deal_id = ?1) THEN amount ELSE 0 END) WHERE id = ?1").bind(dealId),
     ...before,
     change,
     ...after,

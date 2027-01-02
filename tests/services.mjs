@@ -158,6 +158,31 @@ test("простій не оплачується й тоді, коли до «П
 	assert.equal((await put(s.id, { state: "active" })).body.next_pay, addDays(today, 7), "день, вписаний руками, не зсувається");
 });
 
+test("заплатили посеред паузи чи до запуску: після відновлення — рівно стільки, скільки оплачено; помилкову оплату прибрано — простій як був", async () => {
+	await must(false);
+	const stop = (id, days) => DB.prepare("UPDATE services SET stopped_at = ? WHERE id = ?").bind(addDays(today, -days), id).run(), month = addMonths(today, 1);
+	const stopped = async (id) => (await rows("SELECT next_pay, stopped_at FROM services WHERE id = ?", id))[0];
+	const s = await make({ next_pay: addDays(today, -70) });
+	await put(s.id, { state: "paused" });
+	await stop(s.id, 60);
+	const wrong = (await pay(s.id)).body;
+	assert.deepEqual([wrong.service.next_pay, wrong.service.stopped_at], [month, today]);
+	await call("DELETE", "/api/services/" + s.id + "/entries/" + wrong.entry.id);
+	assert.deepEqual(await stopped(s.id), { next_pay: addDays(today, -70), stopped_at: addDays(today, -60) });
+	await pay(s.id);
+	assert.equal((await put(s.id, { state: "active" })).body.next_pay, month, "60 днів паузи до оплати місяців не додають");
+	// на день паузи лишалося 5 оплачених днів: вони не згорають, хоч за календарем той день давно минув
+	const ahead = await make({ next_pay: addDays(today, -25) }), both = addMonths(addDays(today, 5), 1);
+	await put(ahead.id, { state: "paused" });
+	await stop(ahead.id, 30);
+	assert.deepEqual([(await pay(ahead.id)).body.service.next_pay, (await put(ahead.id, { state: "active" })).body.next_pay], [both, both]);
+	// ще готується: оплачений місяць починається із запуском
+	const p = await make({ state: "prep" }), paid = (await pay(p.id, { paid_at: addDays(today, -20) })).body.service;
+	assert.deepEqual([paid.next_pay, paid.stopped_at], [addMonths(addDays(today, -20), 1), addDays(today, -20)]);
+	assert.equal((await put(p.id, { state: "active" })).body.next_pay, addDays(paid.next_pay, 20));
+	await must(true);
+});
+
 test("ціну міняють будь-коли: записані оплати й дата лишаються, наступна — за новою", async () => {
 	const s = await make({ next_pay: today });
 	await pay(s.id);
