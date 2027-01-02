@@ -47,6 +47,24 @@ test("оплати: частинами, повернення, помилки, в
 	assert.equal((await s.rows("SELECT COUNT(*) AS n FROM deal_payments"))[0].n, 0);
 });
 
+test("оплати: записана деінде — перепитати (409), а оплату без її повернення не прибрати", async () => {
+	const s = await crm(), d = await s.made("/deals", { title: "Фара", amount: 900 }), add = (body) => s.api("POST", "/deal_payments", { deal_id: d.id, amount_minor: 90000, ...body });
+	const sums = async () => (await s.rows("SELECT amount_minor FROM deal_payments ORDER BY id")).map((p) => p.amount_minor);
+	const both = await Promise.all([add({ paid_was: 0 }), add({ paid_was: 0 })]);
+	assert.deepEqual(both.map((r) => r.status).sort(), [201, 409], "двоє водночас — одна оплата");
+	assert.equal(both.find((r) => r.status === 409).body.paid, 90000);
+	assert.equal((await add({ paid_was: "0" })).status, 400);
+	assert.deepEqual(await sums(), [90000]);
+	const back = (await add({ amount_minor: -90000, paid_was: 90000 })).body, first = both.find((r) => r.status === 201).body;
+	const no = await s.api("DELETE", "/deal_payments/" + first.id);
+	assert.equal(no.status, 409);
+	assert.match(no.body.error, /приберіть повернення/);
+	assert.deepEqual(await sums(), [90000, -90000]);
+	for (const id of [back.id, first.id, first.id]) assert.equal((await s.api("DELETE", "/deal_payments/" + id)).status, 200);
+	assert.deepEqual(await sums(), []);
+	assert.equal((await s.rows("SELECT COUNT(*) AS n FROM audit_log WHERE entity = 'deal_payments' AND action = 'delete'"))[0].n, 2, "невдале й повторне — не в журналі");
+});
+
 test("опитування віддає оплати зміненого замовлення, а витрата списків не перечитує", async () => {
 	const s = await crm(), d = await s.made("/deals", { title: "Фара", amount: 900 });
 	const at = (await s.api("GET", "/poll")).body.last_change_id, poll = async (since) => (await s.api("GET", `/poll?since=${since}&deal=${d.id}&note=0`)).body;

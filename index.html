@@ -1383,7 +1383,7 @@ function refreshCard() {
   if (win.open) freshItemOptions();
   if (!win.open || !id || cardData(id) === cardShown || !state.data.deals.some(d => d.id === id)) return;
   if (dealChat.draft !== dealChat.kept || document.querySelectorAll("dialog[open]").length > 1 || [...typed].some(el => win.contains(el) && unsaved(el)) || selecting(win)) return;
-  const errs = ["#formErr", "#itemErr"].map(q => [q, $(q).textContent]);
+  const errs = ["#formErr", "#itemErr", "#payErr"].map(q => [q, $(q).textContent]);
   repaintCard(id);
   for (const [q, text] of errs) $(q).textContent = text; // «Товару не вистачає» тощо: прочитати ще не встигли
 }
@@ -1481,6 +1481,7 @@ function freshFields() {
     sel.innerHTML = SETTING_LISTS[k].options();
     if (k === "timezone") paintTzNow();
   });
+  paintTgState();
 }
 /* Налаштування прийшли з бази. Відкритий розділ render не перемальовує, тож нове показуємо в ньому самому: поля, панель «Послуг», список статусів */
 async function takeSettings(raw) {
@@ -1765,9 +1766,15 @@ function viewNpSoon() {
     '<span class="np-badge">Пізніше</span></div></div></details>';
 }
 
+const tgState = () => settings.tg_token && settings.tg_chat_id ? "Увімкнено" : "Вимкнено";
+/* Токен чи Chat ID зберегли, тут або деінде: розділ не перемальовується, тож стан у заголовку й під кнопками міняємо самі */
+function paintTgState() {
+  const head = $("#tgState"), msg = $("#tgMsg");
+  if (head) head.textContent = tgState();
+  if (msg && /^Сповіщення (у|ви)мкнено\.$/.test(msg.textContent)) msg.textContent = "Сповіщення " + tgState().toLowerCase() + "."; // відповідь кнопки не чіпаємо
+}
 function viewTelegram() {
-  const on = !!(settings.tg_token && settings.tg_chat_id);
-  return foldOpen("tg", "Сповіщення в Telegram", (on ? "Увімкнено" : "Вимкнено") + ". Бот, який пише вам про замовлення") +
+  return foldOpen("tg", "Сповіщення в Telegram", '<span id="tgState">' + tgState() + '</span>. Бот, який пише вам про замовлення') +
     '<div class="settings">' +
       '<div class="setting"><div>' +
         '<div class="setting-t">Токен бота</div>' +
@@ -1790,7 +1797,7 @@ function viewTelegram() {
           '<button class="btn" id="tgTest">Тест</button>' +
           '<button class="btn" id="tgTestOrder">Тест замовлення</button>' +
         '</div>' +
-        '<div class="np-hint" id="tgMsg">' + (on ? 'Сповіщення увімкнено.' : 'Сповіщення вимкнено.') + '</div>' +
+        '<div class="np-hint" id="tgMsg">' + 'Сповіщення ' + tgState().toLowerCase() + '.</div>' +
         '<div class="np-hint" id="tgLast">' + tgLastHtml() + '</div>' +
       '</div></div>' +
     '</div>' +
@@ -2565,6 +2572,7 @@ function messagesVisible() {
 /* Скільки за замовлення заплачено (paidOf), копійки; рахуємо раз на оновлення списку, а не на кожен рядок */
 const payLeft = new Map(); // вписана, але ще не записана оплата: чекає, доки з картки перейшли до форми (як goodsLeft)
 const payIn = () => [...document.querySelectorAll("#fields .pay-add input")];
+const payGoing = new Set(); // замовлення, оплати яких саме міняються: картку могли закрити й відкрити знову, і кнопки в ній уже нові
 const paidSums = { of:null, by:new Map() };
 function paidOf(id) {
   if (paidSums.of !== state.data.deal_payments) {
@@ -2612,22 +2620,36 @@ function bindPayments(deal) {
   const id = deal.id, box = $("#payBox"), s = payState(deal), fields = () => ["#paySum", "#payDay", "#payHow"].map(q => $(q));
   const show = (text) => { const el = $("#payErr"); el.textContent = text; if (text) el.scrollIntoView({ block:"nearest" }); };
   const run = async (what, act) => {
+    if (payGoing.has(id)) return show("Попередня оплата ще записується, зачекайте"); // Enter удруге або картка, відкрита знову
     const btns = [...box.querySelectorAll("button")];
-    if (btns.some(b => b.disabled)) return; // Enter удруге, доки перша оплата ще записується
+    payGoing.add(id);
     btns.forEach(b => b.disabled = true);
     show("");
     try { await act(); await refresh(); repaintCard(id); }
     catch (e) { cardFail(id, what, show)(e); }
-    finally { btns.forEach(b => b.disabled = false); }
+    finally { payGoing.delete(id); btns.forEach(b => b.disabled = false); }
   };
-  const save = (body) => api("/deal_payments", {method:"POST", body: JSON.stringify({ deal_id: id, ...body })});
+  // paid_was — скільки оплат бачив менеджер: іншу записали деінде (або відповідь на першу загубилась) — сервер відповідає 409, і ми перепитуємо. null — передумав
+  const save = async (body) => {
+    for (let was = s.paid;;) {
+      try { return await api("/deal_payments", {method:"POST", body: JSON.stringify({ deal_id: id, ...body, paid_was: was })}); }
+      catch (e) {
+        if (!e.body || e.body.paid === undefined) throw e;
+        was = e.body.paid;
+        if (!await ask("Оплати замовлення №" + id + " тим часом змінили: зараз записано " + uah(was) + ". " + (body.amount_minor > 0 ? "Записати ще " : "Записати повернення клієнту ") + uah(Math.abs(body.amount_minor)) + "?", "Записати")) return null;
+      }
+    }
+  };
   const add = () => {
     const [sum, day, how] = fields(), minor = Math.round(Number(sum.value) * 100);
     if (!minor || sum.validity.badInput) { show("Вкажіть суму оплати"); sum.focus(); return; }
     if (!day.value) { show("Вкажіть дату оплати"); day.focus(); return; }
+    const sent = sum.value;
     run("оплату не записано", async () => {
-      await save({ amount_minor: minor, paid_at: day.value, method: how.value.trim() });
-      fields().forEach(el => { if (el) el.value = el.defaultValue; });
+      if (!await save({ amount_minor: minor, paid_at: day.value, method: how.value.trim() })) return;
+      // Доки записувалась, могли відкрити інше замовлення чи вписати наступну оплату: їх не чіпаємо. Перейшли до форми — записане вдруге не пропонуємо
+      if (currentDealId === id && $("#paySum")?.value === sent) fields().forEach(el => { el.value = el.defaultValue; });
+      if (payLeft.get(id)?.[0] === sent) payLeft.delete(id);
       toast(minor > 0 ? "Оплату записано" : "Повернення записано");
     });
   };
@@ -2635,8 +2657,7 @@ function bindPayments(deal) {
   $("#payAdd").onclick = add;
   fields().forEach(el => { el.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }; });
   if ($("#payAll")) $("#payAll").onclick = () => run("оплату не записано", async () => {
-    await save({ amount_minor: s.kind === "back" ? -s.back : s.rest, paid_at: ymd(Date.now()), method: deal.payment_method || "" });
-    toast(s.kind === "back" ? "Повернення записано" : "Оплату записано");
+    if (await save({ amount_minor: s.kind === "back" ? -s.back : s.rest, paid_at: ymd(Date.now()), method: deal.payment_method || "" })) toast(s.kind === "back" ? "Повернення записано" : "Оплату записано");
   });
   box.querySelectorAll("[data-pay-del]").forEach(b => b.onclick = async () => {
     const p = state.data.deal_payments.find(x => x.id === Number(b.dataset.payDel)) || {};
@@ -2671,7 +2692,9 @@ async function openReturn(id) {
   await itemsSaved(); // кількість, яку саме змінили в картці
   const deal = state.data.deals.find(d => d.id === id), items = deal ? inOrder(state.data.deal_items.filter(i => i.deal_id === id)) : [];
   if (!deal || !canReturn(deal, items) || !$("#modal").open || currentDealId !== id) return; // картку тим часом закрили
-  const total = Math.round((Number(deal.amount) || 0) * 100), goods = items.reduce((sum, i) => sum + i.quantity * i.unit_price_minor, 0), { paid } = payState(deal);
+  let total = Math.round((Number(deal.amount) || 0) * 100); // сума, яку бачить менеджер
+  const look = () => JSON.stringify(inOrder(state.data.deal_items.filter(i => i.deal_id === id)).map(i => [i.id, i.quantity, i.unit_price_minor])), seen = look();
+  const goods = items.reduce((sum, i) => sum + i.quantity * i.unit_price_minor, 0), { paid } = payState(deal);
   const only = items.length === 1 && items[0].quantity === 1;
   const used = groupBy(state.data.deal_returns.filter(r => r.reason), r => r.reason), reasons = [...new Set([...[...used].sort((a, b) => b[1].length - a[1].length).slice(0, 15).map(([k]) => k), ...RETURN_USUAL])];
   const picked = () => items.map(i => ({ i, n: Number($('[data-ret="' + i.id + '"]').value) || 0 })).filter(x => x.n);
@@ -2687,9 +2710,20 @@ async function openReturn(id) {
     const sum = $("#retSum");
     if (sum.validity.badInput || !sum.value.trim() || !(Number(sum.value) >= 0)) { sum.focus(); throw new Error("Сума повернення — число від 0"); }
     if ($("#itemProduct")?.value.trim() && !await addToDraft()) return; // товар для обміну обрали, а «Додати» не натиснули
-    const r = await api("/deals/" + id + "/return", {method:"POST", body: JSON.stringify({ items: back.map(({ i, n }) => ({ id: i.id, n, was: i.quantity })), reason: $("#retWhy").value, restock: $("#retWhere").value === "1",
-      refund_minor: Math.round(Number($("#retSum").value) * 100), swap: draft.map(({ slug, quantity, unit_price_minor }) => ({ slug, quantity, unit_price_minor })), money_back: !$("#retMoneyBox").hidden && $("#retMoney").checked, method: isCod(deal.payment_method) ? "" : deal.payment_method })});
-    draft = []; // уже в замовленні
+    const mine = draft, body = { items: back.map(({ i, n }) => ({ id: i.id, n, was: i.quantity })), reason: $("#retWhy").value, restock: $("#retWhere").value === "1",
+      amount_was: total, refund_minor: Math.round(Number($("#retSum").value) * 100), swap: mine.map(({ slug, quantity, unit_price_minor }) => ({ slug, quantity, unit_price_minor })), money_back: !$("#retMoneyBox").hidden && $("#retMoney").checked, method: isCod(deal.payment_method) ? "" : deal.payment_method };
+    let r;
+    try { r = await api("/deals/" + id + "/return", {method:"POST", body: JSON.stringify(body)}); }
+    catch (e) {
+      // Суму змінили деінде: рахуємо від нинішньої, а менеджер перевіряє й зберігає ще раз. Змінили й товари — у вікні вони вже не ті
+      if (e.body && e.body.amount !== undefined && await refresh() && here()) {
+        if (look() !== seen) throw new Error("Товари замовлення тим часом змінили. Закрийте це вікно й відкрийте повернення ще раз");
+        total = Math.round(e.body.amount * 100);
+        count();
+      }
+      throw e;
+    }
+    if (draft === mine) draft = []; // уже в замовленні. Інший список — це вже інше вікно: нове замовлення, яке почали складати
     await refresh();
     if (here()) leaveForm(editing); else repaintCard(id);
     toast((r.items.length ? "Обмін записано" : "Повернення записано") + (r.payments.length ? ", клієнту повернено " + uah(-r.payments[0].amount_minor) : ""));
@@ -2972,12 +3006,15 @@ function paintMoves() {
     : '<div class="empty">' + (moves.busy ? "Завантаження…" : "Залишок ще не змінювали.") + '</div>') +
     (moves.rows.length && moves.more ? '<div class="empty"><button type="button" class="btn sm" id="movesMore">Показати ще</button></div>' : '');
   if ($("#movesMore")) $("#movesMore").onclick = () => loadMoves();
-  el.querySelectorAll("[data-move-deal]").forEach(b => b.onclick = () => openDealCard(Number(b.dataset.moveDeal)));
+  el.querySelectorAll("[data-move-deal]").forEach(b => b.onclick = async () => {
+    if (!dirty($("#modal")) || await ask("Перейти до замовлення? Вписане тут ще не збережено, воно зникне.", "Перейти")) openDealCard(Number(b.dataset.moveDeal));
+  });
 }
 async function loadMoves() {
+  if (moves.busy) return; // «Показати ще» удруге додало б ті самі рядки
   const box = $("#movesBox"), last = moves.rows[moves.rows.length - 1];
   Object.assign(moves, { busy:true, err:"" });
-  if (!moves.rows.length) paintMoves();
+  if (!moves.rows.length) paintMoves(); else if ($("#movesMore")) $("#movesMore").disabled = true;
   let page = [], err = "";
   try { page = await api("/products/moves?" + new URLSearchParams({ ...(moves.product ? { product: moves.product } : {}), ...(last ? { before: last.id } : {}) })); }
   catch (e) { err = e.message; }
@@ -2990,7 +3027,7 @@ async function loadMoves() {
 function openMoves(id) {
   const p = id && state.data.products.find(x => x.id === id);
   if (id && !p) return toast("Цей товар уже видалено", true);
-  Object.assign(moves, { product: id || null, rows:[], more:false });
+  Object.assign(moves, { product: id || null, rows:[], more:false, busy:false });
   const history = '<div class="deal-card-items"><h4>' + (p ? "Історія" : "Найновіші зміни") + '</h4><div id="movesBox"></div></div>';
   if (!p) {
     openSheet("Журнал складу", { resource:null, id:null }, '<div class="np-hint" style="margin-top:0">Кожна зміна залишку: замовлення, прихід, списання, правки руками й з адмінки сайту. Щоб записати прихід чи списання, відкрийте «⋯» біля товару.</div>' +
@@ -3009,7 +3046,7 @@ function openMoves(id) {
     } catch (e) { if (e.body && e.body.stock !== undefined) seen = e.body.stock; throw e; } // нинішній залишок уже в тексті помилки
     await refresh();
     if (here()) closeForm();
-    toast(row.stock === seen ? "Залишок збігається: " + num(row.stock) + " шт." : "Залишок тепер " + num(row.stock) + " шт.");
+    toast(kind === "count" && row.stock === seen ? "Залишок збігається: " + num(row.stock) + " шт." : "Залишок тепер " + num(row.stock) + " шт.");
   } },
     '<div class="field"><label for="mvKind">Що сталося</label><select id="mvKind">' + MOVE_KINDS.map(([k, l]) => '<option value="' + k + '">' + l + '</option>').join("") + '</select></div>' +
     '<div class="row two"><div class="field"><label for="mvQty" id="mvQtyL">Кількість, шт.</label><input type="number" id="mvQty" min="0" step="1"></div>' +
@@ -3758,6 +3795,7 @@ function bindTelegram() {
     if (!v) { msg(settings.tg_token ? "Токен уже збережено. Введіть новий, щоб замінити." : "Вставте токен бота."); return; }
     await api("/settings", {method:"PUT", body: JSON.stringify({tg_token: v})});
     settings.tg_token = "1";
+    paintTgState();
     input.value = "";
     input.placeholder = "Збережено — введіть новий, щоб замінити";
     msg(settings.tg_chat_id ? "Збережено. Натисніть «Перевірити бота» і «Тест замовлення»." : "Токен збережено. Додайте chat_id.");

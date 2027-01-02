@@ -26,6 +26,7 @@ function shares(items, refund) {
 
 /* POST /api/deals/<id>/return { items: [{ id, n, was }], refund_minor, reason, restock, swap: [{ slug, quantity, unit_price_minor }], money_back }
    n — скільки штук повернули, was — скільки їх бачив менеджер: інша вкладка чи повтор запиту вдруге те саме не поверне.
+   amount_was — сума замовлення, яку бачив менеджер, копійки: від неї він рахував суму повернення. Змінили деінде — 409 з нинішньою (amount).
    refund_minor — на скільки дешевшає замовлення; money_back — зайве сплачене вже віддали клієнту, записати це в оплати */
 export async function returnItems(env, ctx, dealId, body) {
   const list = body && body.items, swap = body && body.swap || [], reason = String(body && body.reason || "").trim().slice(0, 100);
@@ -48,6 +49,7 @@ export async function returnItems(env, ctx, dealId, body) {
   if (list.some((i) => (found.find((x) => x.id === i.id) || {}).quantity !== i.was)) return bad(CHANGED, 409);
   const total = Math.round(deal.amount * 100), refund = Number(body.refund_minor);
   if (!Number.isSafeInteger(refund) || refund < 0) return bad("Сума повернення — число від 0");
+  if (body.amount_was !== undefined && body.amount_was !== total) return json({ error: "Суму замовлення тим часом змінили: зараз " + money(total / 100) + " ₴. Перевірте суму повернення й збережіть ще раз", amount: deal.amount }, 409);
   if (refund > total) return bad("Сума повернення більша за суму замовлення: " + money(total / 100) + " ₴");
   const bySlug = new Map(goods.map((p) => [p.slug, p])), lost = swap.find((i) => !bySlug.has(i.slug));
   if (lost) return bad("Товару «" + lost.slug.slice(0, 100) + "» немає у «Складі»", 409);
@@ -58,11 +60,11 @@ export async function returnItems(env, ctx, dealId, body) {
   const APPLIED = "EXISTS (SELECT 1 FROM deals WHERE id = ?2 AND stock_applied = 1)";
   const run = (sql, ...args) => env.DB.prepare(sql).bind(...args);
   const steps = [
-    // Позицію чи статус щойно змінили — qty стає NULL, і база відхиляє весь пакет
+    // Позицію, статус чи суму щойно змінили — qty стає NULL, і база відхиляє весь пакет
     run("INSERT INTO deal_returns (deal_id, item_id, slug, name, qty, unit_price_minor, amount_minor, cost_minor, taken, restocked, reason) " +
-      "SELECT ?2, s.id, di.slug, di.name, CASE WHEN di.id IS NOT NULL AND d.stage NOT IN ('new', 'lost') THEN s.n END, di.unit_price_minor, s.amount, di.cost_minor, " +
+      "SELECT ?2, s.id, di.slug, di.name, CASE WHEN di.id IS NOT NULL AND d.stage NOT IN ('new', 'lost') AND ROUND(COALESCE(d.amount, 0) * 100) = ?5 THEN s.n END, di.unit_price_minor, s.amount, di.cost_minor, " +
       "CASE WHEN d.stock_applied = 1 THEN MIN(s.n, " + TAKEN + ") ELSE 0 END, ?3, ?4 " +
-      "FROM " + S + " LEFT JOIN deals d ON d.id = ?2 LEFT JOIN deal_items di ON di.id = s.id AND di.deal_id = ?2 AND di.quantity = s.was RETURNING *", back, dealId, restock, reason),
+      "FROM " + S + " LEFT JOIN deals d ON d.id = ?2 LEFT JOIN deal_items di ON di.id = s.id AND di.deal_id = ?2 AND di.quantity = s.was RETURNING *", back, dealId, restock, reason, total),
     ...(restock ? [run("UPDATE products SET stock = stock + j.n FROM (SELECT di.slug AS slug, SUM(MIN(s.n, " + TAKEN + ")) AS n FROM " + S + " JOIN deal_items di ON di.id = s.id GROUP BY di.slug) AS j " +
       "WHERE products.slug = j.slug AND products.track = 1 AND j.n > 0 AND " + APPLIED, back, dealId)] : []),
     run("DELETE FROM deal_items WHERE id IN (SELECT s.id FROM " + S + " WHERE s.n = s.was)", back),

@@ -170,3 +170,15 @@ test("база v23: таблиця повернень додається, три
 	assert.deepEqual(copies.map((c) => c.schemaError()), ["", ""]);
 	assert.deepEqual(await s.rows("SELECT name FROM sqlite_master WHERE name LIKE 'trg_cost%' OR name = 'deal_returns' ORDER BY name"), [{ name: "deal_returns" }, { name: "trg_cost_filled" }]);
 });
+
+test("суму замовлення змінили деінде: повернення від старої суми не записується", async () => {
+	const s = await sold(), was = await s.now(), items = [{ id: s.two.id, n: 1, was: 2 }];
+	await s.api("PUT", "/deals/" + s.deal.id, { amount: 500 });
+	const no = await s.back({ items, refund_minor: 45000, amount_was: 99000 });
+	assert.equal(no.status, 409);
+	assert.equal(no.body.amount, 500);
+	assert.match(no.body.error, /зараз 500/);
+	assert.deepEqual(await s.now(), { ...was, amount: 500 }, "нічого не змінилося");
+	assert.equal((await s.back({ items, refund_minor: 22500, amount_was: 50000 })).status, 201);
+	assert.equal((await s.now()).amount, 275);
+});

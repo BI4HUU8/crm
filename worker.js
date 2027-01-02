@@ -114,6 +114,7 @@ function fieldError(resource, body, create) {
   if (resource === "contacts" && !isBlank(body.status) && !Object.hasOwn(CONTACT_STATUS, body.status)) return "Такого статусу контакту немає. Оновіть сторінку";
   return null;
 }
+const PAID = "(SELECT COALESCE(SUM(amount_minor), 0) FROM deal_payments WHERE deal_id = ?)"; // скільки за замовлення заплачено, копійки
 /* Нова оплата чи витрата: без дати — сьогодні. Завтрашню приймаємо (годинник на компʼютері може поспішати), пізнішу — ні: це описка.
    Повернути клієнту можна не більше, ніж він заплатив */
 async function moneyError(env, resource, data) {
@@ -123,7 +124,7 @@ async function moneyError(env, resource, data) {
   if (resource === "expenses") return null;
   if (!data.deal_id) return "Не вказано замовлення";
   if (data.amount_minor > 0) return null;
-  const { paid } = await env.DB.prepare("SELECT COALESCE(SUM(amount_minor), 0) AS paid FROM deal_payments WHERE deal_id = ?").bind(data.deal_id).first();
+  const { paid } = await env.DB.prepare("SELECT " + PAID + " AS paid").bind(data.deal_id).first();
   return paid + data.amount_minor < 0 ? "Повернути можна не більше, ніж оплачено: " + money(paid / 100) + " ₴" : null;
 }
 /* Статус замовлення — лише з наявних. pre — замовлення до зміни: його власний статус, навіть давно видалений, не заважає правити решту */
@@ -566,6 +567,13 @@ async function handleApi(request, env, url, ctx) {
     } else if (resource === "deal_items") {
       row = await stock.createItem(env, data).catch((e) => { if (stock.isStockError(e)) return null; throw e; });
       if (!row) return bad(await stock.checkItemCreate(env, data) || stock.STOCK_ERROR, 409); // товар щойно забрав інший запит
+    } else if (resource === "deal_payments") {
+      // paid_was — скільки оплат бачив менеджер. Звіряє й записує один запит: дві оплати водночас не пройдуть
+      const was = body.paid_was ?? null;
+      if (was !== null && !Number.isSafeInteger(was)) return bad("Некоректний запит");
+      row = await env.DB.prepare("INSERT INTO deal_payments (" + keys.join(",") + ") SELECT " + keys.map(() => "?").join(",") + " WHERE ? IS NULL OR " + PAID + " = ? RETURNING *")
+        .bind(...keys.map((k) => data[k]), was, data.deal_id, was).first();
+      if (!row) return json({ error: "Оплати замовлення тим часом змінили", paid: (await env.DB.prepare("SELECT " + PAID + " AS paid").bind(data.deal_id).first()).paid }, 409);
     } else {
       const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
       const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]));
@@ -655,6 +663,11 @@ async function handleApi(request, env, url, ctx) {
       // Посилка без замовлення — лише імʼя й телефон, яких уже ніхто не знеособить
       const [ships] = await env.DB.batch([env.DB.prepare("DELETE FROM shipments WHERE deal_id = ? RETURNING number").bind(id), del]);
       if (ships.results.length) changes.number = [ships.results.map((s) => s.number).join(", "), null];
+    } else if (resource === "deal_payments") {
+      // Оплату не прибираємо, доки її повернення клієнту записане: вийшло б, що повернули більше, ніж отримали
+      const gone = await env.DB.prepare("DELETE FROM deal_payments WHERE id = ? AND (amount_minor < 0 OR " + PAID + " >= amount_minor) RETURNING id").bind(id, pre.deal_id).first();
+      if (!gone && await env.DB.prepare("SELECT 1 FROM deal_payments WHERE id = ?").bind(id).first()) return bad("Спершу приберіть повернення клієнту: без цієї оплати вийде, що повернули більше, ніж отримали", 409);
+      if (!gone) note(env, { skip: true }); // щойно прибрав інший запит
     } else await del.run();
     note(env, { changes });
     return json({ ok: true });
