@@ -30,6 +30,7 @@
  * фото з чужої теки media/, порожні налаштування публікації.
  * І ще: вікно синхронізації не переписує чужих позицій, зниклий товар із чужим ID, застарілий каталог CRM, відновлене з кошика, головна під час збереження,
  * зайнята адреса зі старої версії, масова ціна й дешевий розмір, Ctrl+K українською, підпис згорнутого блока.
+ * «Готово до запуску» (launch.js): готові таблиці розмірів, характеристики товару, верхня смуга, банер cookie, коди замість телефону, повернення окремим блоком, «Так і треба».
  * Ще: вікно синхронізації, поки яке відкрите, CRM змінилася, і чужа річ під своїм ID; «Зберегти» під час запису; фото, видалене під час збереження;
  * задовгий ID у CRM, розмір, який зник із CRM, публікація в docs/ тієї самої гілки.
  * І ще: два фото з однаковою назвою водночас, збережене під час публікації — не «усе опубліковано», вписана кількість розмірів, та сама річ двічі у вікні
@@ -1871,6 +1872,80 @@ const TESTS = [
 		ok("готово до запуску: опис фото чужою мовою, категорія без фото, фото без опису, соцмережі, фото, якого немає", want.every((r) => pics.some((x) => r.test(x))) && !pics.some((x) => /solar/.test(x)), [want.filter((r) => !pics.some((x) => r.test(x))).map(String), pics]);
 		const fake = await list(`READY.D.site.business.phone = "+380000000000"`), ru = await list(`READY.D.site.business.phone = "+380631112233"; READY.D.pages.find((p) => p.slug === "home").blocks[0].values.headline = "Мы продаём запчасти, были и будем"`);
 		ok("готово до запуску: номер-зразок і російська на українському сайті", fake.some((x) => /номер-зразок/.test(x)) && ru.some((x) => /не українською/.test(x)), [fake, ru]);
+		return t;
+	},
+	async function готовоДоЗапускуДеталі(br) { // хибні помилки й пропущені місця
+		const word = (v, k = "b") => ({ _type: "marketing_text", _key: k, values: v });
+		const t = await admin(br, { hash: "#/content/products", mutate: (d) => {
+			clothes(d);
+			Object.assign(d.site, { business: { phone: "+380631112233" }, orderApiUrl: "https://api.test/order", lang: "uk", tagline: "Запчастини", social: {}, analytics: {}, consent: {} });
+			d.theme = { ...d.theme, topbarEnabled: false };
+			d.menus.forEach((m) => { m.items = []; });
+			for (const p of d.pages) if (!["home", "contact", "footer", "cart"].includes(p.slug)) p.status = "draft";
+			for (const p of d.pages) if (["home", "contact", "footer"].includes(p.slug)) p.blocks = p.slug === "footer" ? [] : [word({ headline: "Своє", body: { pt: "Добрий день." } })];
+			d.categories = d.categories.slice(0, 1).map((c) => ({ ...c, status: "published", size_chart: "" }));
+			d.products.forEach((p) => Object.assign(p, { category: d.categories[0].id, description: "Опис" }));
+			d.admin.launchWords = "вело";
+		} });
+		/* kinds.json не прочитався: перевірка про це каже, а «Перевірити знову» читає його ще раз. */
+		await t.run(`(window.realFetch = fetch, window.fetch = (u, o) => (/kinds\.json/.test(u) ? Promise.reject(new Error("немає звʼязку")) : realFetch(u, o)), READY.D.products[0].title = "Приклад товару, білий", READY.D.products[1].title = "Приклад товару", location.hash = "#/launch", 1)`);
+		const look = `[...document.querySelectorAll(".launch-area .issue")].map((x) => x.textContent).filter((x) => /зраз|Не прочитано/.test(x))`;
+		const off = await t.run(look, `document.querySelector(".launch-area")`);
+		await t.run(`(window.fetch = realFetch, [...document.querySelectorAll("button")].find((x) => /Перевірити знову/.test(x.textContent)).click(), document.activeElement.blur(), 1)`);
+		const on = await t.run(look, `[...document.querySelectorAll(".launch-area .issue")].some((x) => /Приклад товару, білий/.test(x.textContent))`).catch((e) => [e.message]);
+		ok("готово до запуску: kinds.json не прочитався — про це сказано, зразки starter.json знайдено, «Перевірити знову» читає ще раз", off.some((x) => /Не прочитано kinds\.json/.test(x)) && off.some((x) => /текст-зразок.*«Приклад товару»/.test(x)) && !off.some((x) => /зразків із шаблонів немає/.test(x)) && on.some((x) => /«Приклад товару, білий»/.test(x)) && !on.some((x) => /Не прочитано/.test(x)), [off, on]);
+		await t.run(`(READY.D.products[0].title = "Фара", READY.D.products[1].title = "Бампер", 1)`);
+		/** Зауваження після правки patch; дані потім повертаються. */
+		const probe = (patch, all = false) => t.run(`(async () => { const D = READY.D, keep = ["site", "theme", "pages", "products", "categories", "menus"], was = structuredClone(Object.fromEntries(keep.map((k) => [k, D[k]]))), [p, p2] = D.products, c = D.categories[0], home = D.pages.find((x) => x.slug === "home"), contact = D.pages.find((x) => x.slug === "contact"), cart = D.pages.find((x) => x.slug === "cart");
+			const text = (headline, pt) => ({ _type: "marketing_text", _key: headline, values: { headline, body: { pt } } });
+			try { await (async () => { ${patch} })(); return READY.LC.launchCheck().filter((x) => ${all} || (x.level !== "ok" && !x.hidden)).map((x) => x.level + ": " + x.msg); } finally { Object.assign(D, was); } })()`);
+		const has1 = (l, ...re) => re.every((r) => l.some((x) => r.test(x))), none = (l, ...re) => !re.some((r) => l.some((x) => r.test(x)));
+		const clean = await probe("");
+		ok("готово до запуску: чисті дані — без помилок", none(clean, /^error/), clean);
+
+		const kit = await probe(`const k = await (await fetch("kinds.json")).json(); c.size_chart = k.find((x) => x.id === "kids").kit.charts.height;`);
+		const head = await probe(`const k = await (await fetch("kinds.json")).json(), a = Object.values(k.find((x) => x.id === "clothes").starter.categories)[0].size_chart; c.size_chart = a.split("\\n")[0] + "\\nS | 80–83 | 60–63 | 86–89";`);
+		const raw = await probe(`const k = await (await fetch("kinds.json")).json(); c.size_chart = Object.values(k.find((x) => x.id === "clothes").starter.categories)[0].size_chart;`);
+		ok("готово до запуску: готова таблиця розмірів і своя під типовим заголовком — не зразок, незмінений приклад — зразок", none(kit, /зраз/) && none(head, /зраз/) && has1(raw, /^error: Категорія.*текст-зразок/), [kit, head, raw]);
+
+		const spec = await probe(`p.material = "Lorem ipsum"; p.care = "Велосипед не прати"; p2.variants = [{ id: "v1", name: "TODO", inStock: true }]; p2.care = "Wash it with cold water and do not iron";`);
+		ok("готово до запуску: характеристики, розміри й догляд товару перевіряються", has1(spec, /Товар «Фара» — заглушка.*Lorem ipsum/, /Товар «Фара» — чуже слово «вело»/, /Товар «Бампер» — заглушка.*TODO/, /Товар «Бампер» — не українською.*Wash it/), spec);
+
+		const bar = await probe(`D.site.business = {}; D.pages.push({ ...contact, id: "OF", slug: "publichna-oferta", title: "Публічна оферта" }); Object.assign(D.theme, { topbarEnabled: true, topbarText: "", topbarPhone: "", topbarLinks: "Оферта | /publichna-oferta\\nCall us for the best price | tel:+380631112233" });`);
+		ok("готово до запуску: посилання верхньої смуги — телефон, шлях до оферти й текст", none(bar, /Телефону на сайті немає/, /оферт.*не веде/i) && has1(bar, /Верхня смуга — не українською.*Call us/), bar);
+		const ck = `D.site.consent = { text: "We use cookies to improve our site", accept: "Accept" };`, cookie = [await probe(`D.site.analytics = { ga4: "G-ABCDEFGHIJ" }; ${ck}`), await probe(ck)];
+		ok("готово до запуску: банер cookie — лише коли він на сайті є", has1(cookie[0], /^error: Банер cookie — не українською \(2\)/) && none(cookie[1], /Банер cookie/), cookie);
+		const title = await probe(`cart.title = "Your cart with the items";`);
+		ok("готово до запуску: заголовок сторінки кошика", has1(title, /^error: .*не українською.*Your cart with the items/), title);
+
+		const num = {};
+		for (const s of ["Працюємо 09-00 - 18-00", "Код деталі 045 115 466", "Оновлено 01-02-2027", "OEM 0986452041"]) num[s] = [await probe(`p.description = ${JSON.stringify(s)};`), await probe(`D.site.business = {}; p.description = ${JSON.stringify(s)};`)];
+		ok("готово до запуску: години, дати й коди деталей — не телефон", Object.values(num).every(([a, b]) => none(a, /номер/) && has1(b, /Телефону на сайті немає ніде/)), num);
+		const tel = {};
+		for (const [s, re] of [["Телефон: 063 111 22", /номер неповний: 063 111 22/], ["Дзвоніть 09-00 - 18-00: 063 111 22 33", null], ["+380 63 111 22 33", null], ["063 000 00 00", /номер-зразок/]]) tel[s] = [await probe(`D.site.business = {}; contact.blocks[0].values.body.pt = ${JSON.stringify(s)};`), re];
+		const html = await probe(`D.site.business = {}; contact.blocks = [{ _type: "marketing_code", _key: "c", values: { html: '<a href="tel:+380631112233">Подзвонити</a>' } }];`);
+		ok("готово до запуску: справжні телефони в тексті й у коді видно", Object.values(tel).every(([l, re]) => none(l, /Телефону на сайті немає/) && (re ? has1(l, re) : none(l, /номер/))) && none(html, /Телефону на сайті немає/), [tel, html]);
+
+		const law = {};
+		for (const [k, blocks] of Object.entries({ block: `[text("Доставка", "Новою поштою."), text("Обмін і повернення", "Протягом 14 днів.")]`, faq: `[{ _type: "marketing_faq", _key: "f", values: { headline: "Питання", items: [{ question: "Які умови повернення?", answer: "Протягом 14 днів." }] } }]`, none: `[text("Доставка", "Новою поштою.")]` })) law[k] = await probe(`home.blocks = ${blocks};`);
+		ok("готово до запуску: умови повернення окремим блоком чи запитанням — є", none(law.block, /повернен/i) && none(law.faq, /повернен/i) && has1(law.none, /^warn: .*повернен/i), law);
+
+		const kept = await probe(`const ad = D.admin; ad.launchOk = READY.LC.launchCheck().filter((x) => /одним фото/.test(x.msg)).map((x) => x.key); window.KEYS = ad.launchOk; p.gallery = [p2.image, p.image]; p2.title = "Бампер передній";`), keys = await t.run("KEYS");
+		await t.run(`(delete READY.D.admin.launchOk, 1)`);
+		const again = await probe(`p.gallery = [p2.image, p.image]; p2.title = "Бампер передній";`);
+		ok("готово до запуску: «Так і треба» тримається, коли змінилася кількість чи назва товару", keys.length === 1 && none(kept, /одним фото/) && has1(again, /одним фото/), [keys, kept, again]);
+
+		const write = {};
+		for (const [k, patch] of Object.entries({ instagram: `D.site.social = { instagram: "https://www.instagram.com/kramnytsia/" };`, whatsapp: `D.menus[0].items = [{ label: "WhatsApp", url: "https://wa.me/380631112233" }];`, viber: `D.menus[0].items = [{ label: "Viber", url: "viber://chat?number=%2B380631112233" }];`, form: `contact.blocks.push({ _type: "marketing_form", _key: "f", values: { headline: "Напишіть" } });`, youtube: `D.site.social = { youtube: "https://youtube.com/@kramnytsia" };`, noApi: `D.site.orderApiUrl = ""; contact.blocks.push({ _type: "marketing_form", _key: "f", values: { headline: "Напишіть" } });` })) write[k] = !(await probe(patch)).some((x) => /Написати вам нікуди/.test(x));
+		ok("готово до запуску: Instagram, WhatsApp, Viber і форма — є куди написати; YouTube й форма без API — ні", Object.entries(write).every(([k, v]) => v === !["youtube", "noApi"].includes(k)), write);
+
+		const own = await probe(`p.description = "Підходить до:\\n- Toyota, Lexus, Nissan, Mazda, Honda\\n- Mercedes Benz A 180"; contact.blocks = [{ _type: "marketing_contact", _key: "c", values: { headline: "Контакти", options: [{ title: "Telegram", description: "Пишіть", link_label: "@kramnytsia_ua", link_url: "https://t.me/kramnytsia_ua" }] } }];`);
+		const eng = await probe(`p.description = "Free shipping worldwide every order today";`);
+		ok("готово до запуску: перелік марок, модель «A 180» і @нік — не чужа мова, а речення без службових слів — чужа", none(own, /не українською/) && has1(eng, /Товар «Фара» — не українською/), [own, eng]);
+
+		const junk = {};
+		for (const s of ["хочу gfgfghgfh.", "gfgfghgfh", "Сайт: gfgfghgfh.com"]) junk[s] = (await probe(`p.description = ${JSON.stringify(s)};`)).some((x) => /заглушка/.test(x));
+		ok("готово до запуску: набір літер із крапкою в кінці — заглушка, адреса — ні", Object.values(junk).join() === "true,true,false", junk);
 		return t;
 	},
 	async function телефонІТемнаТема(br) {

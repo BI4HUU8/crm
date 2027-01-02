@@ -6815,7 +6815,7 @@ function loadSettings() {
 let LC = null, lcLoading = null;
 function loadLaunch() {
 	return lcLoading ??= import("./launch.js").then((m) => m.default({
-		D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName, siteFields, fieldLabel, variantsOf, priceOf, sizeChartOf,
+		D, C, S, AD, Sites, BT, CANCEL, ic, pick, bind, rerender, rerenderSoon, linkIssues, validateSite, siteText, siteBase, biz, dataKey, special, catOf, shopProducts, renderBlocks, crmUrl, mediaIn, mediaName, siteFields, fieldLabel, variantsOf, priceOf, sizeChartOf, paths, consentOn, contactUrl,
 	})).then((x) => (LC = x)).catch((e) => { lcLoading = null; throw e; });
 }
 /** Рядок на головній: скільки заважає запуску. */
