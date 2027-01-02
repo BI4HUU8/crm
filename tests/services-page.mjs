@@ -171,6 +171,33 @@ try {
 	await s.api("PUT", "/api/settings", { services_must_pay: "1" });
 	await js("await pollNewOrders()");
 
+	/* Послузі без ціни вписали ціну й одразу натиснули «Записати оплату»: день оплати щойно зʼявився, і це не чужа зміна */
+	for (const [name, more, first] of [["Без ціни", { state: "active", price_minor: 0 }, `put("#svcCost", "100"); one("#svcCost").dispatchEvent(new Event("change", { bubbles: true }));`],
+		["Запуск", { state: "paused", price_minor: 10000, next_pay: "2099-01-10" }, `pick(one("#svcState"), "active");`]]) {
+		const { id, stopped_at } = (await s.api("POST", "/api/services", { name, period_months: 1, ...more })).body;
+		if (stopped_at) await s.rows(`UPDATE services SET stopped_at = date('${stopped_at}', '-10 days') WHERE id = ${id}`);
+		const got = await js(`await pollNewOrders(); svc.open(${id}); await till(() => one("#svcPayBtn")); ${first} one("#svcPayBtn").click(); await till(() => one("#svcCard [data-svc-drop]")); await rest(100); const r = [document.querySelectorAll("#svcCard [data-svc-drop]").length, text("#formErr")]; closeForm(); return r`);
+		ok("«" + name + "»: зміна й одразу оплата — записано, без «записано в іншій вкладці»", got[0] === 1 && !got[1], got);
+		await s.api("DELETE", "/api/services/" + id);
+	}
+	/* А чужу оплату, якої картка ще не показала, вдруге не записуємо, хоч список у тлі вже новий */
+	const twice = (await s.api("POST", "/api/services", { name: "Двічі", state: "active", price_minor: 10000, period_months: 1, next_pay: "2099-01-10" })).body.id;
+	const second = await js(`await pollNewOrders(); svc.open(${twice}); await till(() => one("#svcPayBtn")); return 1`) && await s.api("POST", "/api/services/" + twice + "/pay", { amount_minor: 10000 }) &&
+		await js(`await sync(); one("#svcPayBtn").click(); await till(() => text("#formErr")); const r = text("#formErr"); closeForm(); return r`);
+	ok("оплату вже записали деінде — друга не пише, а попереджає", second.includes("вже записано") && (await s.rows("SELECT COUNT(*) AS n FROM service_entries WHERE service_id = " + twice))[0].n === 1, second);
+
+	/* Форму відкрили, а те саме поле змінили в іншій вкладці */
+	await s.api("PUT", "/api/services/" + twice, { notes: "було" });
+	const clash = [];
+	for (const answer of [".btn:not(.primary)", ".primary"]) {
+		await js(`await pollNewOrders(); svc.openForm(state.data.services.find((x) => x.id === ${twice})); put("#svcNotes", "моє"); return 1`);
+		await s.api("PUT", "/api/services/" + twice, { notes: "чуже" + answer.length });
+		clash.push(await js(`one("#saveBtn").click(); await till(() => one("dialog.ask")); const q = one("dialog.ask p").textContent; one("dialog.ask ${answer}").click(); await till(() => !one("dialog.ask")); await rest(200); const r = [q, text("#formErr"), one("#svcNotes")?.value ?? ""]; closeForm(); return r`), (await s.rows("SELECT notes FROM services WHERE id = " + twice))[0].notes);
+	}
+	ok("форма: чужу зміну мовчки не затирає — перепитує, «Скасувати» її лишає", clash[0][0].includes("«Нотатки» тим часом змінено") && clash[0][0].includes("чуже18") && clash[0][1].startsWith("Не збережено") && clash[0][2] === "моє" && clash[1] === "чуже18" && clash[3] === "моє", clash);
+	await s.api("DELETE", "/api/services/" + twice);
+	await js("await pollNewOrders()");
+
 	/* Телефон змінили в контакті: у списку й картці — вже новий, хоч «Послуги» не перечитувались */
 	const buyer = (await one()).contact_id, telWas = (await s.rows("SELECT phone FROM contacts WHERE id = " + buyer))[0].phone;
 	await p.go("services");

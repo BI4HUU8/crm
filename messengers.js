@@ -70,6 +70,9 @@ function preview(text, attachments) {
   return "";
 }
 
+/* Клієнт щось надіслав, а показати нічого. Порожнє повідомлення, «—» у сповіщенні чи тиша гірші за ці слова */
+const TG_OTHER = "[повідомлення, якого CRM не показує]", IG_OTHER = "[повідомлення, якого Instagram не передає в CRM: відкрийте його в Instagram]";
+
 /* Сповіщення в Telegram про нове вхідне повідомлення (вимикається: tg_notify_messages = 0) */
 function notifyInbound(env, ctx, s, conv, text, attachments) {
   if (s.tg_notify_messages === "0") return;
@@ -265,7 +268,7 @@ async function igHandleEvent(env, s, ev, accountId, ctx) {
   const ref = (ev.referral && ev.referral.ref) || (m && m.referral && m.referral.ref) ||
     (ev.postback && ev.postback.referral && ev.postback.referral.ref);
   if (ref && !(m && m.is_echo)) await igReferral(env, s, ev, accountId, ref, ctx);
-  if (!m || m.is_deleted || m.is_unsupported) return;
+  if (!m || m.is_deleted || m.is_unsupported && m.is_echo) return;
   // is_echo — повідомлення, яке надіслав сам бізнес (з CRM або з додатку Instagram)
   const echo = !!m.is_echo;
   const party = echo ? ev.recipient : ev.sender;
@@ -278,14 +281,15 @@ async function igHandleEvent(env, s, ev, accountId, ctx) {
     if (profile.name || profile.username) conv = await upsertConversation(env, "instagram", customerId, profile);
   }
   const attachments = (m.attachments || []).map((a) => ({ type: a.type || "file", url: (a.payload && a.payload.url) || "" }));
+  const text = m.text || (!echo && !attachments.length ? IG_OTHER : ""); // is_unsupported: зникоме фото, опитування — є лише сам факт
   const added = await addMessage(env, conv, {
     direction: echo ? "out" : "in",
-    text: m.text || "",
+    text,
     attachments,
     externalId: m.mid,
     status: echo ? "sent" : null,
   });
-  if (added && !echo) notifyInbound(env, ctx, s, conv, m.text || "", attachments);
+  if (added && !echo) notifyInbound(env, ctx, s, conv, text, attachments);
 }
 
 async function igSend(s, conv, text, imageUrl) {
@@ -406,6 +410,10 @@ function tgAttachment(m) {
   return { type, url: "tgfile:" + f.file_id, name: f.file_name || "" };
 }
 
+/* Службове: клієнт закріпив повідомлення, змінив тло чи автовидалення. Писати він нічого не писав */
+const TG_SERVICE = ["pinned_message", "message_auto_delete_timer_changed", "chat_background_set", "write_access_allowed"];
+const tgOther = (m) => m.poll ? "📊 " + (m.poll.question || "опитування") : m.dice ? m.dice.emoji || "🎲" : m.story ? "[історія Telegram]" : TG_OTHER;
+
 /* Номери повідомлень у кожного бота свої, з одиниці: без часу після заміни бота нове повідомлення здалося б повтором старого й зникло */
 const tgMessageId = (m) => m.message_id + "-" + m.date;
 
@@ -448,7 +456,7 @@ async function tgWebhook(request, env, s, ctx) {
   }
 
   const m = upd.message;
-  if (!m || !m.chat || m.chat.type !== "private" || !m.from || m.from.is_bot) return new Response("OK");
+  if (!m || !m.chat || m.chat.type !== "private" || !m.from || m.from.is_bot || TG_SERVICE.some((k) => m[k])) return new Response("OK");
   const button = botButtons(s).find((b) => b.label === String(m.text || "").trim());
   // Чати тих, хто отримує сповіщення, розмовами не вважаємо; кнопки їм відповідають, щоб власник міг перевірити бота
   if (tgChatIds(s).includes(String(m.chat.id))) {
@@ -491,6 +499,7 @@ async function tgWebhook(request, env, s, ctx) {
     const a = tgAttachment(m);
     if (a) attachments.push(a);
     if (!text && m.sticker) text = m.sticker.emoji || "[стікер]";
+    if (!text && !a) text = tgOther(m);
   }
   const added = await addMessage(env, conv, { direction: "in", text, attachments, externalId: tgMessageId(m) });
   if (added) notifyInbound(env, ctx, s, conv, text, attachments);

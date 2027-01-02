@@ -145,12 +145,18 @@ async function create(env, body) {
   return json(row, 201);
 }
 
+/* Те саме значення: told у строках ставить cron, а не менеджер; порожній список і null — одне */
+const plain = (k, v) => k === "deadlines" ? packed(parsed(v).map(({ label, date }) => ({ label, date }))) : v || null;
+
+/* body.was — поля, якими їх бачив менеджер: змінили деінде — 409 із нинішнім (now), і CRM перепитує. Так само в інших розділах (worker.js) */
 async function update(env, id, body) {
   const { data, error } = read(body, false);
   if (error) return bad(error);
   if (!Object.keys(data).length) return bad("Немає що зберігати");
   const pre = await find(env, id);
   if (!pre) return bad(GONE, 404);
+  const other = Object.keys(data).find((k) => Object.hasOwn(Object(body.was), k) && ![body.was[k], data[k]].some((v) => plain(k, v) === plain(k, pre[k])));
+  if (other) return json({ error: "Це поле тим часом змінили деінде. Оновіть сторінку", changed: other, now: pre[other] }, 409);
   follow(pre, data, await todayOf(env), await mustPay(env));
   keepTold(pre, data);
   const keys = Object.keys(data);

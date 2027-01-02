@@ -2,7 +2,7 @@
    Запити з інтернету приймає crm-public (CORS, ліміти, Turnstile, згода, перевірка полів); бази він не бачить і кличе
    клас Orders (worker.js) через service binding CRM_ORDERS. Кожна функція повертає { status, body } — готову відповідь сайту.
    Номера контакта в ній бути не має: за ним сторонній дізнався б, чи є чужий телефон або email у базі. */
-import { getSettings, findContactByPhone, phoneKey, money } from "./shared.js";
+import { getSettings, findContactByPhone, phoneKey, phoneFull, money } from "./shared.js";
 import { STOCK_ERROR, findProducts } from "./stock.js";
 
 const UNKNOWN_ERROR = "Товару вже немає в каталозі";
@@ -51,10 +51,9 @@ const DEFAULT_CHAT_TEXT = "Оберіть, де вам зручно спілку
 
 const newChatToken = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-/* "0635685378", "+38 (063) 568-53-78" → "380635685378"; не номер — "" */
+/* "0635685378", "+38 (063) 568-53-78", "8 063 568 53 78" → "380635685378"; не номер — "" */
 function viberDigits(phone) {
-  const d = String(phone || "").replace(/\D/g, "");
-  const full = d.length === 10 && d[0] === "0" ? "38" + d : d;
+  const full = phoneFull(phone);
   return full.length >= 11 && full.length <= 15 ? full : "";
 }
 

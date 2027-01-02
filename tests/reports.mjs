@@ -54,6 +54,13 @@ test("захист від формул лишився для всього, кр�
 	assert.equal((await table("contacts")).get("1")["Телефон"], "+380 67 123 45 67");
 });
 
+test("примітка біля телефону в CSV лишається", async () => {
+	await run("INSERT INTO contacts (id, first_name, phone) VALUES (70, 'Ніна', '0671234567 (Олена)'), (71, 'Ада', '067-123-45-67')");
+	const people = await table("contacts");
+	assert.deepEqual([people.get("70")["Телефон"], people.get("71")["Телефон"]], ["0671234567 (Олена)", "+380 67 123 45 67"]);
+	await run("DELETE FROM contacts WHERE id IN (70, 71)");
+});
+
 test("CSV контактів і журналу — українською, тими самими словами, що й на екрані", async () => {
 	await run("UPDATE contacts SET status = 'customer' WHERE id = 1");
 	await run("INSERT INTO audit_log (actor, action, entity, entity_id) VALUES ('t', 'export', 'contacts', NULL), ('t', 'create', 'deals', '7'), ('t', 'login', 'session', '1')");

@@ -3312,7 +3312,7 @@ function bubbleHtml(m) {
     att = arr.map(a => {
       // Файли Telegram (tgfile:<id>) CRM віддає через свій API: пряма адреса містить токен бота
       const u = /^tgfile:/.test(a.url || "") ? "/api/messengers/telegram/file/" + encodeURIComponent(a.url.slice(7)) : safeUrl(a.url);
-      if (!u) return "";
+      if (!u) return '<span>📎 ' + esc(a.name || ATTACHMENTS[a.type] || a.type || "вкладення") + '</span>'; // Instagram не завжди дає адресу: порожнього повідомлення не показуємо
       return a.type === "image"
         ? '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></a>'
         : '<a href="' + esc(u) + '" target="_blank" rel="noopener">📎 ' + esc(a.name || ATTACHMENTS[a.type] || a.type || "вкладення") + '</a>';

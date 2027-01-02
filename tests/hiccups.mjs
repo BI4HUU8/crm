@@ -64,6 +64,37 @@ test("фото й файл від клієнта: у списку розмов �
 	assert.deepEqual((await s.rows("SELECT attachments FROM messages ORDER BY id")).map((m) => JSON.parse(m.attachments)[0].type), ["image", "file", "video"], "у базі — як було: за ними листування показує фото");
 });
 
+test("клієнт надіслав те, чого CRM не показує: видно, що саме, а не порожнє місце; закріплене повідомлення — не лист", async () => {
+	const s = await crm(), from = { id: 88, first_name: "Оля" }, chat = { id: 88, type: "private" }, seen = [];
+	const post = async (path, headers, raw) => { const ctx = context(), res = await s.copy.default.fetch(new Request("https://crm.test/webhook/" + path, { method: "POST", headers, body: raw }), s.env, ctx); await ctx.settle(); assert.equal(res.status, 200); };
+	const last = async () => (await s.rows("SELECT text, (SELECT last_message FROM conversations WHERE id = conversation_id) AS list FROM messages ORDER BY id DESC LIMIT 1"))[0];
+	for (const [i, body] of [{ poll: { question: "Коли?" } }, { dice: { emoji: "🎯", value: 1 } }, { story: { id: 1 } }, { checklist: {} }].entries()) {
+		sent = [];
+		await post("telegram", { "x-telegram-bot-api-secret-token": "sss" }, JSON.stringify({ message: { message_id: i + 1, date: 1, chat, from, ...body } }));
+		const { text, list } = await last();
+		assert.ok(text && list === text && sent.length === 1 && sent[0].endsWith("\n" + text), JSON.stringify([text, list, sent]));
+		seen.push(text);
+	}
+	assert.deepEqual(seen, ["📊 Коли?", "🎯", "[історія Telegram]", "[повідомлення, якого CRM не показує]"]);
+	sent = [];
+	for (const body of [{ pinned_message: { message_id: 1 } }, { message_auto_delete_timer_changed: { message_auto_delete_time: 86400 } }]) await post("telegram", { "x-telegram-bot-api-secret-token": "sss" }, JSON.stringify({ message: { message_id: 50, date: 1, chat, from, ...body } }));
+	assert.deepEqual([sent, (await s.rows("SELECT unread FROM conversations"))[0].unread], [[], 4], "службове не дзвонить і непрочитаним не стає");
+
+	// Instagram сам не передає зникомих фото й опитувань — каже лише, що повідомлення було
+	await s.rows("INSERT INTO settings (key, value) VALUES ('ig_app_secret', 'sec')");
+	const ig = async (message, me = false) => {
+		const raw = JSON.stringify({ object: "instagram", entry: [{ id: "1", messaging: [{ sender: { id: me ? "1" : "77" }, recipient: { id: me ? "77" : "1" }, message }] }] });
+		const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("sec"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+		await post("instagram", { "x-hub-signature-256": "sha256=" + Buffer.from(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw))).toString("hex") }, raw);
+	};
+	await ig({ mid: "a", is_unsupported: true });
+	assert.match((await last()).text, /Instagram не передає/);
+	assert.equal(sent.length, 1, "власник дізнався");
+	await ig({ mid: "b", is_unsupported: true, is_echo: true }, true);
+	await ig({ mid: "a", is_deleted: true });
+	assert.equal((await s.rows("SELECT COUNT(*) AS n FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.channel = 'instagram'"))[0].n, 1, "власне й видалене — ні");
+});
+
 test("відповідь клієнту пішла, а в базу не записалась: не помилка, а застереження; на мить — записується з другого разу", async () => {
 	const s = await crm();
 	await s.say(1, "Питання");
@@ -171,4 +202,23 @@ test("видалене в іншій вкладці: поллер каже, ск
 	await s.api("DELETE", "/deals/" + d.id);
 	await s.api("POST", "/activities/bulk", { ids: tasks.slice(0, 2), action: "delete" });
 	assert.deepEqual((await since(from)).counts, { deals: 1, shipments: 0, activities: 1 });
+});
+
+test("статус видаляють, а в іншій вкладці саме додали новий: новий лишається, замовлення видаленого переходять", async () => {
+	const s = await crm(), add = async (label) => { const r = await s.api("POST", "/stages", { label }); return r.body.stages.find((x) => x.label === label).key; };
+	const gone = await add("Зайвий"), deal = await s.made("/deals", { title: "Фара", amount: 100, stage: gone });
+	s.once("SELECT COUNT(*) AS orders FROM deals WHERE stage = ?", () => add("Новенький"));
+	const r = await s.api("DELETE", "/stages/" + gone), labels = JSON.parse((await s.rows("SELECT value FROM settings WHERE key = 'stages'"))[0].value).map((x) => x.label);
+	assert.deepEqual([r.status, r.body.moved, labels.includes("Новенький"), labels.includes("Зайвий")], [200, 1, true, false], labels.join());
+	assert.deepEqual([(await s.rows("SELECT stage FROM deals WHERE id = " + deal.id))[0].stage, (await s.rows("SELECT COUNT(*) AS n FROM stock_context"))[0].n], ["new", 0]);
+	assert.equal((await s.rows("SELECT COUNT(*) AS n FROM audit_log WHERE entity = 'deals' AND action = 'update'"))[0].n, 1, "відхилена спроба сліду не лишає");
+});
+
+test("новий токен Instagram — кнопка після замовлення не веде в чат попереднього акаунта, доки не натиснули «Перевірити»; той самий токен — на місці", async () => {
+	const s = await crm();
+	await s.rows("INSERT INTO settings (key, value) VALUES ('ig_token', 'IGAA1'), ('ig_username', 'old_shop'), ('ig_account_name', '@old_shop')");
+	const name = async (body) => { const r = (await s.api("PUT", "/settings", body)).body; return [r.ig_username, r.ig_account_name].join(); };
+	assert.equal(await name({ ig_token: "IGAA1" }), "old_shop,@old_shop");
+	assert.equal(await name({ ig_app_secret: "x" }), "old_shop,@old_shop");
+	assert.equal(await name({ ig_token: "IGAA2" }), ",");
 });

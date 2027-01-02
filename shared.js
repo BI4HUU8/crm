@@ -154,11 +154,16 @@ export const CARRIERS = ["Delivery", "Meest", "Укрпошта", "SAT"];
 /* Останні 9 цифр телефону: 0671234567, +38 (067) 123–45–67 і «0671234567 (Олена, після 18)» → 671234567; не номер — null.
    Номер від примітки відділяють літери, а після українського номера зайвих цифр не беремо. Те саме в telHref (index.html).
    Кожен запис contacts.phone пише поруч і contacts.phone_key — за ним шукаємо клієнта */
+const firstNumber = (phone) => String(phone || "").split(/\p{L}+/u).map((s) => s.replace(/\D/g, "")).find((s) => s.length >= 9) || "";
+const uaNumber = (digits) => (/^(?:(?:00)?3?800?|0)([3-9]\d{8})/.exec(digits) || [])[1];
 export function phoneKey(phone) {
-  const digits = String(phone || "").split(/\p{L}+/u).map((s) => s.replace(/\D/g, "")).find((s) => s.length >= 9);
-  if (!digits) return null;
-  const ua = /^(?:(?:00)?3?800?|0)([3-9]\d{8})/.exec(digits);
-  return ua ? ua[1] : digits.slice(-9);
+  const digits = firstNumber(phone);
+  return uaNumber(digits) || digits.slice(-9) || null;
+}
+/* Номер із кодом країни, лише цифри: «8 067…», «00380…» і «067… (Олена)» → 380671234567; не номер — "" */
+export function phoneFull(phone) {
+  const digits = firstNumber(phone), ua = uaNumber(digits);
+  return ua ? "380" + ua : digits.replace(/^00(?=[1-9])/, "");
 }
 
 /* Лишено для сумісності: телефон без пробілів, дужок, дефісів і плюса */

@@ -330,3 +330,15 @@ test("спроба зламу не змушує CRM перечитувати д�
 	await attack({ ip: "198.51.100.9" });
 	assert.equal(await last(), before);
 });
+
+test("номер для Viber, вписаний по-старому чи з приміткою, — той самий робочий номер", async () => {
+	const button = async (phone) => {
+		await DB.prepare("INSERT INTO settings (key, value) VALUES ('viber_phone', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(phone).run();
+		const { body } = await orders.place(order());
+		return (/%2B(\d+)$/.exec((body.chat?.links || []).find((l) => l.channel === "viber")?.url) || [])[1];
+	};
+	for (const phone of ["0635685378", "+38 (063) 568-53-78", "8 063 568 53 78", "00380635685378", "0635685378 (Viber, до 18)"]) assert.equal(await button(phone), "380635685378", phone);
+	assert.equal(await button("+48 501 222 333"), "48501222333", "іноземний — як є");
+	assert.equal(await button("12345"), undefined);
+	await DB.prepare("DELETE FROM settings WHERE key = 'viber_phone'").run();
+});

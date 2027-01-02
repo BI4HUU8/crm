@@ -251,6 +251,19 @@ test("чекліст міняється по одному пункту; заст
 	assert.deepEqual([(await tick(0, "Інше")).status, (await tick(7, "Тексти")).status, (await tick("0].x", "Тексти")).status], [409, 409, 400]);
 });
 
+test("форма: поле тим часом змінили деінде — 409 із нинішнім; «уже нагадали» про строк — не зміна", async () => {
+	const s = await make({ notes: "було", deadlines: [{ label: "Домен", date: "2099-01-01" }] }), raw = (await rows("SELECT * FROM services WHERE id = ?", s.id))[0];
+	await put(s.id, { notes: "з іншої вкладки" });
+	const late = await put(s.id, { notes: "моє", was: { notes: raw.notes } });
+	assert.deepEqual([late.status, late.body.changed, late.body.now], [409, "notes", "з іншої вкладки"]);
+	assert.equal((await put(s.id, { price_minor: 20000, was: { price_minor: raw.price_minor } })).status, 200, "інше поле — без питань");
+	assert.equal((await put(s.id, { notes: "з іншої вкладки", was: { notes: raw.notes } })).status, 200, "те саме значення — питати нема про що");
+	assert.equal((await put(s.id, { notes: "моє", was: { notes: "з іншої вкладки" } })).body.notes, "моє");
+	await DB.prepare("UPDATE services SET deadlines = ? WHERE id = ?").bind('[{"label":"Домен","date":"2099-01-01","told":true}]', s.id).run();
+	assert.equal((await put(s.id, { deadlines: [{ label: "Домен", date: "2099-02-02" }], was: { deadlines: raw.deadlines } })).status, 200);
+	assert.equal((await put(s.id, { deadlines: [], was: { deadlines: raw.deadlines } })).body.changed, "deadlines");
+});
+
 test("некоректне не зберігається", async () => {
 	for (const bad of [{ name: " " }, { url: "javascript:alert(1)" }, { url: "ftp://a.b" }, { state: "нема" }, { price_minor: -1 }, { price_minor: "" }, { period_months: 1.5 }, { next_pay: "2026-02-30" },
 		{ deadlines: [{ label: "", date: "2027-01-01" }] }, { deadlines: [{ label: "Домен", date: "завтра" }] }, { deadlines: "x" }, { fields: [{ label: "", value: "1" }] }]) {

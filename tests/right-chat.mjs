@@ -123,6 +123,11 @@ try {
 	same("у картці всі завдання замовлення, навіть поза «Скільки записів показувати»", await js(`await pollNewOrders(); await card(${a}); const r = ${inCard}; await shut(); return [settings.list_limit, state.data.activities.length, r]`), ["100", 102, ["Без терміну", "Передзвонити Олі"]]);
 	same("… і коли перечитали самі завдання", await js(`await loadLists(["activities"]); await card(${a}); const r = ${inCard}; await shut(); return r`), ["Без терміну", "Передзвонити Олі"]);
 
+	/* ---------- вкладення без адреси: Instagram її не завжди дає ---------- */
+	await s.DB.prepare(`INSERT INTO messages (conversation_id, direction, attachments) VALUES (2, 'in', '[{"type":"share","url":""}]'), (2, 'in', '[{"type":"image","url":"https://x.test/1.jpg"}]')`).run();
+	same("вкладення без адреси — словами, а не порожня бульбашка; з адресою — як було", await js(`openTab("messages"); await openConversation(2); await till(() => document.querySelectorAll("#convMsgs .bub").length > 1);
+		return [...document.querySelectorAll("#convMsgs .bub")].slice(-2).map((b) => [b.firstElementChild.textContent, !!b.querySelector("a"), !!b.querySelector("img")])`), [["📎 допис", false, false], ["", true, true]]);
+
 	same("помилок на сторінці немає", p.tab.errors, []);
 } catch (e) { ok("тест дійшов до кінця", false, String(e.stack || e)); }
 await br.close();

@@ -150,7 +150,7 @@ svc = (() => {
     if (!await closeOk(s, body.state)) return false;
     const row = await api("/services/" + id, {method:"PUT", body: JSON.stringify(body)});
     toast("Стан: " + stateText(row) + (row.state === "paused" ? ". Оплата не нараховується, доки не відновите" : must() && row.state === "active" && isPaying(row) && s && s.state !== "active" ? ". Наступна оплата: " + fmtDate(row.next_pay) : ""));
-    return true;
+    return row;
   }
   async function remove(id) {
     const s = byId(id);
@@ -234,6 +234,9 @@ svc = (() => {
     if (focus && [document.body, $("#modal"), $("#form")].includes(document.activeElement)) el.querySelector(at ? "#" + at : focus)?.focus({ preventScroll:true });
 
     const err = (t) => { $("#formErr").textContent = t || ""; };
+    /* «Наступна оплата», яку бачить менеджер: з нею сервер звіряє оплату, щоб не записати її двічі. Зрушити її могли й ціна чи стан, щойно змінені тут-таки:
+       оплату натиснули, доки картку ще не перемальовано. Чужих змін сюди не беремо навмисно */
+    let nextSeen = s.next_pay;
     /* Одна дія картки: доки вона йде, кнопку вдруге не натиснути; після неї картка перемальовується */
     const act = (btn, job, back) => async () => {
       if (btn.disabled) return;
@@ -247,13 +250,14 @@ svc = (() => {
     const send = (method, path, body) => api("/services/" + id + path, {method, body: body && JSON.stringify(body)});
     const on = (sel, ev, make) => el.querySelectorAll(sel).forEach(b => { b[ev] = make(b); });
     const uncheck = (b) => () => { b.checked = !b.checked; };
-    on("#svcState", "onchange", (b) => act(b, async () => { const done = await setState(id, b.value); if (!done) b.value = [...b.options].find(o => o.defaultSelected).value; return done; }, () => { b.value = [...b.options].find(o => o.defaultSelected).value; }));
+    on("#svcState", "onchange", (b) => act(b, async () => { const done = await setState(id, b.value); if (done) nextSeen = done.next_pay; else b.value = [...b.options].find(o => o.defaultSelected).value; return done; }, () => { b.value = [...b.options].find(o => o.defaultSelected).value; }));
     const enter = (inp, go) => { inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } }; };
     /* Ціна: зберігається, щойно з поля вийшли чи натиснули Enter; порожнє чи хибне — лишається попередня */
     const price = (inp, path, body) => {
       const save = act(inp, async () => {
         if (inp.value.trim() === "" || !(Number(inp.value) >= 0)) throw new Error("Ціна — число від 0");
-        await send("PUT", path, body(minor(inp.value)));
+        const row = await send("PUT", path, body(minor(inp.value)));
+        if (!path && !s.price_minor) nextSeen = row.next_pay; // першу ціну вписано: день оплати щойно зʼявився
         toast("Ціну змінено: " + uah(minor(inp.value)));
       }, () => { inp.value = inp.defaultValue; });
       inp.onchange = () => { if (inp.value !== inp.defaultValue) save(); };
@@ -277,7 +281,7 @@ svc = (() => {
       periods.oninput = cost.oninput = () => { if (!mine && Number(cost.value) > 0 && Number(periods.value) >= 1) amount.value = sum(cost.value); };
       price(cost, "", (v) => ({ price_minor: v }));
       const go = $("#svcPayBtn").onclick = act($("#svcPayBtn"), async () => {
-        const { service } = await send("POST", "/pay", { amount_minor: Math.round(Number(amount.value) * 100), periods: Number(periods.value), paid_at: $("#svcPaidAt").value === $("#svcPaidAt").defaultValue ? undefined : $("#svcPaidAt").value, next_was: s.next_pay });
+        const { service } = await send("POST", "/pay", { amount_minor: Math.round(Number(amount.value) * 100), periods: Number(periods.value), paid_at: $("#svcPaidAt").value === $("#svcPaidAt").defaultValue ? undefined : $("#svcPaidAt").value, next_was: nextSeen });
         toast("Оплату записано. " + nextLabel() + ": " + fmtDate(service.next_pay));
       });
       for (const inp of [periods, amount, $("#svcPaidAt")]) enter(inp, go);
@@ -293,6 +297,9 @@ svc = (() => {
   }
 
   /* ---------- Форма ---------- */
+  /* Значення поля з бази — словами, для питання «тим часом змінено» */
+  const fieldText = (k, v) => !v && v !== 0 ? "" : k === "contact_id" ? contactName(v) || "№" + v : k === "state" ? SERVICE_STATES[v] : k === "price_minor" ? uah(v) : ["started_at", "next_pay"].includes(k) ? fmtDate(v)
+    : k === "deadlines" ? parse(v).map(d => d.label + " " + fmtDate(d.date)).join(", ") : k === "fields" ? parse(v).map(f => f.label + ": " + f.value).join(", ") : k === "checklist" ? parse(v).map(c => (c.done ? "✓ " : "") + c.text).join(", ") : String(v);
   function openForm(record, from) {
     const s = record || { state:"prep", step: own("steps")[0] || "", period_months:1, price_minor:0, ...from };
     const known = (k, saved) => [...saved, ...own(k).filter(l => !saved.some(v => v.label === l)).map(label => ({ label }))];
@@ -321,7 +328,9 @@ svc = (() => {
       // У наявному записі — лише змінені поля: решту за цей час міг змінити хтось інший
       const body = was ? Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]))) : now;
       if (!Object.keys(body).length) return closeForm();
-      const saved = await api("/services" + (record ? "/" + record.id : ""), {method: record ? "PUT" : "POST", body: JSON.stringify(body)});
+      const saved = record ? await putRow("services", record.id, Object.fromEntries(Object.keys(body).map(k => [k, record[k]])), () => body, (k, there) => meanwhile("Поле «" + (k === "next_pay" ? nextLabel() : AUDIT_SERVICES[k] || AUDIT_FIELDS[k]) + "»", fieldText(k, there)))
+        : await api("/services", {method:"POST", body: JSON.stringify(body)});
+      if (!saved) throw new Error("Не збережено: у CRM лишилося те, що записали тим часом");
       await refresh();
       loadReport();
       if (!here()) return toast("Збережено «" + now.name + "»");

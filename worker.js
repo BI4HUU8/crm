@@ -255,9 +255,9 @@ async function saveStage(env, key, body) {
 /* /api/stages/<key>: видалити статус. Його замовлення переходять у перший із решти — разом зі складом і записом у журнал,
    одним пакетом: або все, або нічого. Рахує й переводить база, бо в браузері завантажено лише частину замовлень.
    GET — скільки їх і куди перейдуть (для запитання перед видаленням) */
-async function handleStages(request, env, key) {
+async function handleStages(request, env, key, attempt = 0) {
   if (request.method === "PUT") return saveStage(env, key, await request.json().catch(() => null));
-  const list = stageList(await getSettings(env));
+  const { stages: raw = null } = await getSettings(env), list = stageList({ stages: raw });
   const stage = list.find((s) => s.key === key), to = list.find((s) => s.key !== key);
   if (!stage || !to) return bad("Такого статусу вже немає", 404);
   if (request.method === "GET") {
@@ -267,7 +267,9 @@ async function handleStages(request, env, key) {
   if (request.method !== "DELETE") return bad("Така дія тут не підтримується", 405);
   if (REQUIRED_STAGES.includes(key)) return bad(REQUIRED_ERROR);
   const next = list.filter((s) => s.key !== key);
-  const [count] = await env.DB.batch([
+  const statements = [
+    // Список статусів досі той, який прочитали: доданий чи перейменований щойно в іншій вкладці не затираємо. Ні — база відхиляє весь пакет (wasChanged)
+    env.DB.prepare("INSERT INTO stock_context (id, reason) SELECT 1, NULL WHERE (SELECT value FROM settings WHERE key = 'stages') IS NOT ?").bind(raw),
     env.DB.prepare("SELECT COUNT(*) AS orders FROM deals WHERE stage = ?").bind(key),
     ...(env.audit ? [env.DB.prepare(
       "INSERT INTO audit_log (actor, ip, action, entity, entity_id, changes) " +
@@ -275,8 +277,14 @@ async function handleStages(request, env, key) {
     ).bind(env.audit.actor, env.audit.ip, stage.label || key, to.key, key)] : []),
     ...stock.withWhy(env, { reason: "order", text: "Статус «" + (stage.label || key) + "» видалено" }, stock.moveStageStatements(env, key, to.key)),
     settingStatement(env, "stages", JSON.stringify(next)),
-  ]);
-  const moved = count.results[0].orders;
+  ];
+  let done;
+  try { done = await env.DB.batch(statements); }
+  catch (e) {
+    if (!stock.wasChanged(e)) throw e;
+    return attempt < 4 ? handleStages(request, env, key, attempt + 1) : bad("Статуси саме змінюють в іншій вкладці. Спробуйте ще раз", 409);
+  }
+  const moved = done[1].results[0].orders;
   note(env, { action: "update", entity: "settings", id: null, changes: { stages: [stage.label || key, to.label || to.key], moved: [null, moved] } });
   return json({ ok: true, moved, stages: next });
 }
@@ -469,6 +477,8 @@ async function handleApi(request, env, url, ctx) {
       note(env, { skip: !changed.length, changes: Object.fromEntries(changed.map((k) => [k, null])) });
       // Опис бота стерли: який саме прибрати в Telegram, знатиме tgProfile
       if (values.tgc_about !== undefined) values.tgc_about_was = String(values.tgc_about ?? "").trim() ? "" : before.tgc_about || before.tgc_about_was || "";
+      // Новий токен Instagram може бути від іншого акаунта: кнопка після замовлення вела б у чат попереднього. Назву поверне «Перевірити», як і в бота
+      if (values.ig_token && values.ig_token !== before.ig_token) Object.assign(values, { ig_account_name: "", ig_username: "", ig_account_id: "" });
       await saveSettings(env, values);
       // Уже збережено: не перечитались — віддаємо те, що записали, а не помилку
       return json(publicSettings(await getSettings(env).catch(() => ({ ...before, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v)])) }))));
