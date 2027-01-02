@@ -21,12 +21,12 @@ async function findOrCreateContact(env, { name, firstName, lastName, email, phon
   const found = await findContactByPhone(env, phone);
   if (found) {
     // Публічна форма анонімна: чужий номер телефону не дає права міняти збережені дані клієнта.
-    // Заповнюємо лише порожні поля; адреса цього замовлення все одно лежить у нотатках угоди.
+    // Заповнюємо лише порожнє; адреса цього замовлення все одно лежить у нотатках угоди.
+    // Місто з відділенням і отримувач із телефоном — парами: до Києва без відділення дописали б відділення у Львові
+    const fill = (a, b) => [a, b].map((k) => k + " = CASE WHEN COALESCE(" + a + ",'') = '' AND COALESCE(" + b + ",'') = '' THEN ? ELSE " + k + " END").join(", ");
     return env.DB.prepare(
-      "UPDATE contacts SET email = COALESCE(NULLIF(email,''), ?), " +
-      "delivery_city = COALESCE(NULLIF(delivery_city,''), ?), delivery_warehouse = COALESCE(NULLIF(delivery_warehouse,''), ?), " +
-      "delivery_recipient = COALESCE(NULLIF(delivery_recipient,''), ?), delivery_phone = COALESCE(NULLIF(delivery_phone,''), ?) " +
-      "WHERE id = ? RETURNING *"
+      "UPDATE contacts SET email = COALESCE(NULLIF(email,''), ?), " + fill("delivery_city", "delivery_warehouse") + ", " + fill("delivery_recipient", "delivery_phone") +
+      " WHERE id = ? RETURNING *"
     ).bind(email, city, branch, name, phone, found.id).first();
   }
   const { first_name, last_name } = contactName({ name, firstName, lastName });
@@ -71,6 +71,9 @@ function chatLinks(s, token) {
   return links.length ? { text: s.order_chat_text || DEFAULT_CHAT_TEXT, links } : null;
 }
 
+/* Кнопки — лише додаток: замовлення вже записано, і збій налаштувань не має виглядати як відмова */
+const orderChat = (env, token) => getSettings(env).then((s) => chatLinks(s, token)).catch((e) => { console.error("chat links:", e && e.message); return null; });
+
 /* 2 позиції, 5 позицій, 21 позиція */
 /* Назва замовлення — з його товарів: [{ name, slug }]. web — замовлення із сайту */
 export const orderTitle = (items, web) => items.length === 1
@@ -90,7 +93,7 @@ export async function placeOrder(env, order) {
     if (!orderRef) return null;
     const dup = await env.DB.prepare("SELECT id, chat_token FROM deals WHERE order_id = ?").bind(orderRef).first();
     if (!dup) return null;
-    const chat = chatLinks(await getSettings(env), dup.chat_token);
+    const chat = await orderChat(env, dup.chat_token);
     return { status: 200, body: { ok: true, duplicate: true, orderNumber: String(dup.id), deal_id: dup.id, chat } };
   };
   const dup = await duplicate();
@@ -187,7 +190,7 @@ export async function placeOrder(env, order) {
   }));
   return {
     status: 201, dealId: deal.id,
-    body: { ok: true, orderNumber: String(deal.id), deal_id: deal.id, amountMinor, items: outItems, chat: chatLinks(await getSettings(env), chatToken) },
+    body: { ok: true, orderNumber: String(deal.id), deal_id: deal.id, amountMinor, items: outItems, chat: await orderChat(env, chatToken) },
   };
 }
 

@@ -5,8 +5,8 @@
    - /webhook/media/<id>.jpeg — фото, які CRM надсилає клієнтам
    - API для інтерфейсу: /api/conversations…, /api/messengers…
    ============================================================ */
-import { json, bad, getSettings, saveSettings, findContactByPhone, phoneKey, SQL_DIGITS } from "./shared.js";
-import { tgNotify, tgEsc, tgChatIds } from "./telegram.js";
+import { json, bad, getSettings, saveSettings, findContactByPhone, phoneKey, SQL_DIGITS, sleep } from "./shared.js";
+import { tgNotify, tgEsc, tgChatIds, cut } from "./telegram.js";
 import { note, writeAudit } from "./audit.js";
 
 const GRAPH_VERSION = "v23.0"; // версія Graph API; Meta підтримує кожну щонайменше 2 роки
@@ -63,7 +63,7 @@ async function upsertConversation(env, channel, externalId, profile) {
 }
 
 function preview(text, attachments) {
-  if (text) return String(text).slice(0, 200);
+  if (text) return cut(text, 200, "");
   if (attachments && attachments.length) return "📎 " + (attachments[0].type || "вкладення");
   return "";
 }
@@ -74,25 +74,21 @@ function notifyInbound(env, ctx, s, conv, text, attachments) {
   const label = CHANNEL_NAMES[conv.channel] || conv.channel;
   const who = conv.name || (conv.username ? "@" + conv.username : "Клієнт");
   const body = text || preview(text, attachments) || "—";
-  tgNotify(env, ctx, "💬 <b>" + label + "</b> · " + tgEsc(who) + "\n" + tgEsc(String(body).slice(0, 500)), "message", s);
+  tgNotify(env, ctx, "💬 <b>" + label + "</b> · " + tgEsc(who) + "\n" + tgEsc(cut(body, 500)), "message", s); // за символами: розрізаного емодзі Telegram не приймає, і сповіщення не прийшло б
 }
 
-/* Повертає true, якщо повідомлення нове (не повтор вебхука) */
+/* Повертає true, якщо повідомлення нове (не повтор вебхука). Розмова й повідомлення — одним пакетом: якби повідомлення записалось саме,
+   повторений вебхук узяв би його за вже показане, і клієнта ніхто не помітив би */
 async function addMessage(env, conv, { direction, text, attachments, externalId, status }) {
   const att = attachments && attachments.length ? JSON.stringify(attachments) : null;
-  const res = await env.DB.prepare(
-    "INSERT OR IGNORE INTO messages (conversation_id, direction, text, attachments, external_id, status) VALUES (?,?,?,?,?,?)"
-  ).bind(conv.id, direction, text || null, att, externalId ? String(externalId) : null, status || null).run();
-  if (!res.meta || !res.meta.changes) return false;
-  if (direction === "in") {
-    await env.DB.prepare(
-      "UPDATE conversations SET last_message=?, last_at=CURRENT_TIMESTAMP, last_in_at=CURRENT_TIMESTAMP, unread=unread+1 WHERE id=?"
-    ).bind(preview(text, attachments), conv.id).run();
-  } else {
-    await env.DB.prepare("UPDATE conversations SET last_message=?, last_at=CURRENT_TIMESTAMP WHERE id=?")
-      .bind(preview(text, attachments), conv.id).run();
-  }
-  return true;
+  const ext = externalId ? String(externalId) : null;
+  const [, added] = await env.DB.batch([
+    env.DB.prepare("UPDATE conversations SET last_message=?1, last_at=CURRENT_TIMESTAMP" + (direction === "in" ? ", last_in_at=CURRENT_TIMESTAMP, unread=unread+1" : "") +
+      " WHERE id=?2 AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id=?2 AND external_id=?3)").bind(preview(text, attachments), conv.id, ext),
+    env.DB.prepare("INSERT OR IGNORE INTO messages (conversation_id, direction, text, attachments, external_id, status) VALUES (?,?,?,?,?,?) RETURNING id")
+      .bind(conv.id, direction, text || null, att, ext, status || null),
+  ]);
+  return added.results.length > 0;
 }
 
 /* Telegram дає номер, коли клієнт натискає «Поділитися номером» — за ним знаходимо контакт */
@@ -575,6 +571,7 @@ async function savePhoto(env, conv, data) {
   return env.PUBLIC_ORIGIN + "/webhook/media/" + id + ".jpeg";
 }
 
+/* Помилка — повідомлення не пішло. false — клієнт його отримав, але в базу воно не записалось: надсилати вдруге не можна */
 async function sendToConversation(env, conv, text, photo) {
   const s = await getSettings(env);
   let externalId = null, imageUrl = "";
@@ -590,10 +587,12 @@ async function sendToConversation(env, conv, text, photo) {
     throw new Error("Невідомий канал");
   }
   // Instagram ще пришле це повідомлення як echo — унікальний індекс не дасть задублювати
-  await addMessage(env, conv, {
+  const record = () => addMessage(env, conv, {
     direction: "out", text, externalId, status: "sent",
     attachments: imageUrl ? [{ type: "image", url: imageUrl }] : null,
   });
+  try { await record().catch(() => sleep(300).then(record)); return true; }
+  catch (e) { console.error("sent, not saved:", e && e.message); return false; }
 }
 
 /* Номер ТТН клієнту одразу після створення накладної: Telegram (вимикається: client_ttn_tg = 0),
@@ -620,9 +619,11 @@ export async function sendTtnToClient(env, dealId, number, carrier = null) {
       "ORDER BY (id=?1) DESC, (contact_id IS ?2) DESC, (channel='telegram') DESC, COALESCE(last_at, created_at) DESC, id DESC LIMIT 1"
     ).bind(deal.conversation_id || 0, deal.contact_id || 0, JSON.stringify(channels)).first();
     if (!conv) return null;
-    const dup = await env.DB.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND direction='out' AND instr(text, ?) > 0 LIMIT 1")
-      .bind(conv.id, number).first();
-    if (dup) return null;
+    // Цей номер уже писали — вдруге не шлемо. Лише цілим: в інших перевізників він буває й із 4 цифр, а вони є в сумі чи телефоні. Знаків, які щось означають у виразі, номер не має (saveShipment)
+    const { results: wrote } = await env.DB.prepare("SELECT text FROM messages WHERE conversation_id=? AND direction='out' AND instr(text, ?) > 0 ORDER BY id DESC LIMIT 50")
+      .bind(conv.id, number).all();
+    const whole = new RegExp("(?<![\\p{L}\\d])" + number + "(?![\\p{L}\\d])", "u");
+    if (wrote.some((m) => whole.test(m.text))) return null;
     const own = String(s.client_ttn_text || DEFAULT_TTN_TEXT), values = { order: deal.id, ttn: number, carrier: carrier || "Нова Пошта" };
     await sendToConversation(env, conv, (carrier && !own.includes("{carrier}") ? CARRIER_TTN_TEXT : own).replace(/\{(order|ttn|carrier)\}/g, (m, k) => values[k]));
     return { sent: true, channel: conv.channel };
@@ -685,10 +686,11 @@ export async function handleMessengersApi(request, env, url, parts) {
       const text = String(body.text || "").trim();
       if (body.photo && !validPhoto(body.photo)) return bad("Фото має бути JPEG до 600 КБ");
       if (!text && !body.photo) return bad("Порожнє повідомлення");
-      try { await sendToConversation(env, conv, body.photo ? "" : text, body.photo); }
+      let saved;
+      try { saved = await sendToConversation(env, conv, body.photo ? "" : text, body.photo); }
       catch (e) { return bad(e.message, 502); }
       note(env, { action: "send" });
-      return json({ ok: true }, 201);
+      return json({ ok: true, ...(saved ? {} : { unsaved: true }) }, 201);
     }
     if (sub === "contact" && method === "POST") {
       // Контакт уже привʼязали в іншій вкладці: віддаємо його, а не створюємо другий

@@ -46,16 +46,11 @@ export const adminCsp = async (html, base) =>
 
 export const bad = (message, status = 400) => json({ error: message }, status);
 
-/* Усі налаштування, разом із секретами — тільки для використання всередині воркера */
+/* Усі налаштування, разом із секретами — тільки для використання всередині воркера.
+   Збій бази — помилка, а не порожні налаштування: з ними CRM мовчки працювала б за стандартними статусами й затерла б власні */
 export async function getSettings(env) {
-  try {
-    const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
-    const out = {};
-    for (const row of results) out[row.key] = row.value;
-    return out;
-  } catch (e) {
-    return {};
-  }
+  const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
+  return Object.fromEntries(results.map((row) => [row.key, row.value]));
 }
 
 /* Статуси замовлень, доки їх не міняли в Налаштуваннях (той самий список — DEFAULT_STAGES в index.html) */
@@ -151,6 +146,10 @@ export const tagsError = (v) => tagList(v).length > MAX_TAGS ? "Позначок
 export const NOT_TAKEN = "Не забрали посилку";
 export const LOST_REASONS = ["Передумали", "Дорого", "Немає в наявності", "Не відповідає", NOT_TAKEN, "Купили в іншому місці", "Помилкове замовлення"];
 export const RETURN_REASONS = ["Не підійшов", "Передумали", "Брак", "Пошкоджено в дорозі", "Надіслали не той товар"];
+
+/* Звичні способи оплати й перевізники (ті самі — в index.html). Решту вписують руками, а там буває імʼя: у журнал дій такого значення не пишемо */
+export const PAY_USUAL = ["Накладений платіж", "Оплата карткою", "Готівка"];
+export const CARRIERS = ["Delivery", "Meest", "Укрпошта", "SAT"];
 
 /* Останні 9 цифр телефону: 0671234567, +38 (067) 123–45–67 і «0671234567 (Олена, після 18)» → 671234567; не номер — null.
    Номер від примітки відділяють літери, а після українського номера зайвих цифр не беремо. Те саме в telHref (index.html).

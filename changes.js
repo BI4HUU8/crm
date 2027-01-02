@@ -21,6 +21,7 @@ export function changeQueries(env, url) {
 }
 
 /* → null — нічого; { full: true } — перечитати все; інакше lists — розділи, які перечитати цілком,
+   counts — скільки всього записів лишилося там, де щось видалили (старіших за завантажені CRM не бачить і сама не віднімає),
    chats — змінилися розмови (їх CRM перечитує окремо), ids — які записи змінилися (немає в rows — видалено), rows — ці записи й усе, що з ними показують: позиції, посилки, клієнт, товари */
 export async function collectChanges(env, results) {
   if (!results.length) return null;
@@ -29,27 +30,28 @@ export async function collectChanges(env, results) {
   if ([log, deals, notes].some((x) => x.length > MAX)) return { full: true, settings: true };
 
   const ids = { deals: new Set(deals.map((d) => d.id)), activities: new Set(notes.map((n) => n.id)), contacts: new Set(), products: new Set(), shipments: new Set() };
-  const items = new Set(), slugs = new Set(), lists = new Set();
+  const items = new Set(), slugs = new Set(), lists = new Set(), fewer = new Set();
   const add = (set, ...values) => values.forEach((v) => { if (Number(v)) set.add(Number(v)); });
   let full = false, settings = false, chats = false;
   for (const r of log) {
     const ch = JSON.parse(r.changes || "{}") || {}, gone = r.action === "delete";
     if (r.entity === "deals") {
       add(ids.deals, r.entity_id);
-      if (gone) lists.add("products").add("activities"); // товари повернулися на склад, а завдання лишилися без замовлення
+      if (gone) { lists.add("products").add("activities"); fewer.add("deals").add("shipments"); } // товари повернулися на склад, завдання лишилися без замовлення, а посилки зникли
     } else if (r.entity === "deal_items") {
       add(items, r.entity_id);
       add(ids.deals, ...(ch.deal_id || []));
       for (const slug of ch.slug || []) if (slug) slugs.add(slug);
     } else if (r.entity === "shipments") {
       add(ids.shipments, r.entity_id);
+      if (gone) fewer.add("shipments");
       add(ids.deals, ...(ch.deal_id || []));
     } else if (r.entity === "deal_returns") {
       add(ids.deals, ...(ch.deal_id || []));
       for (const slug of ch.slug || []) if (slug) slugs.add(slug); // усю позицію повернули — за замовленням цього товару вже не знайти
     } else if (r.entity === "deal_payments") add(ids.deals, ...(ch.deal_id || []));
     else if (r.entity === "expenses") continue; // видно лише у «Звітах», а вони рахуються щоразу
-    else if (r.entity === "activities") add(ids.activities, r.entity_id);
+    else if (r.entity === "activities") { add(ids.activities, r.entity_id); if (gone) fewer.add("activities"); }
     else if (r.entity === "contacts" && ["create", "update"].includes(r.action)) add(ids.contacts, r.entity_id);
     else if (r.entity === "products" && !r.entity_id) lists.add("products"); // імпорт або синхронізація з адмінкою
     else if (r.entity === "products" && !(r.action === "update" && ch.slug)) add(ids.products, r.entity_id);
@@ -82,8 +84,10 @@ export async function collectChanges(env, results) {
       " UNION SELECT * FROM products WHERE slug IN (SELECT slug FROM deal_items WHERE deal_id " + IN(3) + ")", ids.products, slugs, ids.deals],
   };
   const names = Object.keys(queries).filter((k) => queries[k].slice(1).some((set) => set.size));
-  const found = names.length ? await env.DB.batch(names.map((k) => env.DB.prepare(queries[k][0]).bind(...queries[k].slice(1).map(json)))) : [];
+  const less = [...fewer], all = [...names.map((k) => env.DB.prepare(queries[k][0]).bind(...queries[k].slice(1).map(json))), ...less.map((k) => env.DB.prepare("SELECT COUNT(*) AS n FROM " + k))];
+  const found = all.length ? await env.DB.batch(all) : [];
   return {
+    ...(less.length ? { counts: Object.fromEntries(less.map((k, i) => [k, found[names.length + i].results[0].n])) } : {}),
     settings, chats, lists: [...lists],
     ids: Object.fromEntries(Object.entries(ids).map(([k, set]) => [k, [...set]])),
     rows: Object.fromEntries(names.map((k, i) => [k, found[i].results])),

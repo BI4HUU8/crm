@@ -1,7 +1,7 @@
 /* Нова Пошта без токена: довідник міст, відділень і вулиць (адреса замовлення) та посилки, внесені руками, — запис у базу.
    Усе, чому потрібен токен (створення ТТН, статуси, друк, відправник), — у novaposhta-later.js. Пізніше.
    later — той модуль або null, доки його вимкнено; передає worker.js */
-import { json, bad } from "./shared.js";
+import { json, bad, CARRIERS } from "./shared.js";
 import { note } from "./audit.js";
 import { sendTtnToClient } from "./messengers.js";
 
@@ -119,13 +119,10 @@ export async function persistShipment(env, data) {
 
   const contactId = Number(data.contact_id) || (row && row.contact_id);
   if (contactId && !data.keep_contact && (data.city || data.warehouse || data.recipient || data.phone)) { // лише внесене зараз: записане раніше могло бути про іншого клієнта
-    await env.DB.prepare(
-      "UPDATE contacts SET " +
-      "delivery_city=COALESCE(NULLIF(?,''),delivery_city), " +
-      "delivery_warehouse=COALESCE(NULLIF(?,''),delivery_warehouse), " +
-      "delivery_recipient=COALESCE(NULLIF(?,''),delivery_recipient), " +
-      "delivery_phone=COALESCE(NULLIF(?,''),delivery_phone) WHERE id=?"
-    ).bind(data.city || "", data.warehouse || "", data.recipient || "", data.phone || "", contactId).run();
+    // Парами: нове місто без відділення стирає й старе відділення, інакше в контакті лишилася б адреса, якої не буває
+    const set = [["city", "warehouse"], ["recipient", "phone"]].filter((pair) => pair.some((k) => data[k])).flat();
+    await env.DB.prepare("UPDATE contacts SET " + set.map((k) => "delivery_" + k + " = ?").join(", ") + " WHERE id = ?")
+      .bind(...set.map((k) => data[k] || null), contactId).run();
   }
   return row;
 }
@@ -176,7 +173,8 @@ async function saveShipment(request, env, ctx, later) {
   // Лише нова для замовлення посилка, ще не отримана й без відмови
   const fresh = !(known && known.deal_id && !taken) && !(tracked && FINAL.includes(String(tracked.status_code)));
   const client = fresh ? await sendTtnToClient(env, row.deal_id, row.number, carrier) : null;
-  const was = fixed ? old : known, byOther = (was ? was.carrier : null) === carrier ? {} : { carrier: [was ? was.carrier || NP_NAME : null, carrier || NP_NAME] };
+  const was = fixed ? old : known, names = [was ? was.carrier || NP_NAME : null, carrier || NP_NAME];
+  const byOther = (was ? was.carrier : null) === carrier ? {} : { carrier: names.every((v) => v === null || v === NP_NAME || CARRIERS.includes(v)) ? names : null }; // вписаного руками журнал не зберігає
   note(env, { id: row.id, ...(fixed ? { action: "update", changes: { number: [old.number, row.number], ...byOther } }
     : taken ? { action: "update", changes: { deal_id: [taken, row.deal_id], ...byOther } }
     : { changes: { number: [null, row.number], deal_id: [null, row.deal_id], ...byOther } }) });

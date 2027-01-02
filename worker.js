@@ -470,7 +470,8 @@ async function handleApi(request, env, url, ctx) {
       // Опис бота стерли: який саме прибрати в Telegram, знатиме tgProfile
       if (values.tgc_about !== undefined) values.tgc_about_was = String(values.tgc_about ?? "").trim() ? "" : before.tgc_about || before.tgc_about_was || "";
       await saveSettings(env, values);
-      return json(publicSettings(await getSettings(env)));
+      // Уже збережено: не перечитались — віддаємо те, що записали, а не помилку
+      return json(publicSettings(await getSettings(env).catch(() => ({ ...before, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v)])) }))));
     }
     return bad("Така дія тут не підтримується", 405);
   }
@@ -636,14 +637,14 @@ async function handleApi(request, env, url, ctx) {
     const sql = "UPDATE " + resource + " SET " + Object.keys(values).map((k) => k + " = ?").join(", ") + " WHERE id = ?" + (was.length ? " AND stock = ?" : "") + " RETURNING *";
     const stmt = env.DB.prepare(sql).bind(...Object.values(values), id, ...was);
     const renamed = resource === "products" && "slug" in data && data.slug !== pre.slug;
-    // Зміна статусу і склад — одним пакетом: не вистачило товару (одночасне замовлення) — статус теж не міняється
-    const moves = resource === "deals" ? stock.stageStockStatements(env, pre, data.stage) : [];
+    let moved = null; // зміна статусу замовлення (changeStage)
     const stockFail = (e) => { if (stock.isStockError(e)) return false; throw e; };
     const row = resource === "deal_items"
       ? await stock.updateItem(env, pre, data, stmt).catch(stockFail)
       : resource === "products" ? (await stock.stockBatch(env, { reason: "edit" }, [stmt, ...(renamed ? stock.renameStatements(env, id, pre.slug, data.slug) : [])]))[0].results[0]
-      : moves.length ? await stock.stockBatch(env, { reason: "order", deal: id }, [...moves, stmt]).then((r) => r[moves.length].results[0], stockFail)
+      : resource === "deals" && data.stage ? (moved = await stock.changeStage(env, pre, data.stage, stmt).catch(stockFail)) && moved.row
       : await stmt.first();
+    if (moved && moved.now) return json({ error: "Статус замовлення тим часом змінили деінде. Оновіть сторінку", changed: "stage", now: moved.now.stage }, 409);
     if (row === false) {
       const now = resource === "deal_items" && await env.DB.prepare("SELECT * FROM deal_items WHERE id = ?").bind(id).first();
       return bad(now && await stock.checkItemUpdate(env, now, data, true) || stock.STOCK_ERROR, 409);
@@ -654,7 +655,7 @@ async function handleApi(request, env, url, ctx) {
     }
     if (!row) return bad("Запису не знайдено: його могли видалити", 404);
     if (resource === "deal_items" && row.taken) await safely("stock", () => stock.notifyLowStock(env, ctx, [row.slug]));
-    if (moves.length) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
+    if (moved && moved.moved) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
     if (resource === "deals" && !pre.notified) await safely("order created", () => announceDeal(env, ctx, id));
     const changes = diff(resource, Object.keys(data), pre, row);
     note(env, { changes, skip: !Object.keys(changes).length });
@@ -747,7 +748,7 @@ export class Orders extends WorkerEntrypoint {
     const env = await opened(this.env, "Сайт", text(a.ip, 45));
     const seen = { from: text(a.from, 100), fragment: text(a.fragment, 60), country: countryName(text(a.country, 2)), provider: text(a.provider, 100) };
     const changes = Object.fromEntries(Object.entries(seen).filter(([, v]) => v).map(([k, v]) => [k, [null, v]]));
-    const s = await getSettings(env), { token, chatIds } = await tgConfig(env, s);
+    const s = await getSettings(env).catch(() => ({})), { token, chatIds } = await tgConfig(env, s); // без налаштувань — лише запис у журнал
     const saved = await writeAttack(env, a.form, changes, s.tg_notify_attacks !== "0" && token && chatIds.length);
     if (saved && saved.tell) {
       this.ctx.waitUntil(sendTelegram(env, attackMessage({ ...seen, form: a.form, ip: env.audit.ip }, saved.hour, ATTACKS_HOUR), "attack", s));

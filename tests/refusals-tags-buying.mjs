@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { d1, limiter, context, network, fresh } from "./worker-env.mjs";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 
-const { cleanTags, CLIENT_TAGS, BAD_TAG, LOST_REASONS, RETURN_REASONS, NOT_TAKEN } = await import("../shared.js");
+const { cleanTags, CLIENT_TAGS, BAD_TAG, LOST_REASONS, RETURN_REASONS, NOT_TAKEN, PAY_USUAL, CARRIERS } = await import("../shared.js");
 const { orderMessage } = await import("../telegram.js");
 const { setDealStage } = await import("../stock.js");
 
@@ -106,6 +106,28 @@ test("знеособлення: позначки зникають, із прич
 	assert.deepEqual((await s.rows("SELECT note FROM stock_moves WHERE deal_id IS NOT NULL ORDER BY id")).map((x) => x.note), [null, "Брак", null]);
 });
 
+test("знеособлення: вписані руками оплата й перевізник зникають, звичні й спільні з іншими клієнтами — ні; у журналі дій їх немає", async () => {
+	const s = await crm(), his = await s.made("/contacts", { first_name: "Оля" }), other = await s.made("/contacts", { first_name: "Ігор" }), ids = [];
+	const order = async (contact_id, payment_method, method, carrier, number) => {
+		const d = await s.made("/deals", { title: "A", amount: 1, stage: "won", contact_id, payment_method });
+		await s.made("/deal_payments", { deal_id: d.id, amount_minor: 100, method });
+		await s.made("/shipments", { deal_id: d.id, number, carrier });
+		ids.push(d.id);
+	};
+	await order(his.id, "Картка Олі Коваль", "від Олі Коваль", "Чоловік Олі", "AA-1001");
+	await order(his.id, "Готівка", "Частинами", "Meest", "AA-1002");
+	await order(his.id, null, null, "Justin", "AA-1003");
+	await order(other.id, "Частинами", "Картка Ігоря", "Justin", "AA-1004");
+	assert.equal((await s.api("POST", "/contacts/" + his.id + "/erase")).status, 200);
+	const col = async (sql) => (await s.rows(sql)).map((r) => r.v);
+	assert.deepEqual(await col("SELECT payment_method AS v FROM deals ORDER BY id"), [null, "Готівка", null, "Частинами"]);
+	assert.deepEqual(await col("SELECT method AS v FROM deal_payments ORDER BY id"), [null, "Частинами", null, "Картка Ігоря"]);
+	assert.deepEqual(await col("SELECT carrier AS v FROM shipments ORDER BY id"), ["Інший перевізник", "Meest", "Justin", "Justin"]);
+	const log = (await col("SELECT changes AS v FROM audit_log")).join("\n");
+	assert.ok(!/Ол[іь]|Ігор/.test(log), log);
+	assert.ok(log.includes('"payment_method":null') && log.includes('"payment_method":[null,"Готівка"]') && log.includes('"carrier":null') && log.includes('"carrier":[null,"Meest"]'), log);
+});
+
 test("список закупівлі: мінімум, нові замовлення, продане за 30 днів; без обліку й відмов", async () => {
 	const s = await crm(), P = {};
 	for (const [k, stock, min_stock, track, cost_minor] of [["вистачає", 9, 2, 1, null], ["мінімум", 2, 2, 1, 1000], ["обіцяне", 5, 1, 1, null], ["без обліку", 0, 5, 0, null], ["ніхто не бере", 0, 0, 1, null], ["лише в новому", 6, 1, 1, 50]]) P[k] = await s.made("/products", { name: k, price_minor: 100, stock, min_stock, track, cost_minor });
@@ -130,6 +152,6 @@ test("список закупівлі: мінімум, нові замовлен
 
 test("слова однакові на сервері й на екрані", () => {
 	const page = readFileSync(new URL("../index.html", import.meta.url), "utf8"), list = (name) => new Function("return " + new RegExp("const (?:\\w+ = .*, )?" + name + " = (\\[[^\\]]*\\])").exec(page)[1])();
-	assert.deepEqual([list("CLIENT_TAGS"), list("LOST_USUAL"), list("RETURN_USUAL")], [CLIENT_TAGS, LOST_REASONS, RETURN_REASONS]);
+	assert.deepEqual([list("CLIENT_TAGS"), list("LOST_USUAL"), list("RETURN_USUAL"), list("PAY_USUAL"), list("CARRIERS")], [CLIENT_TAGS, LOST_REASONS, RETURN_REASONS, PAY_USUAL, CARRIERS]);
 	assert.ok(page.includes('BAD_TAG = "' + BAD_TAG + '"') && CLIENT_TAGS.includes(BAD_TAG) && LOST_REASONS.includes(NOT_TAKEN));
 });

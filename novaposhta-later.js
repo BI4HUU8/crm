@@ -91,9 +91,9 @@ const ACTIVE_SQL = "SELECT * FROM shipments WHERE " + ACTIVE_SHIPMENT + " ORDER 
 /* D1 Free дозволяє 50 запитів на один запуск воркера. На зміну статусів замовлень відводимо 30:
    решта — схема, налаштування, вибірки, запис посилок, Telegram і messengersCron. */
 const STAGE_BUDGET = 30;
-/* setDealStage: читання + зміна статусу; якщо рухається склад — ще списання, перевірка залишків і сповіщення */
-const STAGE_COST = 2;
-const STAGE_STOCK_COST = 9;
+/* setDealStage: читання + зміна статусу зі звіркою; якщо рухається склад — ще списання, перевірка залишків і сповіщення */
+const STAGE_COST = 3;
+const STAGE_STOCK_COST = 10;
 
 /* Усі посилки одним запитом: значення передаються як JSON */
 const SAVE_SQL =

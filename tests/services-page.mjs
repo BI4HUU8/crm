@@ -167,6 +167,16 @@ try {
 	await s.api("PUT", "/api/settings", { services_must_pay: "1" });
 	await js("await pollNewOrders()");
 
+	/* Телефон змінили в контакті: у списку й картці — вже новий, хоч «Послуги» не перечитувались */
+	const buyer = (await one()).contact_id, telWas = (await s.rows("SELECT phone FROM contacts WHERE id = " + buyer))[0].phone;
+	await p.go("services");
+	await js("await till(() => !listsLoading.size); await rest(50)");
+	await s.api("PUT", "/api/contacts/" + buyer, { phone: "0937776655" });
+	const tels = await js(`await pollNewOrders(); const r = [one(".table-wrap table.svc").innerText.includes("0937776655"), one(".table-wrap table.svc").innerText.includes("${telWas}")]; svc.open(${(await one()).id}); await till(() => one("#svcWorkAdd")); r.push(one("#svcCard a.tel").textContent); closeForm(); return r`);
+	ok("новий телефон клієнта видно одразу", tels.join("|") === "true|false|0937776655", tels);
+	await s.api("PUT", "/api/contacts/" + buyer, { phone: telWas });
+	await js("await pollNewOrders()");
+
 	/* Рядок ще на екрані, а запис видалили деінде */
 	const extra = (await s.api("POST", "/api/services", { name: "Тимчасовий", state: "prep" })).body;
 	await js("await pollNewOrders()");

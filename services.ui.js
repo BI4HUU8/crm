@@ -53,6 +53,7 @@ svc = (() => {
   const isPaid = (s) => s.state === "active" && isPaying(s) && s.next_pay > today();
   const nextLabel = () => must() ? "Наступна оплата" : "Оплачено до";
   const clientOf = (s) => contactName(s.contact_id) || s.client || "";
+  const phoneOf = (s) => { const c = state.data.contacts.find(x => x.id === s.contact_id); return (c ? c.phone : s.client_phone) || ""; }; // номер могли щойно змінити в контакті, а послуги перечитуються рідше
   const per = (s) => "₴ / " + (s.period_months === 1 ? "міс" : s.period_months === 12 ? "рік" : s.period_months + " міс");
   const priceText = (s) => !s.period_months ? "без регулярної оплати" : num((Number(s.price_minor) || 0) / 100) + " " + per(s);
   const minor = (v) => Math.round(Number(v) * 100);
@@ -99,7 +100,7 @@ svc = (() => {
   function view() {
     const f = state.f.svc, q = state.q.trim().toLowerCase(), rank = { prep:0, active:1, paused:2, closed:3 };
     let rows = all().filter(s => f.kind === "all" || (f.kind === "current" ? s.state !== "closed" : f.kind === "debt" ? s.debt_minor > 0 : f.kind === "paid" ? isPaid(s) : s.state === f.kind));
-    if (q) rows = rows.filter(s => matchQ([s.name, s.url, stateText(s), clientOf(s), s.client_phone, s.notes, ...parse(s.fields).map(v => v.value), ...parse(s.deadlines).map(d => d.label)].join(" "), onlyDigits(s.client_phone), q));
+    if (q) rows = rows.filter(s => matchQ([s.name, s.url, stateText(s), clientOf(s), phoneOf(s), s.notes, ...parse(s.fields).map(v => v.value), ...parse(s.deadlines).map(d => d.label)].join(" "), onlyDigits(phoneOf(s)), q));
     rows = [...rows].sort((a, b) => (b.debt_minor > 0) - (a.debt_minor > 0) || rank[a.state] - rank[b.state] || cmp(a.next_pay || "9", b.next_pay || "9") || b.id - a.id);
 
     const on = all().filter(s => s.state === "active"), debtors = all().filter(s => s.debt_minor > 0), sum = (list, fn) => list.reduce((n, s) => n + fn(s), 0);
@@ -111,7 +112,7 @@ svc = (() => {
       card("Працює", on.length, "готується: " + all().filter(s => s.state === "prep").length + ", призупинено: " + all().filter(s => s.state === "paused").length) + '</div>';
 
     const body = rows.map(s => {
-      const next = s.state === "closed" ? null : parse(s.deadlines).sort((a, b) => cmp(a.date, b.date))[0], phone = s.client_phone, link = safeUrl(s.url);
+      const next = s.state === "closed" ? null : parse(s.deadlines).sort((a, b) => cmp(a.date, b.date))[0], phone = phoneOf(s), link = safeUrl(s.url);
       return '<tr data-svc="' + s.id + '"><td><b>' + esc(s.name) + '</b>' + (link ? '<div class="svc-sub"><a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(link.replace(/^https?:\/\/(www\.)?|\/$/g, "")) + '</a></div>' : '') +
           (s.open_works ? '<div class="svc-sub">робіт: ' + s.open_works + '</div>' : '') + '</td>' +
         '<td>' + ([esc(clientOf(s)), phone ? '<a class="tel" href="tel:' + esc(telHref(phone)) + '">' + esc(phone) + '</a>' : ""].filter(Boolean).join("<br>") || dash) + '</td>' +
@@ -194,7 +195,7 @@ svc = (() => {
     catch (e) { if (here()) here().innerHTML = '<div class="empty" role="alert">Не завантажено: ' + esc(e.message) + '</div>'; return; }
     const el = here(), s = byId(id);
     if (!el || !s) return;
-    const works = entries.filter(e => e.kind === "work"), paid = entries.filter(e => e.kind === "period"), checks = parse(s.checklist), link = safeUrl(s.url), phone = s.client_phone;
+    const works = entries.filter(e => e.kind === "work"), paid = entries.filter(e => e.kind === "period"), checks = parse(s.checklist), link = safeUrl(s.url), phone = phoneOf(s);
     const field = (label, html) => '<div class="field"><span class="lbl">' + label + '</span><div>' + html + '</div></div>';
     $("#formTitle").textContent = s.name;
     const sent = focus === "#svcWorkAdd" ? "#svcWork" : focus === "#svcPayBtn" ? "#svcP,#svcAmount" : ""; // щойно записане вдруге не потрібне

@@ -109,6 +109,29 @@ export function stageStockStatements(env, pre, stage) {
   return pre.stock_applied ? restoreStockStatements(env, pre.id) : [];
 }
 
+/* Замовлення досі таке, яким його прочитали: що робити зі складом, рахували від його статусу. Інший запит щойно змінив статус чи списання —
+   reason стає NULL, і база відхиляє весь пакет (wasChanged) */
+export const stillSame = (env, deal) => env.DB.prepare("INSERT INTO stock_context (id, reason) SELECT 1, NULL WHERE NOT EXISTS " +
+  "(SELECT 1 FROM deals WHERE id = ? AND stage = ? AND stock_applied = ?)").bind(deal.id, deal.stage, deal.stock_applied);
+export const wasChanged = (e) => /NOT NULL.*stock_context/i.test(String((e && e.message) || e));
+
+/* Перевести замовлення pre у статус stage: change — сам UPDATE … RETURNING *. Склад і статус — одним пакетом, тож не вистачило товару — статус теж не міняється.
+   → { row, moved } (moved — склад рухався; row немає — замовлення видалили) або { now } — статус тим часом змінили, нічого не записано */
+export async function changeStage(env, pre, stage, change) {
+  for (let deal = pre, attempt = 0; ; attempt++) {
+    const moves = stageStockStatements(env, deal, stage), list = [stillSame(env, deal), ...moves, change];
+    try {
+      const out = moves.length ? await stockBatch(env, { reason: "order", deal: pre.id }, list) : await env.DB.batch(list);
+      return { row: out[list.length - 1].results[0], moved: moves.length > 0 };
+    } catch (e) {
+      if (!wasChanged(e)) throw e;
+      deal = await env.DB.prepare("SELECT * FROM deals WHERE id = ?").bind(pre.id).first();
+      if (!deal) return { row: undefined, moved: false };
+      if (deal.stage !== pre.stage || attempt > 2) return { now: deal };
+    }
+  }
+}
+
 /* Усі замовлення статусу from — у статус to (from видаляють у Налаштуваннях). У «Новий» чи «Відмовлено» — товари повертаються на склад;
    між іншими статусами склад не змінюється */
 export function moveStageStatements(env, from, to) {
@@ -356,10 +379,10 @@ export async function setDealStage(env, ctx, dealId, stage) {
   const pre = await env.DB.prepare("SELECT * FROM deals WHERE id = ?").bind(dealId).first();
   if (!pre || pre.stage === stage) return pre;
   const move = env.DB.prepare("UPDATE deals SET stage = ?1, lost_reason = CASE WHEN ?1 = 'lost' THEN ?3 END WHERE id = ?2 RETURNING *").bind(stage, dealId, NOT_TAKEN);
-  const moves = stageStockStatements(env, pre, stage);
   try {
-    const row = (await stockBatch(env, { reason: "order", deal: dealId }, [...moves, move]))[moves.length].results[0];
-    if (moves.length) await notifyDealLowStock(env, ctx, row);
+    const { row, moved, now } = await changeStage(env, pre, stage, move);
+    if (now) return setDealStage(env, ctx, dealId, stage); // статус щойно змінили: рахуємо від нинішнього
+    if (moved) await notifyDealLowStock(env, ctx, row);
     return row;
   } catch (e) {
     if (!isStockError(e)) throw e;

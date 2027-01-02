@@ -3,7 +3,7 @@
    маршрут підключати не треба. Обробник лише уточнює, що сталося: note(env, { id, changes }).
    Значення пишемо тільки для полів із PLAIN; про решту (імена, телефони, адреси, нотатки, токени) — лише назву поля:
    запис журналу не можна виправити чи стерти, тож персональним даним і секретам тут не місце. */
-import { json } from "./shared.js";
+import { json, PAY_USUAL } from "./shared.js";
 
 export const AUDIT_DAYS = 365;
 
@@ -34,12 +34,16 @@ export function note(env, info) {
   if (env.audit) Object.assign(env.audit, info);
 }
 
+/* Поля, які вписують і руками: значення пишемо, лише коли воно звичне */
+const USUAL = { payment_method: PAY_USUAL };
+const mayShow = (k, v) => v === null || !USUAL[k] || USUAL[k].includes(v);
+
 /* { поле: [було, стало] } для PLAIN, { поле: null } для решти */
 export function diff(resource, fields, before, after) {
   const out = {};
   for (const k of fields) {
     const a = before[k] ?? null, b = after[k] ?? null;
-    if (a !== b) out[k] = (PLAIN[resource] || []).includes(k) ? [a, b] : null;
+    if (a !== b) out[k] = (PLAIN[resource] || []).includes(k) && mayShow(k, a) && mayShow(k, b) ? [a, b] : null;
   }
   return out;
 }

@@ -5,7 +5,7 @@
    Усе одним пакетом: або все, або нічого. Кількість запитів від числа товарів не залежить (D1 Free) */
 import { json, bad, getSettings, timeZone, localDay, money } from "./shared.js";
 import { writeAudit, note, diff } from "./audit.js";
-import { stockBatch, notifyLowStock, isStockError, shortages, shortageText, STOCK_ERROR } from "./stock.js";
+import { stockBatch, notifyLowStock, isStockError, shortages, shortageText, STOCK_ERROR, stillSame, wasChanged } from "./stock.js";
 
 const MAX_ITEMS = 200;
 const AUDIT = ["deal_id", "slug", "name", "qty", "amount_minor", "restocked", "reason"];
@@ -108,7 +108,7 @@ export async function returnItems(env, ctx, dealId, body) {
    «Облік» між тим вмикали чи вимикали: чого зі складу не списали, те не рахуємо й списаним за позицією, інакше відмова повернула б зайве.
    Додане в обмін і записане повернення грошей лишаються: їх прибирають у картці самі */
 export async function undoReturn(env, ctx, id) {
-  const r = await env.DB.prepare("SELECT r.*, d.stage FROM deal_returns r JOIN deals d ON d.id = r.deal_id WHERE r.id = ?").bind(id).first();
+  const r = await env.DB.prepare("SELECT r.*, d.stage, d.stock_applied FROM deal_returns r JOIN deals d ON d.id = r.deal_id WHERE r.id = ?").bind(id).first();
   if (!r) { note(env, { skip: true }); return json({ ok: true }); } // уже скасовано
   if (r.stage === "new" || r.stage === "lost") return bad("Спершу переведіть замовлення в робочий статус: зараз його товари на складі", 409);
   const HERE = "EXISTS (SELECT 1 FROM deal_returns WHERE id = ?1)", R = "FROM deal_returns r WHERE r.id = ?1";
@@ -118,6 +118,7 @@ export async function undoReturn(env, ctx, id) {
   let gone;
   try {
     gone = (await stockBatch(env, { reason: "order", deal: r.deal_id, text: "Повернення скасовано" }, [
+      stillSame(env, { id: r.deal_id, stage: r.stage, stock_applied: r.stock_applied }),
       run("UPDATE products SET stock = stock - " + BACK + " FROM deal_returns r WHERE r.id = ?1 AND products.slug = r.slug AND products.track = 1 AND " + BACK + " > 0"),
       run("UPDATE deals SET amount = ROUND(amount + (SELECT amount_minor " + R + ") / 100.0, 2) WHERE id = (SELECT deal_id " + R + ") AND " + HERE),
       // Спершу — чи є ще позиція: вставлена тут, вона б подвоїлась
@@ -127,6 +128,7 @@ export async function undoReturn(env, ctx, id) {
       run("DELETE FROM deal_returns WHERE id = ?1 RETURNING id"),
     ])).pop().results;
   } catch (e) {
+    if (wasChanged(e)) return bad("Не скасовано: статус замовлення щойно змінили. Перевірте його й спробуйте ще раз", 409);
     if (isStockError(e)) return bad("Не скасовано: повернутий товар уже забрало інше замовлення, на складі його не вистачає", 409);
     throw e;
   }

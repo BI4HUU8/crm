@@ -3,7 +3,8 @@ import { json, bad, cleanTags } from "./shared.js";
 import { note } from "./audit.js";
 
 const fullName = (c) => [c.first_name, c.last_name].filter(Boolean).join(" ").trim();
-const FILL = ["last_name", "email", "phone", "title", "company_id", "delivery_city", "delivery_warehouse", "delivery_recipient", "delivery_phone"];
+/* Порожнє в контакті заповнюємо з другого. Місто з відділенням і отримувач із телефоном — парами: відділення Львова до Києва не підходить */
+const FILL = [["last_name"], ["email"], ["phone"], ["title"], ["company_id"], ["delivery_city", "delivery_warehouse"], ["delivery_recipient", "delivery_phone"]];
 const RANK = ["lead", "prospect", "churned", "customer"]; // із двох статусів лишається той, що каже про клієнта більше
 
 /* POST /api/contacts/<id>/merge { from } — контакт from з тим самим телефоном зникає, а його замовлення, завдання, посилки, розмови й послуги
@@ -18,7 +19,7 @@ export async function mergeContacts(env, id, body) {
   if (!keep.phone_key || keep.phone_key !== gone.phone_key) return bad("Обʼєднати можна лише контакти з однаковим телефоном", 409);
 
   const set = {};
-  for (const k of FILL) if (!keep[k] && gone[k]) set[k] = gone[k];
+  for (const group of FILL) if (group.every((k) => !keep[k])) for (const k of group) if (gone[k]) set[k] = gone[k];
   if (RANK.indexOf(gone.status) > RANK.indexOf(keep.status)) set.status = gone.status;
   const tags = cleanTags([keep.tags, gone.tags].join(","));
   if (tags !== (keep.tags || null)) set.tags = tags;

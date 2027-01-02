@@ -1154,7 +1154,7 @@ const ROW_ORDER = {
   activities: (a, b) => a.done - b.done || !a.due_date - !b.due_date || cmp(a.due_date || "", b.due_date || "") || b.id - a.id,
 };
 /* Змінені записи (changes.js) — у вже завантажені списки: видалене зникає, решта стає на своє місце */
-function mergeChanges({ ids, rows }) {
+function mergeChanges({ ids, rows, counts }) {
   for (const [r, found] of Object.entries(rows)) {
     const gone = new Set([...(ids[r] || []), ...found.map(x => x.id)]);
     const ofDeals = new Set(["deal_items", "deal_payments", "deal_returns", "shipments"].includes(r) ? ids.deals : []); // позиції, оплати й посилки прийшли всі, що є в замовленні
@@ -1166,6 +1166,7 @@ function mergeChanges({ ids, rows }) {
     state.data[r] = kept.concat(found).sort(ROW_ORDER[r] || ((a, b) => b.id - a.id));
     if (r === "deals") (ids.deals || []).forEach(id => { if (!found.some(d => d.id === id)) forgetDeal(id); });
   }
+  Object.assign(state.stats, counts); // видалили щось: скільки лишилось, каже база — видалене могло бути старіше за завантажені
 }
 /* Замовлення видалили деінде: новим його не рахуємо, а відкриту картку закриваємо — зберегти в ній уже нічого не можна */
 function forgetDeal(id) {
@@ -2289,6 +2290,7 @@ function bindView() {
       forgetConvs(c => c.contact_id === id || !c.contact_id && !r.shared_with && tail && phoneTail(c.phone) === tail);
       await refresh(loadAll);
       if (r.shared_with) toast("Дані видалено, але листування з тим самим номером лишилося: цей номер є ще в контакті «" + contactName(r.shared_with) + "». Видаліть розмову в «Повідомленнях», якщо вона цього клієнта.", true);
+      else if (r.shared_deal) toast("Дані видалено, але листування лишилося: та сама розмова привʼязана й до замовлення №" + r.shared_deal + " іншого клієнта. Видаліть її в «Повідомленнях», якщо вона цього клієнта.", true);
       else toast("Персональні дані видалено");
     } catch (e) { fail("Дані не видалено")(e); }
   });
@@ -3546,6 +3548,12 @@ async function photoBase64(file) {
 /* Фото йде клієнтові назавжди, а вибирають його в чужому вікні й часом не те: спершу показуємо, що саме й кому */
 const askPhoto = (b64, conv) => ask("Надіслати це фото?" + (conv ? " Отримувач: " + convName(conv) + "." : ""), "Надіслати", "data:image/jpeg;base64," + b64);
 
+/* Надіслати клієнтові. Помилка — не пішло. Пішло, але в базу не записалось, — попереджаємо: інакше його надіслали б удруге */
+async function sendMessage(id, body) {
+  const r = await api("/conversations/" + id + "/messages", {method:"POST", body: JSON.stringify(body)});
+  if (r.unsaved) toast("Клієнт повідомлення отримав, але в історію CRM воно не записалося: збій бази. Удруге не надсилайте", true);
+}
+
 /* Помилка надсилання: у розмові id або, якщо вже відкрито іншу, — окремим повідомленням */
 function convFail(id, e) {
   if (state.conv.active === id && $("#convErr")) $("#convErr").textContent = e.message;
@@ -3560,7 +3568,7 @@ async function sendPhoto(file) {
   try {
     const photo = await photoBase64(file);
     if (!await askPhoto(photo, state.conv.list.find(c => c.id === id))) return;
-    await api("/conversations/" + id + "/messages", {method:"POST", body: JSON.stringify({photo})});
+    await sendMessage(id, {photo});
     photoSending.delete(id); lockConvSend();
     if (state.conv.active === id) state.conv.top = null;
     await refreshMessages();
@@ -3630,7 +3638,7 @@ async function sendConv() {
   convSending.add(id); lockConvSend();
   $("#convErr").textContent = "";
   try {
-    await api("/conversations/" + id + "/messages", {method:"POST", body: JSON.stringify({text})});
+    await sendMessage(id, {text});
     dropDraft(id, text);
     convSending.delete(id); lockConvSend();
     if (state.conv.active === id) state.conv.top = null;
@@ -3878,7 +3886,7 @@ async function sendDealChat(body) {
   dealChat.sending = true; lockDealSend();
   if (!queued && $("#dcErr")) $("#dcErr").textContent = ""; // доки фото стискалось, картку могла змінити форма; помилку попереднього повідомлення ще не прочитали
   try {
-    await api("/conversations/" + c.id + "/messages", {method:"POST", body: JSON.stringify(body)});
+    await sendMessage(c.id, body);
     if (body.text) dropDraft(c.id, body.text);
   } catch (e) { return dealChatFail(id, e); }
   finally { dealChat.sending = false; lockDealSend(); done(); }
@@ -4891,7 +4899,6 @@ function openDealCard(id) {
   $("#saveBtn").style.display = "none";
   const next = nextStage(deal.stage);
   const nb = $("#nextStageBtn");
-  nb.dataset.was = deal.stage;
   if (next) { nb.style.display = ""; nb.textContent = "→ " + next.label; nb.dataset.nextStage = next.key; }
   else { nb.style.display = "none"; nb.dataset.nextStage = ""; }
   showWindow($("#modal"));
@@ -5175,11 +5182,14 @@ $("#form").onsubmit = async (e) => {
 };
 
 $("#nextStageBtn").onclick = async (e) => {
-  const btn = $("#nextStageBtn"), { nextStage: key, was } = btn.dataset, id = currentDealId;
+  const btn = $("#nextStageBtn"), { nextStage: key } = btn.dataset, id = currentDealId, seen = cardWas;
   if (!key || !id || e.detail > 1) return; // другий клік подвійного: кнопка вже веде в наступний статус, а товар списано
   btn.disabled = true;
   try {
-    await putStage(id, key, was);
+    // Статус чи товар у картці щойно змінили, і вони ще зберігаються: чекаємо, інакше власну зміну ми назвали б чужою
+    if (!await cardSaved(id)) throw new Error("Зміну в картці не збережено, тож статус лишився як був. Перевірте замовлення й натисніть ще раз");
+    if (seen.stage === key) return; // цей самий статус щойно обрали в списку
+    await putStage(id, key, seen.stage);
     await refresh();
     repaintCard(id);
   } catch (e) { cardFail(id, "статус не змінено")(e); }

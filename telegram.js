@@ -47,7 +47,7 @@ const stripTags = (t) =>
 const MAX_TEXT = 4096;
 const textLength = (html) => stripTags(html).length;
 /* Обрізає по символах, а не посеред емодзі */
-const cut = (v, max, more = "…") => {
+export const cut = (v, max, more = "…") => {
   const chars = [...String(v ?? "")];
   return chars.length > max ? chars.slice(0, max).join("") + more : chars.join("");
 };
@@ -84,9 +84,11 @@ async function logResult(env, kind, res) {
 }
 
 export async function sendTelegram(env, text, kind = "message", settings) {
-  const cfg = await tgConfig(env, settings);
+  // База на мить не відповіла — пробуємо ще раз: сповіщення про замовлення інакше зникло б
+  const cfg = await tgConfig(env, settings).catch(() => sleep(1000).then(() => tgConfig(env, settings))).catch(() => null);
   let res;
-  if (!cfg.token) res = { ok: false, error: "Не задано токен бота" };
+  if (!cfg) res = { ok: false, error: "Збій бази: налаштування Telegram не прочитано" };
+  else if (!cfg.token) res = { ok: false, error: "Не задано токен бота" };
   else if (!cfg.chatIds.length) res = { ok: false, error: "Не задано chat_id" };
   else {
     const errors = [];
