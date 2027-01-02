@@ -1028,13 +1028,16 @@ $("#netBanner button").onclick = () => net.expired ? location.reload() : load().
 
 /* Завислий запит обриваємо: інакше на нього чекала б уся черга sync(), а з нею й нові замовлення */
 const READ_MS = 30000, WRITE_MS = 60000;
+let unsure = false, unsureTimer = 0; // чи записалась остання зміна, невідомо: щойно звʼязок є, оновлюємо екран, щоб було що перевіряти
 async function api(path, opts) {
   const write = !!(opts && opts.method), signal = AbortSignal.timeout(write ? WRITE_MS : READ_MS);
+  const sent = write && navigator.onLine !== false; // обірватись могло й після того, як сервер усе записав: не пішов напевно лише запит, який почали без мережі
   const saved = write && path === "/settings" && settingsSending(JSON.parse(opts.body));
   const lost = (cut) => { // cut — відповідь почалась, але обірвалась
     setNet({down:"Немає звʼязку з CRM: нові замовлення й повідомлення зараз не надходять.", expired:false});
-    throw new Error(!signal.aborted && !cut ? "немає звʼязку з CRM" : (signal.aborted ? "CRM не відповіла вчасно" : "відповідь CRM обірвалась") +
-      (write ? ". Можливо, зміну вже збережено: перевірте, перш ніж повторити" : ""));
+    if (sent) { unsure = true; clearTimeout(unsureTimer); unsureTimer = setTimeout(pollNewOrders, 1000); }
+    throw Object.assign(new Error((signal.aborted ? "CRM не відповіла вчасно" : cut ? "відповідь CRM обірвалась" : "немає звʼязку з CRM") +
+      (sent ? ". Можливо, зміну вже збережено: перевірте, перш ніж повторити" : "")), { unsure: sent });
   };
   let res;
   try {
@@ -1420,11 +1423,13 @@ function cardData(id) {
   return JSON.stringify([ymd(Date.now()), stages, settings.card_headers, (settings.x || {}).msg_templates, !state.data.products.length, deal, client, client && clientHistory(client.id), ...["deal_items", "deal_payments", "deal_returns", "shipments", "activities"].map(r => (state.data[r] || []).filter(x => x.deal_id === id))]);
 }
 let cardShown = "";
-function refreshCard() {
+/* force — відповідь на збереження загубилась: показуємо, що в базі, хай навіть у полях іще набране (repaintCard його береже) */
+function refreshCard(force) {
   const win = $("#modal"), id = currentDealId;
   if (win.open) freshItemOptions();
   if (!win.open || !id || cardData(id) === cardShown || !state.data.deals.some(d => d.id === id)) return;
-  if (dealChat.draft !== dealChat.kept || document.querySelectorAll("dialog[open]").length > 1 || [...typed].some(el => win.contains(el) && unsaved(el)) || selecting(win)) return;
+  if (document.querySelectorAll("dialog[open]").length > 1 || selecting(win)) return;
+  if (force !== true && (dealChat.draft !== dealChat.kept || [...typed].some(el => win.contains(el) && unsaved(el)))) return;
   const errs = ["#formErr", "#itemErr", "#payErr"].map(q => [q, $(q).textContent]);
   repaintCard(id);
   for (const [q, text] of errs) $(q).textContent = text; // «Товару не вистачає» тощо: прочитати ще не встигли
@@ -1441,7 +1446,8 @@ async function pollNewOrders() {
     }
     if (await sync() || shownDay !== ymd(Date.now())) state.stale = true; // настав новий день — «сьогодні» вже інше й без змін
     if (state.stale) { if (typingInView()) renderNav(); else render(); } // зараз не можна — перемалюємо наступного разу
-    refreshCard(); // і тоді, коли минулого разу в ній саме писали
+    refreshCard(unsure); // і тоді, коли минулого разу в ній саме писали
+    unsure = false;
     openWanted();
     // conv.old — список розмов ще старий: в іншому розділі його не беремо, а не завантажився — беремо знову
     const noticed = behind.msgs;
@@ -1553,7 +1559,7 @@ async function putSettings(obj) {
 const NOT_SAVED = "Не збережено: у CRM лишилося те, що записали тим часом. Ваш текст ще в полі."; // putSettings → false
 
 /* Закриття вкладки, F5, «Увійти знову»: лишилося набране й не збережене — браузер спершу перепитає */
-const unsavedWork = () => [...document.querySelectorAll("dialog[open]")].some(w => dirty(w)) || settingsTyped() || state.data.deals.some(d => goodsLeft.has(d.id) || payLeft.has(d.id)) || !!(state.conv.draft + dealChat.draft).trim() || state.conv.list.some(c => convDrafts.has(c.id));
+const unsavedWork = () => [...document.querySelectorAll("dialog[open]")].some(w => dirty(w)) || settingsTyped() || typingStock() || state.data.deals.some(d => goodsLeft.has(d.id) || payLeft.has(d.id)) || !!(state.conv.draft + dealChat.draft).trim() || state.conv.list.some(c => convDrafts.has(c.id));
 let calling = false; // «Подзвонити» (tel:, viber:) сторінки не закриває, а браузер перед ним питає так само
 document.addEventListener("click", (e) => {
   if (!e.target.closest('a[href^="tel:"], a[href^="viber:"]')) return;
@@ -2637,6 +2643,9 @@ function payState(d) {
   const kind = back ? "back" : d.stage === "lost" || old || !total && !paid ? "" : !rest ? "paid" : paid > 0 ? "part" : "none";
   return { kind, paid, rest, back };
 }
+/* Що записує кнопка «Оплачено»: решту, а коли в нас гроші клієнта — повернення (з мінусом). 0 — кнопки немає */
+const dueOf = ({ kind, rest, back }) => kind === "back" ? -back : (kind === "none" || kind === "part") && rest > 0 ? rest : 0;
+const usualPay = (d) => isCod(d.payment_method) ? "" : d.payment_method || ""; // передоплату за накладеним платежем вносять інакше
 const uah = (minor) => num(minor / 100) + "\u00a0₴";
 function payText({ kind, paid, rest, back }) {
   return kind === "paid" ? "Оплачено" : kind === "part" ? "Оплачено " + uah(paid) + ", залишок " + uah(rest)
@@ -2646,9 +2655,8 @@ const payMark = (d) => { const s = payState(d); return s.kind && '<div class="pa
 
 /* Оплати в картці замовлення */
 function paymentsHtml(deal) {
-  const list = inOrder(state.data.deal_payments.filter(p => p.deal_id === deal.id)), s = payState(deal), known = payText(s);
-  const usual = isCod(deal.payment_method) ? "" : deal.payment_method; // передоплату за накладеним платежем вносять інакше
-  const quick = s.kind === "back" ? "Повернено клієнту " + uah(s.back) : (s.kind === "none" || s.kind === "part") && s.rest > 0 ? "Оплачено " + (s.kind === "part" ? "решту " : "") + uah(s.rest) : "";
+  const list = inOrder(state.data.deal_payments.filter(p => p.deal_id === deal.id)), s = payState(deal), known = payText(s), due = dueOf(s);
+  const quick = due < 0 ? "Повернено клієнту " + uah(-due) : due ? "Оплачено " + (s.kind === "part" ? "решту " : "") + uah(due) : "";
   return '<div class="deal-card-items" id="payBox"><h4>Оплати</h4>' +
     (list.length ? '<table class="items-table"><tbody>' + list.map(p => '<tr><td>' + esc(fmtDate(p.paid_at)) + (p.method ? ' <span class="muted">· ' + esc(p.method) + '</span>' : '') +
       (p.amount_minor < 0 ? ' <span class="muted">· повернення</span>' : '') + '</td><td style="text-align:right;white-space:nowrap"><b>' + uah(p.amount_minor) + '</b></td>' +
@@ -2658,7 +2666,7 @@ function paymentsHtml(deal) {
     '<div class="item-add pay-add">' +
       '<input type="number" id="paySum" step="any" placeholder="Сума, ₴" aria-label="Сума оплати, ₴" title="Сума, ₴. З мінусом — повернення клієнту">' +
       '<input type="date" id="payDay" aria-label="Дата оплати" value="' + ymd(Date.now()) + '">' +
-      '<input type="text" id="payHow" list="payOpts" autocomplete="off" maxlength="200" placeholder="Спосіб" aria-label="Спосіб оплати" value="' + esc(usual) + '">' +
+      '<input type="text" id="payHow" list="payOpts" autocomplete="off" maxlength="200" placeholder="Спосіб" aria-label="Спосіб оплати" value="' + esc(usualPay(deal)) + '">' +
       '<button type="button" class="btn" id="payAdd">Записати</button></div>' +
     '<div class="err" id="payErr" role="alert"></div></div>';
 }
@@ -2676,8 +2684,8 @@ function bindPayments(deal) {
     finally { payGoing.delete(id); btns.forEach(b => b.disabled = false); }
   };
   // paid_was — скільки оплат бачив менеджер: іншу записали деінде (або відповідь на першу загубилась) — сервер відповідає 409, і ми перепитуємо. null — передумав
-  const save = async (body) => {
-    for (let was = s.paid;;) {
+  const save = async (body, was = s.paid) => {
+    for (;;) {
       try { return await api("/deal_payments", {method:"POST", body: JSON.stringify({ deal_id: id, ...body, paid_was: was })}); }
       catch (e) {
         if (!e.body || e.body.paid === undefined) throw e;
@@ -2686,13 +2694,19 @@ function bindPayments(deal) {
       }
     }
   };
+  // Суму, кількість чи спосіб щойно змінили в самій картці, і вони ще зберігаються: чекаємо й беремо нинішнє замовлення, а не те, з яким намальовано кнопку
+  const ready = async () => {
+    if (!await cardSaved(id)) throw new Error("Зміну в картці не збережено, тож і оплату не записано. Перевірте замовлення й натисніть ще раз");
+    return state.data.deals.find(d => d.id === id) || deal;
+  };
   const add = () => {
     const [sum, day, how] = fields(), minor = Math.round(Number(sum.value) * 100);
     if (!minor || sum.validity.badInput) { show("Вкажіть суму оплати"); sum.focus(); return; }
     if (!day.value) { show("Вкажіть дату оплати"); day.focus(); return; }
-    const sent = sum.value;
+    const sent = sum.value, paid_at = day.value, own = unsaved(how) ? how.value.trim() : null; // null — спосіб не чіпали: той, що в замовленні
     run("оплату не записано", async () => {
-      if (!await save({ amount_minor: minor, paid_at: day.value, method: how.value.trim() })) return;
+      const now = await ready();
+      if (!await save({ amount_minor: minor, paid_at, method: own ?? usualPay(now) })) return;
       // Доки записувалась, могли відкрити інше замовлення чи вписати наступну оплату: їх не чіпаємо. Перейшли до форми — записане вдруге не пропонуємо
       if (currentDealId === id && $("#paySum")?.value === sent) fields().forEach(el => { el.value = el.defaultValue; });
       if (payLeft.get(id)?.[0] === sent) payLeft.delete(id);
@@ -2703,7 +2717,10 @@ function bindPayments(deal) {
   $("#payAdd").onclick = add;
   fields().forEach(el => { el.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }; });
   if ($("#payAll")) $("#payAll").onclick = () => run("оплату не записано", async () => {
-    if (await save({ amount_minor: s.kind === "back" ? -s.back : s.rest, paid_at: ymd(Date.now()), method: deal.payment_method || "" })) toast(s.kind === "back" ? "Повернення записано" : "Оплату записано");
+    const now = await ready(), fresh = payState(now), due = dueOf(fresh);
+    if (!due) throw new Error("Замовлення тим часом змінили: записувати вже нічого");
+    if (due !== dueOf(s) && !await ask("Замовлення №" + id + " тим часом змінили. Записати " + (due > 0 ? "оплату " : "повернення клієнту ") + uah(Math.abs(due)) + "?", "Записати")) return;
+    if (await save({ amount_minor: due, paid_at: ymd(Date.now()), method: now.payment_method || "" }, fresh.paid)) toast(due < 0 ? "Повернення записано" : "Оплату записано");
   });
   box.querySelectorAll("[data-pay-del]").forEach(b => b.onclick = async () => {
     const p = state.data.deal_payments.find(x => x.id === Number(b.dataset.payDel)) || {};
@@ -2735,7 +2752,7 @@ function bindReturns(deal) {
 
 /* Вікно повернення: скільки яких штук, причина, куди товар, сума; товари натомість — це обмін (той самий список, що й у формі нового замовлення) */
 async function openReturn(id) {
-  await itemsSaved(); // кількість, яку саме змінили в картці
+  await cardSaved(id); // кількість чи сума, яку саме змінили в картці
   const deal = state.data.deals.find(d => d.id === id), items = deal ? inOrder(state.data.deal_items.filter(i => i.deal_id === id)) : [];
   if (!deal || !canReturn(deal, items) || !$("#modal").open || currentDealId !== id) return; // картку тим часом закрили
   let total = Math.round((Number(deal.amount) || 0) * 100); // сума, яку бачить менеджер
@@ -3090,7 +3107,11 @@ function openMoves(id) {
     let row;
     try {
       row = await api("/products/" + id + "/move", {method:"POST", body: JSON.stringify({ kind, qty: Number(qty), note: $("#mvNote").value, stock_was: seen, ...(kind === "in" && cost ? { cost_minor: Math.round(Number(cost) * 100) } : {}) })});
-    } catch (e) { if (e.body && e.body.stock !== undefined) seen = e.body.stock; throw e; } // нинішній залишок уже в тексті помилки
+    } catch (e) {
+      if (e.body && e.body.stock !== undefined) seen = e.body.stock; // нинішній залишок уже в тексті помилки
+      if (e.unsure && here()) { Object.assign(moves, { rows:[], busy:false }); loadMoves(); } // чи записалось, видно з історії в цьому ж вікні
+      throw e;
+    }
     await refresh();
     if (here()) leaveForm(editing);
     toast(kind === "count" && row.stock === seen ? "Залишок збігається: " + num(row.stock) + " шт." : "Залишок тепер " + num(row.stock) + " шт.");
@@ -3441,7 +3462,7 @@ function paintHead() {
   const newest = (f) => state.data.deals.filter(f).sort((a, b) => b.id - a.id)[0];
   $("#convTpl").innerHTML = tplButtons();
   bindTemplates($("#convTpl"), () => newest(d => d.conversation_id === c.id) || (c.contact_id && newest(d => d.contact_id === c.contact_id)) || null,
-    $("#convErr"), (text) => insertText($("#convText"), text));
+    "#convErr", (text) => insertText($("#convText"), text));
   refocus();
 }
 /* Дані клієнта стерто: його листування й чернеток у браузері теж не лишаємо, решта розмов — на місці */
@@ -3680,13 +3701,15 @@ function fillTemplate(text, deal) {
     k === "name" ? name : k === "order" ? deal.id : k === "sum" ? num(deal.amount) : k === "carrier" ? carrierOf(ship) : ship.number);
 }
 
-/* deal() — замовлення на мить натискання: доки листа пишуть, суму могли змінити деінде. use(text) отримує заповнений текст; помилка підстановки — у errEl.
-   А тексти — ті, з якими намальовано кнопки (викликати одразу після tplButtons): список могли змінити деінде, і за номером узявся б чужий */
-function bindTemplates(root, deal, errEl, use) {
-  const shown = msgTemplates();
-  root.querySelectorAll("[data-tpl]").forEach(b => b.onclick = async () => {
-    errEl.textContent = "";
-    try { await use(fillTemplate(shown[Number(b.dataset.tpl)].text, deal())); } catch (e) { errEl.textContent = e.message; }
+/* deal() — замовлення на мить натискання: доки листа пишуть, суму могли змінити деінде. use(text) отримує заповнений текст; помилка підстановки — у полі err (селектор).
+   wait(кнопка, вставити, сказати) — true: щось іще зберігається, вставить саме, коли скінчиться (картка). А тексти — ті, з якими намальовано кнопки (викликати одразу після tplButtons):
+   список могли змінити деінде, і за номером узявся б чужий */
+function bindTemplates(root, deal, err, use, wait) {
+  const shown = msgTemplates(), say = (text) => { $(err).textContent = text; };
+  root.querySelectorAll("[data-tpl]").forEach(b => b.onclick = () => {
+    say("");
+    const put = () => { try { use(fillTemplate(shown[Number(b.dataset.tpl)].text, deal())); } catch (e) { say(e.message); } };
+    if (!wait?.(b, put, say)) put();
   });
 }
 function insertText(ta, text) {
@@ -3783,7 +3806,18 @@ function paintDealChat(deal, caret = chatCaret()) {
   lockDealSend();
   ta.oninput = () => { dealChat.draft = ta.value; };
   ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendDealChat({text: ta.value.trim()}); } };
-  bindTemplates($("#dcTpl"), () => state.data.deals.find(d => d.id === deal.id) || deal, $("#dcErr"), (text) => insertText(ta, text));
+  // Суму щойно змінили в цій самій картці: текст чекає, доки вона збережеться. Картку тим часом перемалювали — поле беремо нове, закрили — нічого не вставляємо
+  const waitCard = (btn, put, say) => {
+    if (![...cardJobs].some(x => x.id === deal.id)) return false;
+    btn.disabled = true;
+    cardSaved(deal.id).then(ok => {
+      btn.disabled = false;
+      if (!$("#modal").open || currentDealId !== deal.id || dealChat.conv?.id !== c.id || !$("#dcText")) return;
+      if (ok) put(); else say("Зміну в картці не збережено, а текст узяв би старі дані. Перевірте замовлення й натисніть ще раз");
+    });
+    return true;
+  };
+  bindTemplates($("#dcTpl"), () => state.data.deals.find(d => d.id === deal.id) || deal, "#dcErr", (text) => insertText($("#dcText"), text), waitCard);
   $("#dcSend").onclick = () => sendDealChat({text: ta.value.trim()});
   $("#dcPhoto").onclick = () => $("#dcFile").click();
   $("#dcFile").onchange = async (e) => {
@@ -4329,7 +4363,7 @@ async function putRow(resource, id, was, make, question, okLabel = "Заміни
       if (!changed) throw e;
       was = { ...was, [changed]: now };
       const text = question(changed, now);
-      if (text && !await ask(text, okLabel)) return null;
+      if (text && !await ask(text, typeof okLabel === "function" ? okLabel(changed) : okLabel)) return null;
     }
   }
 }
@@ -4355,8 +4389,11 @@ function putForm({ resource, id, row }, body) {
 async function putStage(id, stage, was) {
   const why = stage === "lost" && was !== "lost" ? await askLost(id) : "";
   if (why === null) return null;
-  return putDeal(id, { stage: was }, () => why ? { stage, lost_reason: why } : { stage },
-    (_, now) => "Статус тим часом змінили. Перевести замовлення №" + id + " зі статусу «" + stageLabel(now) + "» у «" + stageLabel(stage) + "»?", "Перевести");
+  // Поза «Відмовлено» причини не буває: вона вже є — замовлення тим часом відмовили деінде, і чужу причину мовчки не затираємо
+  return putDeal(id, why ? { stage: was, lost_reason: null } : { stage: was }, () => why ? { stage, lost_reason: why } : { stage },
+    (k, now) => k === "lost_reason" ? "Замовлення №" + id + " тим часом уже перевели у «" + stageLabel("lost") + "». Причина там: «" + now + "». Замінити на «" + why + "»?"
+      : "Статус тим часом змінили. Перевести замовлення №" + id + " зі статусу «" + stageLabel(now) + "» у «" + stageLabel(stage) + "»?",
+    (k) => k === "lost_reason" ? "Замінити" : "Перевести");
 }
 
 const QTY_ERROR = "Кількість — ціле число від 1";
@@ -4564,9 +4601,18 @@ async function itemJob(id, run) {
     }
   })();
   itemJobs.add(job);
-  try { return await job; } finally { itemJobs.delete(job); }
+  try { return await cardJob(id, job); } finally { itemJobs.delete(job); }
 }
 const itemsSaved = () => Promise.allSettled([...itemJobs]);
+/* Усе, що саме зберігається в картці замовлення: { id, job }. Кнопка, яка бере дані замовлення (оплата, повернення, готовий текст), спершу чекає на cardSaved:
+   поле зберігається, щойно з нього вийшли, тобто водночас із натисканням на неї. false — котресь не збереглося */
+const cardJobs = new Set();
+async function cardJob(id, job) {
+  const x = { id, job };
+  cardJobs.add(x);
+  try { return await job; } finally { cardJobs.delete(x); }
+}
+const cardSaved = async (id) => (await Promise.allSettled([...cardJobs].filter(x => x.id === id).map(x => x.job))).every(r => r.status === "fulfilled" && r.value !== false);
 let cardTimer = 0;
 function repaintCard(id) {
   clearTimeout(cardTimer);
@@ -4752,12 +4798,14 @@ function openDealCard(id) {
   const saveField = (inp, what, save, list, stay) => {
     let next = null, busy = false, saved = inp.value;
     const here = () => $("#modal").open && currentDealId === id, shown = () => here() && $("#fields " + cardField(inp)) || inp; // картку могли перемалювати
-    inp.onchange = async () => {
+    inp.onchange = () => {
       next = inp.value;
-      if (busy) return;
+      if (!busy) cardJob(id, store());
+    };
+    const store = async () => { // false — не збережено
       busy = true;
       savingNow.add(inp);
-      let row;
+      let row, ok = true;
       const work = async () => {
         while (next !== null) {
           const v = next;
@@ -4770,6 +4818,7 @@ function openDealCard(id) {
       try { await (list === "deal_items" ? itemJob(id, work) : work()); }
       catch (e) {
         next = null;
+        ok = false;
         fail(here() ? what[0].toUpperCase() + what.slice(1) + " не збережено" : "Замовлення №" + id + ": " + what + " не збережено")(e);
         if (!stay) inp.value = saved;
         else if (here()) { const el = shown(); if (!unsaved(el)) el.value = inp.value; typed.add(el); saveOnLeave(el); }
@@ -4777,13 +4826,14 @@ function openDealCard(id) {
       }
       busy = false;
       savingNow.delete(inp);
-      if (row === undefined) return;
+      if (row === undefined) return ok;
       const el = shown(), select = el.matches("select");
       if (row === null) el.value = select ? saved : el.defaultValue;
       if (el.value === saved) { // збережене — уже не «набране»
         markSaved(el, saved);
       }
       repaintCard(id);
+      return ok && row !== null;
     };
   };
   // was — як вони виглядали в цій картці, далі — як їх записано
