@@ -99,6 +99,17 @@ const TESTS = [
 		ok("пакет: сайт опубліковано, звіт на екрані", own.includes("shop/sukni/index.html") || own.some((f) => /shop\/suknia-synia\/index\.html$/.test(f)) && log.includes("Сайт опубліковано"), [own.filter((f) => /shop/.test(f)), log]);
 		return t;
 	},
+	async function датаАкції(br) { // незрозуміла дата акції: зауваження видно, у наявного товару лишається його дата, новий — чернетка
+		const t = await tab(br), csv = Buffer.from("sku;title;price;saleUntil\r\nOLD-1;;150;до 20 січня\r\nN-1;Новий;90;скоро\r\nN-2;Другий;90;31.01.27\r\n");
+		await t.run(`(READY.D.products.find((p) => p.sku === "OLD-1").sale_until = "2027-03-03", READY.loadFill()).then((f) => f.openFiles(${fileJS([["products.csv", csv]])})).then(() => 1)`);
+		const see = await t.run(text, `document.getElementById("fl-pack")`);
+		ok("дата акції: незрозумілу видно до «Виконати»", see.includes("«до 20 січня» — не дата акції, лишиться нинішня") && see.includes("«скоро» — не дата акції"), see.slice(0, 900));
+		await t.run(`(document.getElementById("fl-run").click(), 1)`);
+		await t.run(text, `!READY.S.filling && document.getElementById("fl-log")`);
+		const got = await t.run(`READY.D.products.filter((p) => /^(OLD|N)-/.test(p.sku)).map((p) => [p.sku, p.status, p.price, p.sale_until || ""].join())`);
+		ok("дата акції: наявна лишилась, новий товар без неї — чернетка, зрозумілу взято", got.join(" ") === "OLD-1,draft,150,2027-03-03 N-1,draft,90, N-2,published,90,2027-01-31", got);
+		return t;
+	},
 	async function одрукУФото(br) {
 		const t = await tab(br), live = (sku, o) => ({ id: sku, slug: sku.toLowerCase(), title: sku, status: "published", sku, price: 300, currency: "UAH", category: "C1", description: "", image: "https://x.test/a.jpg", gallery: [], active: true, inStock: true, crmId: "", updated: "2026-12-01T00:00:00Z", published: "2026-11-01T00:00:00Z", deleted: null, ...o });
 		await t.run(`(READY.D.products.push(...${JSON.stringify([live("L-1"), live("L-2"), live("L-3")])}), 1)`);

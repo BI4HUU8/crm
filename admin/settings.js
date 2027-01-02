@@ -5,7 +5,7 @@
  */
 import {
 	DELIVERY_TYPES, FEATURES, ICON_SIZES, PRODUCT_FIELDS, SITE_TEXTS, cleanLD, defaultRobots, defaultTexts, deliveryType, esc, fullPaths,
-	cssColor, has, imgSrc, isDefaultText, isKidsSet, lines, live, metaValue, pageFaq, pageKind, plain, prodFaq, slugify, splitList,
+	cssColor, has, imgSrc, isDefaultText, isKidsSet, lines, live, mdText, metaValue, pageFaq, pageKind, prodFaq, slugify, splitList,
 } from "./generator.js";
 import { csvCols } from "./products-io.js";
 
@@ -373,7 +373,7 @@ export default function initSettings(ctx) {
 		if (base) check("AEO", docs.filter((d) => !d.doc.querySelector('script[type="application/ld+json"]')).map(nm), "Структуровані дані (JSON-LD) є на всіх сторінках", "Немає JSON-LD", "#/settings/general", "error");
 		check("AEO", products.filter((p) => !imgSrc(p.image)).map((p) => p.title), "У всіх товарів є фото для розмітки Product", "Товари без фото (Google не покаже розширений сніпет)", "#/content/products", "error");
 		check("AEO", products.filter((p) => priceOf(p).price == null).map((p) => p.title), "У всіх товарів є ціна для розмітки Product", "Товари без ціни (Google не покаже розширений сніпет)", "#/content/products");
-		check("AEO", products.filter((p) => plain(p.description).length < 80).map((p) => p.title), "Описи товарів змістовні (80+ символів)", "Короткі описи товарів", "#/content/products");
+		check("AEO", products.filter((p) => mdText(p.description).length < 80).map((p) => p.title), "Описи товарів змістовні (80+ символів)", "Короткі описи товарів", "#/content/products");
 		// бренд і поля, які щось означають для Google (номер виробника, штрихкод, до чого підходить)
 		for (const f of attrFields().filter((x) => x.slug === "brand" || ["mpn", "gtin", "vehicle", "product"].includes(x.site.role)))
 			check("AEO", products.filter((p) => !has(p[f.slug])).map((p) => p.title), `У товарів заповнено «${fieldLabel(f)}»`, `Товари без «${fieldLabel(f)}»`, "#/content/products");

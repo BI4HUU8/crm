@@ -187,6 +187,19 @@ try {
 	const low = await cut(".product-main"), high = await s.run(`document.querySelector(".product-main").getBoundingClientRect().height`);
 	ok("сторінка товару: фото, вище за екран, зменшене разом із рамкою — без смуг з боків", whole(low, 1) && high <= 271, [low, high]);
 	await s.send("Emulation.clearDeviceMetricsOverride");
+	/* ---------- стара ціна й знижка — для обраного розміру ---------- */
+	const third = await admin.run(`(() => { const p = READY.D.products.find((x) => x.id === "T1"); p.compareAt = 1300; return READY.buildSite().filter(([, t]) => typeof t === "string"); })()`);
+	for (const [k, t] of third) files.set(k, t);
+	const oldPrice = (at = "document") => s.run(`(() => { const box = ${at}.querySelector(".product-detail"), seen = (x) => !!x && x.getClientRects().length > 0, was = box.querySelector(".product-price .card__was"), flag = box.querySelector(".flag--sale"); return [seen(was) ? was.lastChild.textContent.replace(/\\D/g, "") : "-", seen(flag) ? flag.textContent : "-"].join(); })()`);
+	await go("shop/sorochka-bila/index.html");
+	const steps = [await oldPrice()];
+	for (const v of ["L", "M"]) { await pick(v); steps.push(await oldPrice()); }
+	ok("стара ціна: розмір, дорожчий за неї, — без закресленої ціни й знижки; дешевший — знову з ними", steps.join(" ") === "1300,−8% -,- 1300,−8%", steps);
+	await go("shop/index.html");
+	await s.run(`(document.querySelector("[data-quick]").click(), 1)`);
+	const inSheet = `document.querySelector("dialog[open]")`;
+	await s.run(`(${inSheet}.querySelector('[data-options] input[value="L"]').click(), 1)`, `!!${inSheet}?.querySelector('[data-options] input[value="L"]')`);
+	ok("стара ціна: у швидкому перегляді так само", (await oldPrice(inSheet)) === "-,-", await oldPrice(inSheet));
 	const { bySize } = await import("../admin/generator.js"), ages = ["0–3 міс", "6–9 міс", "12–18 міс", "2–3 роки", "4–5 років", "10–11 років"];
 	ok("дитячі розміри — за віком: місяці перед роками, зріст — за числом", [...ages].reverse().sort(bySize).join() === ages.join() && ["104", "92", "S", "98"].sort(bySize).join() === "S,92,98,104", [...ages].reverse().sort(bySize));
 	ok("на сторінках сайту немає помилок", !s.errors.length, s.errors);

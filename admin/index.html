@@ -740,7 +740,7 @@ button, input, select, textarea { text-shadow: inherit; }
  */
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import {
-	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, excerpt, isKidsSet,
+	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, paras, excerpt, isKidsSet,
 	isSvg, ICON_SIZES, APP_LINK, plain, splitList, CENTERED, MD_GAP, MD_LINK, mdInline, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, MORE_BLOCKS, GALLERY_FIELDS, SALE_FIELDS, saleEnd, defaultTexts, pageKind, SITE_IGNORE,
 } from "./generator.js";
 import { untilOf, blockWhy } from "./more-blocks.js";
@@ -6236,7 +6236,7 @@ const rteInl = (src) => mdInline(src, (u) => esc(rteKeep(u.replace(/&amp;/g, "&"
 function rteToHtml(src) {
 	const item = /^\s*(?:[-•*]|\d+[.)])\s+/, out = [];
 	let list = null;
-	for (const b of String(src || "").replace(/\r/g, "").split(/\n{2,}/).map((x) => x.trim()).filter(Boolean)) {
+	for (const b of paras(src)) { // ті самі абзаци, що й на сайті: «порожній» рядок буває і з пробілами
 		const ls = b.split("\n");
 		if (ls.every((l) => item.test(l))) {
 			const tag = /^\s*\d/.test(ls[0]) ? "ol" : "ul";

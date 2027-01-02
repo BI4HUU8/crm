@@ -2086,7 +2086,7 @@ const TESTS = [
 		const [a, b] = [await state(product), await state(data().products[1].id)];
 		ok("без фото: у товару з цим фото — не «Опублікована версія», в іншого — вона", !a.includes("Опублікована версія") && b.includes("Опублікована версія"), [a, b]);
 		await t.open("index.html?again=1#/");
-		await t.run("1", "READY.crmAuto.last && !READY.crmAuto.busy");
+		await t.run("1", 'typeof READY !== "undefined" && READY.crmAuto.last && !READY.crmAuto.busy');
 		ok("без фото: після перезавантаження памʼятає", (await badge()) === "опубліковано без фото: 1", await badge());
 		broken = false;
 		await t.run(`(window.confirm = () => true, READY.deployGitHub())`);
@@ -2765,6 +2765,12 @@ const TESTS = [
 		await t.run(`(location.hash = "#/content/products/" + READY.D.products[1].id, 1)`);
 		await t.run(`(document.querySelector('#rev-panel [data-act="rev-restore"]').click(), 1)`, `READY.S.crm?.row?.track === 0 && document.querySelector('#rev-panel [data-act="rev-restore"]')`);
 		ok("ревізія: без обліку залишку наявність — з версії", await t.run("READY.D.products[1].inStock"), await t.run("READY.D.products[1]"));
+		return t;
+	},
+	async function абзацЗПробілів(br) { // рядок із самих пробілів — теж межа абзаців: редактор бачить те саме, що й сайт, і правка абзаців не зливає
+		const t = await admin(br, { hash: `#/content/pages/${page}` }), P = "<p>а</p><p>б</p>";
+		const got = await t.run(`["а\\n \\nб", "а\\n\\t\\n\\nб", "а\\r\\n  \\r\\nб", "а\\n\\nб"].map((md) => { const d = document.createElement("div"); d.innerHTML = READY.rteToHtml(md); return [d.innerHTML, READY.rteToMd(d)]; })`);
+		ok("редактор: рядок із пробілів ділить абзаци, як на сайті", got.every(([html, md]) => html === P && md === "а\n\nб"), got);
 		return t;
 	},
 	async function курсивВпритул(br) { // курсив і жирне поруч із літерою, лапкою чи одне з одним: ні в редакторі, ні на сайті зірочок не видно

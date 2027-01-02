@@ -438,29 +438,41 @@ export const mdInline = (src, href) => esc(src)
 	.replace(MD_LINK, (m, text, url) => `<a href="${href(url)}">${text}</a>`)
 	.replaceAll(MD_GAP, "")
 	.replace(/\n/g, "<br>");
-/** Той самий текст без міток вирівнювання: для описів у пошуку, фіда й карток. */
+/** Той самий текст без міток вирівнювання. */
 export const uncenter = (s) => String(s ?? "").replaceAll(MD_GAP, "").replace(/^([ \t]*(?:#{2,4}\s+|>\s?|[-•*]\s+|\d+[.)]\s+)?)->\s*([\s\S]+?)\s*<-[ \t]*$/gm, "$1$2");
+/** Розмітка → блоки: [{ tag: "p" | "h3" | "h4" | "h5" | "blockquote", text } | { tag: "ul" | "ol", items: [текст] }]. Одна для сайту, метаописів, фідів і YML. */
+function mdBlocks(src) {
+	const item = /^\s*(?:[-•*]|\d+[.)])\s+/, out = [];
+	for (const b of paras(src)) {
+		const ls = b.split("\n"), h = /^(#{2,4})\s+(.+)$/.exec(b);
+		if (ls.every((l) => item.test(l))) {
+			const tag = /^\s*\d/.test(ls[0]) ? "ol" : "ul", items = ls.map((l) => l.replace(item, ""));
+			if (out.at(-1)?.tag === tag) out.at(-1).items.push(...items); else out.push({ tag, items });
+		}
+		else if (h && ls.length === 1) out.push({ tag: "h" + (h[1].length + 1), text: h[2] });
+		else if (ls.every((l) => /^>\s?/.test(l))) out.push({ tag: "blockquote", text: ls.map((l) => l.replace(/^>\s?/, "")).join("\n") });
+		else out.push({ tag: "p", text: b });
+	}
+	return out;
+}
 function richText(src) {
 	const inl = (s) => mdInline(s, (u) => (/^\s*javascript:/i.test(u) ? "#" : u));
 	const tag = (t, s) => { const c = CENTERED.exec(s); return `<${t}${c ? ' class="text-center"' : ""}>${inl(c ? c[1] : s)}</${t}>`; };
-	const item = /^\s*(?:[-•*]|\d+[.)])\s+/;
-	const out = [];
-	let list = null;
-	for (const b of paras(src)) {
-		const ls = b.split("\n");
-		if (ls.every((l) => item.test(l))) {
-			const kind = /^\s*\d/.test(ls[0]) ? "ol" : "ul";
-			if (!list || list.kind !== kind) out.push((list = { kind, items: [] }));
-			ls.forEach((l) => list.items.push(tag("li", l.replace(item, ""))));
-			continue;
-		}
-		list = null;
-		const h = /^(#{2,4})\s+(.+)$/.exec(b);
-		if (h && ls.length === 1) out.push(tag("h" + (h[1].length + 1), h[2]));
-		else if (ls.every((l) => /^>\s?/.test(l))) out.push(tag("blockquote", ls.map((l) => l.replace(/^>\s?/, "")).join("\n")));
-		else out.push(tag("p", b));
-	}
-	return out.map((x) => (typeof x === "string" ? x : `<${x.kind}>${x.items.join("")}</${x.kind}>`)).join("\n");
+	return mdBlocks(src).map((b) => (b.items ? `<${b.tag}>${b.items.map((x) => tag("li", x)).join("")}</${b.tag}>` : tag(b.tag, b.text))).join("\n");
+}
+/** Рядок розмітки → HTML без посилань: від них лишається напис. */
+const mdLine = (s) => mdInline(CENTERED.exec(s)?.[1] ?? s, () => "").replace(/<\/?a\b[^>]*>/g, "").replaceAll("&#39;", "'");
+/** Опис товару для YML: HTML без посилань (майданчики їх не приймають) і без вигляду сайту. */
+export const mdFeedHTML = (src) => mdBlocks(src).map((b) => {
+	if (b.items) return `<${b.tag}>${b.items.map((x) => `<li>${mdLine(x)}</li>`).join("")}</${b.tag}>`;
+	const tag = b.tag === "p" || b.tag === "blockquote" ? "p" : "h3";
+	return `<${tag}>${mdLine(b.text)}</${tag}>`;
+}).join("");
+/** Той самий текст одним рядком і без розмітки — для метаописів, JSON-LD, фіда й карток: від посилання лишається напис, заголовок і пункти списку — окремі речення. */
+export function mdText(src) {
+	const bare = (s) => mdLine(s).replace(/<br>/g, " ").replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot);/g, (m, k) => ({ amp: "&", lt: "<", gt: ">", quot: '"' })[k]).trim();
+	const end = (s, mark) => (!s || /[.!?…:;,]$/.test(s) ? s : s + mark);
+	return plain(mdBlocks(src).map((b) => (b.items ? b.items.map((x, i, all) => end(bare(x), i < all.length - 1 ? ";" : ".")).join(" ") : b.tag[0] === "h" ? end(bare(b.text), ".") : bare(b.text))).join(" "));
 }
 const q = (r, s) => r?.querySelector(s) || null;
 const qa = (r, s) => (r ? [...r.querySelectorAll(s)] : []);
@@ -1187,8 +1199,15 @@ const RUNTIME = [
 	{ when: /\sdata-options(?=[\s=>])/, run: function options(S) {
 	const { $$ } = S;
 	S.options = (root) => $$("[data-options]", root).forEach((box) => {
-		const now = $$("[data-price-now]", box.closest(".product-detail")), all = $$("input", box), free = all.filter((i) => !i.disabled), own = !box.closest("dialog"); // у вікні адресу сторінки не чіпаємо
-		const show = (i) => { now.forEach((x) => { x.textContent = S.money(+i.dataset.priceMinor, box.dataset.currency); }); box.querySelector("[data-options-note]").textContent = ""; };
+		const page = box.closest(".product-detail"), now = $$("[data-price-now]", page), was = $$("[data-price-was]", page), flag = page.querySelector(".flag--sale"), all = $$("input", box), free = all.filter((i) => !i.disabled), own = !box.closest("dialog"); // у вікні адресу сторінки не чіпаємо
+		const show = (i) => {
+			const cost = +i.dataset.priceMinor, old = was.length ? +was[0].dataset.priceWas : 0;
+			now.forEach((x) => { x.textContent = S.money(cost, box.dataset.currency); });
+			// дорожчий розмір може коштувати стільки, як стара ціна, чи більше: тоді знижки на нього немає
+			was.forEach((x) => { x.hidden = !(old > cost); });
+			if (flag && old) { flag.hidden = !(old > cost); flag.textContent = "@@saleBadge@@".replace("{n}", Math.round((1 - cost / old) * 100)); }
+			box.querySelector("[data-options-note]").textContent = "";
+		};
 		const want = new URLSearchParams(location.search).get("option"), first = free.find((i) => i.value === want) || free.find((i) => i.checked) || (all.length === 1 && free[0]);
 		if (first) { first.checked = true; show(first); }
 		box.addEventListener("change", (e) => {
@@ -2032,6 +2051,7 @@ function pageTokens(html, scripts, js) {
 	return out;
 }
 const LANG_LOCALE = { uk: "uk_UA", ru: "ru_RU", en: "en_US", pl: "pl_PL", de: "de_DE" };
+/** Звичайний текст одним рядком. Для опису товару й тексту з розміткою (richText) — mdText. */
 export const plain = (s) => uncenter(s).replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 const uniqList = (list) => [...new Set(list)];
 export const splitList = (s) => String(s ?? "").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
@@ -2067,17 +2087,19 @@ export const isKidsSet = ([name, , who]) => (who ? who === "kids" : AGES.some(([
 export const tableRows = (s) => String(s ?? "").split("\n").filter((l) => l.trim()).map((l) => l.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split(/\||\t/).map((c) => c.trim()));
 
 const fillTpl = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? "").replace(/\s+/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
+/** Чим прочитати поля блока: розмітка діє лише в тексті блока «Текст», у решті зірочки й дужки — це самі зірочки й дужки. */
+const textOf = (b) => (o, key) => (b._type === "marketing_text" && /^(body|pt)$/.test(key) ? mdText(o) : plain(o));
 const DESC_KEYS = /^(subheadline|lead|description|subtitle|intro|body|pt|text|content|answer)$/;
 /** Перший змістовний абзац сторінки з її блоків: метаопис, коли власного немає. */
 function pageAutoDesc(p) {
-	let found = "";
+	let found = "", read;
 	const walk = (o, key) => {
 		if (found) return;
-		if (typeof o === "string") { if (DESC_KEYS.test(key)) { const t = plain(o).replace(/[#*_>`•▪◦]+/g, " ").replace(/\s+/g, " ").trim(); if (t.length >= 50) found = t; } }
+		if (typeof o === "string") { if (DESC_KEYS.test(key)) { const t = read(o, key).replace(/[#*>`•▪◦]+/g, " ").replace(/\s+/g, " ").trim(); if (t.length >= 50) found = t; } }
 		else if (Array.isArray(o)) o.forEach((x) => walk(x, key));
 		else if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) walk(v, k);
 	};
-	for (const b of p.blocks || []) walk(b.values, "");
+	for (const b of p.blocks || []) { read = textOf(b); walk(b.values, ""); }
 	return found ? excerpt(found, 158) : "";
 }
 
@@ -2172,12 +2194,13 @@ const encPath = (p) => encodeURI(p).replace(/%25/g, "%");
 function blocksText(blocks) {
 	const KEY = /^(headline|subheadline|eyebrow|title|name|description|lead|text|body|pt|content|question|answer|quote|caption|role|value|period)$/;
 	const out = [];
+	let read;
 	const walk = (o, key) => {
-		if (typeof o === "string") { const t = plain(o); if (KEY.test(key) && t.length > 1 && !/^(\/|https?:|media\/)/.test(t) && out.at(-1) !== t) out.push(t); }
+		if (typeof o === "string") { const t = read(o, key); if (KEY.test(key) && t.length > 1 && !/^(\/|https?:|media\/)/.test(t) && out.at(-1) !== t) out.push(t); }
 		else if (Array.isArray(o)) o.forEach((x) => walk(x, key));
 		else if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) walk(v, k);
 	};
-	for (const b of blocks || []) walk(b.values, "");
+	for (const b of blocks || []) { read = textOf(b); walk(b.values, ""); }
 	return out;
 }
 export const defaultRobots = () => "User-agent: *\nAllow: /\n";
@@ -2435,7 +2458,7 @@ export function createGenerator(data, theme) {
 
 	/** now — на сторінці товару: ціну в позначці data-price-now скрипт міняє на ціну обраного розміру. */
 	const priceHTML = (p, now = false) =>
-		unpriced(p) ? `<span class="strong">${H("priceAsk")}</span>` : `<span class="strong"><span class="visually-hidden">${H("price")}: </span>${now && priceOf(p).many ? `<span data-price-now>${esc(priceText(p))}</span>` : esc(priceText(p))}</span>${p.compareAt > priceOf(p).price ? ` <s class="card__was"><span class="visually-hidden">${H("oldPrice")}: </span>${esc(money(p.compareAt, p.currency))}</s>` : ""}`;
+		unpriced(p) ? `<span class="strong">${H("priceAsk")}</span>` : `<span class="strong"><span class="visually-hidden">${H("price")}: </span>${now && priceOf(p).many ? `<span data-price-now>${esc(priceText(p))}</span>` : esc(priceText(p))}</span>${p.compareAt > priceOf(p).price ? ` <s class="card__was"${now && priceOf(p).many ? ` data-price-was="${Math.round(p.compareAt * 100)}"` : ""}><span class="visually-hidden">${H("oldPrice")}: </span>${esc(money(p.compareAt, p.currency))}</s>` : ""}`;
 	const cartData = (p) =>
 		`data-add-to-cart data-product-slug="${esc(p.slug)}" data-product-id="${esc(p.id)}" data-product-crm-id="${esc(p.crmId || "")}" data-product-currency="${esc(p.currency || "UAH")}" data-product-sku="${esc(p.sku || "")}" data-product-title="${esc(p.title)}" data-product-price-minor="${Math.round((p.price || 0) * 100)}"${p.noPostomat ? " data-product-big" : ""}${variantsOf(p).length ? " data-product-options" : ""}${imgSrc(p.image) ? ` data-product-image="${esc(sizedImg(imgSrc(p.image), "sm").src)}"` : ""} aria-label="${H("addToCart")}: ${esc(p.title)}"`;
 	/** here — сторінка самого товару, де розмір обирають. Деінде товар із розмірами веде туди: покласти його в кошик без розміру не можна. */
@@ -3136,7 +3159,7 @@ ${key ? `<div class="cf-turnstile cart__captcha" data-sitekey="${esc(key)}" data
 			const url = itemPath("products", p);
 			return `<section class="wrap sec">${has(v.headline) ? `<h2 class="heading featured__heading">${esc(v.headline)}</h2>` : ""}<div class="featured__layout">
 <a class="featured__media${photoRatio(imgSrc(p.image)) === "ratio-auto" ? " ratio-auto" : ""}" href="${esc(url)}">${imgTag(p.image, prodAlt(p), "", "md") || `<span class="featured__empty">${H("noPhoto")}</span>`}</a>
-<div><h3 class="display featured__title"><a href="${esc(url)}">${esc(p.title)}</a></h3>${has(p.description) ? `<p class="featured__desc">${esc(excerpt(uncenter(p.description), 240))}</p>` : ""}
+<div><h3 class="display featured__title"><a href="${esc(url)}">${esc(p.title)}</a></h3>${has(p.description) ? `<p class="featured__desc">${esc(excerpt(mdText(p.description), 240))}</p>` : ""}
 <p class="featured__price">${priceHTML(p)}</p><div class="featured__actions">${cartButton(p, v.button_label, "btn")}<a class="btn btn--soft" href="${esc(url)}">${H("details")}</a></div></div></div></section>`;
 		},
 		shop_product_detail(v, ctx) {
@@ -3482,7 +3505,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 			const own = slug === "products" && unpriced(it) ? noPrice(tpl) : tpl, t = /\{title\}/.test(tpl) && !/\{title\}/.test(own) ? "" : fillTpl(own, seoVars(slug, it));
 			if (t) return excerpt(t, 160);
 		}
-		if (slug === "products") return has(it.description) ? excerpt(plain(it.description), 160) : (unpriced(it) ? noPrice(T("descProduct")) : T("descProduct")).replace(/\{(\w+)\}/g, (m, k) => ({ title: it.title, price: priceText(it), stock: T(isAvail(it) ? "inStock" : "outOfStock") })[k] ?? m);
+		if (slug === "products") return has(it.description) ? excerpt(mdText(it.description), 160) : (unpriced(it) ? noPrice(T("descProduct")) : T("descProduct")).replace(/\{(\w+)\}/g, (m, k) => ({ title: it.title, price: priceText(it), stock: T(isAvail(it) ? "inStock" : "outOfStock") })[k] ?? m);
 		if (slug === "product_categories") return has(it.description) ? excerpt(plain(it.description), 160) : has(it.title) ? T("descCategory", { title: it.title, site: D.site.title }) : "";
 		if (it.slug === "home") return D.site.tagline || pageAutoDesc(it);
 		return pageAutoDesc(it) || D.site.tagline || "";
@@ -3511,10 +3534,10 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 		// Розміри — ProductGroup: у кожного своя ціна й наявність; інші кольори моделі мають власні сторінки, тож на них лише посилання
 		const color = colorOf(p) || undefined, group = list.length ? {
 			"@type": "ProductGroup", productGroupID: model || p.id, variesBy: ["https://schema.org/size", ...(kin.length ? ["https://schema.org/color"] : [])],
-			hasVariant: [...list.map((v) => { const at = optionURL(url, v); return { "@type": "Product", "@id": at + "#option", name: variantTitle(p, v), description: plain(p.description) || p.title, sku: v.sku || undefined, size: String(v.name).trim(), color, image: imgs[0], offers: offer(variantPrice(p, v), v.inStock !== false, at) }; }), ...kin.map((x) => ({ "@type": "Product", url: pageURL(productDir(x)) }))],
+			hasVariant: [...list.map((v) => { const at = optionURL(url, v); return { "@type": "Product", "@id": at + "#option", name: variantTitle(p, v), description: mdText(p.description) || p.title, sku: v.sku || undefined, size: String(v.name).trim(), color, image: imgs[0], offers: offer(variantPrice(p, v), v.inStock !== false, at) }; }), ...kin.map((x) => ({ "@type": "Product", url: pageURL(productDir(x)) }))],
 		} : { "@type": "Product", inProductGroupWithID: model || undefined };
 		return {
-			...group, "@id": url + "#product", name: p.title, description: plain(p.description) || undefined, sku: p.sku || undefined,
+			...group, "@id": url + "#product", name: p.title, description: mdText(p.description) || undefined, sku: p.sku || undefined,
 			mpn: mpns[0], gtin: gtinOf(p), brand: brand ? { "@type": "Brand", name: brand } : undefined, image: imgs, category: c?.title, url,
 			itemCondition: cond ? "https://schema.org/" + cond : undefined,
 			isAccessoryOrSparePartFor: [["vehicle", "Vehicle"], ["product", "Product"]].flatMap(([role, type]) => byRole(p, role).flatMap((f) => lines(p[f.slug])).map((n) => ({ "@type": type, name: n }))),
@@ -3685,7 +3708,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 				o.push(`## ${p.title}`, `${T("address")}: ${ctaLink(productDir(p))}`, "",
 					...[has(priceOf(p).price) ? `${T("price")}: ${priceText(p)}` : "", `${T("stock")}: ${T(isAvail(p) ? "stockYes" : "stockNo")}`, ...[...std("condition"), ...std("brand"), [0, T("sku"), p.sku], ...rest].map(([, k, x]) => has(x) && `${k}: ${x}`)].filter(Boolean).map((x) => `- ${x}`),
 					...listsOf(p).flatMap(([k, list]) => ["", `${k}:`, ...list.map((x) => `- ${x}`)]),
-					...(has(p.description) ? ["", plain(p.description)] : []),
+					...(has(p.description) ? ["", mdText(p.description)] : []),
 					...fq.flatMap((f) => ["", `**${f.q}**`, f.a]), "");
 			}
 		}
@@ -3717,7 +3740,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 			const mpn = mpnsOf(p)[0], gtin = gtinOf(p), brand = brandOf(p); // лише номер виробника: внутрішній артикул Google вважає чужим кодом
 			const field = (role) => byRole(p, role).map((f) => fieldText(f, p))[0], group = modelOf(p) ? slugify(modelOf(p)).slice(0, 50) : v ? p.id : "", url = pageURL(productDir(p));
 			const wear = tag("item_group_id", group) + (v ? tag("size", String(v.name).trim()) : "") + tag("color", splitList(colorOf(p)).slice(0, 3).join("/")) + tag("material", field("material")) + tag("pattern", field("pattern")) + tag("gender", genderOf(p)) + tag("age_group", ageOf(p)?.[0]);
-			return `<item>${tag("id", feedId(p, v))}<title>${esc(excerpt(v ? variantTitle(p, v) : p.title, 150))}</title><description>${esc(excerpt(plain(p.description) || p.title, 4800))}</description><link>${esc(v ? optionURL(url, v) : url)}</link>${tag("image_link", imgs[0])}${imgs.slice(1, 10).map((u) => tag("additional_image_link", u)).join("")}${tag("availability", (v ? v.inStock === false : !isAvail(p)) ? "out of stock" : "in stock")}${tag("price", `${Number(price).toFixed(2)} ${p.currency || "UAH"}`)}${tag("condition", CONDITIONS[condOf(p)]?.[1] || "new")}${tag("brand", brand)}${tag("gtin", gtin)}${tag("mpn", mpn)}${brand || gtin || has(mpn) ? "" : "<g:identifier_exists>no</g:identifier_exists>"}${tag("product_type", siteCat(p)?.title)}${wear}</item>`;
+			return `<item>${tag("id", feedId(p, v))}<title>${esc(excerpt(v ? variantTitle(p, v) : p.title, 150))}</title><description>${esc(excerpt(mdText(p.description) || p.title, 4800))}</description><link>${esc(v ? optionURL(url, v) : url)}</link>${tag("image_link", imgs[0])}${imgs.slice(1, 10).map((u) => tag("additional_image_link", u)).join("")}${tag("availability", (v ? v.inStock === false : !isAvail(p)) ? "out of stock" : "in stock")}${tag("price", `${Number(price).toFixed(2)} ${p.currency || "UAH"}`)}${tag("condition", CONDITIONS[condOf(p)]?.[1] || "new")}${tag("brand", brand)}${tag("gtin", gtin)}${tag("mpn", mpn)}${brand || gtin || has(mpn) ? "" : "<g:identifier_exists>no</g:identifier_exists>"}${tag("product_type", siteCat(p)?.title)}${wear}</item>`;
 		}).join("\n");
 		return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>${esc(D.site.title)}</title><link>${esc(base)}/</link><description>${esc(D.site.tagline || D.site.title)}</description>\n${body}\n</channel></rss>\n`;
 	}

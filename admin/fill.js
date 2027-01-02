@@ -123,9 +123,9 @@ export default function initFill(ctx) {
 			const s = low(stem(x.path)), keys = skus.has(s) ? [s] : new Set([s, s.replace(/[-_ ]\d{1,2}$/, "")]); // артикул «100-2» є в таблиці — це його фото, а не друге фото «100»
 			for (const k of keys) (bySku.get(k) || bySku.set(k, []).get(k)).push(x);
 		}
-		const have = new Map(PIO.planImport(records).update.map((x) => [x.r, x.target]));
+		const first = PIO.planImport(records), have = new Map(first.update.map((x) => [x.r, x.target])), dates = new Set(first.dates.map((x) => x.r));
 		const rows = records.map((r) => {
-			const old = have.get(r), checks = [...(r.checks || []), ...split(r["перевірити"])];
+			const old = have.get(r), checks = [...(r.checks || []), ...split(r["перевірити"]), ...(dates.has(r) ? [`«${r.saleUntil}» — не дата акції${old && has(old.sale_until) ? ", лишиться нинішня" : ""}`] : [])];
 			if (!has(r.image) && !has(r.gallery) && has(r.sku)) { // фото за артикулом
 				const own = (bySku.get(low(r.sku)) || []).toSorted((a, b) => stem(a.path).localeCompare(stem(b.path), "uk", { numeric: true })); // за назвою без розширення: «A-1» раніше за «A-1-2»
 				if (own.length) r = { ...r, image: own[0].path, gallery: own.slice(1).map((x) => x.path).join(" | ") };

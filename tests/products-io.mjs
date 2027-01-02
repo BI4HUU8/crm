@@ -187,6 +187,25 @@ const scenario = async (A) => {
 	ok("YML удруге: кожен варіант дістав свою ціну, нових немає", caps.map((x) => x.price).join() === "11,22" && !r.added.length && !r.said.includes("Пропущено"), [caps.map((x) => x.price), r.said]);
 	reset();
 
+	// ---------- дата акції, помилка в старій ціні, опис у YML ----------
+	{
+		const sale = make("SALE", "Акційний", "SALE", 100), dates = [];
+		Object.assign(sale, { compareAt: 200, description: "## Чому\n\n**Новий** [товар](/contact) & М'який\n\n- перше\n- друге" });
+		for (const v of ["31.01.2027", "5.1.27", "05-01-2027", "1/25/2027", "2027-1-5", "2027-01-05T10:00:00Z", "20.01.2027 23:59", "0", "-", "до 20 січня", "31.02.2027", "46042"]) { sale.sale_until = "2027-03-03"; A.io().applyImport(A.io().planImport(A.io().parseCSV(`id;saleUntil\nSALE;${v}\n`))); dates.push(sale.sale_until); }
+		ok("дата акції: звичні записи зрозуміло, 0 і «-» прибирають, незрозуміле нічого не стирає", dates.join() === "2027-01-31,2027-01-05,2027-01-05,2027-01-25,2027-01-05,2027-01-05,2027-01-20,,,2027-03-03,2027-03-03,2027-03-03", dates.join());
+		await open("id;price;saleUntil\nSALE;150;до 20 січня\n");
+		const said = $(".modal").textContent;
+		apply();
+		ok("дата акції: вікно називає рядок, решту рядка взято", said.includes("рядок 2: «до 20 січня»") && sale.price === 150 && sale.sale_until === "2027-03-03", said);
+		ok("хибна стара ціна: названо саме її", A.io().planImport(A.io().parseCSV("id;price;compareAt\nSALE;100;дорого\n")).skip.join() === "рядок 2: стара ціна «дорого» — не число" && A.io().planImport(A.io().parseCSV("id;price;compareAt\nSALE;abc;1\n")).skip.join() === "рядок 2: ціна «abc» — не число");
+		const own = A.io().productsYML([sale]), html = /<description><!\[CDATA\[([\s\S]*?)\]\]>/.exec(own)[1];
+		ok("YML: опис — HTML без розмітки markdown і без посилань", html === "<h3>Чому</h3><p><strong>Новий</strong> товар &amp; М'який</p><ul><li>перше</li><li>друге</li></ul>", html);
+		const before = JSON.stringify(sale);
+		A.io().applyImport(A.io().planImport(A.io().parseYML(own)));
+		ok("YML: свій файл опису не міняє; у чужому пункти списку лишаються пунктами", JSON.stringify(sale) === before && A.io().parseYML(own)[0].description === "Чому\n\nНовий товар & М'який\n\n- перше\n- друге", JSON.stringify(A.io().parseYML(own)[0].description));
+		reset();
+	}
+
 	// ---------- без змін: дата товару лишається ----------
 	const calm = make("CALM", "Спокійний", "CALM", 100), stirred = make("STIR", "Змінений", "STIR", 100), then = calm.updated;
 	calm.description = "**Жирний** опис\n\n- пункт";
@@ -263,6 +282,33 @@ const scenario = async (A) => {
 		apply();
 		const dress = D.products.find((x) => x.title === "Сукня літня");
 		ok("чужий YML: offer з одним group_id — один товар із розмірами", /Створити\s*1/.test(planned) && dress?.variants.map((v) => [v.name, v.price, v.sku, v.inStock].join()).join("|") === "S,,SL-S,true|M,,SL-M,false|L,950,SL-L,true" && dress.price === 900 && dress.color === "Синій" && dress.inStock === true, planned + JSON.stringify(dress));
+		// розмір і назва: «Костюм» не закінчується розміром «М», а «(0-3 міс)» — не «немає»
+		{
+			const was = [...D.products], put = (id, title, variants, o = {}) => { const x = { ...structuredClone(shirt), id, slug: id.toLowerCase(), title, sku: id, model: "", price: 100, variants, ...o }; D.products.push(x); return x; };
+			const suit = put("K-1", "Костюм", [size("М"), size("Л")]), jeans = put("K-2", "Джинси Levis", [size("S"), size("M")]), shoes = put("K-3", "Кросівки 42", [size("42"), size("43")]), lone42 = put("K-4", "Кеди 42", [size("42")]);
+			const baby = put("K-5", "Боді", [size("56 (0-3 міс)", { crmId: "K-5-56" }), size("62 (не маломірить)", { crmId: "K-5-62" }), size("68 (0-3)", { inStock: false })]);
+			const all = [suit, jeans, shoes, lone42, baby], then = JSON.stringify(all);
+			for (const [f, text] of [["t.yml", A.io().productsYML(all)], ["t.csv", A.io().productsCSV(all)]]) {
+				await open(text, f);
+				const said = $(".modal").textContent;
+				apply();
+				ok(`розміри, ${f}: назви, що схожі на розмір, і примітки в дужках лишаються`, then === JSON.stringify(all) && !said.includes("Інша назва"), JSON.stringify(all.map((x) => [x.title, x.variants.map((v) => [v.name, v.inStock, v.crmId])])));
+			}
+			const sizes = (cell) => { const n = D.products.length; A.io().applyImport(A.io().planImport(A.io().parseCSV(`title;price;variants\nПроба;1;"${cell}"\n`))); return D.products.splice(n)[0].variants.map((v) => `${v.name}:${v.inStock ? 1 : 0}`).join(); };
+			const outs = ["немає", "немає в наявності", "нет в наличии", "ні", "0", "0 шт", "-", "під замовлення", "sold out", "не в наявності", "закінчився"], ins = ["0-3 міс", "0–1", "не маломірить", "не на флісі", "44", "17,5 см", "закінчується"];
+			ok("розміри з CSV: «немає» — лише певне слово, решта в дужках — назва", outs.every((x) => sizes(`S (${x})`) === "S:0") && ins.every((x) => sizes(`S (${x})`) === `S (${x}):1`), [...outs, ...ins].map((x) => sizes(`S (${x})`)));
+			const offers = (list, more = "") => `<yml_catalog><shop><offers>${list.map(([id, name, sizes, sku = ""]) => `<offer id="${id}" ${more} available="true"><price>100</price><name>${name}</name>${sku && `<vendorCode>${sku}</vendorCode>`}${[].concat(sizes).map((s) => `<param name="Розмір">${s}</param>`).join("")}</offer>`).join("")}</offers></shop></yml_catalog>`;
+			const read = (list, more) => A.io().parseYML(offers(list, more)).map((r) => `${r.title}: ${r.sizes?.map((s) => s.name) || "-"}`).join("; "), G = 'group_id="9"';
+			const far = [read([["1", "Футболка Adidas", "S"], ["2", "Футболка Adidas", "M"]], G), read([["1", "Кросівки 2026", "26"]], G), read([["1", "Сукня S", "S"], ["2", "Сукня M", "M"]], G), read([["1", "Сукня S", "S"]], G)];
+			ok("чужий YML: розмір зникає з назви, лише коли стоїть там окремим словом", far.join(" | ") === "Футболка Adidas: S,M | Кросівки 2026: 26 | Сукня: S,M | Сукня: S", far);
+			ok("чужий YML без group_id: розмір не губиться, і кілька в одному товарі теж", read([["1", "Сукня S", "S"], ["2", "Штани", ["M", "L"]], ["3", "Пояс", []]]) === "Сукня S: S; Штани: M,L; Пояс: -", read([["1", "Сукня S", "S"], ["2", "Штани", ["M", "L"]], ["3", "Пояс", []]]));
+			const n = D.products.length, kept = JSON.stringify(suit.variants);
+			await open(offers([["n-1", "Новий без групи", ["S", "M"]], ["x-1", "Костюм", "М", "K-1"]]), "lone.yml");
+			const said = $(".modal").textContent;
+			apply();
+			ok("YML без group_id: новому товару — розміри, наявному — ні, і вікно про це каже", D.products.length === n + 1 && D.products.at(-1).variants.map((v) => v.name).join() === "S,M" && JSON.stringify(suit.variants) === kept && said.includes("Розмір не взято") && said.includes("Костюм"), [D.products.at(-1).variants, suit.variants, said]);
+			D.products.splice(0, D.products.length, ...was);
+		}
 		const label = fields.find((x) => x.type === "variants").site, was = label.label;
 		label.label = "Розмір (см";
 		ok("назва поля розмірів із дужкою імпорту YML не ламає", A.io().parseYML(far.replaceAll('name="Розмір"', 'name="Розмір (см"')).length === 1);
