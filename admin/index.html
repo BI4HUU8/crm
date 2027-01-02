@@ -174,6 +174,7 @@ svg.i-lg { width: 20px; height: 20px; }
 .label .req { color: var(--danger); }
 .hint { font-size: 12.5px; color: var(--text-2); margin-top: 6px; }
 .hint.err { color: var(--danger, #c0392b); }
+.hint[data-hot]:empty { display: none; }
 .hint[hidden] { display: none; }
 .bf-grid .link-bad { grid-column: 2 / -1; margin: 0 0 6px; }
 .link-in { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -2310,6 +2311,15 @@ function* blockLinks(blocks) {
 /** Що не так із посиланням; "" — усе гаразд. */
 const linkProblem = (url, page) => { const r = url ? checkLink(url, page) : "адреси немає, натискання нічого не дає"; return typeof r === "string" ? r : ""; };
 const linkBad = (l, page) => l.bad || linkProblem(l.url, page);
+/** Що не так з «Адресою API замовлень»: { level, msg } або null. Без «https://» кошик слав би замовлення на сам сайт. */
+function apiProblem() {
+	const u = String(D.site.orderApiUrl || "").trim();
+	if (!u) return null;
+	if (!/^https?:\/\/[^/\s]+/i.test(u)) return { level: "error", msg: "адреса має починатися з «https://»: без цього замовлення з кошика не дійдуть" };
+	return /\/order\/?$/.test(u) ? null : { level: "warn", msg: "адреса не закінчується на «/order»: crm-public прийме замовлення лише на …/api/public/order, а форма зв'язку й підказки Нової Пошти не працюватимуть" };
+}
+/** Чому мовна версія сайту (hreflang) на сайт не піде; "" — піде, або рядок порожній. */
+const altProblem = (a) => !has(a.lang) && !has(a.url) ? "" : !/^https?:\/\/[^/\s]+/i.test(String(a.url || "").trim()) ? "адреса має починатися з «https://»" : has(a.lang) ? "" : "впишіть код мови, наприклад en";
 /** Поля блоків з адресою запису, який блок показує: поле → колекція. */
 const SLUG_FIELD = { product_slug: "products", category_slug: "product_categories" };
 /** Де саме в блоці вписано адресу запису: у його полях і в рядках списків (вкладки, позначки на фото) — [{ o, key }], адреса — o[key]. */
@@ -2439,6 +2449,8 @@ function linkIssues() {
 		const url = v.trim(), top = /^https?:\/\/[^/]+\/*$/i.test(url);
 		add("Соцмережі", "#/settings/social", { label: k, url }, linkProblem(url) || (top ? "веде на головну соцмережі, а не на вашу сторінку" : ""));
 	}
+	const policy = privacyUrl(); // стоїть у банері cookie й біля згоди в кошику та формі
+	if (policy && (consentOn() || has(D.site.orderApiUrl))) add("Політика конфіденційності", "#/settings/analytics", { label: "", url: policy }, linkProblem(policy));
 	return out;
 }
 
@@ -2592,9 +2604,7 @@ function siteProblems() {
 	}
 	// Кошик збирає персональні дані: покупець має бачити, на що погоджується
 	if (String(D.site.orderApiUrl || "").trim()) {
-		const u = privacyUrl(), bad = u && linkProblem(u);
-		if (!u) out.push({ level: "warn", msg: "Кошик збирає персональні дані, а політики конфіденційності немає: створіть і опублікуйте сторінку зі slug privacy", href: "#/content/pages" });
-		else if (bad) out.push({ level: "warn", msg: `Посилання на політику конфіденційності ${u}: ${bad}`, href: "#/settings/analytics" });
+		if (!privacyUrl()) out.push({ level: "warn", msg: "Кошик збирає персональні дані, а політики конфіденційності немає: створіть і опублікуйте сторінку зі slug privacy", href: "#/content/pages" });
 	}
 	// Недописане в стилях на сайт не потрапляє (blocks-css.js), але й без нього вигляд уже не той
 	for (const x of bs.faults()) out.push({ level: "error", msg: `Компоненти, стиль «${x.style}»: ${excerpt(x.text, 90)} — ${x.fault}. На сайті цього немає`, href: !COMPONENTS ? "#/settings/storage" : x.style === "tokens" ? "#/components/tokens" : `#/components/style/${x.style}` });
@@ -2608,7 +2618,11 @@ function siteProblems() {
 	if (has(biz().email) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(biz().email.trim())) out.push({ level: "warn", msg: "У «Бізнес і локація» некоректний e-mail", href: "#/settings/business" });
 	if (!D.pages.some((p) => !p.deleted && p.status === "published" && p.slug === "home")) out.push({ level: "warn", msg: "Немає опублікованої головної сторінки (slug home): на «/» буде автосторінка", href: "#/content/pages" });
 	const url = String(D.site.url || "").trim();
-	if (!/^https?:\/\/[^/\s]+/i.test(url)) out.push({ level: "warn", msg: "У «Загальних» не вказано URL сайту: sitemap.xml не буде створено", href: "#/settings/general" });
+	if (!siteBase()) out.push({ level: "warn", msg: url ? `URL сайту «${excerpt(url, 60)}» має починатися з «https://»: доти на сайті немає canonical, sitemap.xml і розмітки для Google` : "У «Загальних» не вказано URL сайту: sitemap.xml не буде створено", href: "#/settings/general" });
+	if (apiProblem()) out.push({ level: apiProblem().level, msg: `Адреса API замовлень — ${apiProblem().msg}`, href: "#/settings/crm" });
+	const ways = D.site.checkout || {}, bare = [["доставки", ways.delivery], ["оплати", ways.payment]].map(([of, l]) => [of, (Array.isArray(l) ? l : []).filter((x) => x.enabled !== false && !has(x.label)).length]).filter(([, n]) => n);
+	for (const [of, n] of bare) out.push({ level: "warn", msg: `Способів ${of} без назви: ${n} — увімкнено, але в кошику їх не видно. Впишіть назву або приберіть`, href: "#/settings/checkout" });
+	for (const a of D.site.seo?.alternates || []) if (altProblem(a)) out.push({ level: "warn", msg: `Мовна версія «${a.lang || a.url}» на сайт не піде: ${altProblem(a)}`, href: "#/settings/seo" });
 	return out;
 }
 /** Помилки вмісту перед записом і публікацією. Збій самої перевірки не має їх зупиняти: він іде в консоль. */
@@ -6791,7 +6805,7 @@ function loadSettings() {
 		D, S, Store, Sites, CRM, COL, CANCEL, ic, bind, pick, sw, toast, rerender, rerenderSoon, imageField, settingsHead, viewNotFound,
 		applyPaths, paths, siteBase, siteText, biz, hoursSpec, hoursExample, hoursProblems, orgLD, iconSet, iconSource, LOGO_BOX, setLogo, setFavicon, refreshIcons,
 		loadKinds, addKindFields, rd, reading, readingExample, PER_PAGE, READ_DEF, attrFields, fieldLabel, fkey, newItem, FIELD_HINTS, REV_LABEL, REV_SKIP, REV_KEEP, liveLink, noneHTML,
-		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, freeFrom, price, priceOf, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut,
+		buildSite, indexable, indexNowUrls, redirectList, consentOn, consentDefaultText, textOverrides, condOf, npUrl, usdRate, freeFrom, price, priceOf, crmUrl, crmAuth, crmModeText, dataKey, linkIn, redirectShut, apiProblem, altProblem,
 	}))).catch((e) => { stLoading = null; throw e; });
 }
 

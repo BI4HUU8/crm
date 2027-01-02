@@ -2036,6 +2036,14 @@ export const plain = (s) => uncenter(s).replace(/<[^>]*>/g, " ").replace(/&nbsp;
 const uniqList = (list) => [...new Set(list)];
 export const splitList = (s) => String(s ?? "").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 const idOnly = (s) => String(s ?? "").replace(/[^\w-]/g, "");
+/** Код верифікації: пошуковики дають скопіювати весь мета-тег, а потрібне лише значення content. */
+export const metaValue = (v) => (/^\s*<meta\b[^>]*?\bcontent\s*=\s*(["'])(.*?)\1[^>]*>\s*$/is.exec(String(v ?? ""))?.[2] ?? String(v ?? "")).trim();
+/** Колір, вписаний без «#»: «0b5fff» → «#0b5fff»; решта — як є. */
+export const cssColor = (v) => { const c = String(v ?? "").trim(); return /^(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(c) ? "#" + c : c; };
+/** Імʼя в X: вписують і «@mysite», і посилання на профіль. */
+const xName = (v) => String(v ?? "").trim().replace(/^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\//i, "").replace(/^@/, "").split(/[/?#\s]/)[0];
+/** Шаблон опису без речень про ціну — для товару, у якого її немає. */
+const noPrice = (tpl) => String(tpl).replace(/[^.]*\{price\}[^.]*(?:\.\s*|$)/g, " ").trim();
 /** Стан товару в даних → [schema.org, фід Google, ключ напису]. */
 const CONDITIONS = { "Нове": ["NewCondition", "new", "condNew"], "Б/в": ["UsedCondition", "used", "condUsed"], "Відновлене": ["RefurbishedCondition", "refurbished", "condRefurbished"] };
 
@@ -3350,7 +3358,7 @@ ${footerMenus().map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2
 		const m = img && D.media.find((x) => x.src === pic);
 		if (m?.width && m?.height) out.push(`<meta property="og:image:width" content="${m.width}">`, `<meta property="og:image:height" content="${m.height}">`);
 		out.push(`<meta name="twitter:card" content="${img ? "summary_large_image" : "summary"}">`);
-		const tw = has(S.twitterSite) ? "@" + String(S.twitterSite).trim().replace(/^@/, "") : "";
+		const tw = xName(S.twitterSite) ? "@" + xName(S.twitterSite) : "";
 		for (const [k, v] of [["twitter:site", tw], ["twitter:title", ogTitle], ["twitter:description", desc], ["twitter:image", img], ["twitter:image:alt", imgAlt]]) if (has(v)) out.push(`<meta name="${k}" content="${esc(v)}">`);
 		return out.join("\n");
 	}
@@ -3372,7 +3380,7 @@ ${footerMenus().map((m) => `<div><h2 class="footer__heading">${esc(m.label)}</h2
 			font += `${css} media="print" onload="this.onload=null;this.media='all'">\n<noscript>${css}></noscript>\n`;
 		}
 		const robots = noindex ? "noindex" : seo && S.advancedRobots !== false ? "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" : "";
-		const verify = [["google-site-verification", S.google], ["msvalidate.01", S.bing], ["facebook-domain-verification", S.metaDomain], ["p:domain_verify", S.pinterest], ["theme-color", S.themeColor]].filter(([, v]) => has(v)).map(([k, v]) => `<meta name="${k}" content="${esc(v)}">\n`).join("");
+		const verify = [...[["google-site-verification", S.google], ["msvalidate.01", S.bing], ["facebook-domain-verification", S.metaDomain], ["p:domain_verify", S.pinterest]].map(([k, v]) => [k, metaValue(v)]), ["theme-color", cssColor(S.themeColor)]].filter(([, v]) => has(v)).map(([k, v]) => `<meta name="${k}" content="${esc(v)}">\n`).join("");
 		const manifest = S.manifest !== false && has(D.site.favicon || D.site.logo) ? `<link rel="manifest" href="/manifest.json">\n` : "";
 		const head = siteHeader(ctx), foot = siteFooter(ctx), cookie = cookieBanner();
 		// скрипти блоків: модулі й файли — у <head> (виконуються після розбору сторінки), звичайні вбудовані — у кінці <body>, як написані
@@ -3470,8 +3478,11 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 		if (has(it.seo?.description)) return it.seo.description;
 		const S = D.site.seo || {};
 		const tpl = slug === "products" ? S.descProduct : slug === "product_categories" ? S.descCategory : "";
-		if (has(tpl)) { const t = fillTpl(tpl, seoVars(slug, it)); if (t) return excerpt(t, 160); }
-		if (slug === "products") return has(it.description) ? excerpt(plain(it.description), 160) : (unpriced(it) ? T("descProduct").replace(/[^.]*\{price\}[^.]*(?:\.\s*|$)/, " ").trim() : T("descProduct")).replace(/\{(\w+)\}/g, (m, k) => ({ title: it.title, price: priceText(it), stock: T(isAvail(it) ? "inStock" : "outOfStock") })[k] ?? m);
+		if (has(tpl)) { // ціни немає — без речення про неї; назва була саме в ньому — краще автоматичний опис
+			const own = slug === "products" && unpriced(it) ? noPrice(tpl) : tpl, t = /\{title\}/.test(tpl) && !/\{title\}/.test(own) ? "" : fillTpl(own, seoVars(slug, it));
+			if (t) return excerpt(t, 160);
+		}
+		if (slug === "products") return has(it.description) ? excerpt(plain(it.description), 160) : (unpriced(it) ? noPrice(T("descProduct")) : T("descProduct")).replace(/\{(\w+)\}/g, (m, k) => ({ title: it.title, price: priceText(it), stock: T(isAvail(it) ? "inStock" : "outOfStock") })[k] ?? m);
 		if (slug === "product_categories") return has(it.description) ? excerpt(plain(it.description), 160) : has(it.title) ? T("descCategory", { title: it.title, site: D.site.title }) : "";
 		if (it.slug === "home") return D.site.tagline || pageAutoDesc(it);
 		return pageAutoDesc(it) || D.site.tagline || "";
@@ -3570,7 +3581,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 
 	/* ---------- Мови (hreflang) ---------- */
 	function hreflangLinks(dir) {
-		const alts = (D.site.seo?.alternates || []).filter((a) => has(a.lang) && /^https?:\/\//i.test(a.url || ""));
+		const alts = (D.site.seo?.alternates || []).map((a) => ({ lang: a.lang, url: String(a.url || "").trim() })).filter((a) => has(a.lang) && /^https?:\/\//i.test(a.url));
 		const base = siteBase();
 		if (!alts.length || !base) return [];
 		const path = dir.split("/").filter(Boolean).map(encodeURIComponent).join("/") + (dir ? "/" : "");
@@ -3584,24 +3595,25 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 		const out = [];
 		const cols = [["pages", D.pages], ["products", D.products], ["product_categories", D.categories]];
 		const livePaths = new Set(cols.flatMap(([s, a]) => pubOf(a).map((it) => itemPath(s, it).replace(/\/$/, "") || "/")));
+		const own = (D.redirects || []).filter((r) => has(r.from) && has(r.to)), flat = (u) => decodeSafe(String(u).trim()).replace(/\/+$/, ""), mine = new Set(own.map((r) => flat(r.from))); // власний редірект сильніший: хостинг виконує перший за списком, а автоматичні стоять вище
 		for (const [slug, arr] of cols) for (const it of pubOf(arr)) {
 			if (slug === "pages" && (SERVICE_PAGES.has(it.slug) || it.slug === "home")) continue;
 			const to = itemPath(slug, it);
 			for (const old of it.oldSlugs || []) {
 				const from = itemPath(slug, { ...it, slug: old });
-				if (from !== to && !livePaths.has(from)) out.push({ from, to, code: 301, auto: true, title: it.title, old, item: it });
+				if (from !== to && !livePaths.has(from) && !mine.has(flat(from))) out.push({ from, to, code: 301, auto: true, title: it.title, old, item: it });
 			}
 		}
 		// адреси каталогу й кошика змінили в налаштуваннях: з кожної колишньої — на нинішню
 		const now = paths(), seen = new Set(out.map((r) => r.from));
-		const moved = (from, to) => { if (from !== to && !livePaths.has(from) && !seen.has(from)) { seen.add(from); out.push({ from, to, code: 301, auto: true, moved: true }); } };
+		const moved = (from, to) => { if (from !== to && !livePaths.has(from) && !seen.has(from) && !mine.has(flat(from))) { seen.add(from); out.push({ from, to, code: 301, auto: true, moved: true }); } };
 		for (const p of [now.shop, now.cart]) livePaths.add("/" + p);
 		for (const old of (D.site.oldPaths || []).map(fullPaths)) {
 			moved("/" + old.shop, "/" + now.shop);
 			moved("/" + old.cart, "/" + now.cart);
 			for (const [slug, arr] of cols.slice(1)) for (const it of pubOf(arr)) for (const s of [it.slug, ...(it.oldSlugs || [])]) moved(itemPath(slug, { slug: s }, old), itemPath(slug, it));
 		}
-		for (const r of D.redirects || []) if (has(r.from) && has(r.to)) out.push({ from: String(r.from).trim(), to: String(r.to).trim(), code: +r.code === 302 ? 302 : 301 });
+		for (const r of own) out.push({ from: String(r.from).trim(), to: String(r.to).trim(), code: +r.code === 302 ? 302 : 301 });
 		return out;
 	}
 	function redirectFiles(existing) {
@@ -3719,7 +3731,7 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 	function webManifest() {
 		const icon = D.site.favicon || D.site.logo;
 		const type = ICON_TYPE[String(icon || "").split(/[?#]/)[0].split(".").pop().toLowerCase()];
-		return JSON.stringify({ name: D.site.title, short_name: excerpt(D.site.title, 12), description: D.site.tagline || undefined, lang: siteLang(), start_url: "./", display: "browser", background_color: D.site.seo?.themeColor || undefined, theme_color: D.site.seo?.themeColor || undefined, icons: iconSet() ? [192, 512].map((n) => ({ src: iconSet()[n].replace(/^\/+/, ""), sizes: `${n}x${n}`, type: "image/png" })) : has(icon) ? [{ src: /^https?:/i.test(icon) ? icon : String(icon).replace(/^\/+/, ""), sizes: "any", type: type || undefined }] : [] }, null, 1) + "\n";
+		return JSON.stringify({ name: D.site.title, short_name: excerpt(D.site.title, 12), description: D.site.tagline || undefined, lang: siteLang(), start_url: "./", display: "browser", background_color: cssColor(D.site.seo?.themeColor) || undefined, theme_color: cssColor(D.site.seo?.themeColor) || undefined, icons: iconSet() ? [192, 512].map((n) => ({ src: iconSet()[n].replace(/^\/+/, ""), sizes: `${n}x${n}`, type: "image/png" })) : has(icon) ? [{ src: /^https?:/i.test(icon) ? icon : String(icon).replace(/^\/+/, ""), sizes: "any", type: type || undefined }] : [] }, null, 1) + "\n";
 	}
 	/** Усі адреси для IndexNow (ті самі, що в sitemap.xml). */
 	function indexNowUrls() {
@@ -3730,7 +3742,8 @@ ${pl.map((x) => { const cod = isCodPay(x) && dl.some(isPostomat); return choice(
 
 	/** Корінь сайту на його домені: «/», а для сайту в теці — «/назва/». */
 	const rootPath = () => { try { return new URL(siteBase()).pathname.replace(/\/*$/, "/"); } catch { return "/"; } };
-	const siteBase = () => String(D.site.url || "").trim().replace(/\/+$/, "");
+	/** «URL сайту» без «/» у кінці. Без «https://» це не адреса: canonical, карта сайту й розмітка з нею вийшли б зламані, тож її ніби немає. */
+	const siteBase = () => { const u = String(D.site.url || "").trim().replace(/\/+$/, ""); return /^https?:\/\/[^/\s]+/i.test(u) ? u : ""; };
 	function sitemapXml(urls) {
 		const b = siteBase();
 		const day = (d) => (d && !Number.isNaN(Date.parse(d)) ? new Date(d).toISOString().slice(0, 10) : "");

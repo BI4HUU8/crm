@@ -311,6 +311,91 @@ const scenario = async (A) => {
 	ok("аудит: посилання з повною адресою свого сайту — теж посилання", lonely.includes("/samotnia") && urls.every((x) => !x.includes("/samotnia")) && alien.includes("/samotnia"), JSON.stringify([lonely, urls, alien]));
 	menu.items = menuWas; D.pages.splice(D.pages.indexOf(lone), 1);
 
+	// ---------- поле, якого сайт не прийме, каже про це одразу, а не мовчить ----------
+	{
+	const warn = (attr) => $(`[data-${attr}]`)?.textContent.trim() || "", says = (re) => A.validateSite().filter((x) => re.test(x.msg)), meta = (name, html = site().get("index.html")) => new RegExp(`<meta name="${name}" content="([^"]*)"`).exec(html)?.[1] ?? null;
+	const siteWas = structuredClone(D.site), redirectsWas = structuredClone(D.redirects), back = () => { for (const k of Object.keys(D.site)) delete D.site[k]; Object.assign(D.site, structuredClone(siteWas)); D.redirects = structuredClone(redirectsWas); };
+
+	go("#/settings/general"); type(field("URL сайту"), "shop.example.com");
+	let html = site();
+	ok("URL сайту без https: зламаних адрес на сайті немає, і про це кажуть поле, перевірка й аудит", /https:\/\//.test(warn("url-bad")) && !html.has("sitemap.xml") && !html.get("index.html").includes("shop.example.com") && says(/shop\.example\.com.*https:/).length === 1 && one(/URL сайту/).level === "error", JSON.stringify([warn("url-bad"), says(/URL сайту/), one(/URL сайту/)]));
+	type(field("URL сайту"), "https://shop.example.com/");
+	ok("URL сайту виправлено: зауваження зникло, адреси повні", !warn("url-bad") && site().get("sitemap.xml").includes("<loc>https://shop.example.com/"), warn("url-bad"));
+	back();
+
+	go("#/settings/crm"); type(field("Адреса API замовлень"), "api.test/api/public/order");
+	ok("API замовлень без https: помилка в полі й перевірці", /https:\/\//.test(warn("api-bad")) && says(/API замовлень/)[0]?.level === "error", JSON.stringify([warn("api-bad"), says(/API замовлень/)]));
+	type(field("Адреса API замовлень"), "https://api.test");
+	ok("API замовлень без /order: зауваження", /\/order/.test(warn("api-bad")) && says(/API замовлень/)[0]?.level === "warn", warn("api-bad"));
+	type(field("Адреса API замовлень"), "https://api.test/api/public/order");
+	ok("API замовлень: повна адреса — зауважень немає", !warn("api-bad") && !says(/Адреса API замовлень/).length, warn("api-bad"));
+	localStorage.setItem("admin:sites", JSON.stringify({ last: "", list: [{ name: "Другий сайт", crm: "https://crm.one.test/", github: { repo: "me/two" } }] }));
+	type(field("Адреса CRM"), "https://crm.one.test");
+	const shared = warn("crm-same"); type(field("Адреса CRM"), location.origin);
+	ok("CRM: спільну з іншим сайтом видно, щойно вписали, і попри «/» у кінці", shared.includes("Другий сайт") && !warn("crm-same"), shared);
+	ok("CRM: режим складу й адреса каталогу оновлюються, поки пишуть", document.getElementById("crm-mode").textContent.includes("відкрито в CRM") && document.getElementById("main").textContent.includes(`Каталог: ${location.origin}/api/catalog`), document.getElementById("crm-mode").textContent);
+	localStorage.removeItem("admin:sites"); back();
+
+	// шаблони
+	const TPL = ["titleProduct", "descProduct", "titleCategory", "descCategory"], tpls = () => TPL.map((k) => D.site.seo[k]).join("\n"), put = () => button("Підставити типові шаблони").click(), desc = () => meta("description", page());
+	D.site.seo.titleProduct = "Мій {title}"; go("#/settings/seo"); asked = ""; answer = false; put();
+	ok("шаблони: свої без згоди не замінюються", asked.includes("Мій {title}") && D.site.seo.titleProduct === "Мій {title}" && !D.site.seo.descProduct, asked);
+	answer = true; put(); asked = ""; put();
+	ok("шаблони: замінено на типові, про типові вже не питає", D.site.seo.titleProduct === "{title} — купити | {site}" && !asked, asked);
+	lang("en"); await until(() => field("Шаблон заголовка товару")?.value.includes("buy"));
+	ok("шаблони: мову змінено — типові перейшли на неї", !/[а-яіїєґ]/i.test(tpls()) && page().includes("— buy online |"), tpls());
+	D.site.seo.titleProduct = "Мій {title}"; lang("uk");
+	ok("шаблони: свій мова не чіпає", D.site.seo.titleProduct === "Мій {title}" && D.site.seo.descProduct.includes("Ціна {price}"), tpls());
+	const cost = p.price, sizesWas = p.variants, seoOwn = p.seo; p.price = null; p.variants = undefined; p.seo = undefined;
+	ok("шаблони: у товару без ціни речення про неї немає", desc().includes("Відправка по Україні") && !desc().includes("Ціна"), desc());
+	D.site.seo.descProduct = "{title} за {price} у {site}";
+	ok("шаблони: ціна в одному реченні з назвою — опис автоматичний", !/\sза\s+у\s/.test(desc()) && desc().length > 20, desc());
+	p.price = cost; p.variants = sizesWas; p.seo = seoOwn; back();
+
+	// верифікація, колір, X, мовні версії
+	go("#/settings/seo"); type(field("Google Search Console"), '<meta name="google-site-verification" content="abc_123-X" />');
+	ok("верифікація: з цілого мета-тегу взято код", D.site.seo.google === "abc_123-X" && field("Google Search Console").value === "abc_123-X" && meta("google-site-verification") === "abc_123-X" && one(/Google Search Console/).level === "ok", field("Google Search Console").value);
+	D.site.seo.bing = '<meta name="msvalidate.01" content="F00D" />';
+	ok("верифікація: цілий мета-тег із давніх даних на сайті теж стає кодом", meta("msvalidate.01") === "F00D", meta("msvalidate.01"));
+	type(field("Google Search Console"), "вставте код сюди");
+	ok("верифікація: не код — видно в полі й аудиті", /Не схоже на код/.test(field("Google Search Console").closest(".field").textContent) && one(/Google Search Console/).level === "warn", JSON.stringify(one(/Google Search Console/)));
+	D.site.seo.themeColor = "0b5fff"; D.site.seo.twitterSite = "https://x.com/mysite?s=1";
+	ok("колір без # і посилання на профіль X: на сайті правильні", meta("theme-color") === "#0b5fff" && meta("twitter:site") === "@mysite", JSON.stringify([meta("theme-color"), meta("twitter:site")]));
+	type(field("Колір теми браузера (theme-color)"), "синій");
+	ok("колір: не колір — видно під полем", /не колір/.test(warn("color-bad")), warn("color-bad"));
+	D.site.seo.alternates = [{ lang: "ru", url: "ru.example.com" }]; go("#/settings/seo");
+	const altBad = warn("alt-bad"); type($('input[placeholder="https://ru.example.com"]'), "https://ru.example.com");
+	ok("мовна версія без https: зауваження зникає, щойно виправили", /https:\/\//.test(altBad) && !warn("alt-bad") && site().get("index.html").includes('hreflang="ru"') && !says(/Мовна версія/).length, altBad);
+	back();
+
+	// координати, IndexNow, llms, спосіб без назви, політика, редіректи, адреси каталогу
+	D.site.business = { ...D.site.business, lat: "N 50.45", lng: "E 30.52" }; go("#/settings/business");
+	const geoBad = [warn("geo-bad"), one(/оординат/).level]; type(field("Широта"), "50,45"); type(field("Довгота"), "30.52");
+	ok("координати: не числа — видно в полі й аудиті, числа — гаразд", /не розпізнано/.test(geoBad[0]) && geoBad[1] === "warn" && !warn("geo-bad") && one(/оординат/).level === "ok", JSON.stringify([geoBad, warn("geo-bad")]));
+	go("#/settings/analytics"); const key = $("[data-key-bad]").closest(".field").querySelector("input"); type(key, "mii-kliuch");
+	const keyBad = warn("key-bad"), promised = $("[data-key-bad]").closest(".field").textContent; type(key, "0123456789abcdef");
+	ok("IndexNow: хибний ключ — зауваження, файлу не обіцяно", !!keyBad && !promised.includes("mii-kliuch.txt") && !warn("key-bad") && site().has("0123456789abcdef.txt"), promised);
+	D.site.seo.llms = false; delete D.site.seo.llmsFull; go("#/settings/ai");
+	ok("llms-full без llms.txt: сказано, що не створюється", /не створюється/.test(warn("full-off")) && !site().has("llms-full.txt"), warn("full-off"));
+	go("#/settings/checkout"); button("Додати спосіб доставки").click();
+	const bareWay = [says(/без назви/).length, $$("[data-way-bad]").filter((x) => x.textContent).length], last = $$('input[placeholder="Назва, яку бачить покупець"]')[D.site.checkout.delivery.length - 1]; type(last, "Кур'єр містом");
+	ok("спосіб без назви: сказано під ним і в перевірці, з назвою — ні", bareWay.join() === "1,1" && !says(/без назви/).length && !$$("[data-way-bad]").some((x) => x.textContent), bareWay);
+	Object.assign(D.site, { orderApiUrl: "", analytics: { ga4: "G-ABC1234567" }, consent: { policyUrl: "/nema-takoi" } });
+	ok("політика в банері cookie веде в нікуди: видно й без API замовлень", says(/Політика конфіденційності.*nema-takoi/).length === 1, JSON.stringify(says(/олітик/)));
+	D.site.consent.policyUrl = "/";
+	ok("політика веде на наявну сторінку: гаразд", !says(/Політика конфіденційності/).length, JSON.stringify(says(/олітик/)));
+	back();
+	const slugsWas = about.oldSlugs; about.oldSlugs = ["stara-pro-nas"]; D.redirects = [{ from: "/stara-pro-nas/", to: "/", code: 302 }];
+	const rules = () => site().get("_redirects").split("\n").filter((l) => l.startsWith("/stara-pro-nas "));
+	const mineRule = rules(); D.redirects = [];
+	ok("редірект: власний сильніший за автоматичний з тієї самої адреси, без нього діє автоматичний", mineRule.join() === "/stara-pro-nas / 302" && rules().length === 1 && rules()[0].endsWith(" 301"), JSON.stringify([mineRule, rules()]));
+	about.oldSlugs = slugsWas; if (!slugsWas) delete about.oldSlugs; back();
+	const shopWas = A.paths().shop; go("#/settings/paths"); type(field("Каталог"), "nove"); go("#/settings"); go("#/settings/paths");
+	const waits = warn("paths-wait"); type(field("Каталог"), shopWas);
+	ok("адреси каталогу: вписане, але не застосоване, позначено", waits.includes(`/${shopWas}`) && /Змінити адреси/.test(waits) && !warn("paths-wait") && A.paths().shop === shopWas, waits);
+	A.S.pathsForm = null;
+	}
+
 	// ---------- без «URL сайту» ----------
 	D.site.url = "";
 	for (const h of ["#/", "#/settings/seo", "#/settings/audit", "#/settings/business", "#/settings/ai", "#/settings/redirects", "#/settings/checkout", "#/settings/analytics", "#/settings/paths", "#/menus/primary", `#/content/products/${p.id}`, "#/content/pages", "#/export"]) {
