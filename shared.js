@@ -103,7 +103,7 @@ export const SECRET_KEYS = ["ig_token", "ig_app_secret", "np_token", "tg_token",
 
 /* Ключі, які веде тільки сервер: через PUT /api/settings їх не можна підмінити */
 export const SERVER_KEYS = [
-  "schema_version", "tg_last", "tg_fail", "tasks_reminded", "services_reminded", "ig_verify_token", "ig_account_name", "ig_account_id",
+  "schema_version", "payments_since", "tg_last", "tg_fail", "tasks_reminded", "services_reminded", "ig_verify_token", "ig_account_name", "ig_account_id",
   "ig_token_until", "ig_refresh_at", "ig_username",
   "tgc_username", "tgc_name", "tgc_secret",
 ];

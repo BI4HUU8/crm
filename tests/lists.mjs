@@ -58,7 +58,7 @@ try {
 		const all = await p.run("shot()");
 		ok("зміни: " + name, got === all && read.join() === [...lists].sort().join(), got === all ? read : [got, all]);
 	};
-	const ALL = ["deals", "contacts", "shipments", "activities", "companies", "products", "deal_items"];
+	const ALL = ["deals", "contacts", "shipments", "activities", "companies", "products", "deal_items", "deal_payments"];
 	let d2, c2, task;
 	await same("нічого не сталося — нічого не читаємо", () => {});
 	await same("нове замовлення з товарами", async () => { d2 = await one("POST", "/api/deals", { title: "Друге", contact_id: s.deal.contact_id, items: [{ slug: "2", quantity: 3 }, { slug: "3", quantity: 1 }] }); });

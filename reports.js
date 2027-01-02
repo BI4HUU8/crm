@@ -1,6 +1,7 @@
 /* Звіти та експорт у CSV. Усе рахується SQL-агрегатами на запит; результат не кешується. */
 import { json, bad, CONTACT_STATUS, getSettings, stageList, closedStages, doneStages, timeZone, localStamp, localDay, addDays, dayStartUtc } from "./shared.js";
 import { note, AUDIT_ACTIONS, AUDIT_ENTITIES } from "./audit.js";
+import { moveText } from "./stock.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -17,6 +18,7 @@ export function periodFrom(url, tz) {
 /* Межі періоду в UTC: [початок from, початок дня після to) */
 const utcRange = ({ from, to }, tz) => [dayStartUtc(from, tz), dayStartUtc(addDays(to, 1), tz)];
 
+const EXPENSES = 100; // стільки витрат показує звіт, решта — у CSV
 const IN_RANGE = "created_at >= ?1 AND created_at < ?2";
 
 /* Групи по 15 хвилин UTC → місцеві дні (усі часові пояси кратні 15 хвилинам; SQLite поясів не знає) */
@@ -39,7 +41,10 @@ export async function report(env, url) {
   const q = (sql, ...more) => env.DB.prepare(sql).bind(...range, ...more);
   const DONE = "stage IN (SELECT value FROM json_each(?3))", OPEN = "stage NOT IN (SELECT value FROM json_each(?4))"; // власні завершальні статуси — теж «Виконано»
 
-  const [totals, byDay, top, byPay, byStage, repeat, low, cod] = await env.DB.batch([
+  const done = JSON.stringify(doneStages(settings)), days = (sql) => env.DB.prepare(sql).bind(from, to);
+  const SOLD = "d.created_at >= ?1 AND d.created_at < ?2 AND d.stage IN (SELECT value FROM json_each(?3))";
+
+  const [totals, byDay, top, byPay, byStage, repeat, low, cod, paid, debt, goods, bare, lost, spent, spentRows] = await env.DB.batch([
     q(
       "SELECT COUNT(*) AS orders, " +
       "COALESCE(SUM(CASE WHEN stage <> 'lost' THEN amount END),0) AS sales, " +
@@ -51,7 +56,7 @@ export async function report(env, url) {
       "SUM(CASE WHEN " + OPEN + " THEN 1 ELSE 0 END) AS open_count, " +
       "COALESCE(SUM(CASE WHEN " + OPEN + " THEN amount END),0) AS open_sum, " +
       "COUNT(DISTINCT contact_id) AS customers FROM deals WHERE " + IN_RANGE,
-      JSON.stringify(doneStages(settings)), JSON.stringify(closedStages(settings))
+      done, JSON.stringify(closedStages(settings))
     ),
     q(
       "SELECT CAST(strftime('%s', created_at) AS INTEGER) / 900 AS slot, COUNT(*) AS orders, " +
@@ -81,9 +86,26 @@ export async function report(env, url) {
       "SELECT COUNT(*) AS cnt, COALESCE(SUM(cod_amount),0) AS sum FROM shipments " +
       "WHERE cod_amount > 0 AND COALESCE(status_code,'') NOT IN ('11','102','103','2')"
     ),
+    // Гроші: отримане — за днем оплати, решта — за замовленнями періоду
+    days("SELECT COALESCE(SUM(amount_minor),0) AS sum_minor, COUNT(*) AS cnt FROM deal_payments WHERE paid_at >= ?1 AND paid_at <= ?2"),
+    // Те саме правило — payState в index.html: виконане до початку обліку оплат (payments_since) і без жодної оплати — не борг
+    q(
+      "SELECT COUNT(*) AS cnt, COALESCE(SUM(rest),0) AS sum_minor FROM (SELECT ROUND(d.amount * 100) - COALESCE(p.paid, 0) AS rest FROM deals d " +
+      "LEFT JOIN (SELECT deal_id, SUM(amount_minor) AS paid FROM deal_payments GROUP BY deal_id) p ON p.deal_id = d.id " +
+      "WHERE d.created_at >= ?1 AND d.created_at < ?2 AND d.stage <> 'lost' " +
+      "AND NOT (p.paid IS NULL AND d.created_at < ?4 AND d.stage IN (SELECT value FROM json_each(?3)))) WHERE rest > 0",
+      done, settings.payments_since || ""
+    ),
+    q("SELECT COALESCE(SUM(di.quantity * di.cost_minor),0) AS cost, COALESCE(SUM(di.cost_minor IS NULL),0) AS unknown FROM deal_items di JOIN deals d ON d.id = di.deal_id WHERE " + SOLD, done),
+    q("SELECT COUNT(*) AS cnt FROM deals d WHERE d.amount > 0 AND NOT EXISTS (SELECT 1 FROM deal_items WHERE deal_id = d.id) AND " + SOLD, done),
+    q("SELECT COALESCE(SUM(-qty * COALESCE(cost_minor,0)),0) AS cost FROM stock_moves WHERE reason IN ('defect','out','count') AND " + IN_RANGE),
+    days("SELECT category, SUM(amount_minor) AS sum_minor, COUNT(*) AS cnt FROM expenses WHERE spent_at >= ?1 AND spent_at <= ?2 GROUP BY category ORDER BY sum_minor DESC"),
+    days("SELECT * FROM expenses WHERE spent_at >= ?1 AND spent_at <= ?2 ORDER BY spent_at DESC, id DESC LIMIT " + EXPENSES),
   ]);
 
   const t = totals.results[0] || {};
+  const revenue = Math.round((Number(t.won_sum) || 0) * 100), cost = goods.results[0].cost, written = lost.results[0].cost;
+  const expenses = spent.results.reduce((sum, e) => sum + e.sum_minor, 0);
   const salesCount = Number(t.sales_count) || 0;
   return {
     from, to,
@@ -98,6 +120,11 @@ export async function report(env, url) {
     by_stage: byStage.results,
     low_stock: low.results,
     cod_pending: cod.results[0] || { cnt: 0, sum: 0 },
+    paid: paid.results[0],
+    debt: debt.results[0],
+    // Прибуток — за виконаними замовленнями. unknown — скільки їхніх позицій без собівартості, bare — скільки замовлень без товарів: прибуток завищено
+    profit: { revenue, cost, written, expenses, total: revenue - cost - written - expenses, unknown: goods.results[0].unknown, bare: bare.results[0].cnt },
+    expenses: { by_category: spent.results, rows: spentRows.results, count: spent.results.reduce((n, e) => n + e.cnt, 0) },
   };
 }
 
@@ -136,7 +163,7 @@ const EXPORTS = {
     file: "orders",
     cols: [
       ["id", "№"], ["created_at", "Дата"], ["client", "Клієнт"], ["phone", "Телефон"], ["email", "Email"],
-      ["stage_label", "Статус"], ["amount", "Сума"], ["currency", "Валюта"], ["payment_method", "Оплата"],
+      ["stage_label", "Статус"], ["amount", "Сума"], ["currency", "Валюта"], ["payment_method", "Оплата"], ["paid", "Оплачено"],
       ["items", "Позиції"], ["ttn", "ТТН"], ["ttn_status", "Статус ТТН"], ["cod", "Накладений платіж"],
       ["city", "Місто"], ["warehouse", "Відділення / адреса"], ["notes", "Нотатки"],
     ],
@@ -147,6 +174,7 @@ const EXPORTS = {
       "(SELECT group_concat(COALESCE(name, slug, '—') || ' ×' || quantity, '; ') FROM deal_items WHERE deal_id = d.id) AS items, " +
       "(SELECT group_concat(number, ', ') FROM (SELECT number FROM shipments WHERE deal_id = d.id ORDER BY id)) AS ttn, " +
       "(SELECT group_concat(status, ', ') FROM (SELECT status FROM shipments WHERE deal_id = d.id AND status <> '' ORDER BY id)) AS ttn_status, " +
+      "(SELECT SUM(amount_minor) / 100.0 FROM deal_payments WHERE deal_id = d.id) AS paid, " +
       "(SELECT SUM(cod_amount) FROM shipments WHERE deal_id = d.id) AS cod, " +
       "(SELECT city FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS city, " +
       "(SELECT warehouse FROM shipments WHERE deal_id = d.id ORDER BY id DESC LIMIT 1) AS warehouse, d.notes " +
@@ -188,9 +216,9 @@ const EXPORTS = {
   products: {
     file: "products",
     cols: [
-      ["slug", "ID"], ["name", "Назва"], ["price", "Ціна"], ["stock", "Залишок"], ["min_stock", "Мінімум"], ["track", "Облік (1/0)"],
+      ["slug", "ID"], ["name", "Назва"], ["price", "Ціна"], ["cost", "Собівартість"], ["stock", "Залишок"], ["min_stock", "Мінімум"], ["track", "Облік (1/0)"],
     ],
-    sql: (where) => "SELECT slug, name, price_minor / 100.0 AS price, stock, min_stock, track FROM products " + (where ? "WHERE " + where : "") + " ORDER BY name, id LIMIT " + (LIMIT + 1) + (where ? "" : " OFFSET ?1"),
+    sql: (where) => "SELECT slug, name, price_minor / 100.0 AS price, cost_minor / 100.0 AS cost, stock, min_stock, track FROM products " + (where ? "WHERE " + where : "") + " ORDER BY name, id LIMIT " + (LIMIT + 1) + (where ? "" : " OFFSET ?1"),
     offset: true,
     chosen: "id",
   },
@@ -198,13 +226,32 @@ const EXPORTS = {
     file: "order-items",
     cols: [
       ["deal_id", "Замовлення"], ["created_at", "Дата"], ["name", "Товар"], ["slug", "ID"],
-      ["quantity", "К-ть"], ["price", "Ціна"], ["total", "Сума"],
+      ["quantity", "К-ть"], ["price", "Ціна"], ["total", "Сума"], ["cost", "Собівартість за 1 шт."],
     ],
     sql: () =>
       "SELECT di.id, di.deal_id, d.created_at, di.name, di.slug, di.quantity, di.unit_price_minor / 100.0 AS price, " +
-      "di.quantity * di.unit_price_minor / 100.0 AS total FROM deal_items di JOIN deals d ON d.id = di.deal_id " +
+      "di.quantity * di.unit_price_minor / 100.0 AS total, di.cost_minor / 100.0 AS cost FROM deal_items di JOIN deals d ON d.id = di.deal_id " +
       "WHERE d.created_at >= ?1 AND d.created_at < ?2 AND di.id < ?3 ORDER BY di.id DESC LIMIT " + (LIMIT + 1),
     ranged: true,
+  },
+  deal_payments: {
+    file: "payments",
+    cols: [["id", "№"], ["paid_at", "Дата"], ["deal_id", "Замовлення"], ["client", "Клієнт"], ["amount", "Сума"], ["method", "Спосіб"]],
+    sql: () =>
+      "SELECT p.id, p.paid_at, p.deal_id, TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, d.delivery, p.amount_minor / 100.0 AS amount, p.method " +
+      "FROM deal_payments p JOIN deals d ON d.id = p.deal_id LEFT JOIN contacts c ON c.id = d.contact_id WHERE p.paid_at >= ?1 AND p.paid_at <= ?2 AND p.id < ?3 ORDER BY p.id DESC LIMIT " + (LIMIT + 1),
+    days: true,
+  },
+  expenses: {
+    file: "expenses",
+    cols: [["id", "№"], ["spent_at", "Дата"], ["category", "На що"], ["amount", "Сума"], ["note", "Примітка"]],
+    sql: () => "SELECT id, spent_at, category, amount_minor / 100.0 AS amount, note FROM expenses WHERE spent_at >= ?1 AND spent_at <= ?2 AND id < ?3 ORDER BY id DESC LIMIT " + (LIMIT + 1),
+    days: true,
+  },
+  stock_moves: {
+    file: "stock-moves",
+    cols: [["id", "№"], ["created_at", "Час"], ["name", "Товар"], ["slug", "ID"], ["what", "Що"], ["qty", "Зміна"], ["stock", "Залишок"], ["cost", "Собівартість за 1 шт."], ["note", "Примітка"], ["actor", "Хто"]],
+    sql: () => "SELECT id, created_at, name, slug, reason, deal_id, qty, stock, cost_minor / 100.0 AS cost, note, actor FROM stock_moves WHERE id < ?1 ORDER BY id DESC LIMIT " + (LIMIT + 1),
   },
   services: {
     file: "services",
@@ -277,7 +324,8 @@ export async function exportCsv(env, url, ids = null) {
   const today = localDay(Date.now(), tz);
   const after = Math.max(0, Math.floor(Number(url.searchParams.get("after"))) || 0);
   const all = url.searchParams.get("all") === "1";
-  const range = cfg.ranged ? utcRange(all ? { from: "2000-01-01", to: today } : periodFrom(url, tz), tz) : [];
+  const period = all ? { from: "2000-01-01", to: today } : periodFrom(url, tz);
+  const range = cfg.days ? [period.from, period.to] : cfg.ranged ? utcRange(period, tz) : [];
   const params = cfg.params ? cfg.params(settings) : [];
   const { results } = await (ids ? env.DB.prepare(cfg.sql(cfg.chosen + " IN (SELECT value FROM json_each(?1))")).bind(JSON.stringify(ids), ...params)
     : env.DB.prepare(cfg.sql()).bind(...range, after || (cfg.offset ? 0 : Number.MAX_SAFE_INTEGER), ...params)).all();
@@ -295,6 +343,8 @@ export async function exportCsv(env, url, ids = null) {
       fillBuyer(r);
     }
   }
+  if (resource === "deal_payments") for (const r of results) { try { r.client = (JSON.parse(r.delivery || "{}") || {}).name || r.client; } catch (e) { /* лишається контакт */ } }
+  if (resource === "stock_moves") for (const r of results) r.what = moveText(r);
   if (resource === "shipments") results.forEach(fillShipment);
   if (resource === "contacts") for (const r of results) r.status = CONTACT_STATUS[r.status] || r.status;
   if (resource === "audit_log") for (const r of results) {

@@ -4,7 +4,7 @@
 import { phoneKey } from "./shared.js";
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 22;
+export const SCHEMA_VERSION = 23;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -31,7 +31,9 @@ const ADDED_COLUMNS = {
     ["client_price_minor", "INTEGER"],
     ["client_name", "TEXT"],
     ["taken", "INTEGER"],
+    ["cost_minor", "INTEGER"],
   ],
+  products: [["cost_minor", "INTEGER"]],
   media: [["conversation_id", "INTEGER"]],
   shipments: [
     ["service_type", "TEXT"],
@@ -99,6 +101,14 @@ const ALIASES_BACKFILL = "INSERT OR IGNORE INTO product_aliases (slug, product_i
   "AND json_type(changes, '$.slug') = 'array' AND changes ->> '$.slug[0]' <> '' AND changes ->> '$.slug[0]' NOT IN (SELECT slug FROM products) " +
   "AND CAST(entity_id AS INTEGER) IN (SELECT id FROM products) ORDER BY id DESC";
 
+/* v23: журнал складу починається з нинішнього залишку. payments_since — відколи ведемо оплати: про виконані раніше замовлення
+   невідомо, чи вони оплачені, тож боргом їх не рахуємо */
+const MONEY_START = [
+  "INSERT INTO stock_moves (product_id, slug, name, qty, stock, reason) SELECT id, slug, name, stock, stock, 'start' FROM products p " +
+    "WHERE stock <> 0 AND NOT EXISTS (SELECT 1 FROM stock_moves WHERE product_id = p.id)",
+  "INSERT OR IGNORE INTO settings (key, value) VALUES ('payments_since', datetime('now'))",
+];
+
 /* Між запитами памʼятаємо лише те, що базу перевірено, а не проміс перевірки: запит, який його створив, можуть
    обірвати (закрили сторінку), і решта чекала б на відповідь, якої вже не буде. Тому, доки перевірки немає,
    кожен запит робить її сам */
@@ -160,6 +170,7 @@ async function run(env, sql) {
   if (current < 17) await env.DB.prepare(TAKEN_BACKFILL).run();
   if (current < 18) await refillPhoneKeys(env);
   if (current < 19) await env.DB.prepare(ALIASES_BACKFILL).run();
+  if (current < 23) await env.DB.batch(MONEY_START.map((s) => env.DB.prepare(s)));
 
   await env.DB.prepare(
     "INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"

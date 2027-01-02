@@ -11,12 +11,14 @@ export const AUDIT_DAYS = 365;
 export const AUDIT_ACTIONS = { create: "Створено", update: "Змінено", delete: "Видалено", erase: "Видалено персональні дані", merge: "Обʼєднано", export: "Вивантажено CSV",
   send: "Надіслано повідомлення", import: "Додано із замовлень", sync: "Оновлено з адмінки", login: "Вхід у CRM", attack: "Спроба зламу" };
 export const AUDIT_ENTITIES = { deals: "замовлення", deal_items: "позиція", contacts: "контакт", companies: "компанія", activities: "завдання", products: "товар", services: "послуга", service_entries: "оплата чи робота послуги",
-  shipments: "посилка", conversations: "розмова", settings: "налаштування", messengers: "месенджер", audit_log: "журнал дій", form_order: "форма замовлення", form_contact: "форма звʼязку" };
+  deal_payments: "оплата замовлення", expenses: "витрата", stock_moves: "журнал складу", shipments: "посилка", conversations: "розмова", settings: "налаштування", messengers: "месенджер", audit_log: "журнал дій", form_order: "форма замовлення", form_contact: "форма звʼязку" };
 
 const PLAIN = {
   deals: ["amount", "currency", "stage", "payment_method", "close_date", "contact_id", "company_id", "conversation_id"],
   deal_items: ["deal_id", "slug", "name", "quantity", "unit_price_minor"],
-  products: ["slug", "name", "price_minor", "stock", "min_stock", "track"],
+  products: ["slug", "name", "price_minor", "stock", "min_stock", "track", "cost_minor"],
+  deal_payments: ["deal_id", "amount_minor", "paid_at"],
+  expenses: ["spent_at", "amount_minor"],
   contacts: ["status", "company_id"],
   activities: ["type", "contact_id", "deal_id", "due_date", "done"],
   services: ["contact_id", "state", "step", "price_minor", "period_months", "started_at", "next_pay"],

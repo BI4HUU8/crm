@@ -371,7 +371,7 @@ svc = (() => {
     const area = ([k, t, h]) => '<div class="setting"><div style="flex:1"><label class="setting-t" for="svcSet_' + k + '">' + t + '</label><div class="hint">' + h + '. Кожен — з нового рядка</div>' +
       '<textarea id="svcSet_' + k + '" rows="4">' + esc(own(k).join("\n")) + '</textarea></div></div>';
     const dayField = (id, t, v) => '<div class="setting"><div><label class="setting-t" for="' + id + '">' + t + '</label></div><input type="number" id="' + id + '" min="0" max="365" step="1" value="' + v + '" style="width:90px"></div>';
-    return '<div class="panel" style="margin-bottom:18px"><h2>Послуги й підписки</h2><div class="settings">' +
+    return foldOpen("svc", "Послуги й підписки", "Назва розділу, етапи, чекліст, строки, нагадування") + '<div class="settings">' +
       '<div class="setting"><div><label class="setting-t" for="svcKind">Готовий набір</label><div class="hint">Заповнить поля нижче під вашу справу. Діє після «Зберегти»</div></div>' +
         '<select id="svcKind"><option value="">Оберіть…</option>' + KINDS.map(([l], i) => '<option value="' + i + '">' + l + '</option>').join("") + '</select></div>' +
       '<div class="setting"><div style="flex:1"><label class="setting-t" for="svcSet_name">Назва розділу</label><div class="hint">Так він зветься в меню</div><input type="text" id="svcSet_name" maxlength="30" style="margin-top:6px" value="' + esc(settings.services_name) + '"></div></div>' +
@@ -380,7 +380,7 @@ svc = (() => {
       dayField("svcPayDays", "Нагадати про обовʼязкову оплату, за скільки днів", payDays()) + dayField("svcDeadlineDays", "Нагадати про строк, за скільки днів", deadlineDays()) +
       '<div class="setting"><div><div class="setting-t">Нагадування в Telegram</div><div class="hint">Після 9:00. Про строк (домен, договір) — один раз. Про оплату — лише коли вона обовʼязкова</div></div>' +
         '<label class="switch"><input type="checkbox" aria-label="Нагадування в Telegram про оплати й строки" data-setting="tg_notify_services"' + (settings.tg_notify_services ? " checked" : "") + '><span class="slider"></span></label></div>' +
-      '<div class="setting"><div class="hint">Оплати послуг рахуються в самому розділі. У «Звітах» — лише замовлення.</div><button type="button" class="btn primary" id="svcSetSave">Зберегти</button></div></div></div>';
+      '<div class="setting"><div class="hint">Оплати послуг рахуються в самому розділі. У «Звітах» — лише замовлення.</div><button type="button" class="btn primary" id="svcSetSave">Зберегти</button></div></div></details>';
   }
   function bindSettings() {
     if (!$("#svcSetSave")) return;

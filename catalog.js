@@ -5,6 +5,7 @@
    ============================================================ */
 import { json, bad } from "./shared.js";
 import { note } from "./audit.js";
+import { stockBatch } from "./stock.js";
 
 const MAX = 200;
 const COLS = "slug, name, price_minor, stock, min_stock, track";
@@ -77,7 +78,7 @@ async function catalogGet(env, url) {
   return json({ products: results, renamed: now });
 }
 
-/* POST /api/catalog — upsert одним пакетом із 4 запитів незалежно від кількості товарів (D1 Free) */
+/* POST /api/catalog — upsert одним пакетом із 6 запитів незалежно від кількості товарів (D1 Free) */
 async function catalogPost(request, env) {
   const body = await request.json().catch(() => null);
   if (!body) return bad("Некоректний запит");
@@ -89,7 +90,7 @@ async function catalogPost(request, env) {
 
   const data = JSON.stringify(items);
   const J = (cols) => "(SELECT " + cols.map((c) => "json_extract(value, '$." + c + "') AS " + c).join(", ") + " FROM json_each(?1))";
-  const [ins, upd, stk, cur] = await env.DB.batch([
+  const [ins, upd, stk, cur] = await stockBatch(env, { reason: "sync" }, [
     // 1) нові товари
     env.DB.prepare(
       "INSERT OR IGNORE INTO products (slug, name, price_minor, stock, min_stock, track) " +

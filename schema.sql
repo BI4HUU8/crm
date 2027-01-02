@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS deal_items (
   client_price_minor INTEGER,                    -- ціна, яку надіслав сайт (копійки); відрізняється від unit_price_minor — сайт не оновив ціну
   client_name       TEXT,                        -- назва на сайті, якщо вона інша, ніж у «Складі»
   taken             INTEGER,                     -- скільки штук справді списано зі складу (товар без обліку — 0); саме стільки й повертається
+  cost_minor        INTEGER,                     -- собівартість штуки на час продажу, копійки: пише trg_item_cost; порожньо — невідома
   created_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -124,7 +125,54 @@ CREATE TABLE IF NOT EXISTS products (
   stock        INTEGER NOT NULL DEFAULT 0,
   min_stock    INTEGER NOT NULL DEFAULT 0,
   track        INTEGER NOT NULL DEFAULT 1,
+  cost_minor   INTEGER,                          -- собівартість штуки, копійки (середня за приходами); порожньо — невідома. На сайт не віддавати
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Оплати замовлення: їх відмічають руками. Скільки ще має надійти — deals.amount мінус їхня сума
+CREATE TABLE IF NOT EXISTS deal_payments (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  deal_id       INTEGER NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
+  amount_minor  INTEGER NOT NULL,                -- копійки; з мінусом — гроші повернено клієнту
+  paid_at       TEXT NOT NULL,                   -- день оплати
+  method        TEXT,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Витрати магазину (реклама, пакування, доставка …) — для прибутку у «Звітах»
+CREATE TABLE IF NOT EXISTS expenses (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  spent_at      TEXT NOT NULL,                   -- день витрати
+  category      TEXT NOT NULL,
+  amount_minor  INTEGER NOT NULL,
+  note          TEXT,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Журнал складу: кожна зміна products.stock. Пишуть лише тригери trg_stock_*, тож повз нього залишок не змінити
+CREATE TABLE IF NOT EXISTS stock_moves (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id    INTEGER NOT NULL,                -- товар могли видалити: історія лишається
+  slug          TEXT,
+  name          TEXT,
+  qty           INTEGER NOT NULL,                -- на скільки змінився залишок: + прихід, − видача
+  stock         INTEGER NOT NULL,                -- яким став
+  reason        TEXT NOT NULL,                   -- order, in, defect, out, count, edit, sync, start (MOVES у stock.js)
+  deal_id       INTEGER,
+  cost_minor    INTEGER,                         -- собівартість штуки; у приходу — ціна закупівлі
+  note          TEXT,
+  actor         TEXT,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Чому саме зараз міняється залишок: один рядок на час пакета запитів (withWhy у stock.js), звідси його беруть тригери
+CREATE TABLE IF NOT EXISTS stock_context (
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  reason        TEXT NOT NULL,
+  deal_id       INTEGER,
+  cost_minor    INTEGER,
+  note          TEXT,
+  actor         TEXT
 );
 
 -- Колишні ID товарів: сайт і адмінка знають товар за старим ID, доки їх не оновлять (stock.js: renameStatements, findProducts)
@@ -236,6 +284,11 @@ CREATE INDEX IF NOT EXISTS idx_activities_contact_id ON activities(contact_id);
 CREATE INDEX IF NOT EXISTS idx_activities_deal_id   ON activities(deal_id);
 CREATE INDEX IF NOT EXISTS idx_deal_items_deal_id   ON deal_items(deal_id);
 CREATE INDEX IF NOT EXISTS idx_deal_items_slug      ON deal_items(slug);
+CREATE INDEX IF NOT EXISTS idx_payments_deal       ON deal_payments(deal_id);
+CREATE INDEX IF NOT EXISTS idx_payments_day        ON deal_payments(paid_at);
+CREATE INDEX IF NOT EXISTS idx_expenses_day        ON expenses(spent_at);
+CREATE INDEX IF NOT EXISTS idx_moves_product       ON stock_moves(product_id, id);
+CREATE INDEX IF NOT EXISTS idx_moves_created       ON stock_moves(created_at);
 CREATE INDEX IF NOT EXISTS idx_aliases_product      ON product_aliases(product_id);
 CREATE INDEX IF NOT EXISTS idx_shipments_deal_id    ON shipments(deal_id);
 CREATE INDEX IF NOT EXISTS idx_shipments_contact_id ON shipments(contact_id);
@@ -270,6 +323,37 @@ CREATE TRIGGER IF NOT EXISTS trg_products_no_negative BEFORE UPDATE OF stock ON 
 WHEN NEW.track = 1 AND NEW.stock < 0 AND NEW.stock < OLD.stock
 BEGIN
   SELECT RAISE(ABORT, 'Недостатньо товару на складі');
+END;
+
+-- Журнал складу
+CREATE TRIGGER IF NOT EXISTS trg_stock_move AFTER UPDATE OF stock ON products
+WHEN NEW.stock <> OLD.stock
+BEGIN
+  INSERT INTO stock_moves (product_id, slug, name, qty, stock, reason, deal_id, cost_minor, note, actor)
+  SELECT NEW.id, NEW.slug, NEW.name, NEW.stock - OLD.stock, NEW.stock, COALESCE(c.reason, 'edit'), c.deal_id, COALESCE(c.cost_minor, NEW.cost_minor), c.note, c.actor
+  FROM (SELECT 1) LEFT JOIN stock_context c ON c.id = 1;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_stock_start AFTER INSERT ON products
+WHEN NEW.stock <> 0
+BEGIN
+  INSERT INTO stock_moves (product_id, slug, name, qty, stock, reason, cost_minor, note, actor)
+  SELECT NEW.id, NEW.slug, NEW.name, NEW.stock, NEW.stock, COALESCE(c.reason, 'start'), NEW.cost_minor, c.note, c.actor
+  FROM (SELECT 1) LEFT JOIN stock_context c ON c.id = 1;
+END;
+
+-- Собівартість запамʼятовує кожен продаж: нова закупівля минулих звітів не міняє
+CREATE TRIGGER IF NOT EXISTS trg_item_cost AFTER INSERT ON deal_items
+WHEN NEW.cost_minor IS NULL AND NEW.slug IS NOT NULL
+BEGIN
+  UPDATE deal_items SET cost_minor = (SELECT cost_minor FROM products WHERE slug = NEW.slug) WHERE id = NEW.id;
+END;
+
+-- Собівартість вписали пізніше за продаж: підставляємо туди, де її ще не було
+CREATE TRIGGER IF NOT EXISTS trg_cost_known AFTER UPDATE OF cost_minor ON products
+WHEN NEW.cost_minor IS NOT NULL
+BEGIN
+  UPDATE deal_items SET cost_minor = NEW.cost_minor WHERE slug = NEW.slug AND cost_minor IS NULL;
 END;
 
 -- Журнал дій: записи не правлять, а видалити можна лише старіші за рік (їх прибирає cron)

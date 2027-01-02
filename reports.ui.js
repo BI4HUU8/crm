@@ -2,6 +2,9 @@
    Класичний скрипт: використовує state, api, esc, num, render та інші помічники з index.html. */
 document.head.insertAdjacentHTML("beforeend", `<style>
   .rep-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .spend{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px}
+  .spend input{flex:1 1 130px;min-width:0;width:auto}.spend input[type=number]{flex:0 1 110px}.spend input[type=date]{flex:0 1 150px}
+  .profit td:last-child{text-align:right;white-space:nowrap}.profit tr:last-child td{font-weight:700;font-size:17px;border-top:2px solid var(--line)}
   .rep-bar .btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text);font-weight:600}
   .rep-bar input[type=date]{width:auto}
   .rep-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:18px}
@@ -13,7 +16,7 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   .chart text{font-size:10px;fill:var(--muted)}
 </style>`);
 
-state.report = { from:"", to:"", picked:null, data:null, err:"", busy:false, preset:"30d", asked:0 }; // picked — дати в полях, доки не натиснуто «Показати»
+state.report = { from:"", to:"", picked:null, data:null, err:"", busy:false, preset:"30d", asked:0, spend:{} }; // spend — набране в полях нової витрати // picked — дати в полях, доки не натиснуто «Показати»
 
 /* ====================== Звіти ====================== */
 function setReportPreset(p) {
@@ -93,6 +96,33 @@ function miniTable(heads, rows, empty) {
     rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join("") + '</tr>').join("") + '</tbody></table></div>';
 }
 
+/* Прибуток: виконані замовлення мінус собівартість товару, списане й витрати */
+function profitHtml(p) {
+  const line = (k, v, title) => '<tr' + (title ? ' title="' + title + '"' : '') + '><td>' + k + '</td><td>' + v + '</td></tr>', minus = (v) => v ? (v > 0 ? "− " : "+ ") + uah(Math.abs(v)) : uah(0);
+  const gaps = [p.unknown && "позицій без собівартості: " + num(p.unknown), p.bare && "замовлень без товарів: " + num(p.bare)].filter(Boolean);
+  return '<div class="table-wrap profit"><table><tbody>' +
+    line("Виконані замовлення", uah(p.revenue)) + line("Собівартість проданого", minus(p.cost)) +
+    line("Списано зі складу", minus(p.written), "Брак, списання й різниця після інвентаризації — за собівартістю") + line("Витрати", minus(p.expenses)) +
+    line("Прибуток", '<span class="' + (p.total < 0 ? "bad-num" : "ok-num") + '">' + uah(p.total) + '</span>') + '</tbody></table></div>' +
+    (gaps.length ? '<div class="np-hint" style="padding:0 16px 12px">⚠ Прибуток може бути меншим: ' + gaps.join(", ") + '. ' + (p.unknown ? 'Собівартість вписують у «Складі»: «⋯» → «Редагувати» або «Прихід». Минулі продажі без неї CRM дорахує сама.' : '') + '</div>' : '');
+}
+const SPEND_USUAL = ["Реклама", "Пакування", "Доставка", "Оренда", "Зарплата", "Податки", "Комісія банку"];
+function expensesHtml(e) {
+  const s = state.report.spend, val = (k, usual = "") => ' value="' + esc(s[k] ?? usual) + '"';
+  const names = [...new Set([...e.by_category.map(c => c.category), ...SPEND_USUAL])];
+  return '<div class="spend">' +
+      '<input type="text" id="spWhat" data-spend="category" list="spWhats" maxlength="100" autocomplete="off" placeholder="На що" aria-label="На що витрачено"' + val("category") + '>' +
+      '<datalist id="spWhats">' + names.map(n => '<option value="' + esc(n) + '">').join("") + '</datalist>' +
+      '<input type="number" id="spSum" data-spend="sum" min="0" step="any" placeholder="Сума, ₴" aria-label="Сума витрати, ₴"' + val("sum") + '>' +
+      '<input type="date" id="spDay" data-spend="day" aria-label="Дата витрати"' + val("day", ymd(Date.now())) + '>' +
+      '<input type="text" id="spNote" data-spend="note" maxlength="200" placeholder="Примітка" aria-label="Примітка до витрати"' + val("note") + '>' +
+      '<button type="button" class="btn primary" id="spAdd">Додати</button></div>' +
+    (e.by_category.length > 1 ? '<div class="np-hint" style="padding:0 16px 10px;margin:0">' + e.by_category.map(c => esc(c.category) + ": " + uah(c.sum_minor)).join(" · ") + '</div>' : '') +
+    miniTable(["Дата", "На що", "Сума, ₴", ""], e.rows.map(x => [esc(fmtDate(x.spent_at)), esc(x.category) + (x.note ? '<div class="muted">' + esc(x.note) + '</div>' : ''), num(x.amount_minor / 100),
+      '<button type="button" class="btn sm danger" data-spend-del="' + x.id + '" title="Прибрати витрату" aria-label="Прибрати витрату: ' + esc(x.category) + '">&times;</button>']), "Витрат за період не записано.") +
+    (e.count > e.rows.length ? '<div class="np-hint" style="padding:0 16px 12px">Показано останні ' + num(e.rows.length) + ' із ' + num(e.count) + ', решта — у CSV.</div>' : '');
+}
+
 function viewReports() {
   const r = state.report;
   if (!r.from) setReportPreset(r.preset || "30d");
@@ -105,6 +135,7 @@ function viewReports() {
     '<button class="btn sm primary" id="repApply">Показати</button>' +
     '<span class="grow-sp"></span>' +
     csvLink("deals", "&from=" + r.from + "&to=" + r.to, "CSV замовлень") + csvLink("deal_items", "&from=" + r.from + "&to=" + r.to, "CSV позицій") +
+    csvLink("deal_payments", "&from=" + r.from + "&to=" + r.to, "CSV оплат") + csvLink("expenses", "&from=" + r.from + "&to=" + r.to, "CSV витрат") +
   '</div>';
 
   if (r.busy || (!r.data && !r.err)) return '<div class="panel">' + bar + '<div class="empty">Рахуємо…</div></div>';
@@ -116,6 +147,8 @@ function viewReports() {
     card("Замовлень", t.orders || 0, "клієнтів: " + (t.customers || 0) + ", повторних: " + (t.repeat_customers || 0)) +
     card("Продажі", num(t.sales) + " ₴", "без відмов · " + (t.sales_count || 0) + " замовл.") +
     card("Середній чек", num(t.avg_check) + " ₴") +
+    card("Отримано грошей", uah(d.paid.sum_minor), "за датою оплати · записів: " + num(d.paid.cnt)) +
+    card("Ще не оплачено", uah(d.debt.sum_minor), num(d.debt.cnt) + " замовл. за період") +
     card("Виконано", num(t.won_sum) + " ₴", (t.won_count || 0) + " замовл.") +
     card("У роботі", num(t.open_sum) + " ₴", (t.open_count || 0) + " замовл.") +
     card("Відмови", (t.lost_count || 0), num(t.lost_sum) + " ₴") +
@@ -133,6 +166,8 @@ function viewReports() {
 
   return '<div class="panel">' + bar + '<div class="chart">' + salesChart(d.by_day || [], d.from, d.to) + '</div></div>' + cards +
     '<div class="rep-grid">' +
+      '<div class="panel"><h2>Прибуток</h2>' + profitHtml(d.profit) + '</div>' +
+      '<div class="panel"><h2>Витрати</h2>' + expensesHtml(d.expenses) + '</div>' +
       '<div class="panel"><h2>Топ товарів</h2>' + top + '</div>' +
       '<div class="panel"><h2>Способи оплати</h2>' + pay + '</div>' +
       '<div class="panel"><h2>За статусами</h2>' + st + '</div>' +
@@ -151,5 +186,28 @@ function bindReports() {
     Object.assign(state.report, { from, to, picked: null, preset: "custom", data: null, err: "" });
     loadReport();
   };
+  document.querySelectorAll("[data-spend]").forEach(el => {
+    el.oninput = () => { state.report.spend[el.dataset.spend] = el.value; };
+    el.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("#spAdd").click(); } };
+  });
+  if ($("#spAdd")) $("#spAdd").onclick = async (e) => {
+    const btn = e.currentTarget, what = $("#spWhat"), sum = $("#spSum"), minor = Math.round(Number(sum.value) * 100);
+    if (!what.value.trim()) { toast("Вкажіть, на що витрачено", true); return what.focus(); }
+    if (!(minor > 0)) { toast("Вкажіть суму витрати", true); return sum.focus(); }
+    btn.disabled = true;
+    try {
+      const row = await api("/expenses", {method:"POST", body: JSON.stringify({ category: what.value, amount_minor: minor, spent_at: $("#spDay").value, note: $("#spNote").value })});
+      state.report.spend = { day: row.spent_at }; // кілька витрат одного дня вписують поспіль
+      toast("Витрату записано" + (row.spent_at < state.report.from || row.spent_at > state.report.to ? ". У цьому періоді її не видно" : ""));
+      await loadReport();
+    } catch (err) { fail("Витрату не записано")(err); }
+    finally { btn.disabled = false; }
+  };
+  document.querySelectorAll("[data-spend-del]").forEach(b => b.onclick = async () => {
+    const x = state.report.data.expenses.rows.find(r => r.id === Number(b.dataset.spendDel));
+    if (!await ask("Прибрати витрату «" + x.category + "», " + uah(x.amount_minor) + "?", "Прибрати")) return;
+    try { await api("/expenses/" + x.id, {method:"DELETE"}); toast("Витрату прибрано"); await loadReport(); }
+    catch (err) { fail("Витрату не прибрано")(err); }
+  });
   if (!state.report.data && !state.report.busy && !state.report.err) loadReport();
 }

@@ -38,10 +38,13 @@ export async function site(mode) {
 	return { call, api, rows, cron, deal, DB };
 }
 export const br = await chrome();
-export async function page(s) {
+/* Розділи «Налаштувань» у CRM згорнуто, а тести читають їхній текст і ставлять у них курсор, тож тут їх розгорнуто. folded — як у власника */
+const FOLDS = ["general", "svc", "auto", "np", "np_sender", "tg", "msg", "msg_order", "msg_texts", "msg_tg", "msg_ig", "stages"];
+export async function page(s, folded = false) {
 	const tab = await newTab(br, () => null, { net: ({ url, method, body }) => s.call(method, url.pathname + url.search, body) });
 	await tab.open("");
 	const run = (expr) => tab.run(expr, 'typeof state !== "undefined" && state.ready && !state.loading');
+	if (!folded) await run(`(Object.assign(state.folds, ${JSON.stringify(Object.fromEntries(FOLDS.map((k) => [k, true])))}), 1)`);
 	const until = (cond) => run(`(async () => { for (let i = 0; i < 60; i++) { if (${cond}) return true; await new Promise((r) => setTimeout(r, 50)); } return false; })()`);
 	const go = (name) => run(`(() => { document.querySelector('#nav [data-tab="${name}"]').click(); return document.querySelector("#view").innerText; })()`);
 	return { tab, run, until, go };

@@ -4,7 +4,7 @@ import REPORTS_UI from "./reports.ui.js";
 import SERVICES_UI from "./services.ui.js";
 import NP_LATER_UI from "./novaposhta-later.ui.js";
 import SCHEMA_SQL from "./schema.sql";
-import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, CONTACT_STATUS, findContactByPhone, SERVER_KEYS, SECRET_KEYS } from "./shared.js";
+import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, CONTACT_STATUS, findContactByPhone, SERVER_KEYS, SECRET_KEYS, timeZone, localDay, addDays, money } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, tgConfig, sendTelegram, orderMessage, contactMessage, attackMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments } from "./novaposhta.js";
@@ -34,7 +34,9 @@ const RESOURCES = {
   deals: ["title", "company_id", "contact_id", "amount", "currency", "stage", "close_date", "notes", "payment_method", "conversation_id", "delivery"],
   activities: ["type", "subject", "notes", "contact_id", "deal_id", "due_date", "done"],
   deal_items: ["deal_id", "slug", "name", "quantity", "unit_price_minor"],
-  products: ["slug", "name", "price_minor", "stock", "min_stock", "track"],
+  products: ["slug", "name", "price_minor", "stock", "min_stock", "track", "cost_minor"],
+  deal_payments: ["deal_id", "amount_minor", "paid_at", "method"],
+  expenses: ["spent_at", "category", "amount_minor", "note"],
 };
 
 function pick(resource, body) {
@@ -54,6 +56,8 @@ function pick(resource, body) {
     if (f === "unit_price_minor" || (f === "price_minor" && resource === "products")) v = Math.max(0, Math.round(Number(v)) || 0);
     if (f === "stock") v = Math.max(0, Math.trunc(Number(v)) || 0);
     if (f === "min_stock") v = Math.max(0, Math.trunc(Number(v)) || 0);
+    if (f === "amount_minor" || f === "cost_minor") v = Math.round(Number(v)) || 0;
+    if (["method", "category", "note"].includes(f)) v = String(v).trim().slice(0, 200) || null;
     if (f === "track") v = v === "0" || v === 0 || v === false || v === "false" ? 0 : 1;
     if (f === "done") v = v ? 1 : 0;
     if ((f === "slug" || f === "name") && resource === "products") v = String(v).trim(); // так само в catalog.js
@@ -71,6 +75,8 @@ const REQUIRED = {
   deals: ["title", "Вкажіть назву замовлення"],
   activities: ["subject", "Вкажіть тему завдання"],
   products: ["name", "Вкажіть назву товару"],
+  deal_payments: ["amount_minor", "Вкажіть суму оплати"],
+  expenses: ["category", "Вкажіть, на що витрачено"],
 };
 const isBlank = (v) => v === undefined || v === null || !String(v).trim();
 const NUMBERS = { // поле: [ціле, найменше, найбільше, що сказати]; більших SQLite не додасть: переповнення
@@ -78,6 +84,8 @@ const NUMBERS = { // поле: [ціле, найменше, найбільше, 
   quantity: [true, 1, 1e5, "Кількість — ціле число від 1"],
   unit_price_minor: [false, 0, 1e11, "Ціна — число від 0"],
   price_minor: [false, 0, 1e11, "Ціна — число від 0"],
+  cost_minor: [false, 0, 1e11, "Собівартість — число від 0"],
+  amount_minor: [false, -1e11, 1e11, "Сума — число"], // оплата з мінусом — гроші повернено клієнту
   stock: [true, 0, 1e9, "Залишок — ціле число від 0"],
   min_stock: [true, 0, 1e9, "Мінімальний залишок — ціле число від 0"],
 };
@@ -95,9 +103,26 @@ function fieldError(resource, body, create) {
     else if (v > max) return error.split(" — ")[0] + " — завелике число";
   }
   if (resource === "activities" && !isBlank(body.due_date) && !isDay(body.due_date)) return "Термін завдання — дата, наприклад 2026-12-31";
+  if ("amount_minor" in body || create && resource === "expenses") {
+    if (resource === "deal_payments" && !Math.round(Number(body.amount_minor))) return "Вкажіть суму оплати";
+    if (resource === "expenses" && !(Math.round(Number(body.amount_minor)) > 0)) return "Вкажіть суму витрати";
+  }
+  for (const k of ["paid_at", "spent_at"]) if (RESOURCES[resource].includes(k) && !isBlank(body[k]) && !isDay(body[k])) return "Дата — наприклад 2026-12-31";
   if (resource === "deals" && !isBlank(body.close_date) && !isDay(body.close_date)) return "Дата закриття — дата, наприклад 2026-12-31";
   if (resource === "contacts" && !isBlank(body.status) && !Object.hasOwn(CONTACT_STATUS, body.status)) return "Такого статусу контакту немає. Оновіть сторінку";
   return null;
+}
+/* Нова оплата чи витрата: без дати — сьогодні. Завтрашню приймаємо (годинник на компʼютері може поспішати), пізнішу — ні: це описка.
+   Повернути клієнту можна не більше, ніж він заплатив */
+async function moneyError(env, resource, data) {
+  const day = resource === "expenses" ? "spent_at" : "paid_at", today = localDay(Date.now(), timeZone(await getSettings(env)));
+  data[day] ||= today;
+  if (data[day] > addDays(today, 1)) return "Дата — не пізніше за сьогодні";
+  if (resource === "expenses") return null;
+  if (!data.deal_id) return "Не вказано замовлення";
+  if (data.amount_minor > 0) return null;
+  const { paid } = await env.DB.prepare("SELECT COALESCE(SUM(amount_minor), 0) AS paid FROM deal_payments WHERE deal_id = ?").bind(data.deal_id).first();
+  return paid + data.amount_minor < 0 ? "Повернути можна не більше, ніж оплачено: " + money(paid / 100) + " ₴" : null;
 }
 /* Статус замовлення — лише з наявних. pre — замовлення до зміни: його власний статус, навіть давно видалений, не заважає правити решту */
 async function stageError(env, stage, pre) {
@@ -150,6 +175,7 @@ const MAX_LIMIT = 1000;
 const ORDER_BY = {
   companies: "name COLLATE NOCASE, id",
   products: "name COLLATE NOCASE, id",
+  expenses: "spent_at DESC, id DESC",
   activities: "done ASC, COALESCE(due_date, '') = '', due_date ASC, id DESC", // без терміну — після тих, що мають термін
 };
 const orderBy = (resource) => ORDER_BY[resource] || "id DESC";
@@ -168,6 +194,7 @@ function pageParams(url) {
 /* Умова для from_deal: щоб показані замовлення завжди мали свої позиції й клієнта, навіть якщо ті старіші за ліміт */
 const FROM_DEAL = {
   deal_items: "deal_id >= ?",
+  deal_payments: "deal_id >= ?",
   contacts: "id IN (SELECT contact_id FROM deals WHERE id >= ?)",
   activities: "deal_id >= ?",
 };
@@ -239,7 +266,7 @@ async function handleStages(request, env, key) {
       "INSERT INTO audit_log (actor, ip, action, entity, entity_id, changes) " +
       "SELECT ?1, ?2, 'update', 'deals', id, json_object('stage', json_array(?3, ?4)) FROM deals WHERE stage = ?5"
     ).bind(env.audit.actor, env.audit.ip, stage.label || key, to.key, key)] : []),
-    ...stock.moveStageStatements(env, key, to.key),
+    ...stock.withWhy(env, { reason: "order", text: "Статус «" + (stage.label || key) + "» видалено" }, stock.moveStageStatements(env, key, to.key)),
     settingStatement(env, "stages", JSON.stringify(next)),
   ]);
   const moved = count.results[0].orders;
@@ -442,6 +469,10 @@ async function handleApi(request, env, url, ctx) {
     return json({ ok: true, added });
   }
 
+  if (resource === "products" && parts[2] === "moves" && method === "GET") return stock.listMoves(env, url);
+  if (resource === "products" && parts[3] === "move" && method === "POST") return stock.moveStock(env, ctx, Number(parts[2]), await request.json().catch(() => null));
+  if (resource === "deal_payments" && (method === "PUT" || method === "PATCH")) return bad("Оплату не редагують: приберіть її й додайте нову", 405);
+
   if (resource === "activities" && parts[2] === "bulk" && method === "POST") return bulkActivities(env, await request.json().catch(() => null));
 
   if (!RESOURCES[resource]) return bad("Такого розділу немає", 404);
@@ -498,6 +529,11 @@ async function handleApi(request, env, url, ctx) {
       const err = await stock.checkItemCreate(env, data);
       if (err) return bad(err, 409);
     }
+    if (resource === "deal_payments" || resource === "expenses") {
+      const err = await moneyError(env, resource, data);
+      if (err) return bad(err);
+      keys.splice(0, keys.length, ...Object.keys(data)); // дату могли не вписати
+    }
     if (resource === "contacts") { keys.push("phone_key"); data.phone_key = phoneKey(data.phone); }
     let row;
     if (resource === "products" && !data.slug) {
@@ -509,7 +545,7 @@ async function handleApi(request, env, url, ctx) {
       const sql = "INSERT INTO products (" + cols.join(",") + ") VALUES (" + [nextSku, ...keys.map(() => "?")].join(",") + ") RETURNING *";
       for (let attempt = 0; !row; attempt++) {
         try {
-          row = await env.DB.prepare(sql).bind(...keys.map((k) => data[k])).first();
+          [{ results: [row] }] = await stock.stockBatch(env, { reason: "start" }, [env.DB.prepare(sql).bind(...keys.map((k) => data[k]))]);
         } catch (e) {
           if (attempt >= 3 || !/UNIQUE/i.test(String(e.message || e))) throw e;
         }
@@ -527,7 +563,7 @@ async function handleApi(request, env, url, ctx) {
     } else {
       const sql = "INSERT INTO " + resource + " (" + keys.join(",") + ") VALUES (" + keys.map(() => "?").join(",") + ") RETURNING *";
       const stmt = env.DB.prepare(sql).bind(...keys.map((k) => data[k]));
-      row = await stmt.first();
+      row = resource === "products" ? (await stock.stockBatch(env, { reason: "start" }, [stmt]))[0].results[0] : await stmt.first();
     }
 
     if (resource === "deal_items" && row) {
@@ -569,6 +605,8 @@ async function handleApi(request, env, url, ctx) {
     const was = resource === "products" && "stock" in data && body.stock_was !== undefined ? [Number(body.stock_was) || 0] : [];
     // Ціну сайту CRM звіряє з ціною «Складу»: менеджер вписав свою — звіряти вже нема з чим, і «ціна на сайті інша» було б неправдою
     const priced = resource === "deal_items" && "unit_price_minor" in data && data.unit_price_minor !== pre.unit_price_minor;
+    // Позицію перевели на інший товар — і собівартість його
+    if (resource === "deal_items" && data.slug && data.slug !== pre.slug) data.cost_minor = (await env.DB.prepare("SELECT cost_minor FROM products WHERE slug = ?").bind(data.slug).first() || {}).cost_minor ?? null;
     const values = resource === "contacts" && "phone" in data ? { ...data, phone_key: phoneKey(data.phone) } : priced ? { ...data, client_price_minor: null } : data;
     const sql = "UPDATE " + resource + " SET " + Object.keys(values).map((k) => k + " = ?").join(", ") + " WHERE id = ?" + (was.length ? " AND stock = ?" : "") + " RETURNING *";
     const stmt = env.DB.prepare(sql).bind(...Object.values(values), id, ...was);
@@ -578,8 +616,8 @@ async function handleApi(request, env, url, ctx) {
     const stockFail = (e) => { if (stock.isStockError(e)) return false; throw e; };
     const row = resource === "deal_items"
       ? await stock.updateItem(env, pre, data, stmt).catch(stockFail)
-      : renamed ? (await env.DB.batch([stmt, ...stock.renameStatements(env, id, pre.slug, data.slug)]))[0].results[0]
-      : moves.length ? await env.DB.batch([...moves, stmt]).then((r) => r[moves.length].results[0], stockFail)
+      : resource === "products" ? (await stock.stockBatch(env, { reason: "edit" }, [stmt, ...(renamed ? stock.renameStatements(env, id, pre.slug, data.slug) : [])]))[0].results[0]
+      : moves.length ? await stock.stockBatch(env, { reason: "order", deal: id }, [...moves, stmt]).then((r) => r[moves.length].results[0], stockFail)
       : await stmt.first();
     if (row === false) {
       const now = resource === "deal_items" && await env.DB.prepare("SELECT * FROM deal_items WHERE id = ?").bind(id).first();

@@ -6,7 +6,69 @@
    check*() перевіряють наявність (відповідь 409 з переліком), а тригер trg_products_no_negative
    у базі відхиляє будь-яке списання нижче нуля (страховка від одночасних замовлень). */
 import { tgNotify, tgEsc } from "./telegram.js";
-import { getSettings, doneStages } from "./shared.js";
+import { json, bad, getSettings, doneStages } from "./shared.js";
+import { note } from "./audit.js";
+
+/* ---------- Журнал складу (stock_moves) ----------
+   Рядок журналу пише база — тригер на products.stock, хоч би звідки прийшла зміна. Чому вона сталася (замовлення, прихід …), каже
+   stock_context: його заповнюємо на початку пакета й прибираємо в кінці, тож інші запити чужої причини не бачать.
+   Новий код, що міняє залишок, — через stockBatch або withWhy; без них у журналі буде «Змінено вручну» без імені */
+export const MOVES = { order: "Замовлення", in: "Прихід", defect: "Брак", out: "Списання", count: "Інвентаризація", edit: "Змінено вручну", sync: "З адмінки сайту", start: "Початковий залишок" };
+const NO_WHY = "DELETE FROM stock_context";
+const whyStatement = (env, { reason, deal, cost, text }) => env.DB.prepare(
+  "INSERT OR REPLACE INTO stock_context (id, reason, deal_id, cost_minor, note, actor) VALUES (1, ?, ?, ?, ?, ?)"
+).bind(reason, deal ?? null, cost ?? null, text ?? null, env.audit ? env.audit.actor : null);
+export const withWhy = (env, why, list) => [whyStatement(env, why), ...list, env.DB.prepare(NO_WHY)];
+export const stockBatch = async (env, why, list) => (await env.DB.batch(withWhy(env, why, list))).slice(1, -1);
+
+/* За що: «Замовлення №5», «Повернення із замовлення №5», «Прихід» */
+export function moveText(m) {
+  if (m.reason !== "order") return MOVES[m.reason] || m.reason;
+  const no = m.deal_id ? " №" + m.deal_id : "";
+  return m.qty < 0 ? "Замовлення" + no : m.deal_id ? "Повернення із замовлення" + no : "Повернення із замовлень";
+}
+
+/* GET /api/products/moves[?product=<id>][&before=<id>] — 50 записів, найновіші перші */
+export async function listMoves(env, url) {
+  const product = Math.floor(Number(url.searchParams.get("product"))) || 0;
+  const before = Math.floor(Number(url.searchParams.get("before"))) || Number.MAX_SAFE_INTEGER;
+  const { results } = await env.DB.prepare("SELECT * FROM stock_moves WHERE id < ?" + (product ? " AND product_id = ?" : "") + " ORDER BY id DESC LIMIT 50")
+    .bind(before, ...(product ? [product] : [])).all();
+  return json(results.map((m) => ({ ...m, what: moveText(m) })));
+}
+
+/* POST /api/products/<id>/move { kind, qty, cost_minor, note, stock_was } — прихід, брак, списання чи інвентаризація.
+   qty — скільки штук, а в інвентаризації — скільки їх насправді (stock_was — скільки бачив менеджер).
+   cost_minor — ціна закупівлі штуки: собівартість товару стає середньою між тим, що вже лежить, і новим */
+const AVERAGE = "CASE WHEN ?3 IS NULL THEN cost_minor WHEN cost_minor IS NULL OR stock <= 0 OR track = 0 THEN ?3 ELSE CAST(ROUND((1.0 * stock * cost_minor + 1.0 * ?2 * ?3) / (stock + ?2)) AS INTEGER) END";
+export async function moveStock(env, ctx, id, body) {
+  const kind = body && body.kind, qty = Number(body && body.qty), cost = body && body.cost_minor;
+  if (!["in", "defect", "out", "count"].includes(kind)) return bad("Некоректний запит");
+  const blank = body.qty === undefined || body.qty === null || !String(body.qty).trim();
+  if (blank || !Number.isSafeInteger(qty) || qty < (kind === "count" ? 0 : 1)) return bad(kind === "count" ? "Фактичний залишок — ціле число від 0" : "Кількість — ціле число від 1");
+  if (qty > 1e6) return bad("Кількість — завелике число");
+  const price = kind !== "in" || cost === undefined || cost === null || cost === "" ? null : Math.round(Number(cost));
+  if (price !== null && !(price >= 0 && price <= 1e11)) return bad("Ціна закупівлі — число від 0");
+  const pre = await env.DB.prepare("SELECT * FROM products WHERE id = ?").bind(id).first();
+  if (!pre) return bad("Товару не знайдено: його могли видалити", 404);
+
+  const change = kind === "in"
+    ? env.DB.prepare("UPDATE products SET cost_minor = " + AVERAGE + ", stock = stock + ?2 WHERE id = ?1 RETURNING *").bind(id, qty, price)
+    : kind === "count"
+      ? env.DB.prepare("UPDATE products SET stock = ?2 WHERE id = ?1 AND stock = ?3 RETURNING *").bind(id, qty, Number(body.stock_was ?? pre.stock))
+      : env.DB.prepare("UPDATE products SET stock = stock - ?2 WHERE id = ?1 AND stock >= ?2 RETURNING *").bind(id, qty);
+  const [{ results: [row] }] = await stockBatch(env, { reason: kind, cost: price, text: String(body.note ?? "").trim().slice(0, 200) || null }, [change]);
+  if (!row) {
+    const now = await env.DB.prepare("SELECT stock FROM products WHERE id = ?").bind(id).first();
+    if (!now) return bad("Товару не знайдено: його могли видалити", 404);
+    return json({ error: kind === "count" ? "Залишок тим часом змінився: зараз " + now.stock + ". Перевірте й збережіть ще раз" : "На складі лише " + now.stock + " шт.", stock: now.stock }, 409);
+  }
+  const changes = {};
+  for (const k of ["stock", "cost_minor"]) if (row[k] !== pre[k]) changes[k] = [pre[k], row[k]];
+  note(env, { action: "update", entity: "products", id, changes, skip: !Object.keys(changes).length });
+  if (row.stock < pre.stock) await notifyLowStock(env, ctx, [row.slug]);
+  return json(row);
+}
 
 /* У цих статусах товар замовлення списано зі складу */
 export const holdsStock = (stage) => stage !== "new" && stage !== "lost";
@@ -41,7 +103,7 @@ function restoreStockStatements(env, dealId) {
 }
 
 export async function restoreDealStock(env, dealId) {
-  await env.DB.batch(restoreStockStatements(env, dealId));
+  await stockBatch(env, { reason: "order", deal: dealId, text: "Замовлення видалено" }, restoreStockStatements(env, dealId));
 }
 
 /* Що зробити зі складом, коли замовлення pre переходить у статус stage ([] — нічого) */
@@ -225,7 +287,7 @@ export async function beforeDealDelete(env, dealId) {
    Доки позицій не було, сума — лише попередня, тож перший товар її замінює */
 export async function changeItem(env, dealId, change, before = [], after = []) {
   const items = "(SELECT SUM(quantity * unit_price_minor) / 100.0 FROM deal_items WHERE deal_id = ?1)"; // NULL — позицій немає
-  const out = await env.DB.batch([
+  const out = await stockBatch(env, { reason: "order", deal: dealId }, [
     env.DB.prepare("UPDATE deals SET amount = COALESCE(amount - " + items + ", 0) WHERE id = ?1").bind(dealId),
     ...before,
     change,
@@ -277,7 +339,7 @@ export async function createDealWithItems(env, insertDeal, items, stage) {
     insertDeal,
     env.DB.prepare("INSERT INTO deal_items (deal_id, slug, name, quantity, unit_price_minor, taken) SELECT " + CREATED +
       ", value ->> 'slug', value ->> 'name', value ->> 'quantity', value ->> 'unit_price_minor', 0 FROM json_each(?) RETURNING *").bind(JSON.stringify(items)),
-    ...(holdsStock(stage) ? applySql(CREATED).map((sql) => env.DB.prepare(sql)) : []),
+    ...(holdsStock(stage) ? withWhy(env, { reason: "order" }, ["UPDATE stock_context SET deal_id = " + CREATED, ...applySql(CREATED)].map((sql) => env.DB.prepare(sql))) : []),
     env.DB.prepare("SELECT * FROM deals WHERE id = " + CREATED),
   ];
   const out = await env.DB.batch(steps);
@@ -291,7 +353,7 @@ export async function setDealStage(env, ctx, dealId, stage) {
   const move = env.DB.prepare("UPDATE deals SET stage = ? WHERE id = ? RETURNING *").bind(stage, dealId);
   const moves = stageStockStatements(env, pre, stage);
   try {
-    const row = (await env.DB.batch([...moves, move]))[moves.length].results[0];
+    const row = (await stockBatch(env, { reason: "order", deal: dealId }, [...moves, move]))[moves.length].results[0];
     if (moves.length) await notifyDealLowStock(env, ctx, row);
     return row;
   } catch (e) {
