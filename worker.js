@@ -4,7 +4,7 @@ import REPORTS_UI from "./reports.ui.js";
 import SERVICES_UI from "./services.ui.js";
 import NP_LATER_UI from "./novaposhta-later.ui.js";
 import SCHEMA_SQL from "./schema.sql";
-import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, CONTACT_STATUS, findContactByPhone, SERVER_KEYS, SECRET_KEYS, timeZone, localDay, addDays, money } from "./shared.js";
+import { json, bad, isForeignWrite, PAGE_HEADERS, scriptHashes, adminCsp, stageList, getSettings, saveSettings, settingStatement, publicSettings, cleanDelivery, phoneKey, CONTACT_STATUS, findContactByPhone, SERVER_KEYS, SECRET_KEYS, timeZone, localDay, addDays, money, cleanTags, tagsError } from "./shared.js";
 import { ensureSchema, schemaError } from "./schema.js";
 import { tgNotify, tgCheck, tgChats, tgConfig, sendTelegram, orderMessage, contactMessage, attackMessage, sampleOrder } from "./telegram.js";
 import { handleNp, handleShipments } from "./novaposhta.js";
@@ -13,6 +13,7 @@ import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers
 import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
 import { returnItems, undoReturn } from "./returns.js";
+import { listPurchase } from "./purchase.js";
 import { handleCatalog } from "./catalog.js";
 import { sendIndexNow } from "./indexnow.js";
 import { placeOrder, saveMessage, orderTitle } from "./weborders.js";
@@ -30,9 +31,9 @@ const npLater = (env) => env.NOVA_POSHTA === "on" ? npLaterCode : null;
 
 const RESOURCES = {
   companies: ["name", "domain", "industry", "notes"],
-  contacts: ["first_name", "last_name", "email", "phone", "title", "company_id", "status", "notes",
+  contacts: ["first_name", "last_name", "email", "phone", "title", "company_id", "status", "tags", "notes",
     "delivery_city", "delivery_warehouse", "delivery_recipient", "delivery_phone"],
-  deals: ["title", "company_id", "contact_id", "amount", "currency", "stage", "close_date", "notes", "payment_method", "conversation_id", "delivery"],
+  deals: ["title", "company_id", "contact_id", "amount", "currency", "stage", "close_date", "notes", "payment_method", "conversation_id", "delivery", "lost_reason"],
   activities: ["type", "subject", "notes", "contact_id", "deal_id", "due_date", "done"],
   deal_items: ["deal_id", "slug", "name", "quantity", "unit_price_minor"],
   products: ["slug", "name", "price_minor", "stock", "min_stock", "track", "cost_minor"],
@@ -59,11 +60,12 @@ function pick(resource, body) {
     if (f === "stock") v = Math.max(0, Math.trunc(Number(v)) || 0);
     if (f === "min_stock") v = Math.max(0, Math.trunc(Number(v)) || 0);
     if (f === "amount_minor" || f === "cost_minor") v = Math.round(Number(v)) || 0;
-    if (["method", "category", "note"].includes(f)) v = String(v).trim().slice(0, 200) || null;
+    if (["method", "category", "note", "lost_reason"].includes(f)) v = String(v).trim().slice(0, 200) || null;
     if (f === "track") v = v === "0" || v === 0 || v === false || v === "false" ? 0 : 1;
     if (f === "done") v = v ? 1 : 0;
     if ((f === "slug" || f === "name") && resource === "products") v = String(v).trim(); // так само в catalog.js
     if (f === "delivery") v = cleanDelivery(v) ?? null;
+    if (f === "tags") v = cleanTags(v);
     out[f] = v;
   }
   return out;
@@ -111,6 +113,7 @@ function fieldError(resource, body, create) {
   }
   for (const k of ["paid_at", "spent_at"]) if (RESOURCES[resource].includes(k) && !isBlank(body[k]) && !isDay(body[k])) return "Дата — наприклад 2026-12-31";
   if (resource === "deals" && !isBlank(body.close_date) && !isDay(body.close_date)) return "Дата закриття — дата, наприклад 2026-12-31";
+  if (resource === "contacts" && tagsError(body.tags)) return tagsError(body.tags);
   if (resource === "contacts" && !isBlank(body.status) && !Object.hasOwn(CONTACT_STATUS, body.status)) return "Такого статусу контакту немає. Оновіть сторінку";
   return null;
 }
@@ -404,7 +407,10 @@ async function handleApi(request, env, url, ctx) {
   if (resource === "poll") return json(await poll(env, url));
   if (resource === "reports" && method === "GET") return handleReports(env, url);
   if (resource === "export" && method === "GET") return exportCsv(env, url);
-  if (resource === "export" && method === "POST") return exportCsv(env, url, ((await request.json().catch(() => null)) || {}).ids || []);
+  if (resource === "export" && method === "POST") {
+    const { ids, qty } = (await request.json().catch(() => null)) || {};
+    return exportCsv(env, url, ids || [], qty);
+  }
   if (resource === "audit" && method === "GET") return listAudit(env, url);
 
   /* ---- Telegram ---- */
@@ -474,6 +480,7 @@ async function handleApi(request, env, url, ctx) {
   }
 
   if (resource === "products" && parts[2] === "moves" && method === "GET") return stock.listMoves(env, url);
+  if (resource === "products" && parts[2] === "purchase" && method === "GET") return listPurchase(env);
   if (resource === "products" && parts[3] === "move" && method === "POST") return stock.moveStock(env, ctx, Number(parts[2]), await request.json().catch(() => null));
   if (resource === "deals" && parts[3] === "return" && method === "POST") return returnItems(env, ctx, Number(parts[2]), await request.json().catch(() => null));
   if (resource === "deal_returns" && method === "DELETE" && parts[2]) return undoReturn(env, ctx, Number(parts[2]));
@@ -519,6 +526,7 @@ async function handleApi(request, env, url, ctx) {
     if (wrong) return bad(wrong);
     const data = pick(resource, body);
     if (untitled) data.title = null;
+    if (data.lost_reason && data.stage !== "lost") delete data.lost_reason;
     if (resource === "deals" && isBlank(body.amount)) delete data.amount; // порожнє поле — не 0: суму порахує createDeal
     if (resource === "deal_items") {
       await stock.fillItems(env, [data]);
@@ -605,6 +613,8 @@ async function handleApi(request, env, url, ctx) {
     if (!pre) return bad("Запису не знайдено: його могли видалити", 404);
     const wrongStage = resource === "deals" && await stageError(env, data.stage, pre);
     if (wrongStage) return bad(wrongStage);
+    // Причина відмови живе лише у «Відмовлено»: вийшло з нього — її вже немає
+    if (resource === "deals" && (data.stage || pre.stage) !== "lost" && (pre.lost_reason || "lost_reason" in data)) data.lost_reason = null;
     // was — поля запису, як їх бачив менеджер: доки він міняв, їх могли змінити деінде. Браузер покаже нинішнє (now) і перепитає
     const other = keys.find((k) => Object.hasOwn(Object(body.was), k) && body.was[k] !== pre[k] && data[k] !== pre[k]);
     if (other) return json({ error: "Це поле тим часом змінили деінде. Оновіть сторінку", changed: other, now: pre[other] }, 409);
@@ -645,7 +655,7 @@ async function handleApi(request, env, url, ctx) {
     if (resource === "deal_items" && row.taken) await safely("stock", () => stock.notifyLowStock(env, ctx, [row.slug]));
     if (moves.length) await safely("stock", () => stock.notifyDealLowStock(env, ctx, row));
     if (resource === "deals" && !pre.notified) await safely("order created", () => announceDeal(env, ctx, id));
-    const changes = diff(resource, keys, pre, row);
+    const changes = diff(resource, Object.keys(data), pre, row);
     note(env, { changes, skip: !Object.keys(changes).length });
     return json(row);
   }

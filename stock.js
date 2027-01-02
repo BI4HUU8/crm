@@ -6,7 +6,7 @@
    check*() перевіряють наявність (відповідь 409 з переліком), а тригер trg_products_no_negative
    у базі відхиляє будь-яке списання нижче нуля (страховка від одночасних замовлень). */
 import { tgNotify, tgEsc } from "./telegram.js";
-import { json, bad, getSettings, doneStages } from "./shared.js";
+import { json, bad, getSettings, doneStages, NOT_TAKEN } from "./shared.js";
 import { note } from "./audit.js";
 
 /* ---------- Журнал складу (stock_moves) ----------
@@ -347,11 +347,11 @@ export async function createDealWithItems(env, insertDeal, items, stage) {
   return { row: out[steps.length - 1].results[0], items: out[1].results };
 }
 
-/* Зміна статусу з коду (автоматично за статусом ТТН) */
+/* Зміна статусу з коду (автоматично за статусом ТТН). «Відмовлено» тут — завжди посилка, яку не забрали */
 export async function setDealStage(env, ctx, dealId, stage) {
   const pre = await env.DB.prepare("SELECT * FROM deals WHERE id = ?").bind(dealId).first();
   if (!pre || pre.stage === stage) return pre;
-  const move = env.DB.prepare("UPDATE deals SET stage = ? WHERE id = ? RETURNING *").bind(stage, dealId);
+  const move = env.DB.prepare("UPDATE deals SET stage = ?1, lost_reason = CASE WHEN ?1 = 'lost' THEN ?3 END WHERE id = ?2 RETURNING *").bind(stage, dealId, NOT_TAKEN);
   const moves = stageStockStatements(env, pre, stage);
   try {
     const row = (await stockBatch(env, { reason: "order", deal: dealId }, [...moves, move]))[moves.length].results[0];

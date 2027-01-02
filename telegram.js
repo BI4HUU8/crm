@@ -2,7 +2,7 @@
    Кожна спроба надсилання записується в settings.tg_last (час, тип, результат, помилка), а невдала — ще й у tg_fail:
    наступна вдала її не затре, тож у Налаштуваннях видно, чому сповіщення не прийшло. Помилка Telegram ніколи
    не ламає основну дію (замовлення, повідомлення, оновлення статусів). */
-import { getSettings, saveSettings, sleep, money } from "./shared.js";
+import { getSettings, saveSettings, sleep, money, BAD_TAG } from "./shared.js";
 
 const TG = "https://api.telegram.org/bot";
 
@@ -167,7 +167,8 @@ export function orderMessage({ contact, deal, items, details }) {
     tgEsc(cut(deal.title, 200)) + "\n\n" +
     "👤 " + tgEsc(name) + (saved && saved.toLowerCase() !== name.toLowerCase() ? " (у контактах: " + tgEsc(cut(saved, 200)) + ")" : "") + "\n" +
     (phone ? "📞 " + tgEsc(cut(phone, 100)) + "\n" : "") +
-    (email ? "✉️ " + tgEsc(cut(email, 200)) + "\n" : "");
+    (email ? "✉️ " + tgEsc(cut(email, 200)) + "\n" : "") +
+    (contact && contact.tags ? (contact.tags.split(", ").includes(BAD_TAG) ? "⚠️" : "🏷") + " <b>" + tgEsc(contact.tags) + "</b>\n" : "");
   const foot = (det ? "\n" + tgEsc(cut(det, MAX_DETAILS, "… (повністю — у CRM)")) + "\n" : "") +
     "\n💰 <b>" + money(deal.amount) + " ₴</b>";
   const rest = (n) => "…і ще " + n + " — повний список у CRM";

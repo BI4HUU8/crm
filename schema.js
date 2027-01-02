@@ -4,7 +4,7 @@
 import { phoneKey } from "./shared.js";
 
 /* Підніміть число, коли змінюєте schema.sql або ADDED_COLUMNS */
-export const SCHEMA_VERSION = 24;
+export const SCHEMA_VERSION = 25;
 
 /* Колонки, які могли бути відсутні в уже створених базах (CREATE TABLE IF NOT EXISTS їх не додає) */
 const ADDED_COLUMNS = {
@@ -12,6 +12,7 @@ const ADDED_COLUMNS = {
     ["delivery_city", "TEXT"], ["delivery_warehouse", "TEXT"],
     ["delivery_recipient", "TEXT"], ["delivery_phone", "TEXT"],
     ["phone_key", "TEXT"],
+    ["tags", "TEXT"],
   ],
   deals: [
     ["payment_method", "TEXT"],
@@ -22,6 +23,7 @@ const ADDED_COLUMNS = {
     ["delivery", "TEXT"],
     ["consent_at", "TEXT"],
     ["consent_text", "TEXT"],
+    ["lost_reason", "TEXT"],
     ["notified", "INTEGER NOT NULL DEFAULT 1"],
   ],
   // Пише crm-public (замовлення з сайту): ідентифікатор і посилання на товар

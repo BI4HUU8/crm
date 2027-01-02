@@ -2,6 +2,7 @@
 import { json, bad, CONTACT_STATUS, getSettings, stageList, closedStages, doneStages, timeZone, localStamp, localDay, addDays, dayStartUtc } from "./shared.js";
 import { note, AUDIT_ACTIONS, AUDIT_ENTITIES } from "./audit.js";
 import { moveText } from "./stock.js";
+import { purchaseSql, SOLD_DAYS } from "./purchase.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -44,7 +45,7 @@ export async function report(env, url) {
   const done = JSON.stringify(doneStages(settings)), days = (sql) => env.DB.prepare(sql).bind(from, to);
   const SOLD = "d.created_at >= ?1 AND d.created_at < ?2 AND d.stage IN (SELECT value FROM json_each(?3))";
 
-  const [totals, byDay, top, byPay, byStage, repeat, low, cod, paid, debt, goods, bare, lost, spent, spentRows, back, spoiled] = await env.DB.batch([
+  const [totals, byDay, top, byPay, byStage, repeat, low, cod, paid, debt, goods, bare, lost, spent, spentRows, back, spoiled, refused] = await env.DB.batch([
     q(
       "SELECT COUNT(*) AS orders, " +
       "COALESCE(SUM(CASE WHEN stage <> 'lost' THEN amount END),0) AS sales, " +
@@ -104,6 +105,8 @@ export async function report(env, url) {
     // Повернення — за днем, коли їх записали; сума замовлень уже без них
     q("SELECT COALESCE(NULLIF(reason,''),'—') AS reason, SUM(qty) AS qty, SUM(amount_minor) AS sum_minor FROM deal_returns WHERE " + IN_RANGE + " GROUP BY 1 ORDER BY qty DESC, sum_minor DESC LIMIT 50"),
     q("SELECT COALESCE(SUM(qty * COALESCE(cost_minor,0)),0) AS cost FROM deal_returns WHERE restocked = 0 AND " + IN_RANGE),
+    // Відмови — ті самі замовлення, що й у картці «Відмови»; порожня причина — не вказали
+    q("SELECT COALESCE(lost_reason,'') AS reason, COUNT(*) AS orders, COALESCE(SUM(amount),0) AS sum FROM deals WHERE stage = 'lost' AND " + IN_RANGE + " GROUP BY 1 ORDER BY reason = '', orders DESC, sum DESC LIMIT 50"),
   ]);
 
   const t = totals.results[0] || {};
@@ -128,6 +131,7 @@ export async function report(env, url) {
     // Прибуток — за виконаними замовленнями. unknown — скільки їхніх позицій без собівартості, bare — скільки замовлень без товарів: прибуток завищено
     profit: { revenue, cost, written, expenses, total: revenue - cost - written - expenses, unknown: goods.results[0].unknown, bare: bare.results[0].cnt },
     returns: back.results,
+    refusals: refused.results,
     expenses: { by_category: spent.results, rows: spentRows.results, count: spent.results.reduce((n, e) => n + e.cnt, 0) },
   };
 }
@@ -167,14 +171,14 @@ const EXPORTS = {
     file: "orders",
     cols: [
       ["id", "№"], ["created_at", "Дата"], ["client", "Клієнт"], ["phone", "Телефон"], ["email", "Email"],
-      ["stage_label", "Статус"], ["amount", "Сума"], ["currency", "Валюта"], ["payment_method", "Оплата"], ["paid", "Оплачено"],
+      ["stage_label", "Статус"], ["lost_reason", "Причина відмови"], ["amount", "Сума"], ["currency", "Валюта"], ["payment_method", "Оплата"], ["paid", "Оплачено"],
       ["items", "Позиції"], ["ttn", "ТТН"], ["ttn_status", "Статус ТТН"], ["cod", "Накладений платіж"],
       ["city", "Місто"], ["warehouse", "Відділення / адреса"], ["notes", "Нотатки"],
     ],
     // У замовленні може бути кілька посилок: усі номери через кому, адреса — останньої
     sql: (where) =>
       "SELECT d.id, d.created_at, TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, c.phone, c.email, " +
-      "d.stage, d.amount, d.currency, d.payment_method, d.delivery, " +
+      "d.stage, d.lost_reason, d.amount, d.currency, d.payment_method, d.delivery, " +
       "(SELECT group_concat(COALESCE(name, slug, '—') || ' ×' || quantity, '; ') FROM deal_items WHERE deal_id = d.id) AS items, " +
       "(SELECT group_concat(number, ', ') FROM (SELECT number FROM shipments WHERE deal_id = d.id ORDER BY id)) AS ttn, " +
       "(SELECT group_concat(status, ', ') FROM (SELECT status FROM shipments WHERE deal_id = d.id AND status <> '' ORDER BY id)) AS ttn_status, " +
@@ -191,11 +195,11 @@ const EXPORTS = {
     file: "contacts",
     cols: [
       ["id", "№"], ["first_name", "Імʼя"], ["last_name", "Прізвище"], ["phone", "Телефон"], ["email", "Email"],
-      ["status", "Статус"], ["delivery_city", "Місто"], ["delivery_warehouse", "Відділення"],
+      ["status", "Статус"], ["tags", "Позначки"], ["delivery_city", "Місто"], ["delivery_warehouse", "Відділення"],
       ["orders", "Замовлень"], ["won", "Виконано"], ["lost", "Відмов"], ["created_at", "Створено"],
     ],
     sql: (where) =>
-      "SELECT c.id, c.first_name, c.last_name, c.phone, c.email, c.status, c.delivery_city, c.delivery_warehouse, " +
+      "SELECT c.id, c.first_name, c.last_name, c.phone, c.email, c.status, c.tags, c.delivery_city, c.delivery_warehouse, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id) AS orders, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id AND stage IN (SELECT value FROM json_each(?2))) AS won, " +
       "(SELECT COUNT(*) FROM deals WHERE contact_id = c.id AND stage = 'lost') AS lost, c.created_at " +
@@ -225,6 +229,16 @@ const EXPORTS = {
     sql: (where) => "SELECT slug, name, price_minor / 100.0 AS price, cost_minor / 100.0 AS cost, stock, min_stock, track FROM products " + (where ? "WHERE " + where : "") + " ORDER BY name, id LIMIT " + (LIMIT + 1) + (where ? "" : " OFFSET ?1"),
     offset: true,
     chosen: "id",
+  },
+  // Лише ids: рядки й кількість такі, як у вікні «Список закупівлі» (purchase.js)
+  purchase: {
+    file: "purchase",
+    cols: [
+      ["slug", "ID"], ["name", "Товар"], ["need", "Докупити"], ["stock", "Залишок"], ["reserved", "У нових замовленнях"], ["min_stock", "Мінімум"], ["sold", "Замовляли за " + SOLD_DAYS + " днів"], ["cost", "Собівартість за 1 шт."], ["total", "Сума"],
+    ],
+    sql: purchaseSql,
+    chosen: "p.id",
+    only: true,
   },
   deal_items: {
     file: "order-items",
@@ -324,10 +338,10 @@ function fillShipment(r) {
 const stageLabels = (settings) => Object.fromEntries([...stageList({}), ...stageList(settings)].map((s) => [s.key, s.label || s.key]));
 
 /* ids — лише ці записи, де в розділу є chosen (POST: у списку ввімкнено пошук чи фільтри); інтерфейс ділить їх по LIMIT сам, after > 0 — не перша частина */
-export async function exportCsv(env, url, ids = null) {
+export async function exportCsv(env, url, ids = null, qty = null) {
   const resource = url.searchParams.get("resource") || "";
   const cfg = EXPORTS[resource];
-  if (!cfg || (ids && !cfg.chosen)) return bad("Такого вивантаження немає", 404);
+  if (!cfg || (ids ? !cfg.chosen : cfg.only)) return bad("Такого вивантаження немає", 404);
   if (ids && !(Array.isArray(ids) && ids.length <= LIMIT && ids.every((id) => Number.isInteger(id) && id > 0))) return bad("Некоректний запит");
 
   const settings = await getSettings(env);
@@ -353,6 +367,12 @@ export async function exportCsv(env, url, ids = null) {
       r.stage_label = labels[r.stage] || r.stage;
       fillBuyer(r);
     }
+  }
+  if (resource === "purchase") for (const r of results) {
+    const n = Number(Object(qty)[r.id]); // скільки менеджер вписав у вікні
+    if (Number.isSafeInteger(n) && n >= 0) r.need = n;
+    r.cost = r.cost_minor === null ? null : r.cost_minor / 100;
+    r.total = r.cost_minor === null ? null : Math.round(r.need * r.cost_minor) / 100;
   }
   if (resource === "deal_payments") for (const r of results) { try { r.client = (JSON.parse(r.delivery || "{}") || {}).name || r.client; } catch (e) { /* лишається контакт */ } }
   if (resource === "stock_moves") for (const r of results) r.what = moveText(r);

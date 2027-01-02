@@ -2,7 +2,7 @@
    Клієнта не можна впізнати ні в контакті, ні в його замовленнях, посилках, завданнях, послугах і листуванні.
    Для обліку лишаються суми, товари, статуси, номери ТТН і час згоди на обробку.
    Назву замовлення могли вписати руками, з імʼям: вона складається заново з товарів. */
-import { json, bad, getSettings, closedStages, SQL_DIGITS } from "./shared.js";
+import { json, bad, getSettings, closedStages, SQL_DIGITS, LOST_REASONS, RETURN_REASONS } from "./shared.js";
 import { ACTIVE_SHIPMENT } from "./novaposhta.js";
 import { dropPhotosSql } from "./messengers.js";
 import { orderTitle } from "./weborders.js";
@@ -46,6 +46,9 @@ export async function eraseContact(env, id) {
   ).bind(id).all()).results.map((d) => ({ id: d.id, items: JSON.parse(d.items), web: d.web }))
     .map((d) => ({ id: d.id, title: d.items.length ? orderTitle(d.items, d.web) : ERASED }));
   const run = (sql) => env.DB.prepare(sql).bind(id);
+  // Причину вписують і своїми словами, а в них буває імʼя: лишаємо тільки звичні
+  const keepUsual = (k) => k + " = CASE WHEN " + k + " IN (SELECT value FROM json_each(?2)) THEN " + k + " END";
+  const usual = JSON.stringify([...LOST_REASONS, ...RETURN_REASONS, ...RETURN_REASONS.map((r) => "Обмін: " + r), "Повернення скасовано"]); // два останні — примітки журналу складу (returns.js)
   await env.DB.batch([
     run(dropPhotosSql(chats)),
     run("DELETE FROM messages WHERE conversation_id IN " + chats),
@@ -56,7 +59,10 @@ export async function eraseContact(env, id) {
     run("UPDATE shipments SET recipient = NULL, phone = NULL, city = NULL, warehouse = NULL, raw = NULL WHERE contact_id = ?1 OR deal_id IN " + deals),
     env.DB.prepare("UPDATE deals SET title = COALESCE((SELECT value ->> 'title' FROM json_each(?2) WHERE value ->> 'id' = deals.id), '" + ERASED + "'), " +
       "delivery = NULL, notes = NULL, chat_token = NULL, conversation_id = NULL WHERE contact_id = ?1").bind(id, JSON.stringify(titles)),
-    run("UPDATE contacts SET first_name = '" + ERASED + "', last_name = NULL, email = NULL, phone = NULL, phone_key = NULL, title = NULL, notes = NULL, " +
+    env.DB.prepare("UPDATE deals SET " + keepUsual("lost_reason") + " WHERE contact_id = ?1 AND lost_reason IS NOT NULL").bind(id, usual),
+    env.DB.prepare("UPDATE deal_returns SET " + keepUsual("reason") + " WHERE deal_id IN " + deals).bind(id, usual),
+    env.DB.prepare("UPDATE stock_moves SET " + keepUsual("note") + " WHERE note IS NOT NULL AND deal_id IN " + deals).bind(id, usual),
+    run("UPDATE contacts SET first_name = '" + ERASED + "', last_name = NULL, email = NULL, phone = NULL, phone_key = NULL, title = NULL, tags = NULL, notes = NULL, " +
       "delivery_city = NULL, delivery_warehouse = NULL, delivery_recipient = NULL, delivery_phone = NULL WHERE id = ?1"),
   ]);
   return json({ ok: true, ...(kept ? { shared_with: other.id } : {}) });

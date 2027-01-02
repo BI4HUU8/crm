@@ -132,6 +132,26 @@ export async function saveSettings(env, values) {
 /* Статуси контакту; ті самі — CONTACT_STATUS_LABELS в index.html */
 export const CONTACT_STATUS = { lead: "Лід", prospect: "Потенційний", customer: "Клієнт", churned: "Втрачений" };
 
+/* Позначки клієнта (contacts.tags): через кому, звичні — першими. BAD_TAG застерігає в замовленні. Ті самі слова — в index.html */
+export const CLIENT_TAGS = ["Постійний", "Опт", "Не забирає"], BAD_TAG = "Не забирає";
+const MAX_TAGS = 10, MAX_TAG = 40;
+function tagList(v) {
+  const usual = new Map(CLIENT_TAGS.map((t) => [t.toLowerCase(), t])), out = new Map();
+  for (const part of String(v ?? "").split(/[,;\n]/)) {
+    const tag = part.replace(/\s+/g, " ").trim(), key = tag.toLowerCase();
+    if (tag && !out.has(key)) out.set(key, usual.get(key) || tag);
+  }
+  const all = [...out.values()];
+  return [...CLIENT_TAGS.filter((t) => all.includes(t)), ...all.filter((t) => !CLIENT_TAGS.includes(t))];
+}
+export const cleanTags = (v) => tagList(v).join(", ") || null;
+export const tagsError = (v) => tagList(v).length > MAX_TAGS ? "Позначок — не більше " + MAX_TAGS + " на клієнта" : tagList(v).some((t) => t.length > MAX_TAG) ? "Позначка — до " + MAX_TAG + " знаків" : null;
+
+/* Звичні причини відмови й повернення (ті самі — в index.html). Іншу вписують самі, а в ній буває імʼя: знеособлення лишає тільки ці */
+export const NOT_TAKEN = "Не забрали посилку";
+export const LOST_REASONS = ["Передумали", "Дорого", "Немає в наявності", "Не відповідає", NOT_TAKEN, "Купили в іншому місці", "Помилкове замовлення"];
+export const RETURN_REASONS = ["Не підійшов", "Передумали", "Брак", "Пошкоджено в дорозі", "Надіслали не той товар"];
+
 /* Останні 9 цифр телефону: 0671234567, +38 (067) 123–45–67 і «0671234567 (Олена, після 18)» → 671234567; не номер — null.
    Номер від примітки відділяють літери, а після українського номера зайвих цифр не беремо. Те саме в telHref (index.html).
    Кожен запис contacts.phone пише поруч і contacts.phone_key — за ним шукаємо клієнта */

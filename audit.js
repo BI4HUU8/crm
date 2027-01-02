@@ -11,7 +11,7 @@ export const AUDIT_DAYS = 365;
 export const AUDIT_ACTIONS = { create: "Створено", update: "Змінено", delete: "Видалено", erase: "Видалено персональні дані", merge: "Обʼєднано", export: "Вивантажено CSV",
   send: "Надіслано повідомлення", import: "Додано із замовлень", sync: "Оновлено з адмінки", login: "Вхід у CRM", attack: "Спроба зламу" };
 export const AUDIT_ENTITIES = { deals: "замовлення", deal_items: "позиція", contacts: "контакт", companies: "компанія", activities: "завдання", products: "товар", services: "послуга", service_entries: "оплата чи робота послуги",
-  deal_payments: "оплата замовлення", deal_returns: "повернення товару", expenses: "витрата", stock_moves: "журнал складу", shipments: "посилка", conversations: "розмова", settings: "налаштування", messengers: "месенджер", audit_log: "журнал дій", form_order: "форма замовлення", form_contact: "форма звʼязку" };
+  deal_payments: "оплата замовлення", deal_returns: "повернення товару", expenses: "витрата", stock_moves: "журнал складу", purchase: "список закупівлі", shipments: "посилка", conversations: "розмова", settings: "налаштування", messengers: "месенджер", audit_log: "журнал дій", form_order: "форма замовлення", form_contact: "форма звʼязку" };
 
 const PLAIN = {
   deals: ["amount", "currency", "stage", "payment_method", "close_date", "contact_id", "company_id", "conversation_id"],

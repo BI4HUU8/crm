@@ -137,6 +137,9 @@
   dialog.ask p{margin:0 0 18px;white-space:pre-line}
   dialog.ask img{display:block;max-width:100%;max-height:50vh;margin:0 auto 18px;border-radius:8px}
   dialog.ask div{display:flex;justify-content:flex-end;gap:9px}
+  dialog.ask p:focus{outline:none}
+  dialog.ask .why-list{flex-wrap:wrap;justify-content:flex-start;margin-bottom:14px}
+  dialog.ask input{margin-bottom:18px}
   .btn.primary.bad{background:var(--bad);border-color:var(--bad);color:#fff}
   td.actions{text-align:right;white-space:nowrap}
   td.actions .btn{margin-left:6px}
@@ -151,6 +154,9 @@
   .pill.lead{background:var(--warn-bg);color:var(--warn-ink)}
   .pill.customer{background:var(--good-bg);color:var(--good-ink)}
   .pill.churned{background:var(--hover);color:var(--muted)}
+  .pill.tag{max-width:100%;overflow-wrap:anywhere}.pill.bad{background:var(--lost-bg);color:var(--ink)}
+  .tags{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin-top:4px}.tags:empty{display:none}
+  .tag-pick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.tag-pick [aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text);font-weight:600}
   /* Вікна — рідні <dialog>: верхній шар, фокус усередині, Esc закриває */
   .modal{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;border:0;background:rgba(15,23,42,.45);color:var(--ink);align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto}
   .modal[open]{display:flex}
@@ -165,7 +171,7 @@
   .sheet.detail .row{gap:0 10px}
   /* Поля, які правлять просто в картці */
   .sheet.detail .row .field{min-width:0}
-  .sheet.detail :is(#cardStage,#cardSum,#cardPay,#cardNotes){padding:7px 10px}
+  .sheet.detail :is(#cardStage,#cardSum,#cardPay,#cardWhy,#cardNotes){padding:7px 10px}
   #cardStage{background-color:color-mix(in srgb,var(--c) 16%,var(--panel));border-color:color-mix(in srgb,var(--c) 45%,var(--panel));font-weight:600}
   #cardStage option{background:var(--panel);font-weight:400}
   #cardStage{min-height:40px}
@@ -208,7 +214,7 @@
   .pay-line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px 0}
   .ret-line{padding:0 10px 4px}
   .returns{margin:4px 10px 10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px}.returns .it{align-items:center;flex-wrap:wrap}.returns .it>span:first-child{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
-  #retMoneyBox[hidden]{display:none}
+  #retMoneyBox[hidden],#buyActs[hidden]{display:none}
   #payErr{margin:0;padding:0 10px 8px;min-height:0}#payErr:empty{display:none}
   .pay-st{font-size:13px;color:var(--muted)}.pay-st.paid{color:var(--ok);font-weight:600}.pay-st:is(.part,.back){color:var(--bad);font-weight:600}
   .setting select{width:auto;max-width:260px}
@@ -483,6 +489,9 @@ const ALWAYS_CLOSED = ["won", "lost"]; // хай би що записали: д�
 
 const CONTACT_STATUS = ["lead","prospect","customer","churned"];
 const CONTACT_STATUS_LABELS = {lead:"Лід",prospect:"Потенційний",customer:"Клієнт",churned:"Втрачений"};
+/* Позначки клієнта й звичні причини відмови — ті самі, що в shared.js */
+const CLIENT_TAGS = ["Постійний", "Опт", "Не забирає"], BAD_TAG = "Не забирає";
+const LOST_USUAL = ["Передумали", "Дорого", "Немає в наявності", "Не відповідає", "Не забрали посилку", "Купили в іншому місці", "Помилкове замовлення"];
 const ACTIVITY_TYPES = ["task","call","email","meeting"];
 const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",email:"Лист",meeting:"Зустріч",note:"Повідомлення з сайту"}; // «note» пише лише форма сайту, тож у списку для вибору його немає
 
@@ -514,6 +523,7 @@ const SCHEMA = {
       {k:"title", l:"Посада"},
       {k:"company_id", l:"Компанія", type:"select", src:"companies", labelKey:"name"},
       {k:"status", l:"Статус", type:"select", opts:CONTACT_STATUS, labels:CONTACT_STATUS_LABELS},
+      {k:"tags", l:"Позначки", type:"tags"},
       {k:"delivery_city", l:"Місто доставки"},
       {k:"delivery_warehouse", l:"Відділення"},
       {k:"delivery_recipient", l:"Отримувач"},
@@ -630,6 +640,13 @@ function clientHistory(contactId) {
     (st.success ? ' · <span class="ok-num">успішних: ' + num(st.success) + '</span>' : '') + (st.refused ? ' · <span class="bad-num">відмов: ' + num(st.refused) + '</span>' : '') };
 }
 
+/* Позначки клієнта: contacts.tags, через кому */
+const tagsOf = (c) => c && c.tags ? c.tags.split(", ") : [];
+const usedTags = () => [...new Set([...CLIENT_TAGS, ...state.data.contacts.flatMap(tagsOf)])];
+const tagPills = (c) => tagsOf(c).map(t => '<span class="pill tag' + (t === BAD_TAG ? " bad" : "") + '">' + esc(t) + '</span>').join("");
+const tagsLine = (c) => c && c.tags ? '<div class="tags">' + tagPills(c) + '</div>' : "";
+const badClient = (c) => tagsOf(c).includes(BAD_TAG) ? '<div class="banner" role="note">⚠ <b>Клієнт не забирає посилки.</b> Перед відправкою візьміть передоплату або перетелефонуйте.</div>' : "";
+
 /* Колір статусу --c: змінні --st-* у стилях (окремо для світлої й темної теми); власні статуси — сірі */
 const STAGE_BG = ["new", "contacted", "qualified", "proposal", "won", "lost"];
 function stageRowStyle(key) {
@@ -683,6 +700,31 @@ function ask(text, okLabel, photo) {
       '<button type="button" class="btn primary bad" value="1">' + esc(okLabel || "Видалити") + '</button></div>';
     d.querySelectorAll("button").forEach(b => b.onclick = () => d.close(b.value));
     d.onclose = () => { d.remove(); done(d.returnValue === "1"); };
+    document.body.append(d);
+    d.showModal();
+  });
+}
+
+/* Чому відмовились: одне натискання — звична причина, або своя. "" — не вказали, null — передумали відмовляти */
+function lostReasons() {
+  const own = groupBy(state.data.deals.filter(d => d.lost_reason && !LOST_USUAL.includes(d.lost_reason)), d => d.lost_reason);
+  return [...LOST_USUAL, ...[...own].sort((a, b) => b[1].length - a[1].length).slice(0, 5).map(([r]) => r)];
+}
+function askLost(id) {
+  return new Promise((done) => {
+    const d = document.createElement("dialog");
+    let why = null;
+    d.className = "ask";
+    d.innerHTML = '<p tabindex="-1" autofocus>Чому відмовились' + (id ? ' від замовлення №' + id : '') + '?</p>' +
+      '<div class="why-list">' + lostReasons().map(r => '<button type="button" class="btn sm" data-why="' + esc(r) + '">' + esc(r) + '</button>').join("") + '</div>' +
+      '<input type="text" maxlength="200" autocomplete="off" placeholder="Інша причина (можна не вказувати)" aria-label="Інша причина">' +
+      '<div><button type="button" class="btn" data-no>Скасувати</button><button type="button" class="btn primary bad" data-yes>' + esc(stageLabel("lost")) + '</button></div>';
+    const say = (v) => { why = v; d.close(); }, own = d.querySelector("input"), yes = d.querySelector("[data-yes]");
+    d.querySelectorAll("[data-why]").forEach(b => b.onclick = () => say(b.dataset.why));
+    d.querySelector("[data-no]").onclick = () => d.close();
+    yes.onclick = () => say(own.value.trim());
+    own.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); yes.click(); } };
+    d.onclose = () => { d.remove(); done(why); };
     document.body.append(d);
     d.showModal();
   });
@@ -1953,9 +1995,11 @@ function viewTable(tab) {
   const q = tasks ? bareNo(plainText(state.q)) : state.q.toLowerCase();
   let rows = state.data[tab] || [];
   if (tab === "contacts") {
+    if (state.f.contacts.kind.startsWith("tag:") && !usedTags().includes(state.f.contacts.kind.slice(4))) state.f.contacts.kind = "all"; // позначку зняли з останнього клієнта
     const k = state.f.contacts.kind;
     if (k === "repeat") rows = rows.filter(r => contactStats(r.id).success >= 2);
     else if (k === "refused") rows = rows.filter(r => contactStats(r.id).refused > 0);
+    else if (k.startsWith("tag:")) rows = rows.filter(r => tagsOf(r).includes(k.slice(4)));
     else if (k === "none") { const buyers = new Set(state.data.deals.map(d => d.contact_id)); rows = rows.filter(r => !buyers.has(r.id)); }
   }
   if (tasks) {
@@ -1996,7 +2040,7 @@ function viewTable(tab) {
   const empty = "Немає записів" + (filtered ? (state.q ? " за вашим пошуком і фільтром." : " за цим фільтром.") : (state.q ? " за вашим пошуком" : "") + ". Натисніть «+ Новий», щоб додати.");
   const bar = tab === "contacts"
     ? '<div class="filters">' +
-        filterSelect("contacts.kind", "Клієнти", [["all","Усі"],["repeat","Повторні (2+ покупки)"],["refused","З відмовами"],["none","Без замовлень"]], state.f.contacts.kind) +
+        filterSelect("contacts.kind", "Клієнти", [["all","Усі"],["repeat","Повторні (2+ покупки)"],["refused","З відмовами"],["none","Без замовлень"], ...usedTags().map(t => ["tag:" + t, "Позначка: " + t])], state.f.contacts.kind) +
         '<span class="grow-sp"></span>' + (q.trim() || filtered ? shownCsv("contacts", rows) : csvLink("contacts")) + '</div>'
     : tasks && state.data.activities.length ? '<div class="filters bulk">' +
         filterSelect("tasks.kind", "Показати", [["all","Усі"],["today","На сьогодні"],["late","Прострочені"],["site","З сайту"]], state.f.tasks.kind) +
@@ -2012,7 +2056,7 @@ function viewTable(tab) {
 
 function cell(resource, c, r) {
   const v = r[c.k];
-  if (c.fmt === "fullname") return esc([r.first_name, r.last_name].filter(Boolean).join(" ")) || DASH;
+  if (c.fmt === "fullname") return (esc([r.first_name, r.last_name].filter(Boolean).join(" ")) || DASH) + tagsLine(r);
   if (c.fmt === "company") return esc(companyName(v)) || DASH;
   if (c.fmt === "contact") return [esc(contactName(v)), contactTel(v)].filter(Boolean).join("<br>") || (v ? '<span title="' + OLD_DEAL + '">№' + v + '</span>' : DASH);
   if (c.fmt === "deal") return dealLink(v, v && state.data.deals.find(d => d.id === v));
@@ -2252,7 +2296,8 @@ function bindView() {
       try {
         const saved = await saveLatest("stage:" + id, s.value, async (stage) => { row = await putStage(id, stage, was); if (row) was = row.stage; });
         if (!saved) return;
-        if (row) { seeOrder(Number(id)); toast("Статус: " + stageLabel(row.stage)); } // інакше менеджер залишив чуже: refresh покаже його
+        if (row) { seeOrder(Number(id)); toast("Статус: " + stageLabel(row.stage)); }
+        else renderWhenFree(); // менеджер передумав: у списку — те, що в базі
       }
       catch (e) { fail("Статус не змінено")(e); renderWhenFree(); } // у списку — те, що в базі, а не те, що обрали
       refresh();
@@ -2532,8 +2577,9 @@ function shownCsv(resource, rows) {
 /* Сервер віддає файл частинами й каже в x-csv-next, звідки далі. Збій посередині — помилка, а не мовчки неповний файл */
 async function downloadCsv(btn) {
   const parts = [], key = btn.dataset.csv, shown = btn.dataset.csvShown, note = shown && limitNote();
-  const ids = shown ? [...shownIds] : null;
-  if (ids && shown !== "products") ids.sort((a, b) => b - a); // порядок частин — як у самому файлі: товари йдуть за назвою
+  const buy = shown === "purchase" && buyList(), ids = buy ? buy.map(r => r.id) : shown ? [...shownIds] : null;
+  if (buy === null) return; // про це вже сказано
+  if (ids && !buy && shown !== "products") ids.sort((a, b) => b - a); // порядок частин — як у самому файлі: товари йдуть за назвою
   let name = "export.csv", next = "";
   paintCsv(key, btn.textContent);
   try {
@@ -2541,7 +2587,7 @@ async function downloadCsv(btn) {
       // Завислий запит обриваємо, як і в api(): інакше кнопка лишилася б вимкненою
       const signal = AbortSignal.timeout(WRITE_MS), lost = () => { throw new Error(signal.aborted ? "CRM не відповіла вчасно" : "немає звʼязку з CRM"); };
       const res = await fetch("/api/export?" + key + (next && "&after=" + next), {redirect:"manual", signal,
-        ...(ids ? {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ids: ids.splice(0, CSV_PART)})} : {})}).catch(lost);
+        ...(ids ? {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ids: ids.splice(0, CSV_PART), ...(buy ? {qty: Object.fromEntries(buy.map(r => [r.id, r.n]))} : {})})} : {})}).catch(lost);
       if (res.type === "opaqueredirect") throw new Error("вхід у CRM закінчився, оновіть сторінку");
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "помилка " + res.status);
       name = (/filename="([^"]+)"/.exec(res.headers.get("content-disposition") || "") || [0, name])[1];
@@ -2795,7 +2841,7 @@ function pickDeals(tab) {
     const ships = shipBy.get(d.id) || [];
     const b = dealBuyer(d, c);
     if (d.id === Number(no)) return true;
-    const text = [d.title, d.notes, d.amount, num(d.amount), d.payment_method, labels.get(d.stage), firms.get(d.company_id)].concat([c.first_name, c.last_name, c.email, c.phone, b.name, b.phone, b.email, b.method, b.city, b.region, b.branch, b.address],
+    const text = [d.title, d.notes, d.amount, num(d.amount), d.payment_method, labels.get(d.stage), d.lost_reason, firms.get(d.company_id)].concat([c.first_name, c.last_name, c.tags, c.email, c.phone, b.name, b.phone, b.email, b.method, b.city, b.region, b.branch, b.address],
       its.map(i => (i.name || "") + " " + (i.slug || "")), ships.map(s => s.number + " " + carrierOf(s) + " " + (s.recipient || ""))).join(" ");
     const digits = onlyDigits(b.phone) + " " + onlyDigits(c.phone) + " " + onlyDigits(c.delivery_phone) + " " + ships.map(s => s.number).join(" ");
     if (d.id === Number(markNo) && matchQ(text, digits, q.replace(mark, " "))) return true;
@@ -2818,7 +2864,7 @@ function viewDeals(tab) {
   const rows = firstRows(deals).map(d => {
     const items = inOrder(itemsBy.get(d.id) || []);
     const ttn = (shipBy.get(d.id) || []).map(s => esc(s.number)).join("<br>"); // посилок може бути кілька
-    const buyer = dealBuyer(d, contactsBy.get(d.contact_id)), paid = payMark(d);
+    const client = contactsBy.get(d.contact_id), buyer = dealBuyer(d, client), paid = payMark(d);
     const line = (it) => {
       const qty = Number(it.quantity) || 0;
       return '<div class="it"><span>' + esc(it.name || it.slug || "—") + (qty > 1 ? ' <b>× ' + qty + '</b>' : '') + priceWarn(it) + '</span>' +
@@ -2828,13 +2874,13 @@ function viewDeals(tab) {
       '<td class="c-no"><button type="button" class="linky row-no" data-no="' + d.id + '" aria-label="Відкрити замовлення №' + d.id + '"><b>' + d.id + '</b></button></td>' + // клік ловить рядок; кнопка — для клавіатури
       '<td class="c-items">' + (items.length ? items.slice(0, MAX_ROW_ITEMS).map(line).join("") : esc(d.title || "—")) +
         (items.length > MAX_ROW_ITEMS ? '<div class="it muted">+ ще ' + (items.length - MAX_ROW_ITEMS) + '</div>' : '') + '</td>' +
-      '<td class="c-name">' + (esc(buyer.name) || dash) + (buyer.saved ? '<div class="it muted">контакт: ' + esc(buyer.saved) + '</div>' : '') + '</td>' +
+      '<td class="c-name">' + (esc(buyer.name) || dash) + (buyer.saved ? '<div class="it muted">контакт: ' + esc(buyer.saved) + '</div>' : '') + tagsLine(client) + '</td>' +
       (showCompany ? '<td class="c-firm">' + (esc(companyName(d.company_id)) || dash) + '</td>' : '') +
       '<td class="c-sum"><b>' + num(d.amount) + '</b></td>' +
       '<td class="c-pay' + (d.payment_method || paid ? '' : ' c-none') + '">' + (esc(d.payment_method) || (paid ? '' : dash)) + paid + '</td>' +
       '<td class="c-ttn' + (ttn ? '' : ' c-none') + '">' + (ttn || dash) + '</td>' +
       '<td class="col-status"><select data-stage="' + d.id + '" aria-label="Статус">' +
-        stageOptions(d.stage) + '</select></td>' +
+        stageOptions(d.stage) + '</select>' + (d.lost_reason ? '<div class="muted" style="font-size:13px;margin-top:4px">' + esc(d.lost_reason) + '</div>' : '') + '</td>' +
       '<td class="c-date">' + (esc(fmtDateTime(d.created_at)) || dash) + '</td>' +
       '<td class="actions">' + rowMenu("deals-" + d.id,
         '<button class="btn" data-edit="deals:' + d.id + '">Редагувати</button>' +
@@ -2975,6 +3021,7 @@ function viewProducts() {
   const bar = '<div class="filters">' +
     filterSelect("prod.kind", "Показати", [["all","Усі"],["low","Закінчуються"],["off","Без обліку"]], kind) +
     '<span class="grow-sp"></span>' +
+    '<button class="btn sm" data-buying="1" title="Що закінчується й скільки докупити">Список закупівлі</button>' +
     '<button class="btn sm" data-moves="1" title="Хто, коли й чому змінив залишки">Журнал складу</button>' +
     '<button class="btn sm" data-prod-import="1" title="Створити картки з товарів, які вже є в замовленнях (без обліку залишків)">Додати товари з замовлень</button>' +
     (q || kind !== "all" ? shownCsv("products", rows) : csvLink("products")) + '</div>';
@@ -3045,7 +3092,7 @@ function openMoves(id) {
       row = await api("/products/" + id + "/move", {method:"POST", body: JSON.stringify({ kind, qty: Number(qty), note: $("#mvNote").value, stock_was: seen, ...(kind === "in" && cost ? { cost_minor: Math.round(Number(cost) * 100) } : {}) })});
     } catch (e) { if (e.body && e.body.stock !== undefined) seen = e.body.stock; throw e; } // нинішній залишок уже в тексті помилки
     await refresh();
-    if (here()) closeForm();
+    if (here()) leaveForm(editing);
     toast(kind === "count" && row.stock === seen ? "Залишок збігається: " + num(row.stock) + " шт." : "Залишок тепер " + num(row.stock) + " шт.");
   } },
     '<div class="field"><label for="mvKind">Що сталося</label><select id="mvKind">' + MOVE_KINDS.map(([k, l]) => '<option value="' + k + '">' + l + '</option>').join("") + '</select></div>' +
@@ -3064,6 +3111,75 @@ function openMoves(id) {
   $("#mvKind").onchange = show;
   show();
   loadMoves();
+}
+
+/* ---------- Список закупівлі: що закінчується й скільки докупити (сервер — purchase.js) ---------- */
+/* own — вписане замість порадженого: id → [скільки радили, скільки вписали]. Порада змінилась (товар надійшов) — вписане вже не про неї */
+const buying = { rows:[], more:false, days:30, own:new Map() };
+const buyValue = (r) => { const [need, v] = buying.own.get(r.id) || []; return need === r.need ? v : r.need || ""; };
+/* Товари, які докуповуємо: [{ ...товар, n }]; null — вписано хибне або нічого, і про це сказано */
+function buyList() {
+  const rows = buying.rows.map(r => ({ ...r, n: Number(buyValue(r)) })), wrong = rows.find(r => !Number.isSafeInteger(r.n) || r.n < 0), list = rows.filter(r => r.n);
+  const text = wrong ? "«" + (wrong.name || wrong.slug) + "»: кількість — ціле число від 0" : !list.length ? "Впишіть, скільки докупити" : "";
+  if (!text) return list;
+  toast(text, true);
+  $('[data-buy="' + (wrong || buying.rows[0] || {}).id + '"]')?.focus();
+  return null;
+}
+function paintBuySum() {
+  const list = buying.rows.map(r => ({ ...r, n: Number(buyValue(r)) })).filter(r => r.n > 0), bare = list.filter(r => r.cost_minor === null).length;
+  $("#buySum").textContent = "Товарів: " + num(list.length) + ", штук: " + num(list.reduce((n, r) => n + r.n, 0)) +
+    (list.length > bare ? ", за собівартістю " + uah(list.reduce((n, r) => n + r.n * (r.cost_minor || 0), 0)) + (bare ? " (ще в " + num(bare) + " вона невідома)" : "") : "");
+}
+function paintBuying(text) {
+  const box = $("#buyBox");
+  $("#buyActs").hidden = !buying.rows.length || !!text;
+  if (text || !buying.rows.length) { box.innerHTML = '<div class="empty">' + (text || "Докуповувати нічого: кожного товару з «Обліком» більше за його мінімум.") + '</div>'; return; }
+  box.innerHTML = '<table class="items-table"><thead><tr><th>Товар</th><th>Докупити</th></tr></thead><tbody>' + buying.rows.map(r => '<tr><td><button type="button" class="linky" data-buy-open="' + r.id + '" title="Прихід, списання, історія">' + esc(r.name || "ID " + r.slug) + '</button>' +
+      '<div class="muted" style="font-size:13px">' + ["є " + num(r.stock), r.reserved && "у нових замовленнях " + num(r.reserved), "мінімум " + num(r.min_stock), "замовляли за " + buying.days + " днів: " + num(r.sold)].filter(Boolean).join(" · ") + '</div></td>' +
+      '<td style="width:86px"><input type="number" class="qty-input" min="0" step="1" placeholder="0" data-buy="' + r.id + '" value="' + esc(buyValue(r)) + '" aria-label="Докупити: ' + esc(r.name || r.slug) + '"></td></tr>').join("") + '</tbody></table><div class="items-total" id="buySum"></div>' +
+    (buying.more ? '<div class="np-hint">Показано перші ' + num(buying.rows.length) + ' товарів. Решта зʼявиться, коли ці докуплять.</div>' : '');
+  box.querySelectorAll("[data-buy]").forEach(el => el.oninput = () => {
+    const r = buying.rows.find(x => x.id === Number(el.dataset.buy));
+    buying.own.set(r.id, [r.need, el.validity.badInput ? "?" : el.value.trim()]);
+    el.defaultValue = el.value; // вписане лишається й після закриття вікна: питати про нього не треба
+    paintBuySum();
+  });
+  box.querySelectorAll("[data-buy-open]").forEach(b => b.onclick = () => {
+    const id = Number(b.dataset.buyOpen);
+    if (!state.data.products.some(p => p.id === id)) return toast("Цей товар уже видалено", true);
+    openMoves(id);
+    editing.up = openBuying; // записали прихід — назад до списку
+  });
+  paintBuySum();
+}
+async function openBuying() {
+  openSheet("Список закупівлі", { resource:null, id:null }, '<div class="np-hint" style="margin-top:0">Товари з «Обліком», яких разом із новими замовленнями лишається не більше за мінімум. «Докупити» — мінімум і стільки, скільки замовили за останні ' + buying.days + ' днів, мінус те, що лишається. Число можна змінити.</div>' +
+    '<div class="row-actions" id="buyActs" style="justify-content:flex-start;margin-top:10px" hidden><button type="button" class="btn sm" id="buyCopy">Копіювати список</button>' + csvButton("resource=purchase", "⬇ CSV", ' data-csv-shown="purchase"') + '</div><div class="deal-card-items" id="buyBox"></div>');
+  $("#saveBtn").style.display = "none";
+  const box = $("#buyBox"), here = () => $("#buyBox") === box && $("#modal").open;
+  $("#buyCopy").onclick = async () => {
+    const list = buyList();
+    if (!list) return;
+    try { await copyText(list.map(r => [r.name, "ID " + r.slug].filter(Boolean).join(" · ") + " — " + r.n + " шт.").join("\n")); toast("Скопійовано товарів: " + list.length); }
+    catch (e) { fail("Не скопійовано")(e); }
+  };
+  const load = async () => {
+    buying.rows = [];
+    paintBuying("Рахуємо…");
+    try {
+      const r = await api("/products/purchase");
+      if (!here()) return; // вікно тим часом закрили чи відкрили інше
+      Object.assign(buying, r);
+      for (const [id, [, v]] of buying.own) if (v === "?") buying.own.delete(id); // не число: у полі його вже не видно
+      paintBuying();
+    } catch (e) {
+      if (!here()) return;
+      paintBuying('<span role="alert">Список не завантажено: ' + esc(e.message) + '.</span> <button type="button" class="btn sm" id="buyAgain">Повторити</button>');
+      $("#buyAgain").onclick = load;
+    }
+  };
+  await load();
 }
 
 /* ====================== Звіти: код окремим файлом (reports.ui.js), вантажиться при першому вході ====================== */
@@ -3996,9 +4112,9 @@ const audit = { rows:[], more:true, busy:false, err:"" };
 const AUDIT_ACTIONS = { create:"Створено", update:"Змінено", delete:"Видалено", erase:"Видалено персональні дані", merge:"Обʼєднано", export:"Вивантажено CSV",
   send:"Надіслано повідомлення", import:"Додано із замовлень", sync:"Оновлено з адмінки", login:"Вхід у CRM", attack:"Спроба зламу" };
 const AUDIT_ENTITIES = { deals:"замовлення", deal_items:"позиція", contacts:"контакт", companies:"компанія", activities:"завдання", products:"товар", services:"послуга", service_entries:"оплата чи робота послуги",
-  deal_payments:"оплата замовлення", deal_returns:"повернення товару", expenses:"витрата", stock_moves:"журнал складу", shipments:"посилка", conversations:"розмова", settings:"налаштування", messengers:"месенджер", audit_log:"журнал дій", form_order:"форма замовлення", form_contact:"форма звʼязку" };
+  deal_payments:"оплата замовлення", deal_returns:"повернення товару", expenses:"витрата", stock_moves:"журнал складу", purchase:"список закупівлі", shipments:"посилка", conversations:"розмова", settings:"налаштування", messengers:"месенджер", audit_log:"журнал дій", form_order:"форма замовлення", form_contact:"форма звʼязку" };
 const AUDIT_FIELDS = { first_name:"Імʼя", last_name:"Прізвище", amount:"Сума", contact_id:"Контакт", conversation_id:"Розмова", deal_id:"Замовлення", currency:"Валюта", delivery:"Отримувач і адреса",
-  close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", qty:"Кількість", restocked:"На склад", reason:"Причина", unit_price_minor:"Ціна", price_minor:"Ціна", cost_minor:"Собівартість", stock:"Залишок", amount_minor:"Сума", paid_at:"Дата", spent_at:"Дата", method:"Спосіб", category:"На що", note:"Примітка", min_stock:"Мінімум", track:"Облік", done:"Готово",
+  close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", qty:"Кількість", restocked:"На склад", reason:"Причина", lost_reason:"Причина відмови", tags:"Позначки", unit_price_minor:"Ціна", price_minor:"Ціна", cost_minor:"Собівартість", stock:"Залишок", amount_minor:"Сума", paid_at:"Дата", spent_at:"Дата", method:"Спосіб", category:"На що", note:"Примітка", min_stock:"Мінімум", track:"Облік", done:"Готово",
   number:"ТТН", carrier:"Перевізник", added:"Додано", updated:"Оновлено", moved:"Переведено замовлень", stages:"Статуси замовлень", np_token:"Токен Нової Пошти", np_sender:"Відправник Нової Пошти",
   tg_token:"Токен бота сповіщень", tg_chat_id:"Chat ID сповіщень", tgc_token:"Токен бота для клієнтів", ig_token:"Токен Instagram", ig_app_secret:"App Secret Instagram",
   subscribed:"Клієнт дозволяє писати", webhook:"webhook", check:"перевірка", refresh:"продовження токена", profile:"імʼя й опис бота",
@@ -4127,6 +4243,7 @@ function bindExtra() {
   });
   document.querySelectorAll("[data-move]").forEach(b => b.onclick = () => openMoves(Number(b.dataset.move)));
   document.querySelectorAll("[data-moves]").forEach(b => b.onclick = () => openMoves());
+  document.querySelectorAll("[data-buying]").forEach(b => b.onclick = () => openBuying());
   document.querySelectorAll("[data-prod-import]").forEach(b => b.onclick = async () => {
     b.disabled = true;
     try {
@@ -4223,7 +4340,7 @@ const notesWithPay = (notes, old, pay) => old && notes
   ? notes.split("\n").flatMap(l => l.trimEnd() !== "Оплата: " + old ? [l] : pay ? ["Оплата: " + pay] : []).join("\n") : notes;
 
 /* Змінене у формі запису. null — поле змінили деінде, і менеджер залишив чуже */
-const FIELD_NAMES = { first_name:"Ім'я", last_name:"Прізвище", price_minor:"Ціна", cost_minor:"Собівартість", slug:"ID" };
+const FIELD_NAMES = { first_name:"Ім'я", last_name:"Прізвище", price_minor:"Ціна", cost_minor:"Собівартість", slug:"ID", lost_reason:"Причина відмови" };
 const FIELD_TEXT = { stage: stageLabel, type: typeLabel, status: statusLabel, due_date: fmtDate, contact_id: (v) => contactName(v) || "№" + v, company_id: (v) => companyName(v) || "№" + v, deal_id: (v) => "№" + v,
   amount: (v) => num(v) + " ₴", price_minor: (v) => num(v / 100) + " ₴", cost_minor: (v) => num(v / 100) + " ₴", track: (v) => Number(v) ? "Так" : "Ні", notes: (v) => v.replace(TASK_CONSENT, "") };
 function putForm({ resource, id, row }, body) {
@@ -4234,8 +4351,13 @@ function putForm({ resource, id, row }, body) {
   return putRow(resource, id, was, (now) => pay === undefined || typedNotes ? body : { ...body, notes: notesWithPay(now.notes, now.payment_method, pay) },
     (k, now) => k === "notes" && !typedNotes ? "" : meanwhile("Поле «" + (FIELD_NAMES[k] || SCHEMA[resource].fields.find(f => f.k === k).l) + "»", now === null || now === "" ? "" : (FIELD_TEXT[k] || String)(now)));
 }
-const putStage = (id, stage, was) => putDeal(id, { stage: was }, () => ({ stage }),
-  (_, now) => "Статус тим часом змінили. Перевести замовлення №" + id + " зі статусу «" + stageLabel(now) + "» у «" + stageLabel(stage) + "»?", "Перевести");
+/* null — менеджер передумав: у вікні причини чи в питанні про чужу зміну */
+async function putStage(id, stage, was) {
+  const why = stage === "lost" && was !== "lost" ? await askLost(id) : "";
+  if (why === null) return null;
+  return putDeal(id, { stage: was }, () => why ? { stage, lost_reason: why } : { stage },
+    (_, now) => "Статус тим часом змінили. Перевести замовлення №" + id + " зі статусу «" + stageLabel(now) + "» у «" + stageLabel(stage) + "»?", "Перевести");
+}
 
 const QTY_ERROR = "Кількість — ціле число від 1";
 const isQty = (v) => Number.isSafeInteger(Number(v)) && Number(v) >= 1;
@@ -4418,7 +4540,7 @@ function openRecipient(id) {
 /* Після зміни в картці: показати нове, але не відкривати її знову, якщо тим часом закрили чи відкрили іншу.
    Поле, у якому саме пишуть, і ще не доданий товар лишаються з набраним: доки зберігалась кількість, уже вписували ціну */
 const cardField = (el) => el.id ? "#" + el.id : ["item", "item-price", "card-done"].filter(k => el.hasAttribute("data-" + k)).map(k => "[data-" + k + '="' + el.getAttribute("data-" + k) + '"]')[0] || "";
-const CARD_FIELDS = { cardSum:"amount", cardPay:"payment_method", cardNotes:"notes" };
+const CARD_FIELDS = { cardSum:"amount", cardPay:"payment_method", cardWhy:"lost_reason", cardNotes:"notes" };
 let cardWas = {}; // поля замовлення, якими їх бачить менеджер у відкритій картці (was для putDeal), і його товарів: quantity:<id>, unit_price_minor:<id>
 const cardKey = (el) => CARD_FIELDS[el.id] || (el.dataset.item ? "quantity:" + el.dataset.item : el.dataset.itemPrice ? "unit_price_minor:" + el.dataset.itemPrice : "");
 /* Кількість, ціна, доданий чи прибраний товар самі міняють суму: це зміна менеджера, а не чужа, і перепитувати про неї не треба.
@@ -4451,7 +4573,7 @@ function repaintCard(id) {
   if (!$("#modal").open || currentDealId !== id) return;
   if (KNOWS_OPEN && $("#fields select:open")) { cardShown = ""; cardTimer = setTimeout(refreshCard, 300); return; } // розкритий список закрився б під рукою: перемалюємо, щойно його закриють
   const at = $("#fields").contains(document.activeElement) && !document.activeElement.closest("#dealChatBox") ? document.activeElement : null; // курсор у листуванні береже openDealCard
-  const kept = [...document.querySelectorAll("#fields .item-add input, #fields [data-item], #fields [data-item-price], #cardSum, #cardPay, #cardNotes")]
+  const kept = [...document.querySelectorAll("#fields .item-add input, #fields [data-item], #fields [data-item-price], #cardSum, #cardPay, #cardWhy, #cardNotes")]
     .filter(el => (el === at || el.matches(".item-add input, #cardNotes")) && unsaved(el)).map(el => [cardField(el), el.value]);
   const focus = at && cardField(at), caret = at && ["text", "textarea"].includes(at.type) ? [at.selectionStart, at.selectionEnd] : null, whole = at && wholeNumber(at), was = cardWas;
   if (at) at.onchange = null; // старе поле зникає: набране в ньому ще не закінчено
@@ -4509,16 +4631,19 @@ function openDealCard(id) {
   const edit = (k, label, html) => '<div class="field"><label class="lbl" for="' + k + '">' + label + '</label>' + html + '</div>';
   fillPayOpts();
   const serviceOpen = again && $("#dealService")?.open; // розгорнули — після дії в картці лишається розгорнутим
-  $("#fields").innerHTML =
+  $("#fields").innerHTML = (closedStageKeys().includes(deal.stage) ? '' : badClient(client)) +
     '<div class="row">' +
       field("Ім&#39;я", esc(buyer.firstName) + (buyer.saved ? '<div class="muted" style="font-size:13px">контакт: ' + esc(buyer.saved) + '</div>' : '')) +
       field("Прізвище", esc(buyer.lastName)) +
     '</div>' +
-    (client ? field("Клієнт", '<button type="button" class="linky client" id="clientBtn" title="Відкрити контакт клієнта' + (past.whole ? '' : '. Пораховано за завантаженими замовленнями') + '">' + past.html + '</button>') : '') +
+    (client ? field("Клієнт", '<button type="button" class="linky client" id="clientBtn" title="Відкрити контакт клієнта' + (past.whole ? '' : '. Пораховано за завантаженими замовленнями') + '">' + past.html + '</button>' +
+      '<div class="tags">' + tagPills(client) + '<button type="button" class="btn sm" id="tagsBtn">' + (client.tags ? 'Змінити позначки' : 'Позначити клієнта') + '</button></div>') : '') +
     '<div class="row two">' +
       edit("cardStage", "Статус", '<select id="cardStage"' + stageRowStyle(deal.stage) + '>' + stageOptions(deal.stage) + '</select>') +
       edit("cardSum", "Сума", '<div class="card-sum"><input type="number" id="cardSum" min="0" step="any" title="Сума замовлення, ₴" value="' + (Number(deal.amount) || 0) + '"> ₴</div>') +
     '</div>' +
+    (deal.stage === "lost" ? edit("cardWhy", "Причина відмови", '<input type="text" id="cardWhy" list="lostWhys" autocomplete="off" maxlength="200" placeholder="Причину відмови не вказано" title="Причина відмови" value="' + esc(deal.lost_reason) + '">' +
+      '<datalist id="lostWhys">' + lostReasons().map(r => '<option value="' + esc(r) + '">').join("") + '</datalist>') : '') +
     '<div class="row">' +
       field("Email", esc(buyer.email)) +
       field("Телефон",
@@ -4587,7 +4712,11 @@ function openDealCard(id) {
   };
 
   $("#recipientBtn").onclick = () => openRecipient(id);
-  if (client) $("#clientBtn").onclick = () => { openForm("contacts", state.data.contacts.find(c => c.id === client.id) || client); editing.back = id; }; // контакт могли змінити, доки картка відкрита
+  if (client) {
+    const open = () => { openForm("contacts", state.data.contacts.find(c => c.id === client.id) || client); editing.back = id; }; // контакт могли змінити, доки картка відкрита
+    $("#clientBtn").onclick = open;
+    $("#tagsBtn").onclick = () => { open(); const chip = $("#fields [data-tag]"); chip.scrollIntoView({ block:"center" }); chip.focus({ preventScroll:true }); };
+  }
   if ($("#copyToBtn")) $("#copyToBtn").onclick = async () => {
     const none = [!to.recipient && "імені", !to.phone && "телефону", !to.city && !to.warehouse && buyer.type !== "pickup" && "адреси"].filter(Boolean);
     try { await copyText([to.recipient, to.phone, to.city, to.warehouse].filter(Boolean).join("\n")); }
@@ -4658,7 +4787,7 @@ function openDealCard(id) {
     };
   };
   // was — як вони виглядали в цій картці, далі — як їх записано
-  const was = cardWas = { stage: deal.stage, amount: deal.amount, payment_method: deal.payment_method, notes: deal.notes };
+  const was = cardWas = { stage: deal.stage, amount: deal.amount, payment_method: deal.payment_method, lost_reason: deal.lost_reason, notes: deal.notes };
   for (const i of items) Object.assign(was, { ["quantity:" + i.id]: i.quantity, ["unit_price_minor:" + i.id]: i.unit_price_minor });
   const putItem = async (itemId, k, value, what, show) => {
     const key = k + ":" + itemId, item = items.find(i => i.id === Number(itemId)) || {};
@@ -4698,6 +4827,7 @@ function openDealCard(id) {
     return put(["payment_method", "notes"], ({ payment_method: old, notes }) => ({ payment_method: pay, notes: notesWithPay(notes, old, pay) }),
       (k, now) => k === "notes" ? "" : changed("оплату", now));
   }, "deals");
+  if ($("#cardWhy")) saveField($("#cardWhy"), "причину відмови", (v) => put(["lost_reason"], () => ({ lost_reason: v.trim() }), (_, now) => changed("причину відмови", now)), "deals");
   saveField($("#cardNotes"), "нотатки", (v) => {
     const parts = (raw) => noteParts({ ...deal, ...was }, raw), seen = parts(was.notes).text;
     return put(["notes"], ({ notes: raw }) => {
@@ -4766,6 +4896,9 @@ function openForm(resource, record, defaults) {
     let input;
     if (f.type === "textarea") {
       input = '<textarea' + id + ' rows="3">' + esc(val) + '</textarea>';
+    } else if (f.type === "tags") {
+      input = '<div class="tag-pick">' + usedTags().slice(0, 15).map(t => '<button type="button" class="btn sm" data-tag="' + esc(t) + '">' + esc(t) + '</button>').join("") + '</div>' +
+        '<input' + id + ' type="text" value="' + esc(val) + '" autocomplete="off" placeholder="Своя позначка; кілька — через кому">';
     } else if (f.type === "select" && f.opts === "__stages__") {
       input = '<select' + id + '>' + stageOptions(val) + '</select>';
     } else if (f.type === "select" && f.opts) {
@@ -4783,7 +4916,7 @@ function openForm(resource, record, defaults) {
       input = '<select' + id + '><option value="">—</option>' + (f.create ? '<option value="new">' + f.create + '</option>' : '') + kept + opts + '</select>' +
         (f.create ? '<div id="newClient" hidden><div class="row" style="margin-top:10px">' +
           '<div class="field"><label for="ncName">Ім&#39;я та прізвище</label><input type="text" id="ncName"></div>' +
-          '<div class="field"><label for="ncPhone">Телефон</label><input type="text" inputmode="tel" id="ncPhone"></div></div></div>' : '');
+          '<div class="field"><label for="ncPhone">Телефон</label><input type="text" inputmode="tel" id="ncPhone"></div></div></div>' : '') + (f.create ? '<div id="clientTags"></div>' : '');
     } else {
       input = '<input' + id + ' type="' + (f.type||"text") + '" value="' + esc(val) + '" ' + (f.req && !isNewDeal ? "required" : "") + (f.ph && !record ? ' placeholder="' + esc(f.ph) + '"' : '') +
         (f.type === "number" ? ' step="any"' : '') + (f.mode ? ' inputmode="' + f.mode + '"' : '') + (f.list ? ' list="' + f.list + '" autocomplete="off"' : '') + '>';
@@ -4794,10 +4927,28 @@ function openForm(resource, record, defaults) {
     html + (isNewDeal ? '<div class="deal-card-items"><h4>Товари</h4><div id="draftItems"></div></div>' : ''));
   if (record) editing.was = Object.fromEntries(new FormData($("#form")));
   if (resource === "deals") fillPayOpts();
-  if (resource === "deals") $("#f_contact_id").onchange = () => { $("#newClient").hidden = $("#f_contact_id").value !== "new"; };
+  if (resource === "deals") {
+    const sel = $("#f_contact_id"), tags = () => { const c = state.data.contacts.find(x => x.id === Number(sel.value)); $("#clientTags").innerHTML = tagsLine(c) + badClient(c); };
+    sel.onchange = () => { $("#newClient").hidden = sel.value !== "new"; tags(); };
+    tags();
+  }
   if (isNewDeal) paintDraft();
   if (resource === "activities") bindTaskForm(record);
+  if (resource === "contacts") bindTags();
   if (resource === "contacts" && record) bindContactForm(record);
+}
+/* Кнопки позначок дописують і прибирають слово в полі; саме поле й зберігається */
+function bindTags() {
+  const inp = $("#f_tags"), chips = [...document.querySelectorAll("#fields [data-tag]")], same = (a) => (b) => a.toLowerCase() === b.toLowerCase();
+  const list = () => inp.value.split(/[,;]/).map(t => t.trim()).filter(Boolean);
+  const paint = () => chips.forEach(b => b.setAttribute("aria-pressed", list().some(same(b.dataset.tag))));
+  inp.oninput = paint;
+  chips.forEach(b => b.onclick = () => {
+    const is = same(b.dataset.tag), now = list();
+    inp.value = (now.some(is) ? now.filter(t => !is(t)) : [...now, b.dataset.tag]).join(", ");
+    inp.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  paint();
 }
 
 /* Замовлення, створені в CRM, беруть імʼя й телефон із контакта: без нього вони лишаться без них */
@@ -4882,6 +5033,7 @@ function bindTaskForm(record) {
 function closeForm() { $("#modal").close(); }
 /* Форма, відкрита з картки замовлення (back), повертає в неї: збережена, закрита кнопкою чи клавішею Esc */
 function leaveForm(form) {
+  if (form.up) return form.up(); // вікно товару, відкрите зі списку закупівлі
   if (form.back && state.data.deals.some(d => d.id === form.back)) openDealCard(form.back); else closeForm();
 }
 
@@ -4939,6 +5091,11 @@ $("#form").onsubmit = async (e) => {
       // Товар обрали, а «Додати» не натиснули — додаємо самі
       if (!form.id && $("#itemProduct") && $("#itemProduct").value.trim() && !await addToDraft()) return;
       if (!form.id && !goods.length && !body.title.trim()) { $("#formErr").textContent = "Вкажіть назву замовлення або додайте товар"; $("#f_title").focus(); return; }
+      if (body.stage === "lost") {
+        const why = await askLost(form.id);
+        if (why === null) return;
+        if (why) body.lost_reason = why;
+      }
       if (body.contact_id === "new" && !(body.contact_id = await createClient())) return;
       if (!form.id) body.items = goods;
     }

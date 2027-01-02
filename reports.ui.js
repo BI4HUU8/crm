@@ -111,6 +111,10 @@ function returnsReport(list, period) {
   return miniTable(["Причина", "Штук", "Сума, ₴"], list.map(r => [esc(r.reason), num(r.qty), num(r.sum_minor / 100)]), "Повернень за період немає.") +
     (list.length ? '<div style="padding:10px 16px">' + csvLink("deal_returns", period, "CSV повернень") + '</div>' : '');
 }
+/* Відмови: чому замовлення не відбулися */
+function refusalsReport(list) {
+  return miniTable(["Причина", "Замовлень", "Сума, ₴"], list.map(r => [r.reason ? esc(r.reason) : '<span class="muted">Не вказано</span>', num(r.orders), num(r.sum)]), "Відмов за період немає.");
+}
 const SPEND_USUAL = ["Реклама", "Пакування", "Доставка", "Оренда", "Зарплата", "Податки", "Комісія банку"];
 function expensesHtml(e) {
   const s = state.report.spend, val = (k, usual = "") => ' value="' + esc(s[k] ?? usual) + '"';
@@ -176,8 +180,9 @@ function viewReports() {
       '<div class="panel"><h2>Топ товарів</h2>' + top + '</div>' +
       '<div class="panel"><h2>Способи оплати</h2>' + pay + '</div>' +
       '<div class="panel"><h2>За статусами</h2>' + st + '</div>' +
+      '<div class="panel"><h2>Причини відмов</h2>' + refusalsReport(d.refusals) + '</div>' +
       '<div class="panel"><h2>Повернення</h2>' + returnsReport(d.returns, "&from=" + r.from + "&to=" + r.to) + '</div>' +
-      '<div class="panel"><h2>Закінчується на складі</h2>' + low + '</div>' +
+      '<div class="panel"><h2>Закінчується на складі</h2>' + low + '<div style="padding:10px 16px"><button type="button" class="btn sm" data-buying="1">Список закупівлі</button></div></div>' +
     '</div>';
 }
 

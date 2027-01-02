@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   delivery_recipient  TEXT,
   delivery_phone      TEXT,
   phone_key           TEXT,                    -- останні 9 цифр phone; пише код (phoneKey у shared.js)
+  tags                TEXT,                    -- позначки через кому: «Постійний, Опт» (cleanTags у shared.js)
   created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS deals (
   delivery        TEXT,                        -- JSON: отримувач і адреса саме цього замовлення (name, phone, email, type, city, cityRef, branch …)
   consent_at      TEXT,                        -- коли покупець погодився на обробку персональних даних (замовлення з сайту)
   consent_text    TEXT,                        -- на що саме погодився: текст біля галочки й адреса політики
+  lost_reason     TEXT,                        -- чому відмовились; лише у статусі «Відмовлено», вихід із нього причину стирає
   notified        INTEGER NOT NULL DEFAULT 1,  -- 0 — створене в CRM ще порожнє: сповіщення в Telegram піде з першим товаром або сумою
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );

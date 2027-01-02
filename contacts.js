@@ -1,5 +1,5 @@
 /* Контакти: обʼєднати дублі й порахувати, що зачепить видалення. Історія клієнта — GET /api/deals?contact=<id> (worker.js) */
-import { json, bad } from "./shared.js";
+import { json, bad, cleanTags } from "./shared.js";
 import { note } from "./audit.js";
 
 const fullName = (c) => [c.first_name, c.last_name].filter(Boolean).join(" ").trim();
@@ -20,6 +20,8 @@ export async function mergeContacts(env, id, body) {
   const set = {};
   for (const k of FILL) if (!keep[k] && gone[k]) set[k] = gone[k];
   if (RANK.indexOf(gone.status) > RANK.indexOf(keep.status)) set.status = gone.status;
+  const tags = cleanTags([keep.tags, gone.tags].join(","));
+  if (tags !== (keep.tags || null)) set.tags = tags;
   const differs = (k) => gone[k] && !(k in set) && String(gone[k]).trim().toLowerCase() !== String(keep[k] ?? "").trim().toLowerCase();
   const was = [
     fullName(gone).toLowerCase() !== fullName({ ...keep, ...set }).toLowerCase() && fullName(gone),
