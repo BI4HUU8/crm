@@ -285,9 +285,10 @@ export default function initFill(ctx) {
 				if (!CRM.ready()) done("CRM недоступна: замовлень на нові товари вона не прийме. " + CRM.notHere(), "warn");
 				else try {
 					step("Додаю в склад CRM…");
-					const { sent, taken } = await crmLinkNew(touched);
+					const { sent, taken, long } = await crmLinkNew(touched);
 					done(sent ? `Склад CRM: додано позицій ${sent}, без обліку залишку` : "Склад CRM: нових позицій немає");
 					if (taken.length) done(`У CRM уже є інший товар із таким ID: ${taken.slice(0, 4).join(", ")}${taken.length > 4 ? "…" : ""}. Змініть «ID у CRM» у цих товарах`, "warn");
+					if (long.length) done(`«ID у CRM» довший за 100 символів, CRM такого не приймає: ${long.slice(0, 4).join(", ")}${long.length > 4 ? "…" : ""}. Вкоротіть його в цих товарах`, "warn");
 				} catch (e) { done(`CRM: ${e.message}. Товари збережено, звʼяжіть їх кнопкою «Синхронізувати з CRM»`, "warn"); }
 			}
 
