@@ -4706,10 +4706,17 @@ function revDiff(a, b) {
 }
 /** «В наявності» товару рахує склад: рядок CRM з обліком або ще не надіслана кількість. Рядка ще не прочитано — вважаємо, що облік є. */
 const stockRules = (it) => (it.crmPending ? crmStockKnown(it) : !!it.crmLinked && CRM.cache.get(crmIdOf(it))?.track !== 0);
+/** Дані старої версії з нинішніми фото: обрізане ще раз (чи повернуте до оригіналу) має нову адресу, а файлу за старою вже немає (m.was, crop.js). */
+function photosNow(data) {
+	const to = new Map(D.media.flatMap((m) => (m.was || []).map((p) => [p, m.src])));
+	if (!to.size) return data;
+	const one = (s) => s.replace(/(?<![\w.-]\/|[\w.-])(\/?)(media\/[^"'()\s?#<>\\]+\.(?:png|jpe?g|webp|gif|avif))/gi, (all, slash, rel) => { const src = to.get(decodeSafe(rel)); return src ? slash + src : all; });
+	return JSON.parse(JSON.stringify(data), (k, v) => (typeof v === "string" ? one(v) : v));
+}
 /** Якою стане версія r, якщо її відновити. Товар, звʼязаний зі «Складом», лишається зі своїм ID у CRM: за старим замовлення товару не знайде.
  * Наявність, яку рахує склад, теж нинішня: інакше сайт продавав би те, чого вже немає. */
 const revBack = (it, r) => {
-	const back = { ...r.data }, now = new Map(variantsOf(it).filter((v) => v.crmLinked).map((v) => [v.id, v]));
+	const back = { ...photosNow(r.data) }, now = new Map(variantsOf(it).filter((v) => v.crmLinked).map((v) => [v.id, v]));
 	if (it.crmLinked) back.crmId = it.crmId;
 	if (Array.isArray(back.variants) && now.size) back.variants = back.variants.map((v) => (now.has(v?.id) ? { ...v, crmId: now.get(v.id).crmId, inStock: now.get(v.id).inStock } : v));
 	if (variantsOf(back).length) back.inStock = isAvail(back);
@@ -5124,24 +5131,28 @@ async function makeSizes(items) {
 	for (const m of todo) {
 		toast(`Створюю розміри: ${ready.length + 1} з ${todo.length}…`, false, WORK_MS);
 		try {
-			const img = await loadImg(m.src);
-			const stem = m.src.split("/").pop().replace(/\.[^.]+$/, "");
+			const src = m.src, img = await loadImg(src);
+			if (m.src !== src) continue; // доки відкривалося, фото обрізали: нові копії воно вже має
+			const stem = src.split("/").pop().replace(/\.[^.]+$/, "");
 			[m.width, m.height] = [img.naturalWidth, img.naturalHeight]; // у чужих даних міг бути вписаний інший розмір
 			const need = staleSizes(m);
-			ready.push([m, await prepSizes(list, img, stem, m.mime, need), need]);
+			ready.push([m, await prepSizes(list, img, stem, m.mime, need), need, src]);
 		} catch (e) {
 			toast(`${mediaName(m)}: ${e.message}`, true);
 		}
 	}
 	if (!ready.length) return;
-	const n = ready.filter(([, , need]) => need.length).length; // решта — фото, яким бракувало лише записаного розміру
+	const count = (rows) => rows.filter(([, , need]) => need.length).length; // решта — фото, яким бракувало лише записаного розміру
 	try {
-		await putImages(list, `Адмінка: копії ${md} і ${sm} для ${n} фото`);
+		await putImages(list, `Адмінка: копії ${md} і ${sm} для ${count(ready)} фото`);
 	} catch (e) {
 		return toast(`Розміри не створено: ${e.message}`, true);
 	}
-	const dead = [];
-	for (const [m, sizes, need] of ready) {
+	const dead = [], same = ([m, , , src]) => m.src === src && D.media.includes(m), done = ready.filter(same), n = count(done);
+	const waste = ready.filter((x) => !same(x)).flatMap(([, sizes]) => ownFiles({ sizes }).filter(Boolean)); // доки писалося, фото обрізали чи видалили: копії — не з нього
+	if (waste.length) Store.drop(waste);
+	if (!done.length) return toast("Фото тим часом обрізали або видалили, тож ці копії не знадобилися");
+	for (const [m, sizes, need] of done) {
 		const next = { ...(m.sizes || {}) };
 		for (const [k] of need) { if (next[k]) dead.push(...ownFiles({ sizes: { [k]: next[k] } }).filter(Boolean)); delete next[k]; }
 		Object.assign(next, sizes);
@@ -5973,10 +5984,10 @@ document.addEventListener("click", (e) => {
 			});
 			break;
 		case "media-crop":
-			withCrop((x) => x.open(el.dataset.id));
+			withCrop((x) => x.open(el.dataset.id, el.closest(".modal")));
 			break;
 		case "media-uncrop":
-			withCrop((x) => x.restore(el.dataset.id));
+			withCrop((x) => x.restore(el.dataset.id, el.closest(".modal")));
 			break;
 		case "media-sizes-all":
 			buildSizes(D.media);
@@ -6859,7 +6870,7 @@ function loadSizes() {
 let cropLoading = null;
 function loadCrop() {
 	return cropLoading ??= import("./crop.js").then((m) => m.default({
-		D, C, S, Store, ic, uid, toast, modal, rerender, rerenderSoon, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon,
+		D, C, S, Store, ic, uid, toast, modal, rerender, rerenderSoon, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon, WORK_MS,
 	})).catch((e) => { cropLoading = null; throw e; });
 }
 const withCrop = (fn) => loadCrop().then(fn).catch((e) => {

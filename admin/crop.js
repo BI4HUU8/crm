@@ -3,7 +3,9 @@
  * Підвантажується з index.html (loadCrop), коли вперше натиснуто «Обрізати» чи «Повернути оригінал».
  * Обрізане — завжди новий файл: наявні в media/ не перезаписуються. Необрізаний файл із його копіями лишається в m.before
  * ({ src, mime, size, width, height, original?, sizes?, crop: [x, y, ширина, висота] }): його читають історія версій і повторне обрізання,
- * яке завжди починається з нього, а не з уже обрізаного. Файли попереднього обрізання стирає найближче збереження (Store.drop).
+ * яке завжди починається з нього, а не з уже обрізаного. Файли попереднього обрізання стирає найближче збереження (Store.drop),
+ * а їхні адреси лишаються в m.was: версія запису з історії, де стоїть таке фото, дістає нинішнє (photosNow в index.html).
+ * Назва обрізаного файлу щоразу нова: під звільненою браузери й Cloudflare ще показували б попереднє обрізання.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadCrop.
  */
 import { decodeSafe, esc, nowISO, slugify } from "./generator.js";
@@ -12,6 +14,7 @@ const RATIOS = [["", "Довільні"], ["same", "Як у всього фот�
 const EXACT = { 1.3333: 4 / 3, 1.7778: 16 / 9 };
 const HANDLES = [["nw", -1, -1], ["n", 0, -1], ["ne", 1, -1], ["e", 1, 0], ["se", 1, 1], ["s", 0, 1], ["sw", -1, 1], ["w", -1, 0]];
 const MIN = 16; // найменша сторона рамки, пікселів фото
+const WAS = 60; // скільки стертих адрес памʼятає запис: 20 версій в історії × (фото й дві копії)
 const FILE = ["src", "mime", "size", "width", "height", "original", "sizes"]; // поля запису медіатеки, які описують сам файл
 const CSS = `
 .crop-stage { text-align: center; padding: 16px; background: var(--bg-muted); border-radius: var(--radius); }
@@ -28,7 +31,7 @@ const CSS = `
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
 export default function initCrop(ctx) {
-	const { D, C, S, Store, ic, uid, toast, modal, rerender, rerenderSoon, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon } = ctx;
+	const { D, C, S, Store, ic, uid, toast, modal, rerender, rerenderSoon, openMediaDetail, mediaName, ownFiles, loadImg, fitIn, scaleTo, encodeImg, prepSizes, putImages, resizeOn, EXT, imgSet, setLogo, setFavicon, WORK_MS } = ctx;
 
 	/** Поставити рамку r у межі фото W×H цілими пікселями. */
 	const fix = (r, W, H) => {
@@ -55,15 +58,19 @@ export default function initCrop(ctx) {
 		return fix({ x: hx < 0 ? x2 - w : hx > 0 ? x1 : cx - w / 2, y: hy < 0 ? y2 - h : hy > 0 ? y1 : cy - h / 2, w, h }, W, H);
 	}
 
+	/** Яким стане вирізане: більше за межу медіатеки зменшується. */
+	const outSize = (r) => (resizeOn() ? fitIn(r.w, r.h, imgSet().max) : [r.w, r.h]);
+
 	/** Файли обрізаного фото: основний і зменшені копії, одним комітом. → поля FILE для запису медіатеки. */
 	async function cutFiles(m, img, r) {
 		const from = m.before || m, list = [], rec = { src: "" };
 		let pic = Object.assign(document.createElement("canvas"), { width: r.w, height: r.h });
 		pic.getContext("2d").drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
-		if (resizeOn()) { const [w, h] = fitIn(r.w, r.h, imgSet().max); if (w < r.w) pic = scaleTo(pic, w, h); }
+		const [w, h] = outSize(r);
+		if (w < r.w || h < r.h) pic = scaleTo(pic, w, h);
 		const blob = await encodeImg(pic, from.mime);
 		if (!blob) throw new Error("браузер не зміг записати зображення");
-		const stem = (slugify(decodeSafe(String(from.src).split(/[?#]/)[0].split("/").pop().replace(/\.[^.]+$/, ""))) || "image") + "-crop";
+		const stem = (slugify(decodeSafe(String(from.src).split(/[?#]/)[0].split("/").pop().replace(/\.[^.]+$/, ""))) || "image") + "-crop-" + Date.now().toString(36);
 		list.push([`media/${stem}${EXT[blob.type] || ".webp"}`, blob, (path) => (rec.src = path)]);
 		const sizes = resizeOn() || from.sizes ? await prepSizes(list, pic, stem, from.mime) : {};
 		await putImages(list, `Адмінка: обрізано фото ${mediaName(m).slice(0, 100)}`);
@@ -99,7 +106,10 @@ export default function initCrop(ctx) {
 		swapIn(site, to, ["logo", "logoSource", "logoSize", "favicon", "icons"]); // у логотипа й іконок свої зменшені копії
 		if (swapIn(C.blocks, to) + swapIn(C.styles, to)) Store.touch("comp");
 		const keep = new Set([...ownFiles(m), ...(before ? ownFiles(before) : [])]), dead = ownFiles(was).filter((p) => p && !keep.has(p));
-		if (dead.length) Store.drop(dead);
+		if (dead.length) {
+			m.was = [...new Set([...(m.was || []), ...dead])].slice(-WAS);
+			Store.drop(dead);
+		}
 		Store.touch("base");
 		if (logo) await setLogo(m.src);
 		if (favicon) await setFavicon(m.src);
@@ -114,18 +124,21 @@ export default function initCrop(ctx) {
 
 	async function restore(m, box) {
 		if (!m.before) return;
+		toast("Повертаю оригінал…", false, WORK_MS);
 		const { crop, ...file } = m.before;
 		await swap(m, file, null);
 		show(m, box);
 		toast("Оригінал повернуто. Натисніть «Зберегти»");
 	}
 
-	async function open(id) {
+	/** win — вікно, де натиснули «Обрізати»: його закрили чи відкрили інше, доки фото завантажувалося, — обрізання вже не потрібне. */
+	async function open(id, win) {
 		const m = D.media.find((x) => x.id === id);
 		if (!m) return;
 		const from = m.before || m;
 		toast("Відкриваю фото…");
 		const img = await loadImg(from.src);
+		if (win && !win.isConnected) return;
 		const W = img.naturalWidth, H = img.naturalHeight, old = m.before?.crop;
 		let k = 0, r = { x: 0, y: 0, w: W, h: H };
 		if (Array.isArray(old) && old.length === 4 && old.every(Number.isFinite)) r = fix({ x: old[0], y: old[1], w: old[2], h: old[3] }, W, H);
@@ -156,7 +169,8 @@ export default function initCrop(ctx) {
 			shade.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}% ${t}%, ${R}% ${t}%, ${R}% ${B}%, ${l}% ${B}%, ${l}% ${t}%)`;
 			if (document.activeElement !== wIn) wIn.value = r.w;
 			if (document.activeElement !== hIn) hIn.value = r.h;
-			note.textContent = whole() ? `Рамка займає все фото: ${W} × ${H}. Потягніть за кут чи край.` : `Було ${W} × ${H}, стане ${r.w} × ${r.h}.${Math.max(r.w, r.h) < imgSet().md ? " Для великого фото товару цього замало: буде нечітко." : ""}`;
+			const [ow, oh] = outSize(r), less = ow < r.w || oh < r.h ? ` Рамка — ${r.w} × ${r.h}, але фото, більші за ${imgSet().max} px, медіатека зменшує.` : "";
+			note.textContent = whole() ? `Рамка займає все фото: ${W} × ${H}. Потягніть за кут чи край.` : `Було ${W} × ${H}, стане ${ow} × ${oh}.${less}${Math.max(ow, oh) < imgSet().md ? " Для великого фото товару цього замало: буде нечітко." : ""}`;
 			$('[data-crop="copy"]').disabled = whole();
 			$('[data-crop="cut"]').disabled = whole() && !m.before;
 		}
@@ -218,7 +232,7 @@ export default function initCrop(ctx) {
 			box.querySelector(".crop-box").inert = true;
 			try {
 				if (act === "cut" && whole()) return await restore(m, box);
-				toast("Обрізаю й записую…");
+				toast("Обрізаю й записую…", false, WORK_MS);
 				const file = await cutFiles(m, img, cut);
 				if (act === "copy") {
 					const name = mediaName(m), dot = name.lastIndexOf(".") > 0 ? name.lastIndexOf(".") : name.length;
@@ -229,7 +243,10 @@ export default function initCrop(ctx) {
 					show(copy, box);
 					return toast(`Копію ${file.width} × ${file.height} додано в медіатеку. Натисніть «Зберегти»`);
 				}
-				if (!D.media.includes(m)) return Store.drop([...ownFiles(file)].filter(Boolean)); // доки записувалося, фото видалили
+				if (!D.media.includes(m)) { // доки записувалося, фото видалили
+					Store.drop(ownFiles(file).filter(Boolean));
+					return toast("Фото не обрізано: його тим часом видалили з медіатеки");
+				}
 				const { crop, ...orig } = m.before || Object.fromEntries(FILE.filter((f) => m[f] !== undefined).map((f) => [f, m[f]]));
 				await swap(m, file, { ...orig, crop: [cut.x, cut.y, cut.w, cut.h] });
 				show(m, box);
@@ -244,5 +261,5 @@ export default function initCrop(ctx) {
 		});
 	}
 
-	return { open, restore: (id) => { const m = D.media.find((x) => x.id === id); return m ? restore(m, document.querySelector("#overlay .modal")) : null; } };
+	return { open, restore: (id, win) => { const m = D.media.find((x) => x.id === id); return m ? restore(m, win) : null; } };
 }
