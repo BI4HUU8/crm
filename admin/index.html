@@ -793,10 +793,10 @@ function apiPath(path) {
 	throw new Error(`тип файлу не дозволено: ${name}`);
 }
 /** Медіа ніколи не перезаписується: m.png → m-2.png → m-3.png. */
-async function uniqueRel(rel, taken) {
+function uniqueRel(rel, taken) {
 	const m = /^(.*?)(\.[^./]+)?$/.exec(rel);
 	let out = rel;
-	for (let i = 2; await taken(out); i++) out = `${m[1]}-${i}${m[2] || ""}`;
+	for (let i = 2; taken(out); i++) out = `${m[1]}-${i}${m[2] || ""}`;
 	return out;
 }
 
@@ -1111,6 +1111,7 @@ const GitHubIO = {
 	write: true,
 	tree: null, // Map шлях → { sha, size } з останнього status()
 	at: null, // { commit, tree } — коміт, якому відповідає tree
+	naming: new Set(), // media/, які саме записуються: у tree їх ще немає, а назву вже зайнято
 	label: () => `GitHub ${GH.repo}`,
 	p: (rel) => joinPath(GH.dir, rel),
 	async refresh() {
@@ -1129,33 +1130,43 @@ const GitHubIO = {
 	/** deletes — шляхи від кореня проєкту, які той самий коміт прибере. */
 	async putMany(list, message, deletes = []) {
 		if (!this.tree) await this.refresh();
-		const taken = new Set(), files = [];
-		for (const [path, body] of list) {
-			let [kind, rel] = apiPath(path);
-			if (kind === "media") rel = await uniqueRel(rel, (r) => this.tree.has(this.p(r)) || taken.has(r));
-			if (kind === "save") JSON.parse(typeof body === "string" ? body : await new Blob([body]).text());
-			taken.add(rel);
-			files.push([rel, body]);
-		}
-		const write = () => GH.commit({ known: this.at && { ...this.at, files: [...this.tree.values()] }, branch: GH.branch, prefix: GH.dir, files, deletes, message: message || `Адмінка: ${files.map(([r]) => r).join(", ").slice(0, 120)}` });
-		let r;
+		const files = [], named = [];
+		/** Вільна назва для фото; зайнята одразу, без очікувань між перевіркою й записом: водночас можуть вантажити ще одне «1.jpg». */
+		const name = (rel) => { const free = uniqueRel(rel, (r) => this.tree.has(this.p(r)) || this.naming.has(r)); this.naming.add(free); named.push(free); return free; };
 		try {
+			for (const [path, body] of list) {
+				const [kind, rel] = apiPath(path);
+				if (kind === "save") JSON.parse(typeof body === "string" ? body : await new Blob([body]).text());
+				files.push([kind === "media" ? name(rel) : rel, body]);
+			}
+			await this.commit(files, message, deletes, name);
+		} finally {
+			for (const rel of named) this.naming.delete(rel);
+		}
+		return files.map(([rel, body]) => ({ ok: true, path: rel, size: bodySize(body) }));
+	},
+	/** Коміт файлів files; гілка тим часом пішла вперед — поверх нового коміту. name — дати фото іншу назву. */
+	async commit(files, message, deletes, name) {
+		let was; // версії наших файлів, коли починали писати: tree тим часом оновлюють і інші запити
+		const sha = (rel) => this.tree.get(this.p(rel))?.sha;
+		const write = () => { was = files.map(([rel]) => sha(rel)); return GH.commit({ known: this.at && { ...this.at, files: [...this.tree.values()] }, branch: GH.branch, prefix: GH.dir, files, deletes, message: message || `Адмінка: ${files.map(([r]) => r).join(", ").slice(0, 120)}` }); };
+		let r;
+		for (let n = 0; !r; n++) try {
 			r = await write();
 		} catch (e) {
-			if (e.status !== 422 || !/fast.?forward/i.test(e.message)) throw e;
+			if (n > 2 || e.status !== 422 || !/fast.?forward/i.test(e.message)) throw e;
 			// Хтось закомітив між перевіркою і записом: наші файли не чіпали — пишемо поверх нового коміту, інакше це конфлікт
-			const was = this.tree;
 			await this.refresh();
-			const hit = files.map(([rel]) => rel).filter((rel) => was.get(this.p(rel))?.sha !== this.tree.get(this.p(rel))?.sha);
-			if (hit.length) throw Object.assign(new Error(`файл щойно змінився в GitHub: ${hit.join(", ")}`), { conflict: hit });
-			r = await write();
+			const hit = files.filter(([rel], i) => was[i] !== sha(rel));
+			for (const f of hit) if (f[0].startsWith("media/")) f[0] = name(f[0]); // назву щойно зайняло чуже фото: нашому — інша
+			const bad = hit.map(([rel]) => rel).filter((rel) => !rel.startsWith("media/"));
+			if (bad.length) throw Object.assign(new Error(`файл щойно змінився в GitHub: ${bad.join(", ")}`), { conflict: bad });
 		}
 		if (r.commit) {
 			for (const x of r.written) this.tree.set(x.path, x);
 			for (const p of r.deleted) this.tree.delete(p);
 			this.at = { commit: r.commit, tree: r.tree };
 		}
-		return files.map(([rel, body]) => ({ ok: true, path: rel, size: bodySize(body) }));
 	},
 	async put(path, body) { return (await this.putMany([[path, body]]))[0]; },
 };
@@ -1190,6 +1201,7 @@ const Store = {
 	pending: { base: false, comp: false }, // відрізняється від файлів у сховищі
 	saved: { base: "", comp: "" },
 	disk: {}, // версія файлів у сховищі (git sha), коли ми їх востаннє читали або писали
+	savedAt: "", // коли взято знімок даних, які записано востаннє: пізніших правок у них немає
 	sent: {}, // версія, яку ми востаннє надсилали: якщо звʼязок обірвався, вона могла й дійти
 	blobs: new Map(), // object URL для картинок, які браузер не може взяти за відносним шляхом
 	unborn: () => null, // заповнена форма нового запису, якого ще немає в даних: { key, item, path } або null (задає редактор)
@@ -1378,7 +1390,7 @@ const Store = {
 		if (this.canWrite) {
 			// що саме записуємо — на мить виклику: набране під час перевірки й запису лишається незбереженим
 			const snap = Object.fromEntries(which.map((k) => [k, JSON.stringify(this.body(k))]));
-			const list = which.map((k) => ["save/" + FILES[k], this.text(k, this.body(k))]);
+			const list = which.map((k) => ["save/" + FILES[k], this.text(k, this.body(k))]), at = nowISO();
 			// і які фото стерти — теж на цю мить: видалене під час перевірки ще є в base.json, який зараз піде, тож чекає наступного збереження
 			const whole = which.includes("base"), gone = whole ? [...this.gone] : [], added = whole ? [...this.added] : [], orphans = whole ? this.orphans : [];
 			const kept = this.mediaKept(), text = orphans.length ? this.text("base") + this.text("comp") : ""; // знову потрібні — не стирати
@@ -1393,6 +1405,7 @@ const Store = {
 			for (const [path, text] of list) this.sent[path.slice(5)] = await GH.blobSha(await toBytes(text));
 			await this.io.putMany([...list, ...files], `Адмінка: ${which.map((k) => FILES[k]).join(", ")}`, [...gone.filter((p) => !kept.has(p)), ...extra, ...dead]);
 			history?.done();
+			this.savedAt = at;
 			this.gone = this.gone.filter((p) => !gone.includes(p));
 			this.added = this.added.filter((p) => !added.includes(p));
 			if (orphans.length) this.orphans = this.orphans.filter((p) => !orphans.includes(p));
@@ -2073,7 +2086,7 @@ function addSizes(item, text, bare = false) {
 		list.push({ id, name, price: null, sku: "", crmId: "", inStock: true, ...(bare ? {} : { crmPending: { stock: 1, minStock: 0, track: true } }) });
 	}
 	if (list.length === was) return 0;
-	S.crm = null;
+	crmForget(item);
 	if (first && !item.crmLinked) { item.crmId = ""; delete item.crmPending; } // у CRM тепер розміри, а не сам товар
 	if (!bare) crmSizeIds(item);
 	for (const v of bare ? [] : list.slice(was)) { // розмір із таким ID уже на складі (його прибирали й повернули): залишок — звідти
@@ -2086,7 +2099,7 @@ function addSizes(item, text, bare = false) {
 /** Прибрати розмір. Останнього не стало — товар знову сам собі позиція. */
 function dropSize(item, v) {
 	item.variants.splice(item.variants.indexOf(v), 1);
-	S.crm = null;
+	crmForget(item);
 	if (!item.variants.length) {
 		delete item.variants;
 		if (!item.crmLinked) { item.crmId = crmSuggestId(item); item.crmPending = { stock: 1, minStock: 0, track: true }; }
@@ -2247,6 +2260,8 @@ function validateItem(slug, item, publish = false) {
 			if (saleEnd(item) && saleEnd(item) < Date.now()) out.push({ level: "warn", field: "sale_until", msg: "Акція вже скінчилася, а знижка лишилася: поверніть звичайну ціну або змініть дату" });
 		}
 	}
+	if (slug === "products" && variantField() && Array.isArray(item.variants) && item.variants.some((v) => v && typeof v === "object" && !has(v.name)))
+		out.push({ level: "error", field: "variants", msg: `У списку «${fieldLabel(variantField())}» є рядок без назви: на сайті його не буде. Впишіть назву або приберіть рядок` });
 	if (slug === "products" && variantsOf(item).length) {
 		const names = variantsOf(item).map((v) => String(v.name).trim().toLowerCase()), twin = variantsOf(item).find((v, i) => names.indexOf(names[i]) !== i);
 		if (twin) out.push({ level: "error", field: "variants", msg: `«${twin.name}» у списку «${fieldLabel(variantField())}» двічі` });
@@ -3078,39 +3093,47 @@ async function importJSON() {
 }
 
 /* ================= Панель керування ================= */
-/** Дата останнього коміту гілки, який чіпав path (порожньо — будь-якого); "" — такого немає. */
+/** Останній коміт гілки, який чіпав path (порожньо — будь-який): { date, sha }; "" — такого немає. */
 const lastCommit = async (repo, branch, path) => {
 	const [c] = await GH.api(`/{repo}/commits?per_page=1&sha=${encodeURIComponent(branch)}${path ? "&path=" + encodeURIComponent(path) : ""}`, { repo });
-	return c?.commit?.committer?.date || "";
+	return { date: c?.commit?.committer?.date || "", sha: c?.sha || "" };
 };
 /** Рядок у повідомленні коміту публікації, коли дані лежать разом із сайтом: лише за ним її видно серед звичайних збережень. */
 const PUB_MARK = "Сайт-опубліковано: так";
-/** Коли сайт востаннє опублікували, за GitHub; "" — ще ні (або понад 100 комітів тому). */
+/** Остання публікація сайту, за GitHub: { date, sha }; "" — її ще не було (або понад 100 комітів тому). */
 const siteCommit = async () => {
 	try {
 		if (!together()) return await lastCommit(GH.siteRepo, GH.siteBranch, GH.siteDir);
 		const list = await GH.api(`/{repo}/commits?per_page=100&sha=${encodeURIComponent(GH.siteBranch)}`, { repo: GH.siteRepo });
-		return list.find((c) => c.commit.message.includes(PUB_MARK))?.commit.committer.date || "";
+		const c = list.find((x) => x.commit.message.includes(PUB_MARK));
+		return { date: c?.commit.committer.date || "", sha: c?.sha || "" };
 	} catch (e) {
-		if (e.status === 404 || e.status === 409) return ""; // гілки ще немає або репозиторій порожній
+		if (e.status === 404 || e.status === 409) return { date: "", sha: "" }; // гілки ще немає або репозиторій порожній
 		throw e;
 	}
 };
 /** Дані головної: нові замовлення й склад із CRM, дати останніх комітів даних і сайту. Перечитуються не частіше ніж раз на хвилину. */
-const dash = { at: 0, turn: 0, busy: false, orders: null, newCount: 0, low: null, crmErr: "", saved: "", site: "", same: false, siteErr: "" };
+const dash = { at: 0, turn: 0, busy: false, orders: null, newCount: 0, low: null, crmErr: "", saved: "", site: "", sha: "", data: "", siteErr: "" };
 /** Щойно зберегли чи опублікували: відоме головній застаріло, і відповіді, на які вона ще чекає, — теж. */
 const dashStale = () => { dash.at = 0; dash.turn++; };
 /** Версії файлів даних (git sha) одним рядком: їх памʼятає публікація (Sites.at("published")), щоб не порівнювати годинник браузера з годинником GitHub. */
 const dataVersion = (files) => Object.values(FILES).map((f) => files?.[f] || "").join();
-/** Чи опубліковано звідси саме ті дані, що зараз у сховищі. */
-async function publishedNow() {
-	const was = localStorage.getItem(Sites.at("published"));
-	if (!was) return false;
+/** Версія даних, які зараз у сховищі; "" — порівнювати її ні з чим: звідси ще не публікували. */
+async function dataNow() {
+	if (!localStorage.getItem(Sites.at("published")) && !ghLast()?.version) return "";
 	// гілка там само, де ми її бачили, — список файлів уже є; уперед пішла — беремо новий
 	const { at, tree } = GitHubIO, now = at && tree && await GH.api(`/{repo}/git/ref/heads/${encSeg(GH.branch)}`).catch(() => null);
 	const files = now && now.object.sha === at.commit ? [...tree.values()] : (await GH.head(GH.branch, undefined, true))?.files;
 	const sha = new Map((files || []).map((x) => [x.path, x.sha]));
-	return was === dataVersion(Object.fromEntries(Object.values(FILES).map((f) => [f, sha.get(joinPath(GH.dir, f))])));
+	return dataVersion(Object.fromEntries(Object.values(FILES).map((f) => [f, sha.get(joinPath(GH.dir, f))])));
+}
+/** Чи на сайті все збережене: site і sha — остання публікація (siteCommit), saved — коли востаннє зберігали, data — версія даних (dataNow).
+ * Остання публікація наша — звіряємо версію даних, з якої її зібрано: час її коміту нічого не доводить, бо доки файли йшли в GitHub, могли зберегти новіше.
+ * Чужа — лише за часом, і то GitHub проти GitHub: годинник браузера буває неточним. */
+function siteFresh({ site, sha, saved, data }) {
+	const last = ghLast(), own = last?.version && last.sha === sha ? last.version : "";
+	if (data && (data === own || data === localStorage.getItem(Sites.at("published")))) return true; // публікація «без змін» нового коміту не дає
+	return !own && !!site && (Date.parse(site) || 0) >= (Date.parse(saved) || 0);
 }
 async function dashLoad(force = false) {
 	if (dash.busy || (!force && Date.now() - dash.at < 60000)) return;
@@ -3131,10 +3154,8 @@ async function dashLoad(force = false) {
 	};
 	const site = async () => {
 		if (!GH.ready() || !Store.canWrite) { dash.siteErr = "GitHub не підключено"; return; }
-		const [a, b, pub, same] = await Promise.all([...Object.values(FILES).map((f) => lastCommit(GH.repo, GH.branch, joinPath(GH.dir, f))), siteCommit(), publishedNow()]);
-		dash.saved = a > b ? a : b;
-		dash.site = pub;
-		dash.same = same;
+		const [a, b, pub, data] = await Promise.all([...Object.values(FILES).map((f) => lastCommit(GH.repo, GH.branch, joinPath(GH.dir, f))), siteCommit(), dataNow()]);
+		Object.assign(dash, { saved: a.date > b.date ? a.date : b.date, site: pub.date, sha: pub.sha, data });
 		dash.siteErr = "";
 	};
 	await Promise.all([crm().catch((e) => (dash.crmErr = e.message)), site().catch((e) => (dash.siteErr = e.message))]);
@@ -3145,8 +3166,7 @@ async function dashLoad(force = false) {
 function dashStateCard() {
 	const checked = localStorage.getItem(Sites.at("checked")) || "";
 	const pub = Math.max(Date.parse(dash.site) || 0, Date.parse(checked) || 0);
-	// час — лише GitHub проти GitHub: годинник браузера буває неточним. Публікація «без змін» нового коміту не дає — її видно за версією даних
-	const fresh = dash.same || (!!dash.site && (Date.parse(dash.site) || 0) >= (Date.parse(dash.saved) || 0));
+	const fresh = siteFresh(dash);
 	const when = pub ? `Остання публікація: ${fmtLong(new Date(pub).toISOString())}` : "Сайт ще не публікували";
 	const wait = !dash.at, lost = lostPhotos();
 	const site = wait ? '<span class="badge">перевіряю…</span>' : dash.siteErr ? `<span class="badge badge-warning" title="${esc(dash.siteErr)}">не вдалося перевірити</span>`
@@ -3343,7 +3363,7 @@ function createItem(slug, item, status, id = uid()) {
 	const ready = readyItem(slug, item, status, id);
 	for (const k of ["isNew", "_manualSlug", "_manualCrm"]) delete item[k];
 	itemsOf(slug).unshift(Object.assign(item, ready));
-	S.draft = null;
+	if (S.draft?.item === item) S.draft = null;
 	Store.touch("base");
 	return item;
 }
@@ -3391,7 +3411,7 @@ function autoSlug(item, title) {
 	const s = document.getElementById("f-slug");
 	if (s) s.value = item.slug;
 	trackSlug(item);
-	crmAutoId(item);
+	if (S.current.slug === "products") crmAutoId(item);
 }
 /** Здогад категорії за назвою: категорія з найбільшою кількістю слів, спільних із назвою товару (щонайменше 2). */
 const guessCategory = (prod) => {
@@ -3514,23 +3534,25 @@ function renderFieldBody(slug, item, f) {
 /** Поля, де важливо писати однаково (за ними фільтр у каталозі й кольори моделі): підказуємо вже вписане в інших товарах. */
 const sameWords = (slug, f) => slug === "products" && !!f.site && (f.site.filter || ["color", "model", "material"].includes(f.site.role));
 const knownList = (slug, f) => sameWords(slug, f) ? `<datalist id="dl-${esc(f.slug)}">${[...new Set(live(D.products).map((p) => String(p[f.slug] ?? "").trim()).filter(Boolean))].sort().slice(0, 200).map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>` : "";
+/** Зауваження під «Розмірами»; видно одразу, щойно назву стерли чи повторили. */
+const sizesErr = (item) => validateItem("products", item).filter((x) => x.field === "variants").map((x) => `<div class="hint err">${esc(x.msg)}</div>`).join("");
+const sizesErrDraw = (item) => { const el = document.getElementById("sizes-err"); if (el) el.innerHTML = sizesErr(item); };
 /** Поле «Розміри»: назва, своя ціна й артикул кожного. Кількість — нижче, у панелі «Склад (CRM)»; без складу наявність — перемикачем тут. */
 function sizesField(item, f) {
 	const rows = Array.isArray(item.variants) ? (item.variants = item.variants.filter((v) => v && typeof v === "object")) : [], list = sortList(rows), what = esc(fieldLabel(f));
-	const err = validateItem("products", item).filter((x) => x.field === "variants").map((x) => x.msg);
 	const add = (text) => pick(() => addSizes(item, text()) ? true : CANCEL), typed = () => { const el = document.getElementById("f-size-add"); if (!el.value.trim()) el.focus(); return el.value; };
 	const sets = (Array.isArray(f.validation?.sets) ? f.validation.sets : []).filter((x) => Array.isArray(x) && has(x[1])), kids = sets.filter(isKidsSet), adult = sets.filter((x) => !isKidsSet(x));
 	const setBtns = (title, list) => (list.length ? `<div class="btn-row" style="margin-top:8px">${kids.length ? `<span class="hint" style="margin:0">${title}:</span>` : ""}${list.map(([name, text]) => `<button type="button" class="btn btn-ghost btn-sm" title="${esc(text)}" data-act="run" ${add(() => text)}>${esc(has(name) ? name : text)}</button>`).join("")}</div>` : "");
 	return `<div class="field" id="sizes-field"><label class="label" for="f-size-add">${esc(f.label)} <span class="opt">(необов'язково)</span></label><div class="repeater">
 		${rows.map((v, i) => { const u = has(v.name) ? crmUnit(item, v) : null, known = u && crmStockKnown(u); return `<div class="size-row" ${sortAttr(list, i)}><span class="grip" title="Перетягніть, щоб змінити порядок">${ic("grip", "i-sm")}</span>
-			<label>${what}<input class="input input-sm" value="${esc(v.name)}" ${bind(v, "name", { after: () => crmSizeIds(item) })}></label>
+			<label>${what}<input class="input input-sm" value="${esc(v.name)}" ${bind(v, "name", { after: () => { crmSizeIds(item); sizesErrDraw(item); } })}></label>
 			<label>Ціна, якщо інша<input class="input input-sm" type="number" step="any" min="0" value="${esc(v.price ?? "")}" placeholder="${esc(item.price ?? "")}" ${bind(v, "price", { after: () => zeroDraw(item) })}></label>
 			<label>Артикул, якщо інший<input class="input input-sm" value="${esc(v.sku)}" placeholder="${esc(item.sku)}" ${bind(v, "sku", { after: () => crmSizeIds(item) })}></label>
 			<span class="check-row" title="${known ? "Рахується зі складу CRM" : ""}">${sw(v.inStock !== false, known ? "disabled" : bind(v, "inStock", { after: () => { item.inStock = isAvail(item); rerender(); } }))} Є</span>
 			${moveBtns(list, i)}<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="run" ${pick(() => dropSize(item, v))} title="Прибрати" aria-label="Прибрати: ${esc(v.name)}">${ic("trash", "i-sm")}</button></div>`; }).join("")}
 		<div class="rep-foot"><div class="btn-row" style="flex-wrap:nowrap"><input class="input input-sm" id="f-size-add" placeholder="S, M, L" autocomplete="off" style="min-width:90px"><button type="button" class="btn btn-sm" id="size-add" data-act="run" ${add(typed)}>${ic("plus", "i-sm")} Додати</button></div>
 			${rows.length ? "" : setBtns("Дорослі", adult) + setBtns("Діти", kids)}</div></div>
-		${err.map((x) => `<div class="hint err">${esc(x)}</div>`).join("")}</div>`;
+		<div id="sizes-err">${sizesErr(item)}</div></div>`;
 }
 
 function imageField(src, set) {
@@ -3784,6 +3806,8 @@ function followSlug(item, b) {
 }
 /** Запамʼятати нинішню адресу як ту, з якої її мінятимуть. auto — назви ще не давали: адреса піде за нею. */
 const slugFrom = (item, auto = false) => slugBase.set(item, { base: item.slug, last: item.slug, hist: [...(item.oldSlugs || [])], auto });
+/** Чернетці без назви адресу дала адмінка (readyItem, autoSlug), а не людина. */
+const autoBlank = (item) => !item.slug || item.slug === item.id.toLowerCase() || new RegExp(`^${slugify(NO_TITLE)}(-\\d+)?$`).test(item.slug);
 /** Змінити адресу не в редакторі (імпорт товарів, ревізія): зі старої лишається перенаправлення. */
 function moveSlug(item, slug) {
 	slugFrom(item);
@@ -3794,8 +3818,12 @@ function moveSlug(item, slug) {
 /* ---------- Чи бачать запис відвідувачі ----------
  * «Опубліковано» в записі — це ще не на сайті: туди він потрапляє після «Зберегти» й «Опублікувати сайт», і зникає звідти так само. */
 const onView = (it) => !!it && it.status === "published" && it.active !== false && !it.deleted;
-/** Коли сайт востаннє публікували: з цього браузера або, за GitHub, з іншого. */
-const sitePublished = () => Math.max(...[dash.site, pub.site, localStorage.getItem(Sites.at("checked"))].map((d) => Date.parse(d) || 0));
+/** Станом на коли дані на сайті: з цього браузера — мить, коли їх узято для публікації (from), а не коли вона скінчилася: збережене посередині на сайт не пішло.
+ * З іншого — час коміту за GitHub. */
+function sitePublished() {
+	const last = ghLast(), at = ({ site, sha }) => (last?.from && last.sha === sha ? last.from : site);
+	return Math.max(...[at(dash), at(pub), localStorage.getItem(Sites.at("checked"))].map((d) => Date.parse(d) || 0));
+}
 /** Фото, яких остання публікація не прочитала, тож на сайті їх немає або вони старі (Sites.at("lost") = { at, paths }; at — час того коміту за GitHub).
  * Новіша публікація, хоч би й з іншого браузера, це скасовує. */
 function lostPhotos() {
@@ -3803,7 +3831,7 @@ function lostPhotos() {
 	return Date.parse(dash.site || pub.site) > Date.parse(at) ? [] : paths;
 }
 const PUB_WAIT = 3 * 60 * 1000; // стільки хостинг розкладає щойно опубліковане
-const pub = { at: 0, busy: false, err: "", site: "" }; // коли питали GitHub про останню публікацію і що він відповів
+const pub = { at: 0, busy: false, err: "", site: "", sha: "" }; // коли питали GitHub про останню публікацію і що він відповів (site — дата, sha — коміт)
 /** Чи показує запис фото, якого публікація не прочитала (саме фото чи його зменшену копію). */
 function hasLost(item) {
 	const lost = lostPhotos();
@@ -3821,7 +3849,7 @@ function pubState(slug, item) {
 	if (item.deleted) return box("trash", "У кошику", unsaved && onView(was) ? "Із сайту зникне, коли збережете й опублікуєте його" : at >= Date.parse(item.deleted) ? "На сайті цього запису немає" : "Якщо запис був на сайті, то зникне після «Опублікувати сайт»");
 	if (onView(item)) {
 		if (unsaved) return box("pencil", "Не збережено", "Відвідувачі побачать ці зміни, коли збережете й опублікуєте сайт");
-		if (out) return box("checkCircle", "Опублікована версія", Date.now() - at < PUB_WAIT ? "Щойно опубліковано: на сайті це з'явиться за кілька хвилин" : "Відвідувачі бачать цю версію");
+		if (out) return box("checkCircle", "Опублікована версія", Date.now() - Math.max(at, Date.parse(ghLast()?.at) || 0) < PUB_WAIT ? "Щойно опубліковано: на сайті це з'явиться за кілька хвилин" : "Відвідувачі бачать цю версію");
 		return box("upload", "Збережено", pub.err ? "Не вдалося перевірити, чи ця версія вже на сайті" : !pub.at && GH.ready() && Store.canWrite ? "Перевіряю, чи ця версія вже на сайті…" : "Відвідувачі побачать цю версію після «Опублікувати сайт»");
 	}
 	const text = unsaved && onView(was) ? "Із сайту зникне, коли збережете й опублікуєте його" : !unsaved && item.published && pub.at && !out ? "Якщо це було на сайті, то зникне після «Опублікувати сайт»" : "";
@@ -3841,7 +3869,7 @@ async function pubCheck() {
 	if (unsaved || out) return;
 	pub.busy = true;
 	pub.err = "";
-	try { pub.site = await siteCommit(); } catch (e) { pub.err = e.message; }
+	try { const c = await siteCommit(); [pub.site, pub.sha] = [c.date, c.sha]; } catch (e) { pub.err = e.message; }
 	pub.at = Date.now();
 	pub.busy = false;
 	pubDraw();
@@ -3858,7 +3886,11 @@ function viewEditor(slug, id) {
 	S.listTab = item.deleted ? "trash" : "all"; // «назад» — у ту вкладку списку, де цей запис є
 	if (slug === "products" && item.isNew) crmInitNew(item);
 	if (item.isNew) S.draft.blank ??= formMark(item);
-	if (!item.isNew && !slugBase.has(item)) slugFrom(item, item.title === NO_TITLE && !item.published);
+	if (!item.isNew && !slugBase.has(item)) {
+		const blank = item.title === NO_TITLE && !item.published; // назву ще не дали: адреса й ID у CRM підуть за нею, якщо їх не вписали руками
+		slugFrom(item, blank && autoBlank(item));
+		if (blank && slug === "products") slugBase.get(item).manualCrm = !!crmIdOf(item) && crmIdOf(item) !== crmSuggestId(item);
+	}
 	const isNew = !!item.isNew;
 	const published = item.status === "published";
 	const service = slug === "pages" && SERVICE_PAGES.has(item.slug), hidden = hiddenItem(item);
@@ -3972,33 +4004,53 @@ function crmDraw(item) {
 }
 /** Те саме після «Зберегти в CRM»: якщо людина вже в полі самої панелі, числа в ньому застаріли — перемалювати зараз. */
 const crmSaved = (item) => document.getElementById("crm-panel")?.contains(document.activeElement) ? rerender() : crmDraw(item);
-/** Те саме для товару з розмірами: S.crm.rows — рядки CRM за ID, forms — що вписано в панелі для розмірів, які вже надіслано. */
+/** Те саме для товару з розмірами: S.crm.rows — рядки CRM за ID, forms — що вписано в панелі для розмірів, які вже надіслано, seen — якими їх показано й залишок тоді,
+ * old — попередній стан: вписане в нього перейде в новий, щойно CRM відповість. */
 const crmSizesKey = (item) => crmUnits(item).map(crmIdOf).filter(Boolean).join();
 const crmSizeForm = (row) => (row ? { stock: row.stock, minStock: row.min_stock, track: row.track === 1 } : { stock: null, minStock: 0, track: true });
+/** → назви розмірів, для яких вписане раніше вже не годиться. */
 function crmSizesSet(st, item, rows) {
+	const ids = new Map(crmUnits(item).map((u) => [u.size.id, crmIdOf(u)]));
 	st.rows = new Map(rows.map((r) => [r.slug, r]));
 	st.forms = new Map(crmUnits(item).map((u) => { const row = st.rows.get(crmIdOf(u)); return [u.size.id, crmSizeForm(crmClash(u, row) ? null : row)]; })); // кількість чужої позиції не стане нашою
+	st.seen = new Map([...st.forms].map(([id, f]) => [id, { form: JSON.stringify(f), stock: st.rows.get(ids.get(id))?.stock }]));
 	st.status = "ok";
+	const { old } = st, lost = [];
+	delete st.old;
+	for (const [id, form] of old?.forms || []) {
+		const u = crmUnits(item).find((x) => x.size.id === id), was = old.seen.get(id), row = u && st.rows.get(crmIdOf(u));
+		if (!u || u.crmPending || JSON.stringify(form) === was.form) continue;
+		if (!crmClash(u, row) && row?.stock === was.stock) st.forms.set(id, form); else lost.push(u.size.name); // залишок уже інший: вписане рахували від минулого
+	}
+	return lost;
 }
+/** Панель розмірів перечитає CRM, а вписане в неї й ще не надіслане лишиться. */
+function crmForget(item) {
+	const st = S.crm?.id === item.id ? S.crm : null, old = st?.forms ? st : st?.old;
+	S.crm = old && variantsOf(item).length ? { id: item.id, slug: null, old } : null;
+}
+const crmTypedLost = (names) => `Залишок у CRM тим часом змінився (${names.join(", ")}): вписане для цих розмірів не діє. Перевірте й впишіть ще раз`;
 const crmSizesAsk = (item) => [...new Set([...crmUnits(item).map(crmIdOf), item.crmLinked ? crmIdOf(item) : ""].filter(Boolean))];
 /** Рядки CRM усіх розмірів перед записом: без них не видно ні мінімуму й обліку, ні того, що ID уже зайнято. Уже прочитане й вписане в панелі лишається. */
 async function crmSizesKnow(st, item) {
 	const key = crmSizesKey(item), { rows, forms } = st;
-	if (rows && st.slug === key) return;
-	const got = await CRM.fetchSlugs(crmSizesAsk(item));
-	crmSizesSet(st, item, [...got, ...(rows?.values() || [])]);
+	if (rows && st.slug === key) return [];
+	const got = await CRM.fetchSlugs(crmSizesAsk(item)), lost = crmSizesSet(st, item, [...got, ...(rows?.values() || [])]);
 	for (const [id, f] of forms || []) if (st.forms.has(id)) st.forms.set(id, f);
 	st.slug = key;
+	return lost;
 }
 function crmLoadSizes(item) {
-	const st = (S.crm = { id: item.id, slug: crmSizesKey(item), status: "loading" });
+	crmForget(item);
+	const st = (S.crm = { ...S.crm, id: item.id, slug: crmSizesKey(item), status: "loading" });
 	CRM.fetchSlugs(crmSizesAsk(item))
 		.then((rows) => {
 			if (crmRelink([item, ...crmUnits(item)])) { Store.touch("base"); st.slug = crmSizesKey(item); st.msg = "ID розмірів змінили в CRM: тут уже нові. Натисніть «Зберегти», а потім «Опублікувати сайт»."; }
-			crmSizesSet(st, item, rows);
+			const lost = crmSizesSet(st, item, rows);
 			let n = 0;
 			for (const u of crmUnits(item)) { const row = st.rows.get(crmIdOf(u)); if (row && !u.crmPending && !crmClash(u, row) && crmApplyRow(u, row)) n++; }
 			if (n) { Store.touch("base"); st.msg = `Наявність оновлено зі складу CRM: ${n}. Натисніть «Зберегти», а потім «Опублікувати сайт».`; }
+			if (lost.length) [st.msg, st.msgErr] = [crmTypedLost(lost), true];
 		}, (e) => { st.status = "error"; st.error = e.message; })
 		.finally(() => S.crm === st && crmDraw(item));
 }
@@ -4041,12 +4093,13 @@ async function crmSaveSizes(btn, item) {
 	if (err) return toast(err.msg, true);
 	crmSizeIds(item);
 	// зниклому розміру вписали інший ID: що там лежить, людина ще не бачила (так само в crmSaveItem)
-	if (S.crm?.id === item.id && S.crm.rows && crmUnits(item).some((u) => crmTies.has(u) && !u.crmLinked && !S.crm.slug.split(",").includes(crmIdOf(u)))) { S.crm = null; rerender(); return toast("ID у CRM змінено — перечитую залишки, перевірте й збережіть ще раз", true); }
+	if (S.crm?.id === item.id && S.crm.rows && crmUnits(item).some((u) => crmTies.has(u) && !u.crmLinked && !S.crm.slug.split(",").includes(crmIdOf(u)))) { crmForget(item); rerender(); return toast("ID у CRM змінено — перечитую залишки, перевірте й збережіть ще раз", true); }
 	const st = S.crm?.id === item.id ? S.crm : (S.crm = { id: item.id, slug: "" }), cas = new Set();
 	btn.disabled = true;
 	let msg, bad = false;
 	try {
-		await crmSizesKnow(st, item);
+		const lost = await crmSizesKnow(st, item);
+		if (lost.length) { [st.msg, st.msgErr] = [crmTypedLost(lost), true]; toast(st.msg, true, 7000); return crmSaved(item); }
 		const all = crmUnits(item).filter(crmIdOf), at = (u) => crmRowAt([...st.rows.values()], crmIdOf(u)), taken = all.filter((u) => crmClash(u, at(u))), units = all.filter((u) => !taken.includes(u));
 		if (taken.length) crmTakenSay(taken.map((u) => [u, at(u)]));
 		if (!units.length) return crmSaved(item);
@@ -4197,7 +4250,7 @@ async function crmLink(btn) {
 		for (const u of units) delete u.crmPending;
 		crmApplyResult(units, r);
 		const alone = Store.alone(item);
-		S.crm = null;
+		crmForget(item);
 		Store.touch("base");
 		toast(`Звʼязано з CRM: кількість узято звідти${alone ? "" : `. ${SAVE_SELF}`}`, false, alone ? undefined : 7000);
 		if (alone) await saveAll({ note: "склад CRM" });
@@ -4340,6 +4393,7 @@ function crmPlan(rows) {
 		plan.send.push({ p, id, row, ch });
 	}
 	const known = new Set(D.products.flatMap((p) => [p, ...crmUnits(p)]).map(crmIdOf).filter(Boolean)); // і позиція самого товару, якому потім додали розміри
+	for (const x of plan.noId) if (x.row && !crmOther(x.p, x.row)) known.add(x.id); // річ уже запропоновано звʼязати з товаром без ID: додати її ще раз — дістати два товари з одним ID
 	plan.orphans = rows.filter((r) => !known.has(r.slug));
 	// ID змінили в CRM: зниклий товар і новий рядок CRM з тією самою назвою — пропонуємо перев'язати
 	for (const g of plan.gone) {
@@ -4458,7 +4512,7 @@ async function crmSyncApply(btn) {
 	const gone = plan.gone.filter(on("crmGone"));
 	const relink = gone.filter((g) => g.to).map((g) => ({ p: g.p, id: g.to.slug, row: g.to }));
 	const recreate = gone.filter((g) => !g.to).map((g) => ({ p: g.p, id: g.id, row: null }));
-	const imports = plan.orphans.filter(on("crmImport"));
+	const given = new Set([...assign, ...relink].map((x) => x.id)), imports = plan.orphans.filter((r) => on("crmImport")(r) && !given.has(r.slug)); // позначили обидва рядки про ту саму річ: один ID — один товар
 	// Назва / ціна, змінені лише в CRM, — спершу в адмінку, тоді в CRM піде вже узгоджене значення
 	let pulled = 0;
 	for (const x of send) if (crmPull(x)) pulled++;
@@ -4580,7 +4634,7 @@ async function crmAutoSync(force = false, fresh = 0) {
 			const got = await CRM.push(body).catch((e) => { fail = e.message; return {}; });
 			const res = crmApplyResult(send.map((x) => x.p), got, cas);
 			stock += res.stock; changed ||= res.changed; conflicts = res.conflicts;
-			const open = !fail && S.crm && !S.crm.row && send.find((x) => crmOwner(x.p).id === S.crm.id);
+			const open = !fail && S.crm && send.find(({ p, id }) => crmOwner(p).id === S.crm.id && !(S.crm.rows ? S.crm.rows.has(id) : S.crm.row));
 			if (open) crmLoadItem(crmOwner(open.p)); // панель відкритого товару спитала раніше, ніж він зʼявився в CRM
 		}
 		let saved = false;
@@ -5020,6 +5074,7 @@ async function uploadMedia(files, put) {
 	files ??= await pickFiles("image/*", true);
 	if (!files.length) return;
 	let ready;
+	const form = put && S.draft; // фото нового запису: з форми можуть піти раніше, ніж воно завантажиться
 	const chosen = S.pickSrc, say = (text) => toast(text, false, WORK_MS);
 	say(resizeOn() ? "Оптимізую й завантажую…" : "Завантажую…");
 	try {
@@ -5031,11 +5086,13 @@ async function uploadMedia(files, put) {
 	const n = ready.length;
 	if (!n) return;
 	if (put) for (const { rec } of ready) put(rec.src);
+	const left = form && S.draft !== form && !itemsOf(form.col).includes(form.item) && formMark(form.item) !== form.blank; // порожню форму вже забуто, а тепер у ній є фото
+	if (left) createItem(form.col, form.item, "draft", form.id);
 	S.mediaQ = ""; // нове фото має бути видно
 	const inPicker = !!document.querySelector('#overlay [data-act="pick-media"]');
 	inPicker || !document.getElementById("overlay") ? rerender() : rerenderSoon(); // поки фото вантажилось, могли відкрити інше вікно
 	if (inPicker) openMediaPicker(n === 1 && (!S.pickSrc || S.pickSrc === chosen) ? ready[0].rec.src : S.pickSrc); // щойно завантажене вже позначене, якщо тим часом не обрали інше
-	toast(put ? (n > 1 ? `Додано фото: ${n}` : "Фото завантажено й поставлено") : `Завантажено в media/: ${n}`);
+	toast(left ? `Фото завантажено. «${form.item.title}» із ним — у списку «${COL[form.col].label}», чернеткою` : put ? (n > 1 ? `Додано фото: ${n}` : "Фото завантажено й поставлено") : `Завантажено в media/: ${n}`);
 }
 /** Створити або оновити зменшені копії вже завантажених картинок (без зміни основного файлу). Другий запуск, доки триває перший, зробив би ті самі файли ще раз. */
 async function buildSizes(items) {
@@ -5573,6 +5630,7 @@ function rerenderSoon() {
 document.addEventListener("click", (e) => {
 	const el = e.target.closest("[data-act]");
 	if (!e.target.closest("#dropdown") && !el?.dataset.act?.endsWith("menu")) closeDropdown();
+	else if (e.target.closest("#dropdown a")) setTimeout(closeDropdown); // після самого переходу: відкритий уже розділ не перемальовується, і меню лишилося б
 	if (!el || el.disabled) return;
 	const act = el.dataset.act;
 	const blocksOf = () => S.current?.item?.blocks;
@@ -7007,7 +7065,8 @@ async function deployKeep(p) {
 	const made = MADE[p === "feed.xml" ? p : p.split("/").pop() === "index.html" ? "index.html" : /\/page\/cards(-\d+)?\.json$/.test(p) ? "cards.json" : /(^|\/)page\/goods\.json$/.test(p) ? "goods.json" : ""];
 	return !made || !made.test(await (await GH.read(GH.siteBranch, joinPath(GH.siteDir, p), GH.siteRepo))?.text() ?? "");
 }
-/** Остання публікація з цього браузера; Sites.at("checked") — коли вона востаннє завершилась успішно (навіть «без змін»), Sites.at("published") — з якої версії даних. */
+/** Остання публікація з цього браузера: коміт, коли скінчилася (at), з якої версії даних (version) і станом на коли (from). Те саме про останню успішну, навіть
+ * «без змін»: Sites.at("checked") — станом на коли її дані, Sites.at("published") — їхня версія. */
 const ghLast = () => { const l = readJSON(Sites.at("last")); return l.sha ? l : null; };
 const ghTarget = () => `${GH.siteRepo} → ${GH.siteBranch}${GH.siteDir ? " /" + GH.siteDir : " (корінь)"}`;
 /** Чи перетинаються два місця в GitHub: та сама тека або одна всередині іншої. */
@@ -7065,6 +7124,7 @@ function setDeploy(state, note = "") {
 async function deployGitHub() {
 	if (S.deploying) return;
 	if (!GH.ready()) { location.hash = "#/settings/storage"; return toast("Спершу вкажіть токен і репозиторій GitHub", true); }
+	if (!Store.canWrite) { location.hash = "#/settings/storage"; return toast("Токен і репозиторій вписано, але GitHub ще не підключено: натисніть «Підключити GitHub», тоді опублікуйте", true, 7000); }
 	if (ghClash()) return toast("Дані адмінки лежать у теці, куди публікується сайт: публікація могла б їх стерти — вкажіть для сайту окрему гілку або теку", true);
 	const other = siteClash();
 	if (other) return toast(clashText(other), true);
@@ -7073,7 +7133,7 @@ async function deployGitHub() {
 	const log = [];
 	// що публікувати, вирішуємо зараз, а не коли GitHub відповість: людина тим часом пише далі. Незбережене — таким, яким його запише saveData
 	const data = Object.fromEntries(Object.keys(FILES).map((k) => [k, Store.pending[k] ? null : JSON.parse(JSON.stringify(Store.body(k)))]));
-	let ok = false, sent = false, version = dataVersion(Store.disk), done; // sent — коміт є, ok — і на сайті справді все; version — які саме дані туди пішли
+	let ok = false, sent = false, version = dataVersion(Store.disk), from = nowISO(), done; // sent — коміт є, ok — і на сайті справді все; version і from — які саме дані туди пішли
 	setDeploy("busy");
 	if (location.hash.startsWith("#/export")) rerender();
 	const prog = (t) => { const el = document.getElementById("gh-progress"); if (el) el.textContent = t; };
@@ -7082,6 +7142,7 @@ async function deployGitHub() {
 		if (save) {
 			prog("Зберігаю зміни…");
 			if (!(await saveData({ checked: true }))) { log.push("✗ Не опубліковано: зміни не збережено"); return; }
+			if (!data.base) from = Store.savedAt;
 			for (const k of Object.keys(data)) data[k] ??= JSON.parse(Store.saved[k]);
 			version = dataVersion(Store.disk);
 		}
@@ -7120,11 +7181,11 @@ async function deployGitHub() {
 		// «Зберегти» чи нове фото під час публікації пересуває ту саму гілку: публікуємо поверх, даних публікація не пише
 		const r = await push().catch((e) => { if (sameBranch() && e.status === 422 && /fast.?forward/i.test(e.message)) return push(); throw e; });
 		if (sameBranch() && r.commit) await Store.status(); // гілка даних теж пішла вперед
-		const lost = r.failed.length, note = r.cancelled ? "" : (Store.dirtyAny ? ". Зміни, зроблені під час публікації, на сайт ще не пішли" : "") + warnNote(), noteMs = note ? 9000 : undefined; // зауваження треба встигнути прочитати
+		const lost = r.failed.length, note = r.cancelled ? "" : (Store.dirtyAny || dataVersion(Store.disk) !== version ? ". Зміни, зроблені під час публікації, на сайт ще не пішли" : "") + warnNote(), noteMs = note ? 9000 : undefined; // зауваження треба встигнути прочитати
 		for (const x of r.failed) log.push(`✗ ${x.path}: ${x.error}`);
 		if (lost && !r.cancelled) { // цих фото на сайті немає: «усе опубліковано» було б неправдою, доки публікація їх не прочитає
-			const at = await siteCommit().catch(() => ""), cut = GH.siteDir ? GH.siteDir.length + 1 : 0;
-			if (at) [pub.site, pub.at] = [at, Date.now()];
+			const { date: at = "", sha } = await siteCommit().catch(() => ({})), cut = GH.siteDir ? GH.siteDir.length + 1 : 0;
+			if (at) [pub.site, pub.sha, pub.at] = [at, sha, Date.now()];
 			localStorage.setItem(Sites.at("lost"), JSON.stringify({ at, paths: r.failed.map((x) => decodeSafe(x.path.slice(cut))) }));
 		}
 		done = { changed: r.changed.length, deleted: r.deleted.length, lost, cancelled: !!r.cancelled };
@@ -7137,7 +7198,7 @@ async function deployGitHub() {
 			r.deleted.slice(0, 200).forEach((p) => log.push(`  ✗ ${p}`));
 			let pages = "";
 			try { pages = (await GH.api("/{repo}/pages", { repo: GH.siteRepo })).html_url || ""; } catch {}
-			localStorage.setItem(Sites.at("last"), JSON.stringify({ sha: r.commit, url: r.url, at: nowISO(), target: ghTarget(), pages }));
+			localStorage.setItem(Sites.at("last"), JSON.stringify({ sha: r.commit, url: r.url, at: nowISO(), from, version, target: ghTarget(), pages }));
 			toast(lost ? `Сайт опубліковано, але без фото: ${lost}. Які саме — в «Експорті»` : `Сайт опубліковано на GitHub${note}`, !!lost, lost ? undefined : noteMs);
 			sent = true;
 			ok = !lost;
@@ -7147,7 +7208,7 @@ async function deployGitHub() {
 		toast("Публікація не вдалася: " + e.message, true);
 	} finally {
 		if (ok) { // «без змін» нового коміту не дає, але сайт актуальний
-			localStorage.setItem(Sites.at("checked"), nowISO());
+			localStorage.setItem(Sites.at("checked"), from);
 			localStorage.setItem(Sites.at("published"), version);
 			localStorage.removeItem(Sites.at("lost"));
 		}
@@ -7176,9 +7237,9 @@ async function updateSelf() {
 	try {
 		if (!Store.canWrite) return tell("skip", "GitHub не підключено");
 		if (Store.pendingAny || Store.dirtyAny || Sites.hasDraft(Sites.key)) return tell("skip", "є незбережені зміни: відкрийте сайт і збережіть їх");
-		const [site, same, ...saved] = await Promise.all([siteCommit(), publishedNow(), ...Object.values(FILES).map((f) => lastCommit(GH.repo, GH.branch, joinPath(GH.dir, f)))]);
+		const [{ date: site, sha }, data, ...saved] = await Promise.all([siteCommit(), dataNow(), ...Object.values(FILES).map((f) => lastCommit(GH.repo, GH.branch, joinPath(GH.dir, f)))]);
 		if (!site) return tell("skip", "ще не публікували");
-		if (!same && saved.some((t) => (Date.parse(t) || 0) > (Date.parse(site) || 0))) return tell("skip", "є збережені, але не опубліковані зміни: перегляньте їх і опублікуйте самі");
+		if (!siteFresh({ site, sha, data, saved: saved.map((c) => c.date).sort().at(-1) })) return tell("skip", "є збережені, але не опубліковані зміни: перегляньте їх і опублікуйте самі");
 		const r = await deployGitHub();
 		if (r?.ok) return tell("ok", r.changed || r.deleted ? `оновлено файлів: ${r.changed}${r.deleted ? `, прибрано: ${r.deleted}` : ""}` : "без змін: сайт уже актуальний");
 		tell("error", asked.length ? excerpt(asked[0].replace(/\s+/g, " "), 260) : r?.lost ? `опубліковано без фото: ${r.lost}` : S.exportLog.replace(/\s+/g, " ") || document.querySelector(".toast")?.textContent || "не опубліковано");
