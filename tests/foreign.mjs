@@ -37,6 +37,8 @@ evil.media = evil.media.map((m, i) => {
 		original: { width: bad("ow"), height: bad("oh"), size: bad("os") }, sizes: m.sizes && Object.fromEntries(Object.entries(m.sizes).map(([k, v]) => [k, { ...v, width: bad("sw"), height: bad("sh"), size: bad("ss") }])) };
 });
 evil.menus[0].name += tag("menu.name");
+evil.products[2].currency += tag("products[2].currency"); // не [1]: той у кошику, у списку його не видно
+evil.products[2].crmPending = { stock: tag("crmPending.stock"), minStock: 0, track: true };
 evil.site.logoSize = { width: tag("logo.w"), height: tag("logo.h") };
 evil.site.logoSource = "x.png";
 evil.theme = { ...evil.theme, brandLight: tag("theme.brandLight"), logoHeight: tag("theme.logoHeight"), navFontSize: tag("theme.navFontSize") };
@@ -120,10 +122,11 @@ try {
 		const wait = (ms) => new Promise((r) => setTimeout(r, ms)), act = (s) => document.querySelector(s)?.click();
 		location.hash = "#/media"; await wait(300); act('[data-act="media-open"]'); await wait(200); if (!document.querySelector(".media-detail")) out.push("вікно фото не відкрилось"); look("фото");
 		location.hash = "#/content/products"; await wait(300); act('[data-act="row-menu"]'); await wait(100); look("меню рядка");
+		act('#list-rows [data-act-input="bulk-one"]'); act('[data-act-input="bulk-all"]'); await wait(100); act('[data-act="bulk-price"]'); await wait(200); if (!/різні валюти/.test(document.getElementById("overlay")?.textContent)) out.push("масова ціна не відкрилась"); look("масова ціна");
 		location.hash = "#/content/pages/" + READY.D.pages.find((p) => p.slug === "home").id; await wait(300); act('[data-act="block-add"], [data-act="add-block"], [data-act="block-picker"]'); await wait(100); if (!document.querySelector(".picker-item")) out.push("вибір блока не відкрився"); look("вибір блока");
 		return out;
 	})()`);
-	ok("вікна фото, меню рядка й вибору блока — теж", !boxes.length, boxes);
+	ok("вікна фото, меню рядка, масової ціни й вибору блока — теж", !boxes.length, boxes);
 	ok("перевірка сайту на таких даних не падає", (await t.run("READY.validateSite().length")) > 0);
 
 	/* ---------- скрипти компонента ---------- */

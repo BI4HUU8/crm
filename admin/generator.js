@@ -426,15 +426,22 @@ const ICON_ALIAS = { check: "check-circle", shield: "shield-check", users: "user
 /* ---------- текст із поля portableText (простий markdown) ---------- */
 /** «->текст<-» — абзац, заголовок, цитата чи пункт списку по центру (кнопка «По центру» в редакторі опису). */
 export const CENTERED = /^->\s*([\s\S]+?)\s*<-$/;
+/** Невидима межа (U+2060): редактор ставить її там, де зірочка злилася б із сусідньою чи з літерою («пре*фікс*», курсив одразу після жирного). На сайт не йде. */
+export const MD_GAP = "\u2060";
+/** Посилання в тексті: [напис](адреса). «]» усередині напису — з MD_GAP після неї або останньою. */
+export const MD_LINK = /\[((?:[^\]]|\]\u2060|\](?=\]\())+)\]\(((?:[^()\s]|\([^()\s]*\))+|[^)\s]+)\)/g;
+/** Рядкова розмітка → HTML, одна для сайту й для редактора в адмінці. href(адреса) — що поставити в посилання; адреса вже пройшла esc(). */
+export const mdInline = (src, href) => esc(src)
+	.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
+	.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+	.replace(/(^|[\s(«„“—–\u2060]|&quot;)\*(?!\s)(.+?)\*(?=[\s).,!?:;»”“…—–\u2060-]|&quot;|$)/g, "$1<em>$2</em>")
+	.replace(MD_LINK, (m, text, url) => `<a href="${href(url)}">${text}</a>`)
+	.replaceAll(MD_GAP, "")
+	.replace(/\n/g, "<br>");
 /** Той самий текст без міток вирівнювання: для описів у пошуку, фіда й карток. */
-export const uncenter = (s) => String(s ?? "").replace(/^([ \t]*(?:#{2,4}\s+|>\s?|[-•*]\s+|\d+[.)]\s+)?)->\s*([\s\S]+?)\s*<-[ \t]*$/gm, "$1$2");
+export const uncenter = (s) => String(s ?? "").replaceAll(MD_GAP, "").replace(/^([ \t]*(?:#{2,4}\s+|>\s?|[-•*]\s+|\d+[.)]\s+)?)->\s*([\s\S]+?)\s*<-[ \t]*$/gm, "$1$2");
 function richText(src) {
-	const inl = (s) => esc(s)
-		.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
-		.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-		.replace(/(^|[\s(])\*(?!\s)(.+?)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
-		.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => `<a href="${/^\s*javascript:/i.test(u) ? "#" : u}">${t}</a>`)
-		.replace(/\n/g, "<br>");
+	const inl = (s) => mdInline(s, (u) => (/^\s*javascript:/i.test(u) ? "#" : u));
 	const tag = (t, s) => { const c = CENTERED.exec(s); return `<${t}${c ? ' class="text-center"' : ""}>${inl(c ? c[1] : s)}</${t}>`; };
 	const item = /^\s*(?:[-•*]|\d+[.)])\s+/;
 	const out = [];

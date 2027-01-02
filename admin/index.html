@@ -740,7 +740,7 @@ button, input, select, textarea { text-shadow: inherit; }
 import { BlockStyles, cssFault } from "./blocks-css.js";
 import {
 	createGenerator, decodeSafe, nowISO, live, has, esc, imgSrc, slugify, lines, excerpt, isKidsSet,
-	isSvg, ICON_SIZES, APP_LINK, plain, splitList, CENTERED, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, MORE_BLOCKS, GALLERY_FIELDS, SALE_FIELDS, saleEnd, defaultTexts, pageKind, SITE_IGNORE,
+	isSvg, ICON_SIZES, APP_LINK, plain, splitList, CENTERED, MD_GAP, MD_LINK, mdInline, SITE_CSS, PRODUCT_FIELDS, SERVICE_PAGES, fullPaths, newTab, ICON_DEFAULT, FORM_BLOCK, MORE_BLOCKS, GALLERY_FIELDS, SALE_FIELDS, saleEnd, defaultTexts, pageKind, SITE_IGNORE,
 } from "./generator.js";
 import { untilOf, blockWhy } from "./more-blocks.js";
 
@@ -1955,14 +1955,18 @@ const CRM = {
 	fetchAll(fresh = 0) {
 		if (this.asking) return this.asking;
 		if (this.rows && performance.now() - this.at < fresh) return Promise.resolve(this.rows);
-		const mine = () => this.asking === ask; // ні — за цей час каталог змінився (stale), і запамʼятовувати відповідь не можна
-		const ask = this.asking = this.readAll().then((rows) => { if (mine()) [this.rows, this.at] = [rows, performance.now()]; return rows; }).finally(() => { if (mine()) this.asking = null; });
+		const mine = () => this.asking === ask;
+		const ask = this.asking = this.req("GET").then((j) => {
+			if (!mine()) return this.fetchAll(); // за цей час каталог змінився (stale): відповідь уже стара, питаємо ще раз
+			[this.rows, this.at] = [this.readAll(j), performance.now()];
+			return this.rows;
+		}).finally(() => { if (mine()) this.asking = null; });
 		return ask;
 	},
 	/** Далі каталог уже інший (запис у CRM, інша адреса): відповіді, яку вже прочитано чи замовлено, не повторювати. */
 	stale() { this.asking = this.rows = null; },
-	async readAll() {
-		const j = await this.req("GET");
+	/** Відповідь з усім каталогом → памʼять; повертає рядки. */
+	readAll(j) {
 		this.cache = new Map();
 		this.renamed = new Map();
 		this.remember(j.products, j.renamed);
@@ -1985,7 +1989,7 @@ const CRM = {
 		this.stale();
 		const out = { added: [], updated: [], unchanged: [], conflicts: [], products: [] };
 		for (let i = 0; i < products.length; i += CRM_MAX) {
-			const j = await this.req("POST", { body: { products: products.slice(i, i + CRM_MAX) } });
+			const j = await this.req("POST", { body: { products: products.slice(i, i + CRM_MAX) } }).finally(() => this.stale()); // каталог, замовлений під час запису, міг його ще не бачити
 			for (const k of Object.keys(out)) out[k].push(...(j[k] || []));
 			this.remember(j.products, j.renamed);
 		}
@@ -2240,7 +2244,7 @@ const LINK_KEY = /(^|_)(url|href|link)$/i;
 const LINK_OPTIONAL = new Set(["eyebrow_url", "back_url", "empty_link_url", "video_url"]);
 /** Відео вставляється за адресою ролика навіть без «https://» — це не посилання. */
 const isVideo = (u) => /(youtube(-nocookie)?\.com|youtu\.be|vimeo\.com)\//i.test(u);
-const mdLinks = (text) => [...String(text ?? "").matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)].map(([, label, url]) => ({ label, url }));
+const mdLinks = (text) => [...String(text ?? "").matchAll(MD_LINK)].map(([, label, url]) => ({ label: label.replaceAll(MD_GAP, ""), url }));
 /** Посилання з полів (fields — схема), які покупець побачить: { label, url }. Порожня url — напис на кнопці є, а адреси немає. */
 function* fieldLinks(fields, o) {
 	for (const f of fields || []) {
@@ -2859,7 +2863,7 @@ function openBulkPrice() {
 			${sel("round", "Округлити", [["0.01", "До копійок"], ["1", "До цілих"], ["5", "До 5"], ["10", "До 10"], ["50", "До 50"], ["100", "До 100"]])}
 			${sel("old", "Стара ціна", BULK_OLD)}</div>
 			${items.some((p) => variantsOf(p).some((v) => has(v.price))) ? `<div class="hint">Розміри, які мають свою ціну, зміняться так само; «Поставити одну ціну» дасть усім розмірам ціну товару.</div>` : ""}
-			${cur.size > 1 ? `<div class="hint">Серед обраних різні валюти (${[...cur].join(", ")}): число береться у валюті самого товару.</div>` : ""}
+			${cur.size > 1 ? `<div class="hint">Серед обраних різні валюти (${esc([...cur].join(", "))}): число береться у валюті самого товару.</div>` : ""}
 			<div class="bulk-list" id="bp-list"></div></div>
 		<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="bulk-price-ok" id="bp-ok">Змінити ціни</button></div></div>`);
 	drawBulkPrice();
@@ -3185,6 +3189,11 @@ function viewDashboard() {
 	</div>`;
 }
 
+/** Ціна в списку товарів: своя, а без неї — з розмірів, як на сайті. */
+const listPrice = (p) => {
+	const x = !Number(p.price) && variantsOf(p).length ? priceOf(p) : { price: p.price };
+	return (x.many ? "від " : "") + price(x.price, p.currency);
+};
 /** Сортування списку для перегляду: [значення, назва в списку, заголовок колонки]. Порядок у base.json не змінює. */
 const LIST_SORT = [["", "Порядок на сайті", "Оновлено"], ["created", "Новіші за створенням", "Створено"], ["updated", "Новіші за оновленням", "Оновлено"], ["published", "Новіші за публікацією", "Опубліковано"]];
 /** Дата запису за ключем; для старих записів без created — дата публікації або оновлення. */
@@ -3235,7 +3244,7 @@ function viewList(slug) {
 		<td class="w-check"><input type="checkbox" class="checkbox" data-act-input="bulk-one" aria-label="Обрати"></td>
 		${isProd || isCat ? `<td class="c-thumb">${r.image ? `<img class="thumb" src="${esc(sizedImg(imgSrc(r.image), "sm").src)}" alt="" loading="lazy">` : `<span class="thumb"></span>`}</td>` : ""}
 		<td class="title-cell"><a href="#/content/${slug}/${esc(r.id)}">${esc(r.title)}</a>${slug === "pages" && special(r.slug) ? ` <span class="badge" style="margin-inline-start:6px">${esc(special(r.slug))}</span>` : ""}</td>
-		${isProd ? `<td class="c-price" style="white-space:nowrap">${price(r.price, r.currency)}${r.compareAt ? ` <s class="faint">${price(r.compareAt, r.currency)}</s>` : ""}</td><td>${(variantsOf(r).length ? isAvail(r) : r.inStock) ? '<span class="badge badge-success">В наявності</span>' : '<span class="badge">Немає</span>'}</td><td class="c-stock" style="white-space:nowrap" data-stock="${esc(r.id)}">${crmStockCell(r)}</td>` : ""}
+		${isProd ? `<td class="c-price" style="white-space:nowrap">${listPrice(r)}${r.compareAt ? ` <s class="faint">${price(r.compareAt, r.currency)}</s>` : ""}</td><td>${(variantsOf(r).length ? isAvail(r) : r.inStock) ? '<span class="badge badge-success">В наявності</span>' : '<span class="badge">Немає</span>'}</td><td class="c-stock" style="white-space:nowrap" data-stock="${esc(r.id)}">${crmStockCell(r)}</td>` : ""}
 		${slug === "pages" ? `<td><span class="mono faint">/${r.slug === "home" ? "" : esc(r.slug)}</span></td>` : ""}
 		<td>${statusBadge(r)}</td>
 		<td class="muted c-date">${fmtDate(S.listTab === "trash" ? r.deleted : dateOf(r, sortKey || "updated"))}</td>
@@ -4189,7 +4198,7 @@ function crmStockCell(p) {
 		return all.some((x) => x.pd) ? `<span class="badge badge-warning" title="Ще не все надіслано в CRM. ${tip}">${sum} · не в CRM</span>` : `<span class="${out.length ? `badge ${out.length === all.length ? "badge-danger" : "badge-warning"}` : ""}" title="${tip}">${sum}</span>`;
 	}
 	const pd = p.crmPending;
-	if (pd) return `<span class="badge badge-warning" title="Ще не надіслано в CRM: піде при синхронізації">${pd.stock ?? "—"} · не в CRM</span>`;
+	if (pd) return `<span class="badge badge-warning" title="Ще не надіслано в CRM: піде при синхронізації">${crmInt(pd.stock) ?? "—"} · не в CRM</span>`;
 	const id = crmIdOf(p);
 	if (!id) return '<span class="faint" title="Немає ID у CRM">—</span>';
 	if (crmCurBad(p)) return `<span class="faint" title="${esc(CRM_CUR_ERR)}">—</span>`;
@@ -4292,7 +4301,7 @@ function crmImportRow(r) {
 	const base = slugify(title) || "tovar-" + (slugify(r.slug) || uid().toLowerCase());
 	let slug = base, n = 2;
 	while (D.products.some((x) => x.slug === slug)) slug = `${base}-${n++}`;
-	const p = { id: uid(), slug, title, status: "draft", sku: r.slug, price: (Number(r.price_minor) || 0) / 100, compareAt: null, currency: "UAH", description: "", image: null, gallery: [], active: true, inStock: r.track !== 1 || r.stock > 0, crmId: r.slug, crmLinked: true, category: null, created: now, updated: now, published: null, deleted: null };
+	const p = { id: uid(), slug, title, status: "draft", sku: r.slug, price: Number(r.price_minor) ? r.price_minor / 100 : null, compareAt: null, currency: "UAH", description: "", image: null, gallery: [], active: true, inStock: r.track !== 1 || r.stock > 0, crmId: r.slug, crmLinked: true, category: null, created: now, updated: now, published: null, deleted: null };
 	crmSeenSet(p, r);
 	D.products.unshift(p);
 	return p;
@@ -4315,7 +4324,7 @@ function crmPlanHTML(plan) {
 			${list("ID раніше мав інший товар — пропускаються", plan.old, "У CRM цей ID змінили на новий, але за старим вона досі знаходить той товар. Впишіть своєму інший ID у CRM.", ({ p, id, row }) => `<div>${link(p)} <span class="mono faint">${esc(id)}</span> → ${esc(crmRowText(row))}, тепер <span class="mono faint">${esc(row.slug)}</span></div>`)}
 			${list("У кошику адмінки — не надсилаються", plan.trash, "", (p) => `<div>${esc(p.title || p.slug)} <span class="mono faint">${esc(crmIdOf(p))}</span></div>`)}
 			${list("Зникли з CRM", plan.gone, "Товар був у CRM, а тепер його там немає: видалили або змінили ID. Без позначки нічого не зміниться. Щоб прибрати товар із сайту, сховайте його в адмінці.", ({ p, id, to }) => `<label class="check-row"><input type="checkbox" class="checkbox" data-crm-gone="${esc(p.id)}" ${to ? "checked" : ""}> ${link(p)} <span class="mono faint">${esc(id)}</span> → ${to ? `перев'язати до ID <span class="mono">${esc(to.slug)}</span> <span class="faint">(та сама назва в CRM)</span>` : "створити в CRM знову (без обліку залишку)"}</label>`)}
-			${list("У CRM є, в адмінці немає", plan.orphans, "Відмічені з'являться в адмінці чернетками з назвою, ціною й наявністю з CRM: додайте фото й опис і опублікуйте. З адмінки товари CRM не видаляються: на них посилаються замовлення.", (r) => `<label class="check-row"><input type="checkbox" class="checkbox" data-crm-import="${esc(r.slug)}"> <span class="mono">${esc(r.slug)}</span> ${esc(r.name || "без назви")} <span class="faint">· ${esc(price((r.price_minor || 0) / 100, "UAH"))} · ${r.track === 1 ? `залишок ${r.stock}` : "без обліку"}</span> → додати в адмінку</label>`)}
+			${list("У CRM є, в адмінці немає", plan.orphans, "Відмічені з'являться в адмінці чернетками з назвою, ціною й наявністю з CRM: додайте фото й опис і опублікуйте. З адмінки товари CRM не видаляються: на них посилаються замовлення.", (r) => `<label class="check-row"><input type="checkbox" class="checkbox" data-crm-import="${esc(r.slug)}"> <span class="mono">${esc(r.slug)}</span> ${esc(r.name || "без назви")} <span class="faint">· ${Number(r.price_minor) ? price(r.price_minor / 100, "UAH") : "без ціни"} · ${r.track === 1 ? `залишок ${r.stock}` : "без обліку"}</span> → додати в адмінку</label>`)}
 			<div class="hint err" id="crm-sync-err"></div>
 		</div>
 		<div class="modal-foot"><button class="btn" data-act="close">Скасувати</button><button class="btn btn-primary" data-act="crm-sync-apply" ${plan.send.length || plan.noId.length || plan.gone.length || plan.orphans.length ? "" : "disabled"}>Застосувати</button></div></div>`;
@@ -4527,10 +4536,17 @@ function revDiff(a, b) {
 	const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})].filter((k) => !REV_SKIP.has(k) && !REV_KEEP.has(k)));
 	return [...keys].filter((k) => JSON.stringify(a?.[k] ?? null) !== JSON.stringify(b?.[k] ?? null));
 }
-/** Якою стане версія r, якщо її відновити. Товар, звʼязаний зі «Складом», лишається зі своїм ID у CRM: за старим замовлення товару не знайде. */
+/** «В наявності» товару рахує склад: рядок CRM з обліком або ще не надіслана кількість. Рядка ще не прочитано — вважаємо, що облік є. */
+const stockRules = (it) => (it.crmPending ? crmStockKnown(it) : !!it.crmLinked && CRM.cache.get(crmIdOf(it))?.track !== 0);
+/** Якою стане версія r, якщо її відновити. Товар, звʼязаний зі «Складом», лишається зі своїм ID у CRM: за старим замовлення товару не знайде.
+ * Наявність, яку рахує склад, теж нинішня: інакше сайт продавав би те, чого вже немає. */
 const revBack = (it, r) => {
-	const back = it.crmLinked ? { ...r.data, crmId: it.crmId } : r.data, now = new Map(variantsOf(it).filter((v) => v.crmLinked).map((v) => [v.id, v]));
-	return Array.isArray(back.variants) && now.size ? { ...back, variants: back.variants.map((v) => (now.has(v?.id) ? { ...v, crmId: now.get(v.id).crmId, inStock: now.get(v.id).inStock } : v)) } : back;
+	const back = { ...r.data }, now = new Map(variantsOf(it).filter((v) => v.crmLinked).map((v) => [v.id, v]));
+	if (it.crmLinked) back.crmId = it.crmId;
+	if (Array.isArray(back.variants) && now.size) back.variants = back.variants.map((v) => (now.has(v?.id) ? { ...v, crmId: now.get(v.id).crmId, inStock: now.get(v.id).inStock } : v));
+	if (variantsOf(back).length) back.inStock = isAvail(back);
+	else if (stockRules(it)) back.inStock = it.inStock;
+	return back;
 };
 /** base.json, яким він лежить у сховищі (без історії версій): лише читати. Розбирається раз на версію. */
 function savedBase() {
@@ -4557,6 +4573,15 @@ const Revs = {
 	got: new Map(), // id → { sha, list }: файли, які вже читали або писали
 	busy: new Set(), // id файлів, які саме читаються для панелі
 	lost: new Map(), // id → чому файл не прочитався
+	shown: { id: "", by: new Map() }, // версії запису id, які показано: ключ кнопки → сама версія
+	/** Ключ версії для кнопки. Не номер у списку: поки вікно відкрите, збереження додає нову версію, і всі номери зсуваються. */
+	key(id, r) {
+		if (this.shown.id !== id) this.shown = { id, by: new Map() };
+		this.shown.by.set(rowKey(r), r);
+		return rowKey(r);
+	},
+	/** Версія відкритого запису за ключем кнопки. */
+	byKey(key) { return this.shown.id === S.current?.item?.id ? this.shown.by.get(key) : undefined; },
 	file: (id) => encodeURIComponent(id).replace(/[.!~*'()]/g, (c) => "%" + c.charCodeAt(0).toString(16)) + ".json",
 	/** Усі файли історії у сховищі: шляхи від кореня проєкту. */
 	files() {
@@ -4650,11 +4675,11 @@ function revisionsPanel(slug, item) {
 	const list = Revs.list(id);
 	const cur = revData(item);
 	const state = why ? `<div class="hint err">Історію не прочитано: ${esc(why)}</div><button type="button" class="btn btn-sm" data-act="rev-retry" style="margin-top:8px">Спробувати ще раз</button>` : Revs.busy.has(id) ? `<div class="hint">Читаю історію…</div>` : "";
-	const rows = list.map((r, i) => {
-		const diff = revDiff(revBack(item, r), cur);
+	const rows = list.map((r) => {
+		const key = esc(Revs.key(id, r)), diff = revDiff(revBack(item, r), cur);
 		const same = !diff.length;
 		return `<div class="rev-row${same ? " rev-cur" : ""}"><div class="grow"><b>${esc(fmtLong(r.at))}</b><small>${r.note ? esc(r.note) + " · " : ""}${same ? "збігається з поточною версією" : "відрізняється: " + esc(diff.slice(0, 4).map(revLabel).join(", ") + (diff.length > 4 ? ` +${diff.length - 4}` : ""))}</small></div>
-			${same ? "" : `<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="rev-view" data-i="${i}" title="Порівняти з поточною">${ic("eye", "i-sm")}</button><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="rev-restore" data-i="${i}" title="Відновити цю версію">${ic("undo", "i-sm")}</button>`}</div>`;
+			${same ? "" : `<button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="rev-view" data-rev="${key}" title="Порівняти з поточною">${ic("eye", "i-sm")}</button><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="rev-restore" data-rev="${key}" title="Відновити цю версію">${ic("undo", "i-sm")}</button>`}</div>`;
 	}).join("");
 	return `<div class="side-sec" id="rev-panel"><h4>Ревізії${list.length ? ` <span class="faint">· ${list.length}</span>` : ""}</h4>
 		${rows || state ? rows : `<div class="hint" style="margin:0">Історії ще немає: версія з'явиться після першого «Зберегти» зі змінами.</div>`}
@@ -4668,9 +4693,8 @@ const revShow = (k, v) => {
 	if (typeof v === "object") return `<code style="white-space:pre-wrap;word-break:break-word">${cut(JSON.stringify(v, null, 1), 1200)}</code>`;
 	return cut(String(v), 1500).replace(/\n/g, "<br>");
 };
-function openRevision(i) {
-	const it = S.current?.item;
-	const r = it && Revs.list(it.id)[+i];
+function openRevision(key) {
+	const it = S.current?.item, r = Revs.byKey(key);
 	if (!r) return;
 	const cur = revData(it), back = revBack(it, r);
 	const diff = revDiff(back, cur);
@@ -4678,13 +4702,13 @@ function openRevision(i) {
 		<div class="modal-head"><h3>Ревізія від ${esc(fmtLong(r.at))}</h3><button class="btn btn-ghost btn-sm btn-icon" data-act="close">${ic("x")}</button></div>
 		<div class="modal-body">${diff.length ? `<table class="table rev-table"><thead><tr><th style="width:130px">Поле</th><th>У ревізії</th><th>Зараз</th></tr></thead><tbody>
 			${diff.map((k) => `<tr><td><b>${esc(revLabel(k))}</b></td><td>${revShow(k, back[k])}</td><td>${revShow(k, cur[k])}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">Ревізія збігається з поточною версією.</p>'}</div>
-		<div class="modal-foot"><button class="btn" data-act="close">Закрити</button>${diff.length ? `<button class="btn btn-primary" data-act="rev-restore" data-i="${i}">${ic("undo", "i-sm")} Відновити цю версію</button>` : ""}</div></div>`);
+		<div class="modal-foot"><button class="btn" data-act="close">Закрити</button>${diff.length ? `<button class="btn btn-primary" data-act="rev-restore" data-rev="${esc(key)}">${ic("undo", "i-sm")} Відновити цю версію</button>` : ""}</div></div>`);
 }
-function restoreRevision(i) {
-	const it = S.current?.item, list = it ? Revs.list(it.id) : [], r = list[+i];
+function restoreRevision(key) {
+	const it = S.current?.item, r = Revs.byKey(key);
 	if (!r) return;
 	if (!confirm(`Відновити версію від ${fmtLong(r.at)}? Поточні поля запису буде замінено (статус публікації не зміниться). Скасувати можна іншою ревізією.`)) return;
-	if (!list.some((x) => JSON.stringify(x.data) === revKey(it))) { // незбережений стан не губимо
+	if (!Revs.list(it.id).some((x) => JSON.stringify(x.data) === revKey(it))) { // незбережений стан не губимо
 		const box = (D.revisions ??= {});
 		box[it.id] = [{ at: nowISO(), data: revData(it), note: "перед відновленням" }, ...(box[it.id] || [])]; // новий список, а не доповнений: старий може саме записуватися
 	}
@@ -5951,10 +5975,10 @@ document.addEventListener("click", (e) => {
 			PIO.applyPlanned();
 			break;
 		case "rev-view":
-			openRevision(el.dataset.i);
+			openRevision(el.dataset.rev);
 			break;
 		case "rev-restore":
-			restoreRevision(el.dataset.i);
+			restoreRevision(el.dataset.rev);
 			break;
 		case "rev-retry":
 			Revs.retry(S.current?.item.id);
@@ -6024,14 +6048,7 @@ const RTE_SAFE = (u) => { u = String(u || "").trim(); return /^(https?:|mailto:|
 const rteKeep = (u) => RTE_SAFE(u) || (/^(javascript|vbscript|data):/i.test(String(u || "").replace(/[\0- ]/g, "")) ? "" : String(u || "").trim());
 /** Адреса для markdown: дужка чи пробіл закрили б посилання посеред адреси. У телефоні вони зайві, решті — код. */
 const rteHref = (u) => u.replace(/[()\s]/g, (c) => /^tel:/i.test(u) ? "" : c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c));
-function rteInl(src) {
-	return esc(src)
-		.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
-		.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-		.replace(/(^|[\s(])\*(?!\s)(.+?)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>")
-		.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (m, t, u) => `<a href="${esc(rteKeep(u.replace(/&amp;/g, "&")) || "#")}">${t}</a>`)
-		.replace(/\n/g, "<br>");
-}
+const rteInl = (src) => mdInline(src, (u) => esc(rteKeep(u.replace(/&amp;/g, "&")) || "#"));
 function rteToHtml(src) {
 	const item = /^\s*(?:[-•*]|\d+[.)])\s+/, out = [];
 	let list = null;
@@ -6064,25 +6081,36 @@ function rteMark(s, el, root) {
 	}
 	return s;
 }
+/* Початок і кінець курсиву та жирного, доки текст складається: зірочками вони стають у rteStars, коли видно сусідів. */
+const RTE_I = ["\ue000", "\ue001"], RTE_B = ["\ue002", "\ue003"];
+/** Позначки → зірочки. Де зірочка торкнулася б літери чи іншої зірочки, її не впізнали б ні сайт, ні редактор, — там між ними MD_GAP. */
+const rteStars = (s) => s
+	.replace(/(?:\ue000\ue002|\ue002\ue000)([^\ue000-\ue003\n]+)(?:\ue001\ue003|\ue003\ue001)/g, "\ue004$1\ue005") // усе і жирне, і курсивом
+	.replace(/[\ue000-\ue005](?=[\ue000-\ue005*])|\*(?=[\ue000-\ue005])/g, `$&${MD_GAP}`)
+	.replace(/[^\s(«„“"—–\u2060](?=\ue000)/g, `$&${MD_GAP}`)
+	.replace(/\ue001(?=[^\s).,!?:;»”“"…—–\u2060-])/g, `$&${MD_GAP}`)
+	.replace(/[\ue000\ue001]/g, "*").replace(/[\ue002\ue003]/g, "**").replace(/[\ue004\ue005]/g, "***");
 /** Кожен рядок окремо: розмітка markdown не переходить через перенесення рядка. */
-const rteWrap = (s, m) => s.split("\n").map((x) => (x.trim() ? x.match(/^\s*/)[0] + m + x.trim() + m + x.match(/\s*$/)[0] : x)).join("\n");
+const rteWrap = (s, [from, to]) => s.split("\n").map((x) => (x.trim() ? x.match(/^\s*/)[0] + from + x.trim() + to + x.match(/\s*$/)[0] : x)).join("\n");
 const RTE_BLOCK = /^(DIV|P|H[1-6]|UL|OL|LI|BLOCKQUOTE)$/;
-/** Рядковий вміст → markdown. bold, ital — уже всередині жирного / курсиву: вдруге не позначати. */
-function rteInlMd(node, bold = false, ital = false) {
+/** Рядковий вміст → markdown. */
+const rteInlMd = (node) => rteStars(rteRaw(node));
+/** Те саме ще з позначками замість зірочок. bold, ital — уже всередині жирного / курсиву: вдруге не позначати. */
+function rteRaw(node, bold = false, ital = false) {
 	let s = "";
 	for (const n of node.childNodes) {
-		if (n.nodeType === 3) { s += n.textContent.replace(/\u00a0/g, " "); continue; }
+		if (n.nodeType === 3) { s += n.textContent.replace(/\u00a0/g, " ").replace(/[\u2060\ue000-\ue005]/g, ""); continue; }
 		if (n.nodeType !== 1) continue;
 		const t = n.nodeName, w = n.style.fontWeight;
 		if (t === "BR") { s += "\n"; continue; }
 		const b = !bold && (t === "STRONG" || t === "B" || /^bold/.test(w) || +w >= 600);
 		const i = !ital && (t === "EM" || t === "I" || n.style.fontStyle === "italic");
-		let inner = rteInlMd(n, bold || b, ital || i);
+		let inner = rteRaw(n, bold || b, ital || i);
 		if (inner.trim()) {
-			if (i) inner = rteWrap(inner, "*");
-			if (b) inner = rteWrap(inner, "**");
+			if (i) inner = rteWrap(inner, RTE_I);
+			if (b) inner = rteWrap(inner, RTE_B);
 			const h = t === "A" && rteKeep(n.getAttribute("href"));
-			if (h) inner = `[${inner}](${rteHref(h)})`;
+			if (h) inner = `[${inner.replaceAll("]", "]" + MD_GAP)}](${rteHref(h)})`;
 		}
 		s += RTE_BLOCK.test(t) ? "\n" + inner + "\n" : inner;
 	}

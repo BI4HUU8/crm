@@ -24,6 +24,8 @@
  * І ще: публікація без непрочитаного фото — не «усе опубліковано», чернетки у вікні меню позначено, поля не стиснуті на жодній ширині.
  * Ще: новий товар чи розмір не затирає позиції, яка в CRM уже є під цим ID, і не обнуляє мінімумів; посилання viber: і tg: у тексті, стертий заголовок,
  * фото .jfif, зразок у Google під час набору, крайній блок «вгору», друга чужа зміна.
+ * І ще: ревізія не повертає наявності всупереч складу й не підміняється, поки відкрите її вікно; курсив поруч із лапкою, літерою чи жирним;
+ * ціна лише в розмірах у списку, товар із CRM без ціни, стара відповідь каталогу CRM.
  *
  *   node tests/editing.mjs [частина назви тесту …]   — без назв ідуть усі; кілька запусків із різними назвами можна вести водночас
  *
@@ -2564,6 +2566,71 @@ const TESTS = [
 		await t.run(`(READY.D.site.title = "Моє", READY.Store.touch("base"), READY.saveAll().then(() => 1))`); await t.run("1", idle);
 		t.outside("Чуже 2"); count.push(await look());
 		ok("чужа зміна: про ту саму — раз, про нову — знову", count.join() === "1,1,2", count);
+		return t;
+	},
+	async function ревізіяНаявністьІВікно(br) { // стара версія не повертає «В наявності» всупереч складу; відновлюється та версія, яку показує вікно
+		const slug = "richt", rev = (at, o) => ({ at, data: { slug, title: "Товар 1", price: 100, currency: "UAH", active: true, inStock: true, ...o } });
+		const t = await admin(br, { hash: `#/content/products/${product}`, crm: [row("t1", 0), row("t2", 1, { track: 0 })], mutate: (d) => {
+			Object.assign(d.products[0], { slug, inStock: false });
+			Object.assign(d.products[1], { inStock: false });
+			d.revisions = { [d.products[0].id]: [rev("2026-11-02T10:00:00.000Z", { description: "друга" }), rev("2026-11-01T10:00:00.000Z", { description: "перша" })], [d.products[1].id]: [rev("2026-11-01T10:00:00.000Z", { slug: "bez-obliku", title: "Товар 2" })] };
+		} });
+		const site = () => /schema\.org\/(\w*Stock)/.exec(t.G.text("me/shop", t.G.files("me/shop").find((p) => p.endsWith(`/${slug}/index.html`))))?.[1];
+		await t.run("1", "READY.S.crm?.row && document.querySelectorAll('#rev-panel .rev-row').length === 2");
+		const diff = await t.run(`document.querySelector("#rev-panel").textContent`);
+		await t.run(`(document.querySelectorAll('#rev-panel [data-act="rev-view"]')[1].click(), 1)`);
+		const title = await t.run(`document.querySelector("#overlay h3").textContent`);
+		await t.run(`(READY.D.products[0].description = "нинішня", READY.Store.touch("base"), READY.saveAll().then(() => 1))`); await t.run("1", idle); // нова версія стала першою, вікно досі відкрите
+		await t.run(`(ASKED.length = 0, document.querySelector('#overlay [data-act="rev-restore"]').click(), 1)`);
+		const got = await t.run(`[READY.D.products[0].description, ASKED[0], READY.D.products[0].inStock, document.getElementById("f-in_stock").checked]`);
+		ok("ревізія у вікні: збереження тим часом не підмінило версії", title.includes("01.11.2026") && got[0] === "перша" && got[1].includes("01.11.2026"), [title, got]);
+		ok("ревізія: «В наявності» лишається за складом, і серед відмінностей її немає", got[2] === false && got[3] === false && !diff.includes("наявність"), [diff, got]);
+		await t.run("READY.deployGitHub().then(() => 1)"); await t.run("1", idle);
+		ok("ревізія: після публікації сайт не продає того, чого на складі немає", site() === "OutOfStock", site());
+		await t.run(`(location.hash = "#/content/products/" + READY.D.products[1].id, 1)`);
+		await t.run(`(document.querySelector('#rev-panel [data-act="rev-restore"]').click(), 1)`, `READY.S.crm?.row?.track === 0 && document.querySelector('#rev-panel [data-act="rev-restore"]')`);
+		ok("ревізія: без обліку залишку наявність — з версії", await t.run("READY.D.products[1].inStock"), await t.run("READY.D.products[1]"));
+		return t;
+	},
+	async function курсивВпритул(br) { // курсив і жирне поруч із літерою, лапкою чи одне з одним: ні в редакторі, ні на сайті зірочок не видно
+		const t = await admin(br, { hash: `#/content/pages/${page}` });
+		const html = ["«<em>а</em>»", "пре<em>фікс</em>", "<em>сло</em>во", "<strong>а</strong><em>б</em>", "<em>а</em><strong>б</strong>", "<strong>а</strong><em>б</em> і <strong>в</strong><em>г</em>", "<em>а</em>-б", "\"<em>а</em>\"", "<em>а</em>… б", "<strong>сло<em>во</em></strong>",
+			"<strong><em>а</em> б</strong>", "<em><strong>а</strong> б</em> і <em>в <strong>г</strong></em>", "<strong><em>а</em></strong><em>б</em>", "<strong><em>а</em></strong><strong>б</strong>", "<strong>Ціна</strong>* без ПДВ", "<a href=\"/x\"><em>а</em></a>", "<a href=\"/x\">Ціна [грн]</a>", "<a href=\"/x\">а]б</a>", "[1] <a href=\"/x\">[2]</a>", "60*40*30, Ш*В*Г, ціна* і ціна**"];
+		const bad = await t.run(`${JSON.stringify(html)}.map((h) => { const d = document.createElement("div"); d.innerHTML = "<p>" + h + "</p>"; const want = d.innerHTML, md = READY.rteToMd(d); d.innerHTML = READY.rteToHtml(md); const again = READY.rteToMd(d); return [want.replace(/<(\\/?)strong><(\\/?)em>/g, "<$1em><$2strong>"), d.innerHTML.replace(/<(\\/?)strong><(\\/?)em>/g, "<$1em><$2strong>"), md, again]; }).filter(([a, b, md, again]) => a !== b || md !== again || /\\u2060/.test(b))`);
+		ok(`курсив упритул: ${html.length} поєднань після редактора ті самі`, !bad.length, bad);
+		await openBlock(t); await clear(t);
+		await t.type("Модель «"); await t.key(...ITALIC); await t.type("Nova"); await t.key(...ITALIC); await t.type("» і пре"); await t.key(...ITALIC); await t.type("фікс"); await t.key(...ITALIC); await t.type("ом");
+		const md = await t.run(PT), site = await t.run(`READY.buildSite().find(([p]) => p === "index.html")[1]`);
+		ok("курсив упритул: на сайті — курсив, без зірочок і невидимих знаків", site.includes("Модель «<em>Nova</em>» і пре<em>фікс</em>ом") && !site.includes("\u2060"), [md, /Модель.{0,80}/.exec(site)?.[0]]);
+		const links = await t.run(`(READY.D.pages.find((p) => p.slug === "home").blocks[0].values.body.pt = "[Ціна [грн]](/nemaie)", READY.linkIssues().filter((x) => x.msg.includes("/nemaie")).map((x) => x.msg))`);
+		ok("посилання з «]» у написі перевіряється, як і решта", links.length === 1 && links[0].includes("«Ціна [грн]»"), links);
+		return t;
+	},
+	async function ціниІСтарийКаталог(br) { // ціна лише в розмірах видна в списку; товар CRM без ціни — без ціни; відповідь CRM, замовлена до запису, нового не стирає
+		const size = (n, price) => ({ id: n, name: n, price, sku: "", crmId: `q-${n}`, inStock: true });
+		const t = await admin(br, { hash: "#/content/products", crm: [row("t1", 1), row("z9", 3, { name: "Ремінь", price_minor: 0 })], mutate: (d) => { clothes(d); Object.assign(d.products[1], { price: null, crmId: "", variants: [size("S", 300), size("M", 350)] }); delete d.products[1].crmLinked; } });
+		const cells = () => t.run(`Object.fromEntries([...document.querySelectorAll("tr[data-row]")].map((r) => [r.querySelector(".title-cell").innerText.trim(), r.querySelector(".c-price").innerText.replace(/\\s/g, " ").trim()]))`, `document.querySelector("tr[data-row]")`);
+		const was = await cells();
+		ok("список товарів: ціна лише в розмірах — «від» найменшої, своя — як була", was["Товар 2"] === "від 300 ₴" && was["Товар 1"] === "100 ₴", was);
+		await t.run(`(document.querySelector('[data-act="crm-sync"]').click(), 1)`);
+		const text = await t.run(`document.querySelector('[data-crm-import="z9"]').closest("label").innerText`, `document.querySelector('[data-crm-import="z9"]')`);
+		await t.run(`(document.querySelector('[data-crm-import="z9"]').checked = true, document.querySelector('[data-act="crm-sync-apply"]').click(), 1)`);
+		const p = await t.run(`READY.D.products.find((x) => x.crmId === "z9")`, `READY.D.products.some((x) => x.crmId === "z9") && ${idle}`);
+		ok("товар із CRM без ціни: в адмінці теж без ціни, а не 0", text.includes("без ціни") && p.price === null && (await t.run(`READY.validateSite().filter((x) => x.msg.includes("Ремінь") && x.msg.includes("Ціна 0")).length`)) === 0, [text, p]);
+
+		const r = await t.run(`(async () => {
+			const C = READY.CRM, real = C.req, it = (slug) => ({ slug, name: slug, price_minor: 100, stock: 5, min_stock: 0, track: 1 });
+			let gets = 0, go; const hold = new Promise((ok) => (go = ok));
+			C.reset();
+			C.req = async (m) => { if (m === "POST") return { added: ["new"], products: [it("new")] }; if (gets++) return { products: [it("old"), it("new")] }; await hold; return { products: [it("old")] }; };
+			try {
+				const ask = C.fetchAll();
+				await C.push([{ slug: "new" }]);
+				go();
+				return { rows: (await ask).map((x) => x.slug), has: C.cache.has("new"), all: C.all, gets, asking: C.asking };
+			} finally { C.req = real; C.reset(); }
+		})()`);
+		ok("каталог CRM, замовлений до запису: перечитано, щойно створений товар на місці", r.rows.join() === "old,new" && r.has && r.all && r.gets === 2 && r.asking === null, r);
 		return t;
 	},
 ];
