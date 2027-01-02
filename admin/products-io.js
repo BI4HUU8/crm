@@ -6,7 +6,7 @@
  * Один товар оновлює один рядок файлу (matchRows): спільний артикул розрізняє назва, а не вийшло — рядок пропускається з поясненням. Товар без змін лишається зі своєю датою.
  * Назву й адресу наявного товару міняє лише з галочкою у вікні: сама вона стоїть, коли збіг за id (файл із цієї адмінки).
  * Розміри — одна комірка: «S | M=1350 | L (немає)», тобто назва, своя ціна, якщо інша, і позначка, що його немає; у YML кожен розмір — окремий offer зі спільним group_id.
- * Offer із розміром без group_id — окремий товар зі своїм розміром; наявному товару його розмірів такий offer не міняє.
+ * Offer із розміром без group_id — окремий товар зі своїм розміром; наявному товару, в якого є й інші розміри, такий offer не міняє ні розмірів, ні ціни.
  * Файл може бути чужий: id — лише безпечні символи (SAFE_ID), адреси фото — лише http(s) і media/.
  * Спільні змінні й функції адмінки приходять через ctx: потрібна ще одна — допиши її і тут, і в loadProductsIO.
  */
@@ -28,14 +28,18 @@ const sizeOut = (v) => {
 	const t = String(v).trim().toLowerCase().replace(/[\s_]+/g, " ");
 	return /^([-–—]+|0+([.,]0+)?( ?(шт|од|pcs)\.?)?|ні|немає|нема|нет|no|none|false|out)$/.test(t) || /^(немає|нема|нет|не|ні|not|no) (?:(?:в|у|на|in|on) )?(наявн|налич|склад|продаж|stock|sale)/.test(t) || NO_STOCK_WORDS.some((re) => re.test(t));
 };
-/** І назад: [{ name, price, inStock }]. Дужки, які не про наявність («S (44)», «56 (0-3 міс)»), — частина назви; повтори — раз. */
+/** І назад: [{ name, price, inStock }]. Дужки, які не про наявність («S (44)», «56 (0-3 міс)»), — частина назви; повтори — раз. Ціна — і з валютою: «M=1350 грн». */
 const sizesFrom = (text) => {
 	const seen = new Set();
 	return String(text ?? "").split(/\s*[|\n]\s*/).map((x) => {
-		const out = /\s*\(([^()]*)\)\s*$/.exec(x), no = !!out && sizeOut(out[1]), m = /^(.*?)\s*=\s*([\d\s.,]+)$/.exec(no ? x.slice(0, out.index) : x), price = m ? num(m[2]) : null;
+		const out = /\s*\(([^()]*)\)\s*$/.exec(x), no = !!out && sizeOut(out[1]), m = /^(.*?)\s*=\s*([\d\s.,]*\d)\s*([^\d\s=]*)$/.exec(no ? x.slice(0, out.index) : x), price = m && (!m[3].replace(/[.,]/g, "") || currencyOf(m[3])) ? num(m[2]) : null;
 		return { name: (price ? m[1] : no ? x.slice(0, out.index) : x).trim(), price: price || null, inStock: !no };
 	}).filter((x) => x.name && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase()));
 };
+/** Найдовша назва розміру: довшу форма товару (addSizes) обрізає. */
+const SIZE_MAX = 60;
+/** Param чужого YML, який каже розмір, хоч би як звався розмір у цьому магазині: «Размер», «Size», «Розмір (UA)». */
+const SIZE_PARAM = /^(розмір|размер|size|rozmiar|größe)[иыsy]?(\s*\([^)]*\))?$/i;
 const csvCell = (v) => { const t = v == null ? "" : String(v); return /[";\n\r]/.test(t) || /^\s|\s$/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
 const xmlEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
 const cdata = (s) => `<![CDATA[${String(s ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
@@ -152,13 +156,17 @@ ${offers.join("\n")}
 		return Object.fromEntries([...Object.entries(OLD_NAMES).filter(([, slug]) => mine(slug)), ...[...PRODUCT_FIELDS.filter((d) => mine(d.slug)), ...own].flatMap((f) => [f.label, f.site.label, f.slug].filter(has).map((x) => [x.trim().toLowerCase(), f.slug]))]);
 	};
 
-	/** CSV за RFC 4180; роздільник (; , або табуляція) визначається за першим рядком. */
+	/** CSV за RFC 4180; роздільник (; , або табуляція) визначається за першим рядком або рядком «sep=;» від Excel.
+	 * _line — номер рядка таблиці, як у Excel: порожні рядки рахуються, а комірка на кілька рядків — ні. */
 	function parseCSV(text) {
 		text = text.replace(/^\uFEFF/, "");
+		const sep = /^"?sep=([;,\t])"?[;,\t]*(?:\r\n|\r|\n)/i.exec(text);
+		if (sep) text = text.slice(sep[0].length);
 		const first = text.slice(0, text.search(/\r?\n|$/));
-		const delim = [";", ",", "\t"].map((d) => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
-		const rows = [];
-		let row = [], cell = "", q = false;
+		const delim = sep?.[1] || [";", ",", "\t"].map((d) => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+		const rows = [], at = []; // at — номер кожного рядка rows
+		let row = [], cell = "", q = false, line = sep ? 2 : 1;
+		const end = () => { if (row.some((x) => x !== "")) { rows.push(row); at.push(line); } row = []; line++; };
 		for (let i = 0; i < text.length; i++) {
 			const c = text[i];
 			if (q) {
@@ -169,18 +177,17 @@ ${offers.join("\n")}
 			else if (c === "\n" || c === "\r") {
 				if (c === "\r" && text[i + 1] === "\n") i++;
 				row.push(cell); cell = "";
-				if (row.some((x) => x !== "")) rows.push(row);
-				row = [];
+				end();
 			} else cell += c;
 		}
 		row.push(cell);
-		if (row.some((x) => x !== "")) rows.push(row);
+		end();
 		if (!rows.length) return [];
 		const ALIAS = { ...attrNames(), назва: "title", name: "title", артикул: "sku", ціна: "price", "стара ціна": "compareAt", oldprice: "compareAt", "акція діє до": "saleUntil", "позначка на фото": "badge", валюта: "currency", категорія: "category", опис: "description", фото: "image", picture: "image", vendor: "brand", vendorcode: "sku", наявність: "inStock", available: "inStock" };
 		const known = new Map(csvCols(attrFields(), catOf).map(([k]) => [k.toLowerCase(), k]));
 		const head = rows[0].map((h) => { const k = h.trim().toLowerCase(); return known.get(k) || ALIAS[k] || h.trim(); });
-		return rows.slice(1).map((r) => {
-			const o = {};
+		return rows.slice(1).map((r, n) => {
+			const o = { _line: at[n + 1] };
 			head.forEach((h, i) => { if (h && r[i] !== undefined) o[h] = r[i].trim(); });
 			return o;
 		});
@@ -191,7 +198,7 @@ ${offers.join("\n")}
 		const cats = new Map([...doc.querySelectorAll("categories > category")].map((c) => [c.getAttribute("id"), c.textContent.trim()]));
 		const txt = (el, sel) => el.querySelector(sel)?.textContent.trim() ?? undefined;
 		const PARAM = { ...attrNames(), "показувати в магазині": "active" };
-		const sizeKey = variantField()?.slug, multi = new Set(attrFields().filter((f) => f.type === "text").map((f) => f.slug));
+		const sizeKey = variantField()?.slug, anySize = !!sizeKey && SIZE_PARAM.test(fieldLabel(variantField()).trim()), multi = new Set(attrFields().filter((f) => f.type === "text").map((f) => f.slug));
 		const site = siteBase(), own = (u) => /^\/(?!\/)/.test(u) || (site && u.toLowerCase().startsWith(site.toLowerCase() + "/")); // з адреси чужого сайту slug не беремо
 		return joinSizes([...doc.querySelectorAll("offers > offer")].map((o) => {
 			const r = { id: o.getAttribute("id") || undefined, title: txt(o, "name") ?? txt(o, "model"), price: txt(o, "price"), compareAt: txt(o, "oldprice"), currency: txt(o, "currencyId"), sku: txt(o, "vendorCode"), brand: txt(o, "vendor") };
@@ -206,7 +213,7 @@ ${offers.join("\n")}
 			const url = txt(o, "url");
 			if (url && own(url)) r.slug = decodeSafe(url.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop() || "");
 			for (const p of o.querySelectorAll("param")) {
-				const k = PARAM[(p.getAttribute("name") || "").trim().toLowerCase()];
+				const name = (p.getAttribute("name") || "").trim(), k = PARAM[name.toLowerCase()] || (anySize && SIZE_PARAM.test(name) ? sizeKey : "");
 				if (!k) continue;
 				if (k === sizeKey && has(r[k])) { r[k] += "\n" + p.textContent.trim(); continue; } // кілька розмірів в одному offer
 				r[k] = k === "active" ? (/^(ні|no|0|false)$/i.test(p.textContent.trim()) ? "0" : "1") : multi.has(k) ? p.textContent.split(/;\s*/).join("\n") : p.textContent.trim();
@@ -218,7 +225,7 @@ ${offers.join("\n")}
 		}));
 	}
 	/** Розміри одного товару в YML — окремі offer зі спільним group_id: складаємо їх назад в один товар. Різний колір — різні товари.
-	 * Без group_id offer — сам по собі товар зі своїм розміром (lone): наявному товару такий розмір не дістається, бо решти його розмірів файл не знає. */
+	 * Без group_id offer — сам по собі товар зі своїм розміром (lone): наявному товару такий розмір не дістається, бо решти його розмірів файл не знає (knowsAll). */
 	function joinSizes(rows) {
 		const f = variantField(), out = [], groups = new Map(), mine = new Map(D.products.flatMap((p) => variantsOf(p).map((v) => [`${p.id}-${v.id}`, p.id])));
 		for (const { group, ...r } of rows) {
@@ -253,9 +260,10 @@ ${offers.join("\n")}
 
 	/** Назва й адреса наявного товару у файлі, якщо вони інші: { title, slug }. Адреса, зайнята іншим товаром, не береться. */
 	function renamed(p, r) {
-		const title = has(r.title) ? r.title.replace(/\r/g, "") : "", slug = has(r.slug) ? safeSlug(r.slug) : "";
+		const title = has(r.title) ? r.title.replace(/\r/g, "") : "", slug = has(r.slug) ? safeSlug(r.slug) : "", own = String(p.title || "").trim();
+		const same = title === own || (r.lone && r.sizes.length === 1 && noSize(title, r.sizes[0].name, variantField()) === own); // «Костюм, розмір M» — той самий «Костюм»
 		return {
-			title: title !== String(p.title || "").trim() ? title : "",
+			title: same ? "" : title,
 			slug: slug !== p.slug && !D.products.some((x) => x !== p && !x.deleted && x.slug.toLowerCase() === slug.toLowerCase()) ? slug : "",
 		};
 	}
@@ -264,6 +272,13 @@ ${offers.join("\n")}
 	/** Адреса, яку товар із кошика отримає, коли повернеться: своя або, якщо її вже має інший товар, вільна — як у нового. */
 	const backSlug = (p) => uniqueSlug(D.products, p.slug || slugify(p.title) || uid().toLowerCase());
 	const code = (s) => String(s ?? "").trim().toLowerCase();
+	/** Розміри з рядка файлу: [{ name, price, … }] — назви не довші, ніж їх тримає форма, і без повторів; null — у файлі про них нічого. */
+	const rowSizes = (r) => {
+		const f = variantField(), list = f ? r.sizes || (has(r[f.slug]) ? sizesFrom(r[f.slug]) : null) : null;
+		return list && list.map((x) => ({ ...x, name: x.name.slice(0, SIZE_MAX).trim() })).filter((x, i, all) => all.findIndex((y) => code(y.name) === code(x.name)) === i);
+	};
+	/** Чи знає рядок про всі розміри товару. Offer без group_id (lone) називає лише свій: його ціна й наявність — не ціна й наявність усього товару. */
+	const knowsAll = (p, r) => !r.lone || (variantsOf(p).length > 0 && variantsOf(p).every((v) => r.sizes.some((x) => code(x.name) === code(v.name))));
 	/** id із файлу → id товару: безпечний лишається, у решті («x.1», кирилиця) небезпечні знаки стають кодами. Завжди однаково, тож наступний імпорт того самого файлу знайде той самий товар. */
 	const fileId = (id) => {
 		const own = String(id ?? "").trim(), safe = SAFE_ID.test(own) ? own : own.replace(/[^a-z\d-]/gi, (c) => "_" + c.codePointAt(0).toString(16));
@@ -331,14 +346,14 @@ ${offers.join("\n")}
 				const twin = fresh.find((x) => (has(r.id) && has(x.r.id) ? code(x.r.id) === code(r.id) : has(r.sku) && code(x.r.sku) === code(r.sku)));
 				if (twin) return skip(`«${r.title}» — ${has(r.id) && has(twin.r.id) ? `id «${r.id}»` : `артикул «${r.sku}»`} той самий, що в рядку ${twin.line}`);
 				fresh.push({ r, line });
-				if (!(num(r.price) > 0)) plan.unpriced++; // на сайті — «Ціну уточнюйте»
+				if (!(num(r.price) > 0) && !rowSizes(r)?.some((x) => x.price > 0)) plan.unpriced++; // на сайті — «Ціну уточнюйте»
 			}
 			if ((has(r.category) || has(r.categorySlug)) && !catFind(r)) plan.newCats.add(r.category || r.categorySlug);
 			const x = { r, target, catFind, byId: same, to: target && renamed(target, r) };
 			(target ? plan.update : plan.create).push(x);
 			if (x.to?.title || x.to?.slug) plan.names.push(x);
 			if (has(r.saleUntil) && dayOf(r.saleUntil) == null) plan.dates.push({ r, line });
-			if (target && r.lone) plan.lone.push(target);
+			if (target && !knowsAll(target, r)) plan.lone.push(target);
 			if (target?.deleted && has(r.title)) plan.back.push(target);
 			if (target && has(r.crmId) && !crmFree(target, r.crmId)) plan.crmKept.push(target);
 		});
@@ -371,10 +386,11 @@ ${offers.join("\n")}
 			const put = (k, v, mean = lines) => { if (JSON.stringify(mean(p[k])) !== JSON.stringify(mean(v))) p[k] = v; };
 			const text = (v) => String(v ?? "").replace(/\r/g, "").trim(), shown = (v) => v !== false;
 			if (has(r.crmId) && crmFree(p, r.crmId)) put("crmId", r.crmId.trim());
-			for (const k of ["sku", "imageAlt", ...attrFields().filter((f) => f.type !== "variants").map((f) => f.slug)]) if (has(r[k])) put(k, r[k].replace(/\r/g, ""));
+			const whole = knowsAll(p, r) || !variantsOf(p).length; // артикул і ціна одного розміру — не артикул і ціна товару
+			for (const k of [...(whole ? ["sku"] : []), "imageAlt", ...attrFields().filter((f) => f.type !== "variants").map((f) => f.slug)]) if (has(r[k])) put(k, r[k].replace(/\r/g, ""));
 			if (has(r.description) && !(r.plain && text(r.description) === descText(descHTML(p)))) put("description", r.description.replace(/\r/g, ""), text);
-			if (has(r.price)) put("price", num(r.price), num);
-			if (has(r.compareAt)) put("compareAt", num(r.compareAt) || null, (v) => num(v) || null); // 0 — прибрати стару ціну
+			if (whole && has(r.price)) put("price", num(r.price), num);
+			if (whole && has(r.compareAt)) put("compareAt", num(r.compareAt) || null, (v) => num(v) || null); // 0 — прибрати стару ціну
 			if (has(r.saleUntil) && dayOf(r.saleUntil) != null) put("sale_until", dayOf(r.saleUntil), (v) => v || "");
 			if (has(r.badge)) put("badge", r.badge.trim());
 			if (has(r.currency)) put("currency", currencyOf(r.currency) || p.currency, (v) => v || "UAH");
@@ -389,7 +405,7 @@ ${offers.join("\n")}
 		};
 		/** Розміри з файлу — увесь список: чого в ньому немає, те з товару зникає (позиція в CRM лишається). Наявний розмір упізнаємо за назвою, його ID і залишок у CRM не чіпаємо. */
 		const sizes = (p, r) => {
-			const f = variantField(), list = f ? r.sizes || (has(r[f.slug]) ? sizesFrom(r[f.slug]) : null) : null;
+			const list = rowSizes(r);
 			if (list?.length && sizesText(list) !== sizesText(p.variants)) {
 				for (const v of variantsOf(p)) if (!list.some((x) => code(x.name) === code(v.name))) dropSize(p, v);
 				addSizes(p, list.map((x) => x.name), true);
@@ -409,7 +425,7 @@ ${offers.join("\n")}
 			if (names && to.slug && renamed(target, r).slug) moveSlug(target, to.slug); // ще раз: адресу міг щойно зайняти інший рядок файлу
 			fill(target, r);
 			if (hidden && target.status === "published") target.published ||= now;
-			sizes(target, r.lone ? {} : r);
+			sizes(target, knowsAll(target, r) ? r : {});
 			if (target.deleted && has(r.title)) {
 				target.slug = backSlug(target); // без moveSlug: стара адреса й посилання на неї — вже іншого товару
 				target.deleted = null;
@@ -454,7 +470,7 @@ ${offers.join("\n")}
 					${plan.back.length ? `<dt>Повернути з кошика</dt><dd><b>${plan.back.length}</b> <span class="faint">(${esc(titles(plan.back))})</span>${((moved) => (moved.length ? `<div class="hint">Адресу вже має інший товар, тож буде нова: ${moved.slice(0, 5).map((p) => `«${esc(p.title)}» → ${at(p, backSlug(p))}`).join("<br>")}${moved.length > 5 ? "<br>…" : ""}</div>` : ""))(plan.back.filter((p) => backSlug(p) !== p.slug))}</dd>` : ""}
 					${plan.crmKept.length ? `<dt>«ID у CRM» лишиться свій</dt><dd><b>${plan.crmKept.length}</b> <span class="faint">(${esc(titles(plan.crmKept))})</span><div class="hint">Товар уже звʼязаний зі «Складом» CRM: інший ID з файлу розірвав би звʼязок із замовленнями.</div></dd>` : ""}
 					${plan.dates.length ? `<dt>Не дата акції</dt><dd><b>${plan.dates.length}</b><div class="hint err">${plan.dates.slice(0, 5).map(({ r, line }) => `рядок ${esc(line)}: «${esc(r.saleUntil)}»`).join("<br>")}${plan.dates.length > 5 ? "<br>…" : ""}</div><div class="hint">Решту рядка буде взято, а «Акція діє до» лишиться, як є. Дату пишіть так: 31.01.2027.</div></dd>` : ""}
-					${plan.lone.length ? `<dt>Розмір не взято</dt><dd><b>${plan.lone.length}</b> <span class="faint">(${esc(titles(plan.lone))})</span><div class="hint">У файлі ці розміри не зібрано в один товар (немає group_id), тож розміри наявних товарів лишаться, як є.</div></dd>` : ""}
+					${plan.lone.length ? `<dt>Розмір не взято</dt><dd><b>${plan.lone.length}</b> <span class="faint">(${esc(titles(plan.lone))})</span><div class="hint">У файлі ці розміри не зібрано в один товар (немає group_id), тож розміри наявних товарів лишаться, як є. Ціна товару, у якого є й інші розміри, — теж.</div></dd>` : ""}
 					${plan.names.length ? `<dt>Інша назва чи адреса</dt><dd><b>${plan.names.length}</b><div class="hint">${plan.names.slice(0, 5).map(({ target: p, to }) => `«${esc(p.title)}»${to.title ? ` → «${esc(to.title)}»` : ""}${to.slug ? `${to.title ? "; " : ": "}${at(p)} → ${at(p, to.slug)}` : ""}`).join("<br>")}${plan.names.length > 5 ? "<br>…" : ""}</div></dd>` : ""}
 					${plan.newCats.size ? `<dt>Нові категорії</dt><dd>${[...plan.newCats].map((c) => `<span class="tag">${esc(c)}</span>`).join(" ")}</dd>` : ""}
 					${plan.unpriced ? `<dt>Нові без ціни</dt><dd>${plan.unpriced}<div class="hint">На сайті буде «Ціну уточнюйте», у кошик їх не покласти. Ціну впишете пізніше.</div></dd>` : ""}

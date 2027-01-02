@@ -307,6 +307,24 @@ const scenario = async (A) => {
 			const said = $(".modal").textContent;
 			apply();
 			ok("YML без group_id: новому товару — розміри, наявному — ні, і вікно про це каже", D.products.length === n + 1 && D.products.at(-1).variants.map((v) => v.name).join() === "S,M" && JSON.stringify(suit.variants) === kept && said.includes("Розмір не взято") && said.includes("Костюм"), [D.products.at(-1).variants, suit.variants, said]);
+
+			// один розмір із файлу — не весь товар: його ціна, артикул і назва з розміром товару не міняють; а коли розмір у товару один — це він і є
+			Object.assign(suit.variants[1], { price: 120 });
+			const solo = put("K-6", "Шапка", [size("54")]);
+			await open(`<yml_catalog><shop><offers><offer id="K-1-л" available="false"><price>120</price><name>Костюм, розмір Л</name><vendorCode>K-1-L</vendorCode><param name="Розмір">Л</param></offer><offer id="K-6-54" available="true"><price>80</price><name>Шапка</name><param name="Розмір">54</param></offer></offers></shop></yml_catalog>`, "one.yml");
+			const asked = $(".modal").textContent;
+			apply();
+			ok("YML без group_id: ціна одного розміру не стає ціною всього товару, назва й артикул теж", [suit.price, suit.sku, suit.title, suit.inStock].join() === "100,K-1,Костюм,true" && suit.variants.map((v) => v.price).join() === ",120" && !asked.includes("Інша назва"), [suit, asked]);
+			ok("YML без group_id: у товару один розмір — ціну взято", solo.price === 80 && solo.variants.length === 1, solo);
+			// задовга назва розміру обривала імпорт посередині: попередні товари вже додано, решти немає, вікно відкрите
+			const from = D.products.length, long = "92-98 (зріст 92-98 см, обхват грудей 54-56 см, обхват талії 50-52 см)";
+			await open(`title;price;variants\nПерший;100;S | M=150 грн\nДругий;100;${long} | 104\nТретій;;S=500 | M=600\n`);
+			const plan = $(".modal").textContent;
+			apply();
+			const got = D.products.splice(from), slim = got.map((p) => p.variants.map((v) => v.name + "=" + v.price).join());
+			ok("задовга назва розміру імпорту не обриває, «M=150 грн» — ціна", !$(".modal") && slim.join(" | ") === `S=null,M=150 | ${long.slice(0, 60).trim()}=null,104=null | S=500,M=600`, slim);
+			ok("ціни лише в розмірах — товар не «без ціни»", !plan.includes("Нові без ціни"), plan);
+			ok("чужий YML: розмір упізнаємо й під іншою назвою", ["Размер", "Size", "Розмір (UA)"].every((x) => A.io().parseYML(offers([["1", "Сукня", "S"], ["2", "Сукня", "M"]], G).replaceAll('"Розмір"', `"${x}"`)).map((r) => r.sizes?.length).join() === "2") && A.io().parseYML(offers([["1", "Сукня", "S"]], G).replaceAll('"Розмір"', '"Розмір упаковки"'))[0].sizes === undefined);
 			D.products.splice(0, D.products.length, ...was);
 		}
 		const label = fields.find((x) => x.type === "variants").site, was = label.label;
@@ -324,6 +342,18 @@ const scenario = async (A) => {
 		const plainRows = A.io().parseYML(far);
 		ok("чужий YML у магазині без розмірів: як і досі, окремі товари", plainRows.length === 3 && plainRows.every((r) => !r.sizes), JSON.stringify(plainRows[0]));
 		D.products.splice(0, D.products.length, ...keep);
+	}
+
+	// ---------- чужі файли: рядок «sep=», порожні рядки, таблиця в описі, не українські назви ----------
+	{
+		const p = A.io().planImport(A.io().parseCSV('sep=;\r\ntitle;price;description\r\nДобрий;100;"два\r\nрядки"\r\n\r\n\r\nПоганий;сто;\r\n'));
+		ok("CSV: «sep=;» від Excel — не заголовок, номер рядка — як в Excel", p.create.length === 1 && p.skip.join() === "рядок 6: «Поганий» — ціна «сто» — не число".replace("«Поганий» — ", ""), [p.create.length, p.skip]);
+		const d = A.io().parseYML("<yml_catalog><shop><offers><offer id='1'><name>Т</name><description><![CDATA[<table><tr><th>Розмір</th><td>S</td></tr><tr><th>Груди</th><td>88</td></tr></table>]]></description></offer></offers></shop></yml_catalog>")[0].description;
+		ok("YML: клітинки таблиці в описі не злипаються", d === "Розмір S\nГруди 88", d);
+		const n = D.products.length;
+		A.io().applyImport(A.io().planImport(["Рубашка с вырезом", "Żółta sukienka", "Größe M", "Памʼятка"].map((title) => ({ title, price: "1" }))));
+		const slugs = D.products.splice(n).map((x) => x.slug).join();
+		ok("адреса з російської, польської й німецької назви: літери не зникають", slugs === "rubashka-s-vyrezom,zolta-sukienka,groesse-m,pamiatka", slugs);
 	}
 
 	const now = JSON.stringify(D.products);

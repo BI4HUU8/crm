@@ -122,6 +122,15 @@ const onlyShop = (base) => ({ ...structuredClone(base), pages: [], site: { ...ba
 /** Головна з власним SEO-заголовком. */
 const homeTitle = (base) => { const d = structuredClone(base); Object.assign(d.pages.find((p) => p.slug === "home"), { status: "published", deleted: null, seo: { title: "Свій <заголовок> головної" } }); return d; };
 
+/** Товар, у якому вік і стать вписано з «Для …». */
+function forKids(base) {
+	const d = structuredClone(base), f = (slug, role) => ({ slug, label: slug, type: "string", site: { label: slug, place: "", role } });
+	d.site.url ||= "https://kids.test";
+	d.collections.find((c) => c.slug === "products").fields.push(f("for_sex", "gender"), f("for_age", "age"));
+	Object.assign(d.products.find((p) => p.status === "published" && !p.deleted && p.active !== false && p.price > 0), { for_sex: "Для дівчинки", for_age: "Для дітей" });
+	return d;
+}
+
 /** Без адреси: немає sitemap.xml, фіду й розмітки, але сайт збирається. */
 const noUrl = (base) => { const d = everything(base); d.site.url = ""; return d; };
 
@@ -262,6 +271,12 @@ console.log([`${topic.length ? "✗" : "✓"} адмінка й шаблони �
 const tr = translations(await import("../admin/site-texts.js"), (await import("../admin/generator.js")).defaultTexts("uk"));
 bad += tr.length;
 console.log([`${tr.length ? "✗" : "✓"} переклади типових написів повні`, ...tr.slice(0, 12).map((s) => "  " + s)].join("\n"));
+/** Слова власника різними мовами: накладений платіж (поштомат його не приймає), дитячі набори розмірів, «для дітей» у полі віку. */
+const { isCodPay, isKidsSet } = await import("../admin/generator.js");
+const words = [...["Оплата при отриманні", "Оплата при получении", "Наложенный платёж", "Za pobraniem", "Cash on delivery", "Nachnahme"].filter((label) => !isCodPay({ label })), ...["Оплата на рахунок", "Code promo"].filter((label) => isCodPay({ label })),
+	...["Дитяче, зріст", "Для дітей, зріст", "Для малюків"].filter((x) => !isKidsSet([x, "92"])), ...["Взуття", "Для дорослих"].filter((x) => isKidsSet([x, "42"]))];
+bad += words.length;
+console.log(`${words.length ? "✗" : "✓"} накладений платіж і дитячі розміри впізнаємо різними словами${words.length ? ": " + words.join(", ") : ""}`);
 try {
 	if (save) {
 		const [files] = await run(br, (modern(work) ? viaModule : viaAdmin)(work), data);
@@ -295,6 +310,7 @@ try {
 				return [...editable(files).bad.filter((x) => /зашитий текст/.test(x)), ...(got === "ContactPage,AboutPage,AboutPage,WebPage" ? [] : ["вид сторінок: " + got])];
 			})),
 			check("SEO-заголовок головної: у Google і на вкладці — рівно він", homeTitle(data), ([files]) => { const h = new Map(files).get("index.html"), got = [/<title>(.*?)<\/title>/, /property="og:title" content="(.*?)"/].map((re) => re.exec(h)?.[1]); return got.every((x) => x === "Свій &lt;заголовок&gt; головної") ? [] : [got.join(" | ")]; }),
+			check("фід: вік і стать із «Для дітей», «Для дівчинки»", forKids(data), ([files]) => { const x = new Map(files).get("feed.xml") || ""; return x.includes("<g:age_group>kids</g:age_group>") && x.includes("<g:gender>female</g:gender>") ? [] : ["у feed.xml немає віку чи статі"]; }),
 			check("лапки й теги в написах", flat(clothes(data, nasty)), async ([files]) => (await inPage(br, (f) => (f === "run.html" ? "<script>globalThis.READY = 1</script>" : null), "run.html", SOUND(files))).value),
 		]);
 		console.log(reports.join("\n"));

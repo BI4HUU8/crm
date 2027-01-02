@@ -110,6 +110,20 @@ const TESTS = [
 		ok("дата акції: наявна лишилась, новий товар без неї — чернетка, зрозумілу взято", got.join(" ") === "OLD-1,draft,150,2027-03-03 N-1,draft,90, N-2,published,90,2027-01-31", got);
 		return t;
 	},
+	async function чужаТаблиця(br) { // категорія лише адресою, ціни лише в розмірах, назви файлів із macOS (NFD), викинутий товар із зауваженням
+		const t = await tab(br);
+		await t.run(`(READY.D.products.push({ ...structuredClone(READY.D.products[0]), id: "T1", slug: "vykynutyi", title: "Викинутий", sku: "TR-1", status: "published", published: "2026-12-01T00:00:00Z", deleted: "2026-12-02T00:00:00Z" }), 1)`);
+		const csv = Buffer.from("sku;title;price;categorySlug;image;variants\r\nS-1;Плаття;500;vechirni;Фото й.jpg;\r\nS-2;У розмірах;;vechirni;;S=500 | M=600\r\nTR-1;Викинутий;100;;nema.jpg;\r\n"), cats = Buffer.from("title;slug;menu\r\nВечірні сукні;vechirni;так\r\n");
+		await t.run(`READY.loadFill().then((f) => f.openFiles(${fileJS([["products.csv", csv], ["categories.csv", cats], ["Фото й.jpg".normalize("NFD"), PIC["A-1.jpg"], "image/jpeg"]])})).then(() => 1)`);
+		const see = await t.run(text, `document.getElementById("fl-pack")`);
+		ok("чужа таблиця: фото з macOS знайдено, ціни в розмірах — це ціни", !see.includes("немає фото «Фото") && !see.includes("Без ціни:"), see.slice(0, 900));
+		await t.run(`(document.getElementById("fl-run").click(), 1)`);
+		await t.run(text, `!READY.S.filling && document.getElementById("fl-log")`);
+		const got = await t.run(`[READY.D.categories.map((c) => [c.title, c.slug, c.status].join()), READY.D.products.filter((p) => /^(S|TR)-/.test(p.sku)).map((p) => [p.sku, p.status, READY.D.categories.find((c) => c.id === p.category)?.slug, !!p.image].join())]`);
+		ok("чужа таблиця: категорія, названа адресою, одна", got[0].join(" | ") === "Сукні,sukni,published | Вечірні сукні,vechirni,published" && got[1].filter((x) => x.startsWith("S-")).join(" ") === "S-1,published,vechirni,true S-2,published,vechirni,false", got);
+		ok("чужа таблиця: викинутий товар без фото повертається чернеткою, а не на сайт", got[1].some((x) => x.startsWith("TR-1,draft")), got);
+		return t;
+	},
 	async function одрукУФото(br) {
 		const t = await tab(br), live = (sku, o) => ({ id: sku, slug: sku.toLowerCase(), title: sku, status: "published", sku, price: 300, currency: "UAH", category: "C1", description: "", image: "https://x.test/a.jpg", gallery: [], active: true, inStock: true, crmId: "", updated: "2026-12-01T00:00:00Z", published: "2026-11-01T00:00:00Z", deleted: null, ...o });
 		await t.run(`(READY.D.products.push(...${JSON.stringify([live("L-1"), live("L-2"), live("L-3")])}), 1)`);

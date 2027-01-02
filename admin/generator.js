@@ -29,13 +29,15 @@ export const decodeSafe = (s) => { try { return decodeURIComponent(s); } catch {
 export const esc = (s) =>
 	String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const nowISO = () => new Date().toISOString();
-const TR = { а: "a", б: "b", в: "v", г: "h", ґ: "g", д: "d", е: "e", є: "ie", ж: "zh", з: "z", и: "y", і: "i", ї: "i", й: "i", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ь: "", ю: "iu", я: "ia", "'": "", "’": "" };
-export const slugify = (s) => [...String(s || "").toLowerCase()].map((c) => TR[c] ?? c).join("").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+const TR = { а: "a", б: "b", в: "v", г: "h", ґ: "g", д: "d", е: "e", є: "ie", ж: "zh", з: "z", и: "y", і: "i", ї: "i", й: "i", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ь: "", ю: "iu", я: "ia", "'": "", "’": "", "ʼ": "", "`": "",
+	ё: "e", ъ: "", ы: "y", э: "e", ў: "u", ł: "l", ß: "ss", ä: "ae", ö: "oe", ü: "ue", ø: "o", æ: "ae", œ: "oe", đ: "d" }; // сайт буває й російською, польською, німецькою
+/** Назва → адреса. Літера, якої немає в TR, лишається без значка («ż» → «z»), а не зникає: інакше «Żółta» дала б «ta». */
+export const slugify = (s) => [...String(s || "").normalize("NFC").toLowerCase()].map((c) => TR[c] ?? c.normalize("NFD").replace(/\p{M}+/gu, "")).join("").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
 export const live = (arr) => arr.filter((x) => !x.deleted);
 /** HTML-опис (YML) → текст із абзацами через порожній рядок, як у полі «Опис».
  *  Файл може бути чужий: DOMParser створює неактивний документ — скрипти й onerror не виконуються, картинки не вантажаться. */
 export function htmlToText(html) {
-	const { body } = new DOMParser().parseFromString("<body>" + String(html || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h\d)>/gi, "\n\n"), "text/html");
+	const { body } = new DOMParser().parseFromString("<body>" + String(html || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h\d)>/gi, "\n\n").replace(/<\/(td|th|dt)>/gi, " ").replace(/<\/(tr|dd)>/gi, "\n"), "text/html"); // клітинки таблиці інакше злиплися б в одне слово
 	body.querySelectorAll("script, style").forEach((el) => el.remove());
 	return body.textContent.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -265,7 +267,7 @@ export const DELIVERY_TYPES = [
 export const deliveryType = (t) => DELIVERY_TYPES.find((x) => x[0] === t) || DELIVERY_TYPES[0];
 const checkoutOn = (list) => (list || []).filter((x) => x.enabled !== false && has(x.label));
 /** Оплата при отриманні: у поштоматі Нова Пошта її не приймає. */
-export const isCodPay = (x) => x.id === "cod" || /накладен|налож|післяплат|при отриман/i.test(x.label);
+export const isCodPay = (x) => x.id === "cod" || /накладен|налож|післяплат|при отриман|при получ|pobrani|nachnahme|cash on delivery|(?<!\p{L})cod(?!\p{L})/iu.test(x.label);
 
 /* ---------- тема сайту → CSS-змінні поверх токенів ---------- */
 export const THEME_TOKENS = {
@@ -2082,7 +2084,7 @@ function sizeRank(s) {
 }
 export const bySize = (a, b) => { const x = sizeRank(a), y = sizeRank(b); return x[0] - y[0] || x[1] - y[1] || String(a).localeCompare(String(b)); };
 /** Готовий набір розмірів [назва, розміри, "adult" | "kids"] — дитячий? Без позначки (набори, складені до неї) — за назвою: «Дитяче, зріст». */
-export const isKidsSet = ([name, , who]) => (who ? who === "kids" : AGES.some(([id, , , re]) => id !== "adult" && re.test(String(name ?? "").trim())));
+export const isKidsSet = ([name, , who]) => (who ? who === "kids" : AGES.some(([id, , , re]) => id !== "adult" && re.test(String(name ?? "").trim().replace(FOR_WHOM, ""))));
 /** Таблиця з тексту: рядок таблиці — рядок тексту, клітинки — через «|» або табуляцію (так вставляється з Excel і Google Таблиць). Перший рядок — заголовки. */
 export const tableRows = (s) => String(s ?? "").split("\n").filter((l) => l.trim()).map((l) => l.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split(/\||\t/).map((c) => c.trim()));
 
@@ -2315,7 +2317,7 @@ export function createGenerator(data, theme) {
 	const modelMap = () => { const m = new Map(); for (const p of shopProducts()) { const k = modelOf(p).toLowerCase(); if (k) m.set(k, [...(m.get(k) || []), p]); } return m; };
 	const sameModel = (p) => (modelOf(p) && (MODELS || modelMap()).get(modelOf(p).toLowerCase())) || [];
 	const genderOf = (p) => byRole(p, "gender").map((f) => GENDERS.find(([, re]) => re.test(String(p[f.slug]).trim().replace(FOR_WHOM, "")))?.[0]).find(Boolean) || "";
-	const ageOf = (p) => byRole(p, "age").map((f) => AGES.find((a) => a[3].test(String(p[f.slug]).trim()))).find(Boolean) || null;
+	const ageOf = (p) => byRole(p, "age").map((f) => AGES.find((a) => a[3].test(String(p[f.slug]).trim().replace(FOR_WHOM, "")))).find(Boolean) || null;
 	/** Таблиця розмірів: своя в товарі, а без неї — категорії (лише для товару з розмірами). Одного заголовка без рядків мало.
 	 * Ні розмірів, ні таблиці серед полів товару немає — не показуємо й своєї: у формі її вже не виправити. */
 	const ownChart = () => !!variantField() || (D.collections || []).some((c) => c.slug === "products" && (c.fields || []).some((f) => f.slug === "size_chart"));

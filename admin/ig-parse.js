@@ -64,6 +64,16 @@ const PRICE = new RegExp(`(?<!\\p{L})(?:ціна|вартість|цена|ст�
 const BARE = new RegExp(`^${MONEY}\\s*(?:грн|₴|uah)\\.?(?:\\s*/?\\s*(?:шт|од)\\.?)?$`, "iu");
 const OWN = new RegExp(`^розмір\\p{L}*\\s*[:–—-]?\\s*(.+?)\\s*[–—:-]\\s*${MONEY}\\s*(?:грн|₴)`, "iu"); // «Розмір-146 р-2900 грн»
 const money = (s) => +s.replace(/\D/g, "");
+const CASH = new RegExp(`(?<![\\d.,])${MONEY}\\s*(?:грн|₴|uah)`, "giu");
+/** Число після «Ціна» — не завжди ціна: «Ціна на 92-98 р. 450 грн» починається з розмірів, а «450-550 грн» — це дві ціни. → { sum, check }; sum null — не зрозуміти. */
+function priceIn(line, pr, W) {
+	const sum = money(pr.at(-1)), rest = line.slice(pr.index + pr[0].length), cash = [...line.matchAll(CASH)].map((m) => money(m[1]));
+	const upTo = /^\s*[-–—/]\s*(\d[\d \u00a0]*)(?:грн|₴|uah)/iu.exec(rest), top = upTo && money(upTo[1]);
+	if (upTo && top > sum && top < sum * 10) return { sum, check: `ціну вказано як «${/\d.*/.exec(line.slice(pr.index))[0].trim()}» — звірте` };
+	const size = (sum <= 60 || W.heights.includes(sum)) && /^\s*(?:[-–—/,]\s*\d|(?:р|см|міс\p{L}*|рок\p{L}*|рік)(?!\p{L}))/iu.test(rest);
+	if (!size) return { sum };
+	return cash.length && !upTo ? { sum: cash[0] } : { sum: null, check: `ціну не зрозуміло: «${line}»` };
+}
 
 /** Підпис → [{ title, price, sizes: [{ name, price }], category, brand, …, description, checks }]; порожньо — у дописі товару немає.
  * all — товаром є кожен допис, хоч у ньому немає ні ціни, ні розмірів (магазин пише «ціна в дірект»). */
@@ -78,8 +88,10 @@ export function parseCaption(caption, W, all = false) {
 		if (sz) { (open || sections.at(-1) || section("")).own.push(...sz.names.map((name) => ({ name, price: money(own[2]) }))); continue; }
 		const pr = PRICE.exec(line) || BARE.exec(line);
 		if (pr) {
-			const sum = money(pr.at(-1)), of = pr.length > 2 ? pr[1].replace(/грн.*/iu, "").trim() : "";
+			const { sum, check } = priceIn(line, pr, W), of = pr.length > 2 ? pr[1].replace(/грн.*/iu, "").trim() : "";
 			if ((line.match(/\d{2,6}\s*(грн|₴)/giu) || []).length > 1) checks.push(`у рядку кілька цін: «${line}»`);
+			if (check) checks.push(check);
+			if (sum == null) { noPrice = true; continue; }
 			if (of && isType(of)) labelled.push({ label: of, price: sum });
 			else {
 				const wait = sections.filter((s) => s.price == null);
@@ -107,7 +119,7 @@ export function parseCaption(caption, W, all = false) {
 		if (!sections.length) head.push(line);
 		text.push(line);
 	}
-	if (!all && !priced && !noPrice && !sections.some((s) => s.names.length)) return [];
+	if (!all && !priced && !noPrice && !sections.some((s) => s.names.length || s.own.length)) return []; // own — «Розмір-146 р-2900 грн»: ціна в кожного розміру своя
 	if (!sections.length) section("");
 
 	const whole = [...head, ...text].join("\n"), split = labelled.length || (sections.length > 1 && sections.filter((s) => s.label).length >= sections.length - 1);
@@ -134,8 +146,8 @@ function build(g, post, W) {
 	const adj = type ? W.adjectives.filter((a) => beside(near, a.find, type.find)).map((a) => a[type.form]) : [];
 	const title = type ? [type.title, ...uniq(adj), brand, sex ? W.gender[sex][1] : ""].filter(Boolean).join(" ") + (same ? `: ${same}` : "") : cap((g.label || line).replace(/[.!…]+$/, "")).slice(0, 70);
 	if (!type) checks.push("не впізнано, що за товар: назва й категорія");
-	if (g.price == null) checks.push(NO_PRICE);
 	const extra = new Map(g.own.map((x) => [x.name, x.price])), sizes = uniq([...g.names, ...extra.keys()]).map((name) => ({ name, price: extra.has(name) && extra.get(name) !== g.price ? extra.get(name) : null }));
+	if (g.price == null && !(sizes.length && sizes.every((s) => s.price))) checks.push(NO_PRICE);
 	if (!sizes.length) checks.push("немає розмірів");
 	const skip = (l) => W.skip.some((x) => rx(x).test(l));
 	const description = post.text.filter((l) => !l || !skip(l)).map((l) => l.replace(/^[•·*✔✓✅—–-]+\s*/u, "- ")).join("\n").replace(/\n{3,}/g, "\n\n").trim();

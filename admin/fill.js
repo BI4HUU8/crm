@@ -13,7 +13,7 @@ import { NO_PRICE, toRows } from "./ig-parse.js";
 import { sameLegal } from "./launch.js";
 
 const PHOTO = /\.(jpe?g|png|webp|gif|avif|svg)$/i, LIST = /\.(csv|yml|xml|txt)$/i;
-const base = (p) => String(p).split(/[\\/]/).pop(), stem = (p) => base(p).replace(/\.[a-z0-9]+$/i, ""), low = (s) => String(s ?? "").trim().toLowerCase();
+const base = (p) => String(p).split(/[\\/]/).pop(), stem = (p) => base(p).replace(/\.[a-z0-9]+$/i, ""), low = (s) => String(s ?? "").normalize("NFC").trim().toLowerCase(); // NFC: macOS пише в назвах файлів «й» і «ї» двома знаками
 const SHOWN = 50, UNZIP_MAX = 600e6;
 /** Колонки, яких у таблиці категорій не буває. Ціна й артикул товару необовʼязкові, тож за самими ними товарів не впізнати. */
 const GOODS_COLS = ["price", "sku", "compareAt", "category", "categorySlug", "gallery", "variants"];
@@ -103,7 +103,7 @@ export default function initFill(ctx) {
 				if (!yml && !/^(product|товар)/i.test(base(path)) && (/^(categor|катего)/i.test(base(path)) || (rows.length && !rows.some((r) => GOODS_COLS.some((k) => k in r))))) cats.push(...rows);
 				else if (rows.length) tables.push({ path, rows });
 			}
-			const records = tables.flatMap(({ path, rows }) => rows.map((r, i) => ({ ...r, _line: tables.length > 1 ? `${i + 2} (${base(path)})` : i + 2 }))); // номер рядка — у своєму файлі
+			const records = tables.flatMap(({ path, rows }) => rows.map((r, i) => ({ ...r, _line: tables.length > 1 ? `${r._line ?? i + 2} (${base(path)})` : r._line ?? i + 2 }))); // номер рядка — у своєму файлі
 			if (!records.length && !cats.length) throw new Error(photos.length ? "є лише фото, немає таблиці товарів. Самі фото завантажуйте в «Медіа»" : "немає ні products.csv, ні categories.csv");
 			setPack({ from: [...files].length === 1 ? files[0].name : `файлів: ${all.length}`, photos, cats, records, notes });
 		} catch (e) { toast(`Пакет не відкрито: ${e.message}`, true, 9000); }
@@ -136,10 +136,13 @@ export default function initFill(ctx) {
 				else if (n > 1) checks.push(`кілька фото з назвою «${base(ref)}»${old && ref === r.image && has(imgSrc(old.image)) ? ", лишиться нинішнє" : ""}`);
 			}
 			const fine = !checks.some((x) => x !== NO_PRICE);
-			return { r: { ...r }, title: r.title, old, checks, on: true, live: r.status !== "draft" && (old?.status === "published" || (fine && (!old || has(r.status)))) }; // одрук у таблиці не знімає товар із сайту; чернетка без колонки status лишається чернеткою
+			const shown = old?.status === "published" && (!old.deleted || fine); // викинутий у кошик на сайті не стоїть: із зауваженням повертається чернеткою
+			return { r: { ...r }, title: r.title, old, checks, on: true, live: r.status !== "draft" && (shown || (fine && (!old || has(r.status)))) }; // одрук у таблиці не знімає товар із сайту; чернетка без колонки status лишається чернеткою
 		});
 		const list = [], put = (x) => { if (has(x.title) && !list.some((y) => low(y.title) === low(x.title))) list.push(x); };
 		for (const c of cats) put({ title: c.title, slug: c.slug, description: c.description, image: c.image, size_chart: c.size_chart ?? c["таблиця розмірів"], menu: c.menu ?? c["меню"], own: true });
+		// товар називає категорію лише адресою: беремо її назву, інакше та сама категорія зʼявилася б двічі
+		for (const { r } of rows) if (!has(r.category) && has(r.categorySlug)) r.category = [...list, ...live(D.categories)].find((c) => has(c.slug) && low(c.slug) === low(r.categorySlug))?.title || r.category;
 		F.pack = { from, photos, find, rows, cats: list, notes, ig, shown: SHOWN };
 		F.log = [];
 		syncCats();
@@ -357,7 +360,7 @@ export default function initFill(ctx) {
 	};
 	function packPanel() {
 		syncCats(); // тематику, поля чи категорії могли змінити після того, як пакет відкрили
-		const P = F.pack, on = P.rows.filter((x) => x.on), { bad } = planRows(on), take = on.length - bad.size, noPrice = on.filter((x) => !has(x.r.price) && !x.old).length, cats = usedCats();
+		const P = F.pack, on = P.rows.filter((x) => x.on), { bad, plan } = planRows(on), take = on.length - bad.size, noPrice = plan.unpriced, cats = usedCats();
 		const names = [...new Set([...live(D.categories).map((c) => c.title), ...(kitOn()?.kit?.categories || []).map((c) => c.title)])], charts = Object.keys(kitOn()?.kit?.charts || {});
 		F.opt.menu ??= (D.menus.find((m) => m.name === "footer_company") || D.menus[0])?.name || "";
 		return `<div class="panel" id="fl-pack"><div class="btn-row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Пакет: ${esc(P.from)}</h3><button class="btn btn-ghost btn-sm" data-act="run" ${act(() => { F.pack = null; rerender(); })}>${ic("x", "i-sm")} Прибрати</button></div>
