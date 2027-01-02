@@ -301,6 +301,7 @@ export async function changeItem(env, dealId, change, before = [], after = []) {
 const HAS_SLUG = "EXISTS (SELECT 1 FROM products WHERE id = ?1 AND slug = ?3)";
 export const renameStatements = (env, id, from, to) => [
   env.DB.prepare("UPDATE deal_items SET slug = ?3 WHERE slug = ?2 AND " + HAS_SLUG).bind(id, from, to),
+  env.DB.prepare("UPDATE deal_returns SET slug = ?3 WHERE slug = ?2 AND " + HAS_SLUG).bind(id, from, to),
   // Старий ID памʼятаємо: сайт і адмінка ще якийсь час знають товар за ним
   env.DB.prepare("INSERT INTO product_aliases (slug, product_id) SELECT ?2, ?1 WHERE " + HAS_SLUG + " ON CONFLICT(slug) DO UPDATE SET product_id = excluded.product_id").bind(id, from, to),
   env.DB.prepare("DELETE FROM product_aliases WHERE slug = ?1").bind(to),

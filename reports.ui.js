@@ -102,9 +102,14 @@ function profitHtml(p) {
   const gaps = [p.unknown && "позицій без собівартості: " + num(p.unknown), p.bare && "замовлень без товарів: " + num(p.bare)].filter(Boolean);
   return '<div class="table-wrap profit"><table><tbody>' +
     line("Виконані замовлення", uah(p.revenue)) + line("Собівартість проданого", minus(p.cost)) +
-    line("Списано зі складу", minus(p.written), "Брак, списання й різниця після інвентаризації — за собівартістю") + line("Витрати", minus(p.expenses)) +
+    line("Списано зі складу", minus(p.written), "Брак, списання, різниця після інвентаризації й повернене не на склад — за собівартістю") + line("Витрати", minus(p.expenses)) +
     line("Прибуток", '<span class="' + (p.total < 0 ? "bad-num" : "ok-num") + '">' + uah(p.total) + '</span>') + '</tbody></table></div>' +
     (gaps.length ? '<div class="np-hint" style="padding:0 16px 12px">⚠ Прибуток може бути меншим: ' + gaps.join(", ") + '. ' + (p.unknown ? 'Собівартість вписують у «Складі»: «⋯» → «Редагувати» або «Прихід». Минулі продажі без неї CRM дорахує сама.' : '') + '</div>' : '');
+}
+/* Повернення: що найчастіше вертають і чому */
+function returnsReport(list, period) {
+  return miniTable(["Причина", "Штук", "Сума, ₴"], list.map(r => [esc(r.reason), num(r.qty), num(r.sum_minor / 100)]), "Повернень за період немає.") +
+    (list.length ? '<div style="padding:10px 16px">' + csvLink("deal_returns", period, "CSV повернень") + '</div>' : '');
 }
 const SPEND_USUAL = ["Реклама", "Пакування", "Доставка", "Оренда", "Зарплата", "Податки", "Комісія банку"];
 function expensesHtml(e) {
@@ -171,6 +176,7 @@ function viewReports() {
       '<div class="panel"><h2>Топ товарів</h2>' + top + '</div>' +
       '<div class="panel"><h2>Способи оплати</h2>' + pay + '</div>' +
       '<div class="panel"><h2>За статусами</h2>' + st + '</div>' +
+      '<div class="panel"><h2>Повернення</h2>' + returnsReport(d.returns, "&from=" + r.from + "&to=" + r.to) + '</div>' +
       '<div class="panel"><h2>Закінчується на складі</h2>' + low + '</div>' +
     '</div>';
 }

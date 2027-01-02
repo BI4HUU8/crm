@@ -206,6 +206,9 @@
   .item-add input[type=number]{width:96px;flex:none}
   .pay-add input:first-child{flex:none}.pay-add input[type=date]{width:150px;flex:none}.pay-add input[type=text]{flex:1 1 120px;min-width:0}
   .pay-line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px 0}
+  .ret-line{padding:0 10px 4px}
+  .returns{margin:4px 10px 10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px}.returns .it{align-items:center;flex-wrap:wrap}.returns .it>span:first-child{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+  #retMoneyBox[hidden]{display:none}
   #payErr{margin:0;padding:0 10px 8px;min-height:0}#payErr:empty{display:none}
   .pay-st{font-size:13px;color:var(--muted)}.pay-st.paid{color:var(--ok);font-weight:600}.pay-st:is(.part,.back){color:var(--bad);font-weight:600}
   .setting select{width:auto;max-width:260px}
@@ -486,10 +489,10 @@ const ACTIVITY_TYPE_LABELS = {task:"Завдання",call:"Дзвінок",emai
 let settings = { companies:false, delete_buttons:false, card_headers:false, tg_token:"", tg_chat_id:"", x:{} };
 let stages = DEFAULT_STAGES.map(s => ({...s}));
 
-const state = { tab:"deals", q:"", editingStage:null, loading:false, newOrders:0, lastDealId:null, lastMsgId:null, lastInId:null, dbMsgId:null, lastNoteId:null, ready:false, schemaError:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],deal_payments:[],shipments:[],products:[],services:[]}, stats:{} };
+const state = { tab:"deals", q:"", editingStage:null, loading:false, newOrders:0, lastDealId:null, lastMsgId:null, lastInId:null, dbMsgId:null, lastNoteId:null, ready:false, schemaError:"", data:{companies:[],contacts:[],deals:[],activities:[],deal_items:[],deal_payments:[],deal_returns:[],shipments:[],products:[],services:[]}, stats:{} };
 
 /* Списки, які фронтенд довантажує окремими запитами (фаза 2) */
-const LIST_RESOURCES = ["companies", "contacts", "deals", "activities", "deal_items", "deal_payments", "shipments", "products", "services"];
+const LIST_RESOURCES = ["companies", "contacts", "deals", "activities", "deal_items", "deal_payments", "deal_returns", "shipments", "products", "services"];
 
 const SCHEMA = {
   companies: {
@@ -966,7 +969,7 @@ function navRows() {
 }
 
 /* Збій звʼязку видно в банері над розділом: порожній список чи тиша не мають виглядати як «нових замовлень немає» */
-const LIST_NAMES = {companies:"компанії", contacts:"контакти", deals:"замовлення", activities:"завдання", deal_items:"позиції замовлень", shipments:"посилки", products:"склад", services:"послуги"};
+const LIST_NAMES = {companies:"компанії", contacts:"контакти", deals:"замовлення", activities:"завдання", deal_items:"позиції замовлень", deal_payments:"оплати", deal_returns:"повернення", shipments:"посилки", products:"склад", services:"послуги"};
 const net = { down:"", expired:false, lists:[] };
 function setNet(change) {
   const was = net.expired;
@@ -1090,6 +1093,7 @@ async function readLists(only = LIST_RESOURCES) {
     services: () => settings.services ? fetchList("services", Infinity) : Promise.resolve([]),
     deal_items: () => fromDeal.then(from => from ? fetchList("deal_items", Infinity, "&from_deal=" + from) : []),
     deal_payments: () => fromDeal.then(from => from ? fetchList("deal_payments", Infinity, "&from_deal=" + from) : []),
+    deal_returns: () => fromDeal.then(from => from ? fetchList("deal_returns", Infinity, "&from_deal=" + from) : []),
   };
   // Не завантажилось — лишаємо попередні дані й кажемо про це в банері
   const failed = [];
@@ -1108,7 +1112,7 @@ const ROW_ORDER = {
 function mergeChanges({ ids, rows }) {
   for (const [r, found] of Object.entries(rows)) {
     const gone = new Set([...(ids[r] || []), ...found.map(x => x.id)]);
-    const ofDeals = new Set(["deal_items", "deal_payments", "shipments"].includes(r) ? ids.deals : []); // позиції, оплати й посилки прийшли всі, що є в замовленні
+    const ofDeals = new Set(["deal_items", "deal_payments", "deal_returns", "shipments"].includes(r) ? ids.deals : []); // позиції, оплати й посилки прийшли всі, що є в замовленні
     const old = state.data[r], kept = old.filter(x => !gone.has(x.id) && !ofDeals.has(x.deal_id));
     const known = new Set(old.map(x => x.id)), newest = old.reduce((m, x) => Math.max(m, x.id), 0);
     // Скільки всього записів у базі — для limitNote(). Старий запис, якого не було в списку, не новий: його вже пораховано
@@ -1146,7 +1150,7 @@ let syncing = Promise.resolve();
 function sync() {
   return syncing = syncing.catch(() => {}).then(syncNow);
 }
-const LINKED = ["deals", "contacts", "shipments", "deal_items", "deal_payments"]; // ці — лише разом, див. loadLists
+const LINKED = ["deals", "contacts", "shipments", "deal_items", "deal_payments", "deal_returns"]; // ці — лише разом, див. loadLists
 async function syncNow() {
   await Promise.allSettled([...listsLoading]);
   if (!state.ready) { await firstLoad(); return true; }
@@ -1371,7 +1375,7 @@ const selecting = (box) => { const s = getSelection(); return !s.isCollapsed && 
 /* Відкрита картка показує те саме, що й список. Не чіпаємо її, коли в ній щось набирають або поверх неї інше вікно */
 function cardData(id) {
   const deal = state.data.deals.find(d => d.id === id), client = deal && state.data.contacts.find(c => c.id === deal.contact_id);
-  return JSON.stringify([ymd(Date.now()), stages, settings.card_headers, (settings.x || {}).msg_templates, !state.data.products.length, deal, client, client && clientHistory(client.id), ...["deal_items", "deal_payments", "shipments", "activities"].map(r => (state.data[r] || []).filter(x => x.deal_id === id))]);
+  return JSON.stringify([ymd(Date.now()), stages, settings.card_headers, (settings.x || {}).msg_templates, !state.data.products.length, deal, client, client && clientHistory(client.id), ...["deal_items", "deal_payments", "deal_returns", "shipments", "activities"].map(r => (state.data[r] || []).filter(x => x.deal_id === id))]);
 }
 let cardShown = "";
 function refreshCard() {
@@ -2570,18 +2574,19 @@ function paidOf(id) {
   }
   return paidSums.by.get(id);
 }
-/* kind: none — не оплачено, part — частково, paid — повністю, back — у «Відмовлено» лишилися гроші клієнта, "" — казати нема про що.
+/* kind: none — не оплачено, part — частково, paid — повністю, back — у нас гроші клієнта (відмова, повернення товару чи переплата), "" — казати нема про що.
    Виконане до початку обліку оплат (payments_since) і без жодної оплати — не борг: про нього просто невідомо. Те саме правило — у reports.js */
 function payState(d) {
   const sum = paidOf(d.id), paid = sum || 0, total = Math.round((Number(d.amount) || 0) * 100), rest = total - paid;
   const old = sum === undefined && closedStageKeys().includes(d.stage) && String(d.created_at) < String((settings.x || {}).payments_since || "");
-  const kind = d.stage === "lost" ? (paid > 0 ? "back" : "") : old || !total && !paid ? "" : rest <= 0 ? "paid" : paid > 0 ? "part" : "none";
-  return { kind, paid, rest };
+  const back = Math.max(0, d.stage === "lost" ? paid : -rest); // скільки віддати клієнту
+  const kind = back ? "back" : d.stage === "lost" || old || !total && !paid ? "" : !rest ? "paid" : paid > 0 ? "part" : "none";
+  return { kind, paid, rest, back };
 }
 const uah = (minor) => num(minor / 100) + "\u00a0₴";
-function payText({ kind, paid, rest }) {
-  return kind === "paid" ? "Оплачено" + (rest < 0 ? ", переплата " + uah(-rest) : "") : kind === "part" ? "Оплачено " + uah(paid) + ", залишок " + uah(rest)
-    : kind === "none" ? "Не оплачено" : kind === "back" ? "Повернути клієнту " + uah(paid) : "";
+function payText({ kind, paid, rest, back }) {
+  return kind === "paid" ? "Оплачено" : kind === "part" ? "Оплачено " + uah(paid) + ", залишок " + uah(rest)
+    : kind === "none" ? "Не оплачено" : kind === "back" ? "Повернути клієнту " + uah(back) : "";
 }
 const payMark = (d) => { const s = payState(d); return s.kind && '<div class="pay-st ' + s.kind + '">' + payText(s) + '</div>'; };
 
@@ -2589,7 +2594,7 @@ const payMark = (d) => { const s = payState(d); return s.kind && '<div class="pa
 function paymentsHtml(deal) {
   const list = inOrder(state.data.deal_payments.filter(p => p.deal_id === deal.id)), s = payState(deal), known = payText(s);
   const usual = isCod(deal.payment_method) ? "" : deal.payment_method; // передоплату за накладеним платежем вносять інакше
-  const quick = s.kind === "back" ? "Повернено клієнту " + uah(s.paid) : (s.kind === "none" || s.kind === "part") && s.rest > 0 ? "Оплачено " + (s.kind === "part" ? "решту " : "") + uah(s.rest) : "";
+  const quick = s.kind === "back" ? "Повернено клієнту " + uah(s.back) : (s.kind === "none" || s.kind === "part") && s.rest > 0 ? "Оплачено " + (s.kind === "part" ? "решту " : "") + uah(s.rest) : "";
   return '<div class="deal-card-items" id="payBox"><h4>Оплати</h4>' +
     (list.length ? '<table class="items-table"><tbody>' + list.map(p => '<tr><td>' + esc(fmtDate(p.paid_at)) + (p.method ? ' <span class="muted">· ' + esc(p.method) + '</span>' : '') +
       (p.amount_minor < 0 ? ' <span class="muted">· повернення</span>' : '') + '</td><td style="text-align:right;white-space:nowrap"><b>' + uah(p.amount_minor) + '</b></td>' +
@@ -2630,13 +2635,86 @@ function bindPayments(deal) {
   $("#payAdd").onclick = add;
   fields().forEach(el => { el.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }; });
   if ($("#payAll")) $("#payAll").onclick = () => run("оплату не записано", async () => {
-    await save({ amount_minor: s.kind === "back" ? -s.paid : s.rest, paid_at: ymd(Date.now()), method: deal.payment_method || "" });
+    await save({ amount_minor: s.kind === "back" ? -s.back : s.rest, paid_at: ymd(Date.now()), method: deal.payment_method || "" });
     toast(s.kind === "back" ? "Повернення записано" : "Оплату записано");
   });
   box.querySelectorAll("[data-pay-del]").forEach(b => b.onclick = async () => {
     const p = state.data.deal_payments.find(x => x.id === Number(b.dataset.payDel)) || {};
     if (await ask("Прибрати оплату " + uah(p.amount_minor || 0) + " від " + fmtDate(p.paid_at) + "?", "Прибрати")) run("оплату не прибрано", () => api("/deal_payments/" + b.dataset.payDel, {method:"DELETE"}));
   });
+}
+
+/* ====================== Повернення й обмін (сервер — returns.js) ====================== */
+const RETURN_USUAL = ["Не підійшов", "Передумали", "Брак", "Пошкоджено в дорозі", "Надіслали не той товар"];
+const canReturn = (deal, items) => items.length > 0 && !["new", "lost"].includes(deal.stage); // у «Новому» товар не списано, а «Відмовлено» повертає його само
+function returnsHtml(deal, items) {
+  const list = inOrder(state.data.deal_returns.filter(r => r.deal_id === deal.id));
+  return (list.length ? '<div class="returns" id="returnsBox"><b>Повернено</b>' + list.map(r => '<div class="it"><span>' + esc(r.name || r.slug || "—") + ' <b>× ' + r.qty + '</b>' +
+      '<br><span class="muted">' + esc([r.reason, r.restocked ? "на склад" : "не на склад", fmtDate(r.created_at)].filter(Boolean).join(" · ")) + '</span></span>' +
+      '<span class="it-s">− ' + uah(r.amount_minor) + '</span><button type="button" class="btn sm" data-return-del="' + r.id + '" title="Записали помилково" aria-label="Прибрати повернення: ' + esc(r.name || r.slug) + '">Прибрати</button></div>').join("") + '</div>' : '') +
+    (canReturn(deal, items) ? '<div class="ret-line"><button type="button" class="btn sm" id="returnBtn">Повернення чи обмін</button></div>' : '');
+}
+function bindReturns(deal) {
+  if ($("#returnBtn")) $("#returnBtn").onclick = () => openReturn(deal.id);
+  document.querySelectorAll("#fields [data-return-del]").forEach(b => b.onclick = async () => {
+    const r = state.data.deal_returns.find(x => x.id === Number(b.dataset.returnDel)) || {};
+    if (!await ask("Прибрати повернення «" + (r.name || r.slug || "товар") + "» × " + r.qty + "? Товар і " + uah(r.amount_minor || 0) + " знову стануть частиною замовлення" + (r.taken && r.restocked ? ", а зі складу спишеться " + r.taken + " шт" : "") + "." +
+      "\n\nДодане в обмін і записане повернення грошей, якщо вони були, приберіть у картці окремо.", "Прибрати")) return;
+    b.disabled = true;
+    try { await itemJob(deal.id, async () => { await api("/deal_returns/" + b.dataset.returnDel, {method:"DELETE"}); await refresh(); }); repaintCard(deal.id); toast("Повернення прибрано"); }
+    catch (e) { cardFail(deal.id, "повернення не прибрано", itemErr)(e); b.disabled = false; }
+  });
+}
+
+/* Вікно повернення: скільки яких штук, причина, куди товар, сума; товари натомість — це обмін (той самий список, що й у формі нового замовлення) */
+async function openReturn(id) {
+  await itemsSaved(); // кількість, яку саме змінили в картці
+  const deal = state.data.deals.find(d => d.id === id), items = deal ? inOrder(state.data.deal_items.filter(i => i.deal_id === id)) : [];
+  if (!deal || !canReturn(deal, items) || !$("#modal").open || currentDealId !== id) return; // картку тим часом закрили
+  const total = Math.round((Number(deal.amount) || 0) * 100), goods = items.reduce((sum, i) => sum + i.quantity * i.unit_price_minor, 0), { paid } = payState(deal);
+  const only = items.length === 1 && items[0].quantity === 1;
+  const used = groupBy(state.data.deal_returns.filter(r => r.reason), r => r.reason), reasons = [...new Set([...[...used].sort((a, b) => b[1].length - a[1].length).slice(0, 15).map(([k]) => k), ...RETURN_USUAL])];
+  const picked = () => items.map(i => ({ i, n: Number($('[data-ret="' + i.id + '"]').value) || 0 })).filter(x => x.n);
+  const swapSum = () => draft.reduce((sum, i) => sum + i.quantity * i.unit_price_minor, 0);
+  let own = false; // суму вписали самі: більше не підставляємо
+
+  openSheet("Повернення чи обмін: замовлення №" + id, { resource:"deals", id, back:id, save: async (here) => {
+    const fields = items.map(i => $('[data-ret="' + i.id + '"]')), wrong = fields.find((el, k) => el.validity.badInput || el.value.trim() && !(Number.isSafeInteger(Number(el.value)) && Number(el.value) >= 0 && Number(el.value) <= items[k].quantity));
+    if (wrong) { wrong.focus(); throw new Error("Повернути можна від 1 штуки й не більше, ніж є в замовленні"); }
+    const back = picked();
+    if (!back.length) { fields[0].focus(); throw new Error("Вкажіть, скільки штук повернули"); }
+    if (!$("#retWhy").value.trim()) { $("#retWhy").focus(); throw new Error("Вкажіть причину повернення"); }
+    const sum = $("#retSum");
+    if (sum.validity.badInput || !sum.value.trim() || !(Number(sum.value) >= 0)) { sum.focus(); throw new Error("Сума повернення — число від 0"); }
+    if ($("#itemProduct")?.value.trim() && !await addToDraft()) return; // товар для обміну обрали, а «Додати» не натиснули
+    const r = await api("/deals/" + id + "/return", {method:"POST", body: JSON.stringify({ items: back.map(({ i, n }) => ({ id: i.id, n, was: i.quantity })), reason: $("#retWhy").value, restock: $("#retWhere").value === "1",
+      refund_minor: Math.round(Number($("#retSum").value) * 100), swap: draft.map(({ slug, quantity, unit_price_minor }) => ({ slug, quantity, unit_price_minor })), money_back: !$("#retMoneyBox").hidden && $("#retMoney").checked, method: isCod(deal.payment_method) ? "" : deal.payment_method })});
+    draft = []; // уже в замовленні
+    await refresh();
+    if (here()) leaveForm(editing); else repaintCard(id);
+    toast((r.items.length ? "Обмін записано" : "Повернення записано") + (r.payments.length ? ", клієнту повернено " + uah(-r.payments[0].amount_minor) : ""));
+  } },
+    '<div class="field"><span class="lbl">Що повертають</span><table class="items-table"><tbody>' + items.map(i => '<tr><td><label for="ret_' + i.id + '" style="margin:0;font-weight:400">' + esc(i.name || i.slug || "—") + '</label>' +
+      '<span class="muted">' + i.quantity + ' шт. по ' + uah(i.unit_price_minor) + '</span></td><td style="width:86px"><input type="number" class="qty-input" id="ret_' + i.id + '" data-ret="' + i.id + '" min="0" max="' + i.quantity + '" step="1" placeholder="0" value="' + (only ? 1 : "") + '"></td></tr>').join("") + '</tbody></table></div>' +
+    '<div class="row"><div class="field"><label for="retWhy">Причина</label><input type="text" id="retWhy" list="retWhys" maxlength="100" autocomplete="off" placeholder="Оберіть або впишіть"><datalist id="retWhys">' + reasons.map(r => '<option value="' + esc(r) + '">').join("") + '</datalist></div>' +
+      '<div class="field"><label for="retWhere">Куди товар</label><select id="retWhere"><option value="1">Назад на склад</option><option value="0">Не на склад: брак, пошкоджено</option></select></div></div>' +
+    '<div class="field"><span class="lbl">Натомість (лише для обміну)</span><div id="draftItems"></div></div>' +
+    '<div class="field"><label for="retSum">Сума повернення, ₴</label><input type="number" id="retSum" min="0" step="any" value="0"><div class="np-hint" id="retHint"></div></div>' +
+    '<label class="chk" id="retMoneyBox" hidden><input type="checkbox" id="retMoney" checked> <span></span></label>');
+
+  const count = () => {
+    const value = picked().reduce((sum, { i, n }) => sum + Math.min(n, i.quantity) * i.unit_price_minor, 0), all = items.every(i => Number($('[data-ret="' + i.id + '"]').value) === i.quantity);
+    // Знижка на замовлення дісталась і цим товарам: повертаємо стільки, скільки клієнт за них справді платив
+    if (!own) $("#retSum").value = (all && goods >= total ? total : goods ? Math.round(value * Math.min(1, total / goods)) : 0) / 100;
+    const refund = Math.round((Number($("#retSum").value) || 0) * 100), now = Math.max(0, total - refund + swapSum()), over = paid - now;
+    $("#retHint").textContent = "Сума замовлення: " + uah(total) + " → " + uah(now) + "." + (!paid ? " Оплат у замовленні не записано, тож і повернення грошей не запишеться." : over < 0 ? " Клієнту лишиться доплатити " + uah(-over) + "." : "");
+    $("#retMoneyBox").hidden = !(over > 0);
+    $("#retMoneyBox span").textContent = "Клієнту вже повернено " + uah(Math.max(0, over)) + " — записати в «Оплати»";
+  };
+  document.querySelectorAll("#fields [data-ret]").forEach(el => { el.oninput = count; });
+  $("#retSum").oninput = () => { own = $("#retSum").value.trim() !== ""; if (own) count(); };
+  draftChanged = count;
+  paintDraft();
 }
 
 /* ====================== Замовлення (з фільтрами) ====================== */
@@ -3880,9 +3958,9 @@ const audit = { rows:[], more:true, busy:false, err:"" };
 const AUDIT_ACTIONS = { create:"Створено", update:"Змінено", delete:"Видалено", erase:"Видалено персональні дані", merge:"Обʼєднано", export:"Вивантажено CSV",
   send:"Надіслано повідомлення", import:"Додано із замовлень", sync:"Оновлено з адмінки", login:"Вхід у CRM", attack:"Спроба зламу" };
 const AUDIT_ENTITIES = { deals:"замовлення", deal_items:"позиція", contacts:"контакт", companies:"компанія", activities:"завдання", products:"товар", services:"послуга", service_entries:"оплата чи робота послуги",
-  deal_payments:"оплата замовлення", expenses:"витрата", stock_moves:"журнал складу", shipments:"посилка", conversations:"розмова", settings:"налаштування", messengers:"месенджер", audit_log:"журнал дій", form_order:"форма замовлення", form_contact:"форма звʼязку" };
+  deal_payments:"оплата замовлення", deal_returns:"повернення товару", expenses:"витрата", stock_moves:"журнал складу", shipments:"посилка", conversations:"розмова", settings:"налаштування", messengers:"месенджер", audit_log:"журнал дій", form_order:"форма замовлення", form_contact:"форма звʼязку" };
 const AUDIT_FIELDS = { first_name:"Імʼя", last_name:"Прізвище", amount:"Сума", contact_id:"Контакт", conversation_id:"Розмова", deal_id:"Замовлення", currency:"Валюта", delivery:"Отримувач і адреса",
-  close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", unit_price_minor:"Ціна", price_minor:"Ціна", cost_minor:"Собівартість", stock:"Залишок", amount_minor:"Сума", paid_at:"Дата", spent_at:"Дата", method:"Спосіб", category:"На що", note:"Примітка", min_stock:"Мінімум", track:"Облік", done:"Готово",
+  close_date:"Дата закриття", name:"Назва", slug:"ID", quantity:"Кількість", qty:"Кількість", restocked:"На склад", reason:"Причина", unit_price_minor:"Ціна", price_minor:"Ціна", cost_minor:"Собівартість", stock:"Залишок", amount_minor:"Сума", paid_at:"Дата", spent_at:"Дата", method:"Спосіб", category:"На що", note:"Примітка", min_stock:"Мінімум", track:"Облік", done:"Готово",
   number:"ТТН", carrier:"Перевізник", added:"Додано", updated:"Оновлено", moved:"Переведено замовлень", stages:"Статуси замовлень", np_token:"Токен Нової Пошти", np_sender:"Відправник Нової Пошти",
   tg_token:"Токен бота сповіщень", tg_chat_id:"Chat ID сповіщень", tgc_token:"Токен бота для клієнтів", ig_token:"Токен Instagram", ig_app_secret:"App Secret Instagram",
   subscribed:"Клієнт дозволяє писати", webhook:"webhook", check:"перевірка", refresh:"продовження токена", profile:"імʼя й опис бота",
@@ -3907,7 +3985,7 @@ function auditChange(entity, k, v, action) {
   const label = (entity === "settings" && AUDIT_SETTINGS[k]) || (/^service/.test(entity) && AUDIT_SERVICES[k]) || AUDIT_FIELDS[k] || (f && f.l) || k;
   if (!v) return label;
   const show = (x) => k === "stage" ? stageLabel(x) : k === "status" ? statusLabel(x) : k === "state" ? SERVICE_STATES[x] || x : k === "type" ? typeLabel(x) :
-    k === "done" || k === "track" || k === "subscribed" ? (Number(x) ? "так" : "ні") : /_minor$/.test(k) ? num(x / 100) + " ₴" : /_id$/.test(k) ? "№" + x : ["due_date", "paid_at", "spent_at"].includes(k) ? fmtDate(x) : String(x);
+    k === "done" || k === "restocked" || k === "track" || k === "subscribed" ? (Number(x) ? "так" : "ні") : /_minor$/.test(k) ? num(x / 100) + " ₴" : /_id$/.test(k) ? "№" + x : ["due_date", "paid_at", "spent_at"].includes(k) ? fmtDate(x) : String(x);
   const [was, now] = v.map(x => x === null || x === "" ? "" : show(x));
   return label + ": " + (was && (now || action === "update") ? was + " → " + (now || "порожньо") : now || was || "—");
 }
@@ -4167,7 +4245,7 @@ function bindItemAdd(save, failed = (e) => itemErr(e.message)) {
 }
 
 /* ---------- Товари у формі нового замовлення: зберігаються разом із ним, тож і сповіщення в Telegram має товари й суму ---------- */
-let addToDraft = async () => true;
+let addToDraft = async () => true, draftChanged = null; // draftChanged — перерахувати підсумок вікна, де ці товари показано
 const goodsIn = () => [...document.querySelectorAll("#fields .item-add:not(.pay-add) input")]; // .pay-add — поля нової оплати
 const goodsBack = (values) => goodsIn().forEach((el, n) => { el.value = values[n]; if (unsaved(el)) typed.add(el); });
 /* Вписаний у картці, але ще не доданий товар: № замовлення → значення полів. З картки перейшли до форми (завдання, клієнт, отримувач) — він чекає тут, доки картку відкриють знову */
@@ -4185,6 +4263,7 @@ function paintDraft() {
     goodsBack(next);
   });
   addToDraft = bindItemAdd(async (item) => { draft.push(item); paintDraft(); $("#itemProduct").focus(); });
+  draftChanged?.();
 }
 
 /* «+ Новий клієнт» у формі замовлення чи послуги: контакт створюється перед самим записом. Повертає його id або null — лишаємось у формі */
@@ -4433,7 +4512,7 @@ function openDealCard(id) {
             '<td style="width:44px;text-align:right"><button type="button" class="btn sm danger" data-item-del="' + item.id + '" title="Прибрати з замовлення" aria-label="Прибрати з замовлення">&times;</button></td></tr>';
         }).join("") + '</tbody></table><div class="items-total">Разом: ' + num(totalMinor / 100) + ' ₴</div>' + sumNote(totalMinor, deal.amount)
         : '<div class="empty">Немає позицій.</div>') +
-      itemAddHtml() +
+      itemAddHtml() + returnsHtml(deal, items) +
     '</div>' + paymentsHtml(deal);
   $("#fields").insertAdjacentHTML("beforeend",
     (tasks.length ? '<div class="deal-card-items"><h4>Завдання</h4><table class="items-table"><tbody>' + tasks.map(t =>
@@ -4444,6 +4523,7 @@ function openDealCard(id) {
     (ships.length ? '<span class="np-num">' + esc(ships[0].number) + (ships.length > 1 ? " +" + (ships.length - 1) : "") + '</span>' : '') + '</button>' +
     '<button type="button" class="np-wide" id="createTaskBtn">+ Створити завдання</button></div>');
   bindPayments(deal);
+  bindReturns(deal);
   $("#npOpenBtn").onclick = () => openNpModal(id);
   document.querySelectorAll("#fields [data-ship]").forEach(b => b.onclick = () => openNpModal(id, Number(b.dataset.ship)));
   document.querySelectorAll("#fields [data-card-task]").forEach(b => b.onclick = () => { openForm("activities", tasks.find(t => t.id === Number(b.dataset.cardTask))); editing.back = id; });
@@ -4608,6 +4688,7 @@ function openSheet(title, what, html) {
   editing = what;
   currentDealId = null;
   draft = [];
+  draftChanged = null;
   $("#form").classList.remove("detail", "no-headers");
   $("#nextStageBtn").style.display = "none";
   $("#saveBtn").style.display = "";

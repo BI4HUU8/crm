@@ -139,6 +139,23 @@ CREATE TABLE IF NOT EXISTS deal_payments (
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Повернення й обмін (returns.js): повернуте вже прибрано з deal_items, а сума замовлення зменшена
+CREATE TABLE IF NOT EXISTS deal_returns (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  deal_id           INTEGER NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
+  item_id           INTEGER NOT NULL,            -- з якої позиції: скасоване повернення вертається в неї ж
+  slug              TEXT,
+  name              TEXT,
+  qty               INTEGER NOT NULL,
+  unit_price_minor  INTEGER NOT NULL DEFAULT 0,
+  amount_minor      INTEGER NOT NULL DEFAULT 0,  -- на скільки через нього подешевшало замовлення, копійки
+  cost_minor        INTEGER,                     -- собівартість штуки; порожньо — невідома
+  taken             INTEGER NOT NULL DEFAULT 0,  -- скільки з цих штук було списано зі складу (товар без обліку — 0)
+  restocked         INTEGER NOT NULL DEFAULT 1,  -- 1 — товар повернувся на склад, 0 — ні (брак): його собівартість — збиток
+  reason            TEXT,
+  created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Витрати магазину (реклама, пакування, доставка …) — для прибутку у «Звітах»
 CREATE TABLE IF NOT EXISTS expenses (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -286,6 +303,9 @@ CREATE INDEX IF NOT EXISTS idx_deal_items_deal_id   ON deal_items(deal_id);
 CREATE INDEX IF NOT EXISTS idx_deal_items_slug      ON deal_items(slug);
 CREATE INDEX IF NOT EXISTS idx_payments_deal       ON deal_payments(deal_id);
 CREATE INDEX IF NOT EXISTS idx_payments_day        ON deal_payments(paid_at);
+CREATE INDEX IF NOT EXISTS idx_returns_deal        ON deal_returns(deal_id);
+CREATE INDEX IF NOT EXISTS idx_returns_created     ON deal_returns(created_at);
+CREATE INDEX IF NOT EXISTS idx_returns_slug        ON deal_returns(slug);
 CREATE INDEX IF NOT EXISTS idx_expenses_day        ON expenses(spent_at);
 CREATE INDEX IF NOT EXISTS idx_moves_product       ON stock_moves(product_id, id);
 CREATE INDEX IF NOT EXISTS idx_moves_created       ON stock_moves(created_at);
@@ -349,11 +369,13 @@ BEGIN
   UPDATE deal_items SET cost_minor = (SELECT cost_minor FROM products WHERE slug = NEW.slug) WHERE id = NEW.id;
 END;
 
--- Собівартість вписали пізніше за продаж: підставляємо туди, де її ще не було
-CREATE TRIGGER IF NOT EXISTS trg_cost_known AFTER UPDATE OF cost_minor ON products
+-- Собівартість вписали пізніше за продаж: підставляємо туди, де її ще не було. OLD.slug — разом із нею змінили й ID товару
+DROP TRIGGER IF EXISTS trg_cost_known;
+CREATE TRIGGER IF NOT EXISTS trg_cost_filled AFTER UPDATE OF cost_minor ON products
 WHEN NEW.cost_minor IS NOT NULL
 BEGIN
-  UPDATE deal_items SET cost_minor = NEW.cost_minor WHERE slug = NEW.slug AND cost_minor IS NULL;
+  UPDATE deal_items SET cost_minor = NEW.cost_minor WHERE slug IN (OLD.slug, NEW.slug) AND cost_minor IS NULL;
+  UPDATE deal_returns SET cost_minor = NEW.cost_minor WHERE slug IN (OLD.slug, NEW.slug) AND cost_minor IS NULL;
 END;
 
 -- Журнал дій: записи не правлять, а видалити можна лише старіші за рік (їх прибирає cron)

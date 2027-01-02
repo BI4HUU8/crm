@@ -155,7 +155,7 @@ test("звіт: отримано, борги, прибуток", async () => {
 
 test("база v22: журнал починається з нинішнього залишку, давно виконані замовлення — не борг; повтор нічого не додає", async () => {
 	const s = await crm(), { default: SQL } = await import("../schema.sql");
-	for (const sql of ["DROP TRIGGER trg_stock_move", "DROP TRIGGER trg_stock_start", "DROP TRIGGER trg_item_cost", "DROP TRIGGER trg_cost_known", "DROP TABLE stock_moves", "DROP TABLE stock_context", "DROP TABLE deal_payments", "DROP TABLE expenses",
+	for (const sql of ["DROP TRIGGER trg_stock_move", "DROP TRIGGER trg_stock_start", "DROP TRIGGER trg_item_cost", "DROP TRIGGER trg_cost_filled", "DROP TABLE stock_moves", "DROP TABLE stock_context", "DROP TABLE deal_payments", "DROP TABLE expenses",
 		"ALTER TABLE products DROP COLUMN cost_minor", "ALTER TABLE deal_items DROP COLUMN cost_minor", "DELETE FROM settings WHERE key = 'payments_since'", "UPDATE settings SET value = '22' WHERE key = 'schema_version'",
 		"INSERT INTO products (slug, name, stock) VALUES ('1', 'Фара', 4), ('2', 'Капот', 0)", "INSERT INTO deals (title, amount, stage, created_at) VALUES ('Старе', 100, 'won', datetime('now', '-1 day')), ('У роботі', 200, 'new', datetime('now', '-1 day'))"]) await s.DB.prepare(sql).run();
 	const copies = [await fresh("schema.js"), await fresh("schema.js")];

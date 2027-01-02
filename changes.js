@@ -44,6 +44,9 @@ export async function collectChanges(env, results) {
     } else if (r.entity === "shipments") {
       add(ids.shipments, r.entity_id);
       add(ids.deals, ...(ch.deal_id || []));
+    } else if (r.entity === "deal_returns") {
+      add(ids.deals, ...(ch.deal_id || []));
+      for (const slug of ch.slug || []) if (slug) slugs.add(slug); // усю позицію повернули — за замовленням цього товару вже не знайти
     } else if (r.entity === "deal_payments") add(ids.deals, ...(ch.deal_id || []));
     else if (r.entity === "expenses") continue; // видно лише у «Звітах», а вони рахуються щоразу
     else if (r.entity === "activities") add(ids.activities, r.entity_id);
@@ -70,6 +73,7 @@ export async function collectChanges(env, results) {
     deals: ["SELECT * FROM deals WHERE id " + IN(1), ids.deals],
     deal_items: ["SELECT * FROM deal_items WHERE deal_id " + IN(1), ids.deals],
     deal_payments: ["SELECT * FROM deal_payments WHERE deal_id " + IN(1), ids.deals],
+    deal_returns: ["SELECT * FROM deal_returns WHERE deal_id " + IN(1), ids.deals],
     shipments: ["SELECT * FROM shipments WHERE deal_id " + IN(1) + " UNION SELECT * FROM shipments WHERE id " + IN(2), ids.deals, ids.shipments],
     activities: ["SELECT * FROM activities WHERE id " + IN(1), ids.activities],
     contacts: ["SELECT * FROM contacts WHERE id " + IN(1) + " UNION SELECT * FROM contacts WHERE id IN (SELECT contact_id FROM deals WHERE id " + IN(2) + ")" +

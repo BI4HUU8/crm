@@ -12,6 +12,7 @@ import * as npLaterCode from "./novaposhta-later.js";
 import { handleWebhook, handleMessengersApi, messengersCron } from "./messengers.js";
 import { handleReports, exportCsv } from "./reports.js";
 import * as stock from "./stock.js";
+import { returnItems, undoReturn } from "./returns.js";
 import { handleCatalog } from "./catalog.js";
 import { sendIndexNow } from "./indexnow.js";
 import { placeOrder, saveMessage, orderTitle } from "./weborders.js";
@@ -36,6 +37,7 @@ const RESOURCES = {
   deal_items: ["deal_id", "slug", "name", "quantity", "unit_price_minor"],
   products: ["slug", "name", "price_minor", "stock", "min_stock", "track", "cost_minor"],
   deal_payments: ["deal_id", "amount_minor", "paid_at", "method"],
+  deal_returns: ["deal_id", "slug", "name", "qty", "amount_minor", "restocked", "reason"], // лише читання: пише returns.js
   expenses: ["spent_at", "category", "amount_minor", "note"],
 };
 
@@ -195,6 +197,7 @@ function pageParams(url) {
 const FROM_DEAL = {
   deal_items: "deal_id >= ?",
   deal_payments: "deal_id >= ?",
+  deal_returns: "deal_id >= ?",
   contacts: "id IN (SELECT contact_id FROM deals WHERE id >= ?)",
   activities: "deal_id >= ?",
 };
@@ -471,6 +474,9 @@ async function handleApi(request, env, url, ctx) {
 
   if (resource === "products" && parts[2] === "moves" && method === "GET") return stock.listMoves(env, url);
   if (resource === "products" && parts[3] === "move" && method === "POST") return stock.moveStock(env, ctx, Number(parts[2]), await request.json().catch(() => null));
+  if (resource === "deals" && parts[3] === "return" && method === "POST") return returnItems(env, ctx, Number(parts[2]), await request.json().catch(() => null));
+  if (resource === "deal_returns" && method === "DELETE" && parts[2]) return undoReturn(env, ctx, Number(parts[2]));
+  if (resource === "deal_returns" && method !== "GET") return bad("Повернення записують у картці замовлення", 405);
   if (resource === "deal_payments" && (method === "PUT" || method === "PATCH")) return bad("Оплату не редагують: приберіть її й додайте нову", 405);
 
   if (resource === "activities" && parts[2] === "bulk" && method === "POST") return bulkActivities(env, await request.json().catch(() => null));

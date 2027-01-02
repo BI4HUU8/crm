@@ -44,7 +44,7 @@ export async function report(env, url) {
   const done = JSON.stringify(doneStages(settings)), days = (sql) => env.DB.prepare(sql).bind(from, to);
   const SOLD = "d.created_at >= ?1 AND d.created_at < ?2 AND d.stage IN (SELECT value FROM json_each(?3))";
 
-  const [totals, byDay, top, byPay, byStage, repeat, low, cod, paid, debt, goods, bare, lost, spent, spentRows] = await env.DB.batch([
+  const [totals, byDay, top, byPay, byStage, repeat, low, cod, paid, debt, goods, bare, lost, spent, spentRows, back, spoiled] = await env.DB.batch([
     q(
       "SELECT COUNT(*) AS orders, " +
       "COALESCE(SUM(CASE WHEN stage <> 'lost' THEN amount END),0) AS sales, " +
@@ -101,10 +101,13 @@ export async function report(env, url) {
     q("SELECT COALESCE(SUM(-qty * COALESCE(cost_minor,0)),0) AS cost FROM stock_moves WHERE reason IN ('defect','out','count') AND " + IN_RANGE),
     days("SELECT category, SUM(amount_minor) AS sum_minor, COUNT(*) AS cnt FROM expenses WHERE spent_at >= ?1 AND spent_at <= ?2 GROUP BY category ORDER BY sum_minor DESC"),
     days("SELECT * FROM expenses WHERE spent_at >= ?1 AND spent_at <= ?2 ORDER BY spent_at DESC, id DESC LIMIT " + EXPENSES),
+    // Повернення — за днем, коли їх записали; сума замовлень уже без них
+    q("SELECT COALESCE(NULLIF(reason,''),'—') AS reason, SUM(qty) AS qty, SUM(amount_minor) AS sum_minor FROM deal_returns WHERE " + IN_RANGE + " GROUP BY 1 ORDER BY qty DESC, sum_minor DESC LIMIT 50"),
+    q("SELECT COALESCE(SUM(qty * COALESCE(cost_minor,0)),0) AS cost FROM deal_returns WHERE restocked = 0 AND " + IN_RANGE),
   ]);
 
   const t = totals.results[0] || {};
-  const revenue = Math.round((Number(t.won_sum) || 0) * 100), cost = goods.results[0].cost, written = lost.results[0].cost;
+  const revenue = Math.round((Number(t.won_sum) || 0) * 100), cost = goods.results[0].cost, written = lost.results[0].cost + spoiled.results[0].cost;
   const expenses = spent.results.reduce((sum, e) => sum + e.sum_minor, 0);
   const salesCount = Number(t.sales_count) || 0;
   return {
@@ -124,6 +127,7 @@ export async function report(env, url) {
     debt: debt.results[0],
     // Прибуток — за виконаними замовленнями. unknown — скільки їхніх позицій без собівартості, bare — скільки замовлень без товарів: прибуток завищено
     profit: { revenue, cost, written, expenses, total: revenue - cost - written - expenses, unknown: goods.results[0].unknown, bare: bare.results[0].cnt },
+    returns: back.results,
     expenses: { by_category: spent.results, rows: spentRows.results, count: spent.results.reduce((n, e) => n + e.cnt, 0) },
   };
 }
@@ -241,6 +245,13 @@ const EXPORTS = {
       "SELECT p.id, p.paid_at, p.deal_id, TRIM(COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) AS client, d.delivery, p.amount_minor / 100.0 AS amount, p.method " +
       "FROM deal_payments p JOIN deals d ON d.id = p.deal_id LEFT JOIN contacts c ON c.id = d.contact_id WHERE p.paid_at >= ?1 AND p.paid_at <= ?2 AND p.id < ?3 ORDER BY p.id DESC LIMIT " + (LIMIT + 1),
     days: true,
+  },
+  deal_returns: {
+    file: "returns",
+    cols: [["id", "№"], ["created_at", "Час"], ["deal_id", "Замовлення"], ["name", "Товар"], ["slug", "ID"], ["qty", "К-ть"], ["amount", "Сума"], ["reason", "Причина"], ["where_to", "Куди"]],
+    sql: () => "SELECT id, created_at, deal_id, name, slug, qty, amount_minor / 100.0 AS amount, reason, CASE restocked WHEN 1 THEN 'на склад' ELSE 'не на склад' END AS where_to FROM deal_returns " +
+      "WHERE created_at >= ?1 AND created_at < ?2 AND id < ?3 ORDER BY id DESC LIMIT " + (LIMIT + 1),
+    ranged: true,
   },
   expenses: {
     file: "expenses",
